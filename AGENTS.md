@@ -39,6 +39,16 @@
 - 大厅资源循环画面验证：`powershell -ExecutionPolicy Bypass -File Scripts/hall_loop_shot.ps1`，
   输出 `Saved/Screenshots/HallLoopA.png` / `HallLoopB.png` / `HallLoopC.png`。
 
+- **回收图林地 = PCG 编辑期烘焙**（2026-12）：`PCG_RecycleForest`（`/Game/Recycle/PCG`）+ 关卡里的
+  `RecycleForestPCG` 体积，Generate On Demand，生成结果（约 1.2 万棵 Fir ISM）直接存进 `Lvl_Recycle.umap`，运行时零生成开销。
+  重建两步（编辑器开着，地图须先清只读位）：`python -m steeragents py Scripts/recycle_make_forest_pcg.py`
+  （建图+触发异步生成，全图 3–5 分钟）→ 生成完再跑 `Scripts/recycle_forest_finalize.py`（统计、修正碰撞、存盘）。
+  规则：坡度 <30°、林线 = `MW_SnowWorldPosition`−20m、Perlin 成簇 + 3% 孤树、出生点 30m 清空、缩放 1.1–1.8，
+  另有 12–20 棵 2.4–3.0 倍地标巨树。树碰撞只挡 Pawn（树干单个 sphyl 胶囊），**不挡 WorldStatic/Visibility 通道**——
+  物资散布与无人机贴地射线穿过树冠。`recycle_shot.ps1 -ExtraArgs '-ExecCmds="stat unit"'` 可带帧耗时截图。
+  PCG Python 坑：不要缩放 PCGVolume（会扭曲噪声空间）；`FRACTIONAL_BROWNIAN2D` 输出集中在 0.25–0.35，用 `PERLIN2D`；
+  `mesh_selector_parameters` 只读需取出对象再改；`remove_nodes` 不可用，逐个 `remove_node`。
+
 - `.umap` 不能用普通文件复制创造新地图；`Lvl_Recycle` 这类复制关卡必须用编辑器资产系统
   `duplicate_asset`，否则包内部对象仍是旧地图名，资产注册表不会识别新路径。
 

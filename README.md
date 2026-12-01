@@ -22,7 +22,7 @@
                                 ▼
 ┌────────────────────────────────────────────────────────────────┐
 │ 异星回收山谷 (Lvl_Recycle)                                     │
-│ - 复制自 Lvl_Legion 的自然大地形                               │
+│ - 复制自 Lvl_Legion 的自然大地形 + PCG 烘焙冷杉林（约 1.2 万棵）│
 │ - 玩家第一人称搜索物资，并指挥回收无人机搬运                   │
 │ - 当前先关闭敌方掠夺无人机，专注验证回收运输循环               │
 │ - 1 分钟倒计时，回收区范围内的物资才算成功带走                 │
@@ -78,6 +78,16 @@
 | 无人机核心 | 120 | 击落敌方无人机后的高价值战利品 |
 
 回收无人机在 HUD 上显示为 `待命中 / 运输中`；送达回收区后会自动返航回到玩家身边。`失控` 状态保留给后续敌机干扰：被攻击时会掉落货物并短暂失控。
+
+### 3.1 PCG 烘焙冷杉林（`PCG_RecycleForest`）
+
+`Lvl_Recycle` 的植被通过 **PCG 编辑期烘焙** 生成，而非手刷或运行时生成：
+
+* 规则资产 `/Game/Recycle/PCG/PCG_RecycleForest` + 关卡内的 `RecycleForestPCG` 体积（Generate On Demand）；生成结果约 **1.2 万棵** `SM_Fir_Tree_01~08` HISM/Nanite 实例（含 17 棵 2.4~3.0 倍缩放、互相间隔 ≥60m 的地标巨树）直接序列化进 `Lvl_Recycle.umap`，**进游戏零生成开销**；
+* 分布规则：坡度 <30°；林线 = 地形自动材质雪线参数 `MW_SnowWorldPosition` −20m（雪线以下才成林）；低频 Perlin 噪声成簇 + 簇外 3% 孤树；PlayerStart 周围 30m 清空带（不影响回收区与开局视野）；缩放 1.1~1.8、偏航随机、俯仰/横滚 ±3°；
+* 树碰撞只挡 `Pawn`（树干自带单个 sphyl 胶囊），**不响应 WorldStatic/Visibility 通道**——物资散布与无人机贴地射线穿过树冠，物资不会落在树顶；
+* 实例描述符：投影开、风摆 WPO 60m 外失效、Nanite 不设剔除距离；此机位实测约 GPU +4ms（12.9 → 17.3ms），游戏线程不受影响；
+* 重建流水线（编辑器内）：`python -m steeragents py Scripts/recycle_make_forest_pcg.py`（建图+异步生成，全图 3~5 分钟）→ `Scripts/recycle_forest_finalize.py`（统计、修碰撞、存盘）；`recycle_shot.ps1` 支持 `-ExtraArgs '-ExecCmds="stat unit"'` 带帧耗时截图。手刷的地标树与 PCG 输出互不覆盖，但直接手删 PCG 实例会在下次重新生成时失效。
 
 ### 4. 回收区与物资状态
 

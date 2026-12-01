@@ -3,7 +3,8 @@ param(
     [int]$FirstWaitSec = 18,
     [int]$SecondWaitSec = 13,
     [int]$ResX = 1920,
-    [int]$ResY = 1080
+    [int]$ResY = 1080,
+    [string[]]$ExtraArgs = @()
 )
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public static class RecycleDpi { [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); }'
@@ -11,7 +12,7 @@ Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public static cl
 $outDir = "D:\EbbingRainbow\Saved\Screenshots"
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 $args = @("D:\EbbingRainbow\EbbingRainbow.uproject", "/Game/Battle/Maps/Lvl_Recycle",
-    "-game", "-windowed", "-ResX=$ResX", "-ResY=$ResY", "-ForceRes", "-WinX=0", "-WinY=0", "-RecycleSmoke", "-log")
+    "-game", "-windowed", "-ResX=$ResX", "-ResY=$ResY", "-ForceRes", "-WinX=0", "-WinY=0", "-RecycleSmoke", "-log") + $ExtraArgs
 $p = Start-Process "D:\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList $args -PassThru
 function Capture($path) {
     $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
