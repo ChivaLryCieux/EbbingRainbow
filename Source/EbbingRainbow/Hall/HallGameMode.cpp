@@ -6,13 +6,20 @@
 #include "Hall/HallCameraPawn.h"
 #include "Hall/HallFirstPersonCharacter.h"
 #include "Hall/HallPlayerController.h"
+#include "Hall/HallPhysicsPickup.h"
+#include "Hall/HallResourceMachine.h"
+#include "Hall/HallStockpileActor.h"
 #include "DroneSystem/RecycleStashDisplayActor.h"
 #include "DroneSystem/RecycleStashSubsystem.h"
 #include "Hall/HallHUD.h"
 #include "EngineUtils.h"
+#include "Components/BoxComponent.h"
+#include "Misc/Parse.h"
 
 AHallGameMode::AHallGameMode()
 {
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 	// 默认复用军团指挥官输入/相机栈的大厅第一人称化身; -HallShowcase 回到旧的 HallCameraPawn 观景模式
 	DefaultPawnClass = ER::Debug::IsHallShowcase()
 		? AHallCameraPawn::StaticClass()
@@ -65,33 +72,297 @@ void AHallGameMode::StartPlay()
 {
 	Super::StartPlay();
 
-	// 回收原型的大厅实体仓库: 有库存时在玩家出生点侧后方生成一小堆回收物。
 	URecycleStashSubsystem* Stash = URecycleStashSubsystem::Get(this);
-	if (!Stash || Stash->GetTotalCount() <= 0) { return; }
+	bHallLoopSmoke = FParse::Param(FCommandLine::Get(), TEXT("HallLoopSmoke"));
+	if (bHallLoopSmoke && Stash)
+	{
+		Stash->DebugSeedForSmoke();
+	}
+	if (!Stash) { return; }
+
+	UWorld* World = GetWorld();
+	if (!World) { return; }
+
+	AHallStockpileActor* ExistingStockpile = nullptr;
+	for (TActorIterator<AHallStockpileActor> It(World); It; ++It)
+	{
+		ExistingStockpile = *It;
+		break;
+	}
+	SmokeStockpile = ExistingStockpile;
 
 	AActor* PlayerStart = FindPlayerStart(nullptr);
 	const FTransform StartTransform = PlayerStart ? PlayerStart->GetActorTransform() : FTransform::Identity;
 	const FVector Forward = StartTransform.GetRotation().GetForwardVector();
 	const FVector Right = StartTransform.GetRotation().GetRightVector();
-	FVector Candidate = StartTransform.GetLocation() + Forward * 280.0f + Right * 470.0f + FVector(0.0f, 0.0f, 300.0f);
 
-	FHitResult Hit;
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(HallRecycleStashGround), false);
-	if (GetWorld() && GetWorld()->LineTraceSingleByChannel(Hit, Candidate, Candidate - FVector(0.0f, 0.0f, 1200.0f), ECC_WorldStatic, Params))
+	if (!ExistingStockpile && Stash->GetTotalCount() > 0)
 	{
-		Candidate = Hit.ImpactPoint + FVector(0.0f, 0.0f, 8.0f);
-	}
-	else if (PlayerStart)
-	{
-		Candidate = StartTransform.GetLocation();
+		FVector Candidate = StartTransform.GetLocation() + Forward * 280.0f + Right * 470.0f + FVector(0.0f, 0.0f, 300.0f);
+		FHitResult Hit;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(HallStockpileGround), false);
+		if (World->LineTraceSingleByChannel(Hit, Candidate, Candidate - FVector(0.0f, 0.0f, 1200.0f), ECC_WorldStatic, Params))
+		{
+			Candidate = Hit.ImpactPoint + FVector(0.0f, 0.0f, 8.0f);
+		}
+		else if (PlayerStart)
+		{
+			Candidate = StartTransform.GetLocation();
+		}
+		Candidate += FVector(0.0f, 0.0f, 250.0f);
+
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		ExistingStockpile = World->SpawnActor<AHallStockpileActor>(Candidate, FRotator::ZeroRotator, SpawnParams);
+		SmokeStockpile = ExistingStockpile;
+		if (ExistingStockpile)
+		{
+			UE_LOG(LogERHall, Log, TEXT("[Hall] stockpile fallback spawned at %s"), *Candidate.ToString());
+		}
 	}
 
-	FActorSpawnParameters ParamsSpawn;
-	ParamsSpawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	if (ARecycleStashDisplayActor* Display = GetWorld()->SpawnActor<ARecycleStashDisplayActor>(
-		ARecycleStashDisplayActor::StaticClass(), Candidate, FRotator::ZeroRotator, ParamsSpawn))
+	if (bHallLoopSmoke)
 	{
-		Display->Rebuild();
-		UE_LOG(LogERHall, Log, TEXT("[Hall] recycle stash display spawned at %s"), *Candidate.ToString());
+		auto SpawnMachineAt = [&](TSubclassOf<AHallResourceMachine> Class, float RightOffset) -> AHallResourceMachine*
+		{
+			FVector Candidate = StartTransform.GetLocation() + Forward * 220.0f + Right * RightOffset + FVector(0.0f, 0.0f, 250.0f);
+			FHitResult Hit;
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(HallMachineGround), false);
+			if (World->LineTraceSingleByChannel(Hit, Candidate, Candidate - FVector(0.0f, 0.0f, 1200.0f), ECC_WorldStatic, Params))
+			{
+				Candidate = Hit.ImpactPoint;
+			}
+			FActorSpawnParameters SpawnParams;
+			SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			AHallResourceMachine* Machine = Cast<AHallResourceMachine>(World->SpawnActor(Class, &Candidate, &FRotator::ZeroRotator, SpawnParams));
+			if (Machine)
+			{
+				UE_LOG(LogERHall, Log, TEXT("[HallLoopSmoke] machine fallback %s at %s"), *Machine->GetName(), *Candidate.ToString());
+			}
+			return Machine;
+		};
+
+		bool bHasOxygen = false;
+		bool bHasPower = false;
+		for (TActorIterator<AHallResourceMachine> It(World); It; ++It)
+		{
+			bHasOxygen |= It->GetResourceKind() == ERecycleResourceKind::Oxygen;
+			bHasPower |= It->GetResourceKind() == ERecycleResourceKind::Power;
+		}
+		if (!bHasOxygen) { SpawnMachineAt(AHallOxygenGenerator::StaticClass(), 120.0f); }
+		if (!bHasPower) { SpawnMachineAt(AHallPowerGenerator::StaticClass(), -120.0f); }
+
+		UE_LOG(LogERHall, Log, TEXT("[HallLoopSmoke] begin"));
+		SetActorTickEnabled(true);
+	}
+}
+
+void AHallGameMode::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (bHallLoopSmoke)
+	{
+		UpdateHallLoopSmoke(DeltaSeconds);
+	}
+}
+
+void AHallGameMode::UpdateHallLoopSmoke(float DeltaSeconds)
+{
+	UWorld* World = GetWorld();
+	if (!World) { return; }
+
+	AHallPlayerController* PC = Cast<AHallPlayerController>(World->GetFirstPlayerController());
+	if (!SmokeStockpile.IsValid())
+	{
+		for (TActorIterator<AHallStockpileActor> It(World); It; ++It)
+		{
+			SmokeStockpile = *It;
+			break;
+		}
+	}
+
+	auto FindMachine = [&](ERecycleResourceKind Kind) -> AHallResourceMachine*
+	{
+		for (TActorIterator<AHallResourceMachine> It(World); It; ++It)
+		{
+			if (It->GetResourceKind() == Kind) { return *It; }
+		}
+		return nullptr;
+	};
+	auto FindNearestPickup = [&](const FVector& Location) -> AHallPhysicsPickup*
+	{
+		AHallPhysicsPickup* Best = nullptr;
+		float BestDistanceSq = TNumericLimits<float>::Max();
+		for (TActorIterator<AHallPhysicsPickup> It(World); It; ++It)
+		{
+			const float DistanceSq = FVector::DistSquared(Location, It->GetActorLocation());
+			if (DistanceSq < BestDistanceSq)
+			{
+				Best = *It;
+				BestDistanceSq = DistanceSq;
+			}
+		}
+		return Best;
+	};
+	auto AlignWithMachine = [&](AHallResourceMachine* Machine)
+	{
+		if (!Machine || !PC || !PC->GetPawn()) { return; }
+		APawn* Pawn = PC->GetPawn();
+		FVector ToMachine = Machine->GetActorLocation() - Pawn->GetActorLocation();
+		ToMachine.Z = 0.0f;
+		if (ToMachine.Normalize())
+		{
+			Pawn->SetActorLocation(Pawn->GetActorLocation() + ToMachine * 65.0f, false, nullptr, ETeleportType::TeleportPhysics);
+		}
+		FVector EyeLocation = FVector::ZeroVector;
+		FRotator EyeRotation = FRotator::ZeroRotator;
+		PC->GetPlayerViewPoint(EyeLocation, EyeRotation);
+		PC->SetControlRotation((Machine->GetActorLocation() + FVector(0.0f, 0.0f, 80.0f) - EyeLocation).Rotation());
+	};
+
+	auto InsertHeld = [&](ERecycleResourceKind Kind) -> bool
+	{
+		AHallResourceMachine* Machine = FindMachine(Kind);
+		URecycleStashSubsystem* Stash = URecycleStashSubsystem::Get(this);
+		if (!Machine || !PC || !Stash || !PC->GetHeldPickup()) { return false; }
+		const float BeforeDays = Stash->GetResourceDays(Kind);
+		const int32 BeforeStash = Stash->GetTotalCount();
+		const float Added = PC->DebugAcceptHeldIntoMachine(Machine);
+		UE_LOG(LogERHall, Log, TEXT("[HallLoopSmoke] insert %s added=%.1f before=%.1f after=%.1f stash_before=%d stash_after=%d"),
+			Kind == ERecycleResourceKind::Oxygen ? TEXT("oxygen") : TEXT("power"),
+			Added, BeforeDays, Stash->GetResourceDays(Kind), BeforeStash, Stash->GetTotalCount());
+		return true;
+	};
+
+	switch (HallLoopSmokePhase)
+	{
+	case 0:
+		if (PC)
+		{
+			PC->EnterFirstPerson();
+			UE_LOG(LogERHall, Log, TEXT("[HallLoopSmoke] entered first person"));
+			HallLoopSmokePhase = 1;
+			HallLoopSmokeTimer = 0.0f;
+		}
+		break;
+	case 1:
+		if (PC && SmokeStockpile.IsValid() && !SmokeStockpile->IsSpawnComplete())
+		{
+			FVector EyeLocation = FVector::ZeroVector;
+			FRotator EyeRotation = FRotator::ZeroRotator;
+			PC->GetPlayerViewPoint(EyeLocation, EyeRotation);
+			PC->SetControlRotation((SmokeStockpile->GetActorLocation() - EyeLocation).Rotation());
+		}
+		if (SmokeStockpile.IsValid() && SmokeStockpile->IsSpawnComplete())
+		{
+			HallLoopSmokeTimer += DeltaSeconds;
+			if (HallLoopSmokeTimer >= 3.0f)
+			{
+				int32 Count = 0;
+				int32 AsleepOrSlow = 0;
+				for (TActorIterator<AHallPhysicsPickup> It(World); It; ++It)
+				{
+					++Count;
+					UBoxComponent* Box = It->GetPhysicsBox();
+					if (Box && (!Box->IsAnyRigidBodyAwake() || Box->GetPhysicsLinearVelocity().Size() < 5.0f))
+					{
+						++AsleepOrSlow;
+					}
+				}
+				UE_LOG(LogERHall, Log, TEXT("[HallLoopSmoke] pickups=%d asleep_or_slow=%d"), Count, AsleepOrSlow);
+				HallLoopSmokePhase = 2;
+				HallLoopSmokeTimer = 0.0f;
+			}
+		}
+		break;
+	case 2:
+		if (AHallResourceMachine* Machine = FindMachine(ERecycleResourceKind::Oxygen))
+		{
+			if (AHallPhysicsPickup* Pickup = FindNearestPickup(Machine->GetActorLocation()))
+			{
+				if (PC && PC->DebugGrabPickup(Pickup))
+				{
+					UE_LOG(LogERHall, Log, TEXT("[HallLoopSmoke] grabbed oxygen candidate %s"), *Pickup->GetDisplayName().ToString());
+					AlignWithMachine(Machine);
+					HallLoopSmokePhase = 3;
+					HallLoopSmokeTimer = 0.0f;
+				}
+			}
+		}
+		break;
+	case 3:
+		HallLoopSmokeTimer += DeltaSeconds;
+		if (HallLoopSmokeTimer >= 1.0f && InsertHeld(ERecycleResourceKind::Oxygen))
+		{
+			HallLoopSmokePhase = 4;
+			HallLoopSmokeTimer = 0.0f;
+		}
+		break;
+	case 4:
+		if (AHallResourceMachine* Machine = FindMachine(ERecycleResourceKind::Power))
+		{
+			if (AHallPhysicsPickup* Pickup = FindNearestPickup(Machine->GetActorLocation()))
+			{
+				if (PC && PC->DebugGrabPickup(Pickup))
+				{
+					UE_LOG(LogERHall, Log, TEXT("[HallLoopSmoke] grabbed power candidate %s"), *Pickup->GetDisplayName().ToString());
+					AlignWithMachine(Machine);
+					HallLoopSmokePhase = 5;
+					HallLoopSmokeTimer = 0.0f;
+				}
+			}
+		}
+		break;
+	case 5:
+		HallLoopSmokeTimer += DeltaSeconds;
+		if (HallLoopSmokeTimer >= 1.0f && InsertHeld(ERecycleResourceKind::Power))
+		{
+			HallLoopSmokePhase = 6;
+			HallLoopSmokeTimer = 0.0f;
+		}
+		break;
+	case 6:
+		if (PC && PC->GetPawn())
+		{
+			if (AHallPhysicsPickup* Pickup = FindNearestPickup(PC->GetPawn()->GetActorLocation()))
+			{
+				if (PC->DebugGrabPickup(Pickup))
+				{
+					SmokeThrowPickup = Pickup;
+					ThrowHitStart = Pickup->GetHitEventCount();
+					ThrowStartLocation = Pickup->GetActorLocation();
+					const float ReleaseSpeed = PC->DebugThrowHeldPickup();
+					UE_LOG(LogERHall, Log, TEXT("[HallLoopSmoke] throw release speed=%.0f"), ReleaseSpeed);
+					HallLoopSmokePhase = 7;
+					HallLoopSmokeTimer = 0.0f;
+				}
+			}
+		}
+		break;
+	case 7:
+		HallLoopSmokeTimer += DeltaSeconds;
+		if (HallLoopSmokeTimer >= 1.5f)
+		{
+			if (AHallPhysicsPickup* Pickup = SmokeThrowPickup.Get())
+			{
+				const float Displacement = FVector::Dist(ThrowStartLocation, Pickup->GetActorLocation());
+				const int32 Hits = Pickup->GetHitEventCount() - ThrowHitStart;
+				UE_LOG(LogERHall, Log, TEXT("[HallLoopSmoke] throw displacement=%.1f hits=%d"), Displacement, Hits);
+			}
+			UE_LOG(LogERHall, Log, TEXT("[HallLoopSmoke] done"));
+			HallLoopSmokePhase = 8;
+			HallLoopSmokeTimer = 0.0f;
+		}
+		break;
+	case 8:
+		HallLoopSmokeTimer += DeltaSeconds;
+		if (HallLoopSmokeTimer >= 4.0f)
+		{
+			FPlatformMisc::RequestExit(false);
+			HallLoopSmokePhase = 9;
+		}
+		break;
+	default:
+		break;
 	}
 }

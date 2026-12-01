@@ -23,6 +23,15 @@ public:
 
 	UPROPERTY()
 	int64 SavedAtUnixTime = 0;
+
+	UPROPERTY()
+	float OxygenDays = 3.0f;
+
+	UPROPERTY()
+	float PowerDays = 3.0f;
+
+	UPROPERTY()
+	int32 Coins = 0;
 };
 
 /**
@@ -50,6 +59,14 @@ public:
 	int32 GetCompletedMissions() const { return CompletedMissions; }
 	TArray<FRecycleJunkStock> GetStocks() const;
 
+	float GetResourceDays(ERecycleResourceKind Kind) const;
+	int32 GetCoins() const { return Coins; }
+	void AddResourceDays(ERecycleResourceKind Kind, float Days);
+	bool ConsumeStashItem(ERecycleJunkType Type);
+	float InsertItemForResource(ERecycleJunkType Type, ERecycleResourceKind Kind, bool bFromStash);
+	void AddCoins(int32 Delta) { Coins = FMath::Max(0, Coins + Delta); }
+	void DebugSeedForSmoke();
+
 	const FRecycleMissionResult& GetLastMissionResult() const { return LastMissionResult; }
 
 	UFUNCTION(BlueprintCallable, Category = "Recycle")
@@ -64,5 +81,8 @@ private:
 	TMap<ERecycleJunkType, FRecycleJunkStock> Stocks;
 	FRecycleMissionResult LastMissionResult;
 	int32 CompletedMissions = 0;
+	float OxygenDays = 3.0f;
+	float PowerDays = 3.0f;
+	int32 Coins = 0;
 	bool bVolatile = true;
 };

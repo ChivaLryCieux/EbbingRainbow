@@ -7,7 +7,10 @@
 #include "HallPlayerController.generated.h"
 
 class AHallConsoleActor;
+class AHallPhysicsPickup;
+class AHallResourceMachine;
 class UInputMappingContext;
+class UPhysicsHandleComponent;
 
 /**
  * 空间站大厅玩家控制器:
@@ -37,6 +40,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Hall")
 	void ReturnToTitleMenu();
 
+	bool DebugGrabPickup(AHallPhysicsPickup* Pickup);
+	float DebugThrowHeldPickup();
+	float DebugAcceptHeldIntoMachine(AHallResourceMachine* Machine);
+	AHallPhysicsPickup* GetHeldPickup() const { return HeldPickup.Get(); }
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void OnPossess(APawn* InPawn) override;
@@ -57,12 +65,31 @@ private:
 	void ResetFirstPersonInputState();
 	void UpdateInteractionFocus(float DeltaTime);
 	void ClearInteractionFocus();
+	void UpdateHeldTarget();
+	bool GrabPickup(AHallPhysicsPickup* Pickup);
+	float ReleaseHeldPickup(bool bThrow);
+	void DropHeldPickupGently();
+	void ShowInteractionToast(const FText& Text, float Duration);
 
 	bool bFirstPersonActive = false;
 	bool bInputContextsActive = false;
 	float InteractionScanTimer = 0.0f;
+	float HoldDistance = 170.0f;
+	float ThrowSpeed = 1100.0f;
+	float GrabYawOffset = 0.0f;
+	float HeldStuckTime = 0.0f;
+	float InteractionToastUntil = 0.0f;
+	bool bLastPromptVisible = false;
+	FString LastPromptString;
+	FText InteractionToastText;
 
 	TWeakObjectPtr<AHallConsoleActor> FocusedConsole;
+	TWeakObjectPtr<AHallPhysicsPickup> FocusedPickup;
+	TWeakObjectPtr<AHallResourceMachine> FocusedMachine;
+	TWeakObjectPtr<AHallPhysicsPickup> HeldPickup;
+
+	UPROPERTY()
+	TObjectPtr<UPhysicsHandleComponent> PhysicsHandle;
 
 	TSoftObjectPtr<UInputMappingContext> DefaultMappingContext;
 	TSoftObjectPtr<UInputMappingContext> MouseLookMappingContext;

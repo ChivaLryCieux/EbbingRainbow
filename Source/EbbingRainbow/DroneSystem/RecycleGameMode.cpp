@@ -83,10 +83,7 @@ void ARecycleGameMode::InitializeMission()
 	bSmokeTest = FParse::Param(FCommandLine::Get(), TEXT("RecycleSmoke"));
 	if (bSmokeTest)
 	{
-		MissionDuration = 45.0f;
-		TimeRemaining = MissionDuration;
 		JunkCount = 8;
-		EnemyDroneCount = 1;
 		ScatterMaxRadius = 4200.0f;
 		UE_LOG(LogERRecycle, Log, TEXT("[RecycleSmoke] enabled"));
 	}
@@ -201,15 +198,10 @@ void ARecycleGameMode::Tick(float DeltaSeconds)
 	if (bSmokeTest)
 	{
 		SmokeCommandTimer += DeltaSeconds;
-		if (SmokeCommandTimer >= 3.0f)
+		if (SmokeCommandTimer >= 1.5f)
 		{
 			SmokeCommandTimer = 0.0f;
 			AutoCommandNearestJunk();
-		}
-		if (MissionElapsed >= 32.0f)
-		{
-			UE_LOG(LogERRecycle, Log, TEXT("[RecycleSmoke] forcing finish secured=%d/%d"), GetSecuredJunkCount(), GetTotalJunkCount());
-			FinishMissionEarly();
 		}
 	}
 
@@ -240,12 +232,30 @@ void ARecycleGameMode::UpdateSecuredItems()
 	}
 }
 
+bool ARecycleGameMode::IsJunkAssigned(const ARecycleJunkActor* Junk) const
+{
+	for (ARecycleDrone* Drone : Drones)
+	{
+		if (Drone && Drone->IsTransporting() && Drone->GetTaskJunk() == Junk)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bool ARecycleGameMode::CommandPickup(ARecycleJunkActor* Junk)
 {
 	if (bMissionFinished) { return false; }
 	if (!Junk || !Junk->IsAvailableForPickup())
 	{
 		SetCommandFeedback(TEXT("该物资不可回收：已被搬运或已入库"));
+		return false;
+	}
+	if (IsJunkAssigned(Junk))
+	{
+		SetCommandFeedback(TEXT("已有无人机前往该物资"));
+		UE_LOG(LogERRecycle, Log, TEXT("[Recycle] command rejected: already assigned junk=%s"), *Junk->GetDisplayName());
 		return false;
 	}
 	if (!DepositZone)
@@ -268,22 +278,22 @@ bool ARecycleGameMode::CommandPickup(ARecycleJunkActor* Junk)
 	}
 	if (!BestDrone)
 	{
-		SetCommandFeedback(TEXT("没有空闲无人机：等待返航或先清除掠夺者"));
+		SetCommandFeedback(TEXT("无人机全部在运输中，等待返航"));
+		UE_LOG(LogERRecycle, Log, TEXT("[Recycle] command rejected: all drones transporting"));
 		return false;
 	}
 	if (!BestDrone->AssignPickup(Junk, DepositZone->GetActorLocation()))
 	{
 		SetCommandFeedback(TEXT("无人机拒绝接单：目标状态异常"));
+		UE_LOG(LogERRecycle, Log, TEXT("[Recycle] command rejected: assign failed junk=%s"), *Junk->GetDisplayName());
 		return false;
 	}
 
-	SetCommandFeedback(FString::Printf(TEXT("无人机接手：%s · 估价 %d"), *Junk->GetDisplayName(), Junk->GetEstimatedValue()));
+	SetCommandFeedback(FString::Printf(TEXT("无人机%d 出发：%s · 估价 %d"),
+		BestDrone->GetFollowSlot() + 1, *Junk->GetDisplayName(), Junk->GetEstimatedValue()));
+	UE_LOG(LogERRecycle, Log, TEXT("[Recycle] command drone=%d junk=%s value=%d"),
+		BestDrone->GetFollowSlot() + 1, *Junk->GetDisplayName(), Junk->GetEstimatedValue());
 	return true;
-}
-
-void ARecycleGameMode::CommandRecallDrones()
-{
-	SetCommandFeedback(TEXT("无人机保持跟随"));
 }
 
 void ARecycleGameMode::FinishMissionEarly()
@@ -429,7 +439,7 @@ bool ARecycleGameMode::AutoCommandNearestJunk()
 	const FVector Center = GetDepositCenter();
 	for (ARecycleJunkActor* Junk : JunkItems)
 	{
-		if (!Junk || !Junk->IsAvailableForPickup()) { continue; }
+		if (!Junk || !Junk->IsAvailableForPickup() || IsJunkAssigned(Junk)) { continue; }
 		const float D2 = FVector::DistSquared(Junk->GetActorLocation(), Center);
 		if (D2 < BestDistSq)
 		{

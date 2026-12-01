@@ -151,6 +151,10 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<UBorder> CrosshairDot;
 	UPROPERTY(Transient) TObjectPtr<UBorder> InteractionPromptBorder;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> InteractionPromptText;
+	UPROPERTY(Transient) TObjectPtr<UBorder> ResourcePanelBorder;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> OxygenResourceText;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> PowerResourceText;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> CoinsResourceText;
 
 	UPROPERTY(Transient, meta = (BindWidgetAnimOptional)) TObjectPtr<UWidgetAnimation> Anim_Intro;
 	UPROPERTY(Transient, meta = (BindWidgetAnimOptional)) TObjectPtr<UWidgetAnimation> Anim_ZenEnter;
@@ -174,4 +178,7 @@ private:
 	FERCipherReveal MastheadTagCipher;
 	FERCipherReveal MastheadMetaCipher;
 	bool bLayoutBuilt = false;
+	FString CachedOxygenResource;
+	FString CachedPowerResource;
+	FString CachedCoinsResource;
 };

@@ -4,6 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
+
+class AHallPhysicsPickup;
+class AHallStockpileActor;
 #include "HallGameMode.generated.h"
 
 /**
@@ -21,4 +24,16 @@ public:
 	virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
 	virtual APawn* SpawnDefaultPawnAtTransform_Implementation(AController* NewPlayer, const FTransform& SpawnTransform) override;
 	virtual void StartPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
+private:
+	void UpdateHallLoopSmoke(float DeltaSeconds);
+
+	bool bHallLoopSmoke = false;
+	int32 HallLoopSmokePhase = 0;
+	float HallLoopSmokeTimer = 0.0f;
+	int32 ThrowHitStart = 0;
+	FVector ThrowStartLocation = FVector::ZeroVector;
+	TWeakObjectPtr<AHallStockpileActor> SmokeStockpile;
+	TWeakObjectPtr<AHallPhysicsPickup> SmokeThrowPickup;
 };

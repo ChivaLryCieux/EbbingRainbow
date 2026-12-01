@@ -7,6 +7,7 @@
 #include "Core/ERLog.h"
 #include "Hall/HallHUD.h"
 #include "Hall/HallPlayerController.h"
+#include "DroneSystem/RecycleStashSubsystem.h"
 #include "UI/ERActionButton.h"
 #include "UI/ERHallButton.h"
 #include "UI/ERUIStatics.h"
@@ -416,6 +417,32 @@ void UERHallHUD::BuildLayout()
 		PromptSlot->SetAutoSize(true);
 	}
 
+	if (!ResourcePanelBorder)
+	{
+		ResourcePanelBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ResourcePanelBorder"));
+		ResourcePanelBorder->SetBrush(ERUI::TransparentBrush());
+		ResourcePanelBorder->SetPadding(FMargin(0.0f));
+		ResourcePanelBorder->SetVisibility(ESlateVisibility::Hidden);
+
+		UVerticalBox* ResourceRows = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("ResourcePanelRows"));
+		ResourcePanelBorder->SetContent(ResourceRows);
+		auto MakeResourceRow = [&]() -> UTextBlock*
+		{
+			UTextBlock* Row = ERUI::MakeText(this, FText::GetEmpty(), EERTypeScale::Micro, T->Bone, false);
+			ERUI::ApplyResonantText(Row, 16, true, 120, FLinearColor(0.99f, 0.99f, 0.98f, 0.94f), FVector2D(1.6f, 2.2f), 0.88f);
+			ResourceRows->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 4.0f));
+			return Row;
+		};
+		OxygenResourceText = MakeResourceRow();
+		PowerResourceText = MakeResourceRow();
+		CoinsResourceText = MakeResourceRow();
+
+		UCanvasPanelSlot* ResourceSlot = RootCanvas->AddChildToCanvas(ResourcePanelBorder);
+		ResourceSlot->SetAnchors(FAnchors(0.0f, 0.0f));
+		ResourceSlot->SetPosition(FVector2D(40.0f, 36.0f));
+		ResourceSlot->SetAutoSize(true);
+	}
+
 	ApplyResonantLayoutStyle();
 }
 
@@ -604,6 +631,7 @@ void UERHallHUD::ShowTitleMenu()
 	}
 	if (CrosshairDot) { CrosshairDot->SetVisibility(ESlateVisibility::Hidden); }
 	if (ZenHintBorder) { ZenHintBorder->SetVisibility(ESlateVisibility::Hidden); }
+	if (ResourcePanelBorder) { ResourcePanelBorder->SetVisibility(ESlateVisibility::Hidden); }
 	SetInteractionPromptVisible(false);
 	RefreshTitleMenuState();
 }
@@ -632,9 +660,10 @@ void UERHallHUD::EnterFirstPersonMode()
 	if (CrosshairDot) { CrosshairDot->SetVisibility(ESlateVisibility::HitTestInvisible); }
 	if (ZenHintText)
 	{
-		ZenHintText->SetText(INVTEXT("R 进入无人机回收原型 · E 交互 · ESC 返回"));
+		ZenHintText->SetText(INVTEXT("R 进入无人机回收原型 · E 拿起/扔出/投入/交互 · ESC 返回"));
 	}
 	if (ZenHintBorder) { ZenHintBorder->SetVisibility(ESlateVisibility::HitTestInvisible); }
+	if (ResourcePanelBorder) { ResourcePanelBorder->SetVisibility(ESlateVisibility::HitTestInvisible); }
 }
 
 void UERHallHUD::SetInteractionPromptVisible(bool bVisible, const FText& PromptText)
@@ -839,6 +868,31 @@ void UERHallHUD::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	if (MastheadMetaCipher.Tick(InDeltaTime, Decoded) && MastheadMetaText)
 	{
 		MastheadMetaText->SetText(FText::FromString(Decoded));
+	}
+
+	if (bFirstPersonMode)
+	{
+		if (URecycleStashSubsystem* Stash = URecycleStashSubsystem::Get(this))
+		{
+			const FString OxygenText = FString::Printf(TEXT("氧气  %.1f 天"), Stash->GetResourceDays(ERecycleResourceKind::Oxygen));
+			const FString PowerText = FString::Printf(TEXT("电量  %.1f 天"), Stash->GetResourceDays(ERecycleResourceKind::Power));
+			const FString CoinsText = FString::Printf(TEXT("银河币  %d 元"), Stash->GetCoins());
+			if (OxygenResourceText && OxygenText != CachedOxygenResource)
+			{
+				OxygenResourceText->SetText(FText::FromString(OxygenText));
+				CachedOxygenResource = OxygenText;
+			}
+			if (PowerResourceText && PowerText != CachedPowerResource)
+			{
+				PowerResourceText->SetText(FText::FromString(PowerText));
+				CachedPowerResource = PowerText;
+			}
+			if (CoinsResourceText && CoinsText != CachedCoinsResource)
+			{
+				CoinsResourceText->SetText(FText::FromString(CoinsText));
+				CachedCoinsResource = CoinsText;
+			}
+		}
 	}
 }
 

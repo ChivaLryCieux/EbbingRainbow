@@ -33,10 +33,13 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 	void SetFollowSlot(int32 InSlot) { FollowSlot = InSlot; }
+	int32 GetFollowSlot() const { return FollowSlot; }
 	bool AssignPickup(ARecycleJunkActor* Junk, const FVector& InDepositCenter);
 	bool IsAvailableForPickupCommand() const;
+	bool IsTransporting() const { return State == ERecycleDroneState::MovingToJunk || State == ERecycleDroneState::Delivering; }
 	bool IsCarryingCargo() const { return CargoJunk.IsValid(); }
 	ARecycleJunkActor* GetCargo() const { return CargoJunk.Get(); }
+	ARecycleJunkActor* GetTaskJunk() const;
 
 	/** 敌方干扰: 掉落货物并短暂失控 */
 	void DamageDrone(float Damage, const FVector& HitDirection);

@@ -1,6 +1,7 @@
 #include "Hall/HallPlayerController.h"
 
 #include "Camera/PlayerCameraManager.h"
+#include "Core/ERLog.h"
 #include "Campaign/GalacticCampaignSubsystem.h"
 #include "Core/ERDebug.h"
 #include "EnhancedInputSubsystems.h"
@@ -8,15 +9,26 @@
 #include "EngineUtils.h"
 #include "Hall/HallCameraPawn.h"
 #include "Hall/HallConsoleActor.h"
+#include "Hall/HallPhysicsPickup.h"
+#include "Hall/HallResourceMachine.h"
 #include "Hall/HallFPPawn.h"
 #include "Hall/HallFirstPersonCharacter.h"
 #include "Hall/HallHUD.h"
 #include "InputMappingContext.h"
+#include "PhysicsEngine/PhysicsHandleComponent.h"
+#include "Components/BoxComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "UI/ERHallHUD.h"
 
 AHallPlayerController::AHallPlayerController()
 {
+	PhysicsHandle = CreateDefaultSubobject<UPhysicsHandleComponent>(TEXT("PhysicsHandle"));
+	PhysicsHandle->LinearStiffness = 1500.0f;
+	PhysicsHandle->LinearDamping = 200.0f;
+	PhysicsHandle->AngularStiffness = 1500.0f;
+	PhysicsHandle->AngularDamping = 500.0f;
+	PhysicsHandle->InterpolationSpeed = 25.0f;
+
 	bShowMouseCursor = true;
 	bEnableClickEvents = true;
 	bEnableMouseOverEvents = true;
@@ -64,6 +76,7 @@ void AHallPlayerController::BeginPlay()
 void AHallPlayerController::OnPossess(APawn* InPawn)
 {
 	Super::OnPossess(InPawn);
+	DropHeldPickupGently();
 
 	if (Cast<AHallFirstPersonCharacter>(InPawn) || Cast<AHallFPPawn>(InPawn))
 	{
@@ -136,6 +149,7 @@ void AHallPlayerController::ReturnToTitleMenu()
 	if (ER::Debug::IsHallShowcase() || !bFirstPersonActive) { return; }
 	bFirstPersonActive = false;
 
+	DropHeldPickupGently();
 	ClearInteractionFocus();
 	if (AHallHUD* HallHUD = Cast<AHallHUD>(GetHUD()))
 	{
@@ -190,6 +204,11 @@ void AHallPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
 	UpdateInputContextState();
+	if (IsAnyHallPanelOpen() && HeldPickup.IsValid())
+	{
+		DropHeldPickupGently();
+	}
+	UpdateHeldTarget();
 	UpdateInteractionFocus(DeltaTime);
 }
 
@@ -255,33 +274,120 @@ void AHallPlayerController::UpdateInteractionFocus(float DeltaTime)
 	FRotator ViewRotation = FRotator::ZeroRotator;
 	GetPlayerViewPoint(ViewLocation, ViewRotation);
 	const FVector ViewForward = ViewRotation.Vector();
+	UWorld* World = GetWorld();
+	if (!World) { return; }
 
 	AHallConsoleActor* BestConsole = nullptr;
-	float BestDistanceSq = TNumericLimits<float>::Max();
-	if (UWorld* World = GetWorld())
+	float BestConsoleDistanceSq = TNumericLimits<float>::Max();
+	for (TActorIterator<AHallConsoleActor> It(World); It; ++It)
 	{
-		for (TActorIterator<AHallConsoleActor> It(World); It; ++It)
+		AHallConsoleActor* Console = *It;
+		float DistanceSq = 0.0f;
+		if (Console && Console->IsInteractionCandidate(ViewLocation, ViewForward, DistanceSq) && DistanceSq < BestConsoleDistanceSq)
 		{
-			AHallConsoleActor* Console = *It;
-			float DistanceSq = 0.0f;
-			if (Console && Console->IsInteractionCandidate(ViewLocation, ViewForward, DistanceSq)
-				&& DistanceSq < BestDistanceSq)
+			BestConsole = Console;
+			BestConsoleDistanceSq = DistanceSq;
+		}
+	}
+
+	AHallResourceMachine* BestMachine = nullptr;
+	float BestMachineDistanceSq = TNumericLimits<float>::Max();
+	for (TActorIterator<AHallResourceMachine> It(World); It; ++It)
+	{
+		AHallResourceMachine* Machine = *It;
+		float DistanceSq = 0.0f;
+		if (Machine && Machine->IsInteractionCandidate(ViewLocation, ViewForward, DistanceSq) && DistanceSq < BestMachineDistanceSq)
+		{
+			BestMachine = Machine;
+			BestMachineDistanceSq = DistanceSq;
+		}
+	}
+
+	AHallPhysicsPickup* BestPickup = nullptr;
+	FHitResult Hit;
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(HallPickupFocus), false);
+	if (APawn* ControlledPawn = GetPawn()) { QueryParams.AddIgnoredActor(ControlledPawn); }
+	const bool bHit = World->LineTraceSingleByChannel(Hit, ViewLocation, ViewLocation + ViewForward * 320.0f, ECC_Visibility, QueryParams);
+	if (!HeldPickup.IsValid() && bHit)
+	{
+		AHallPhysicsPickup* HitPickup = Cast<AHallPhysicsPickup>(Hit.GetActor());
+		if (HitPickup != HeldPickup.Get()) { BestPickup = HitPickup; }
+	}
+	if (!HeldPickup.IsValid() && !BestPickup)
+	{
+		float BestAngleDeg = 6.0f;
+		for (TActorIterator<AHallPhysicsPickup> It(World); It; ++It)
+		{
+			AHallPhysicsPickup* Pickup = *It;
+			if (!Pickup || Pickup == HeldPickup.Get()) { continue; }
+			const FVector ToPickup = Pickup->GetActorLocation() - ViewLocation;
+			const float Distance = ToPickup.Size();
+			if (Distance > 320.0f || Distance <= KINDA_SMALL_NUMBER) { continue; }
+			const float AngleDeg = FMath::RadiansToDegrees(FMath::Acos(FVector::DotProduct(ViewForward, ToPickup / Distance)));
+			if (AngleDeg > BestAngleDeg) { continue; }
+
+			FCollisionQueryParams LosParams(SCENE_QUERY_STAT(HallPickupLos), false);
+			LosParams.AddIgnoredActor(Pickup);
+			if (APawn* ControlledPawn = GetPawn()) { LosParams.AddIgnoredActor(ControlledPawn); }
+			FHitResult LosHit;
+			FCollisionObjectQueryParams ObjectParams;
+			ObjectParams.AddObjectTypesToQuery(ECC_WorldStatic);
+			if (!World->LineTraceSingleByObjectType(LosHit, ViewLocation, Pickup->GetActorLocation(), ObjectParams, LosParams))
 			{
-				BestConsole = Console;
-				BestDistanceSq = DistanceSq;
+				BestPickup = Pickup;
+				BestAngleDeg = AngleDeg;
 			}
 		}
 	}
 
-	if (BestConsole != FocusedConsole.Get())
+	FocusedConsole = BestConsole;
+	FocusedMachine = BestMachine;
+	FocusedPickup = BestPickup;
+
+	FText Prompt = FText::GetEmpty();
+	const float Now = World->GetTimeSeconds();
+	if (Now < InteractionToastUntil)
 	{
-		FocusedConsole = BestConsole;
-		if (AHallHUD* HallHUD = Cast<AHallHUD>(GetHUD()))
+		Prompt = InteractionToastText;
+	}
+	else if (AHallPhysicsPickup* Held = HeldPickup.Get())
+	{
+		if (BestMachine)
 		{
-			if (UERHallHUD* HallWidget = HallHUD->GetHallWidget())
+			Prompt = BestMachine->GetInteractionPrompt(Held);
+		}
+		else
+		{
+			FFormatNamedArguments Args;
+			Args.Add(TEXT("Item"), Held->GetDisplayName());
+			Prompt = FText::Format(INVTEXT("E · 扔出 {Item}"), Args);
+		}
+	}
+	else if (BestPickup)
+	{
+		FFormatNamedArguments Args;
+		Args.Add(TEXT("Item"), BestPickup->GetDisplayName());
+		Prompt = FText::Format(INVTEXT("E · 拿起 {Item}"), Args);
+	}
+	else if (BestMachine)
+	{
+		Prompt = BestMachine->GetInteractionPrompt(nullptr);
+	}
+	else if (BestConsole)
+	{
+		Prompt = BestConsole->GetInteractionPrompt();
+	}
+
+	const bool bVisible = !Prompt.IsEmpty();
+	if (AHallHUD* HallHUD = Cast<AHallHUD>(GetHUD()))
+	{
+		if (UERHallHUD* HallWidget = HallHUD->GetHallWidget())
+		{
+			if (bVisible != bLastPromptVisible || Prompt.ToString() != LastPromptString)
 			{
-				HallWidget->SetInteractionPromptVisible(BestConsole != nullptr,
-					BestConsole ? BestConsole->GetInteractionPrompt() : FText::GetEmpty());
+				HallWidget->SetInteractionPromptVisible(bVisible, Prompt);
+				bLastPromptVisible = bVisible;
+				LastPromptString = Prompt.ToString();
 			}
 		}
 	}
@@ -289,9 +395,11 @@ void AHallPlayerController::UpdateInteractionFocus(float DeltaTime)
 
 void AHallPlayerController::ClearInteractionFocus()
 {
-	if (FocusedConsole.IsValid())
+	FocusedConsole = nullptr;
+	FocusedPickup = nullptr;
+	FocusedMachine = nullptr;
+	if (bLastPromptVisible)
 	{
-		FocusedConsole = nullptr;
 		if (AHallHUD* HallHUD = Cast<AHallHUD>(GetHUD()))
 		{
 			if (UERHallHUD* HallWidget = HallHUD->GetHallWidget())
@@ -300,6 +408,115 @@ void AHallPlayerController::ClearInteractionFocus()
 			}
 		}
 	}
+	bLastPromptVisible = false;
+	LastPromptString.Reset();
+}
+
+void AHallPlayerController::UpdateHeldTarget()
+{
+	AHallPhysicsPickup* Pickup = HeldPickup.Get();
+	if (!Pickup)
+	{
+		if (PhysicsHandle && PhysicsHandle->GrabbedComponent)
+		{
+			PhysicsHandle->ReleaseComponent();
+		}
+		HeldPickup = nullptr;
+		HeldStuckTime = 0.0f;
+		return;
+	}
+
+	FVector ViewLocation = FVector::ZeroVector;
+	FRotator ViewRotation = FRotator::ZeroRotator;
+	GetPlayerViewPoint(ViewLocation, ViewRotation);
+	const FVector TargetLocation = ViewLocation + ViewRotation.Vector() * HoldDistance;
+	const FRotator TargetRotation(0.0f, ViewRotation.Yaw + GrabYawOffset, 0.0f);
+	PhysicsHandle->SetTargetLocationAndRotation(TargetLocation, TargetRotation);
+
+	const float Distance = FVector::Dist(Pickup->GetPhysicsBox()->GetComponentLocation(), TargetLocation);
+	HeldStuckTime = Distance > 300.0f ? HeldStuckTime + GetWorld()->GetDeltaSeconds() : 0.0f;
+	if (HeldStuckTime > 0.4f)
+	{
+		DropHeldPickupGently();
+	}
+}
+
+bool AHallPlayerController::GrabPickup(AHallPhysicsPickup* Pickup)
+{
+	if (!Pickup || !Pickup->GetPhysicsBox()) { return false; }
+	if (HeldPickup.IsValid()) { DropHeldPickupGently(); }
+
+	FVector ViewLocation = FVector::ZeroVector;
+	FRotator ViewRotation = FRotator::ZeroRotator;
+	GetPlayerViewPoint(ViewLocation, ViewRotation);
+	GrabYawOffset = Pickup->GetActorRotation().Yaw - ViewRotation.Yaw;
+	HeldStuckTime = 0.0f;
+	HeldPickup = Pickup;
+	Pickup->SetHeld(true);
+	PhysicsHandle->GrabComponentAtLocationWithRotation(Pickup->GetPhysicsBox(), NAME_None,
+		Pickup->GetPhysicsBox()->GetComponentLocation(), Pickup->GetPhysicsBox()->GetComponentRotation());
+	UpdateHeldTarget();
+	return true;
+}
+
+float AHallPlayerController::ReleaseHeldPickup(bool bThrow)
+{
+	AHallPhysicsPickup* Pickup = HeldPickup.Get();
+	if (!Pickup) { return 0.0f; }
+
+	FVector ViewLocation = FVector::ZeroVector;
+	FRotator ViewRotation = FRotator::ZeroRotator;
+	GetPlayerViewPoint(ViewLocation, ViewRotation);
+	FVector PawnVelocity = FVector::ZeroVector;
+	if (APawn* ControlledPawn = GetPawn()) { PawnVelocity = ControlledPawn->GetVelocity(); }
+
+	PhysicsHandle->ReleaseComponent();
+	Pickup->SetHeld(false);
+	HeldPickup = nullptr;
+	HeldStuckTime = 0.0f;
+
+	if (bThrow)
+	{
+		const FVector Impulse = ViewRotation.Vector() * ThrowSpeed + PawnVelocity;
+		Pickup->GetPhysicsBox()->AddImpulse(Impulse, NAME_None, true);
+		UE_LOG(LogERHall, Log, TEXT("[HallPickup] throw %s speed=%.0f"), *Pickup->GetDisplayName().ToString(), Impulse.Size());
+		return Impulse.Size();
+	}
+	return 0.0f;
+}
+
+void AHallPlayerController::DropHeldPickupGently()
+{
+	ReleaseHeldPickup(false);
+}
+
+void AHallPlayerController::ShowInteractionToast(const FText& Text, float Duration)
+{
+	InteractionToastText = Text;
+	InteractionToastUntil = GetWorld() ? GetWorld()->GetTimeSeconds() + Duration : 0.0f;
+	InteractionScanTimer = 0.0f;
+	bLastPromptVisible = false;
+	LastPromptString.Reset();
+}
+
+bool AHallPlayerController::DebugGrabPickup(AHallPhysicsPickup* Pickup)
+{
+	const bool bGrabbed = GrabPickup(Pickup);
+	if (bGrabbed) { HeldStuckTime = -1.5f; }
+	return bGrabbed;
+}
+
+float AHallPlayerController::DebugThrowHeldPickup()
+{
+	return ReleaseHeldPickup(true);
+}
+
+float AHallPlayerController::DebugAcceptHeldIntoMachine(AHallResourceMachine* Machine)
+{
+	AHallPhysicsPickup* Pickup = HeldPickup.Get();
+	if (!Pickup || !Machine) { return 0.0f; }
+	ReleaseHeldPickup(false);
+	return Machine->AcceptItem(Pickup);
 }
 
 void AHallPlayerController::OnKeyEscape()
@@ -337,6 +554,29 @@ void AHallPlayerController::OnKeyEscape()
 void AHallPlayerController::OnKeyInteract()
 {
 	if (!bFirstPersonActive || bShowMouseCursor || IsAnyHallPanelOpen()) { return; }
+
+	if (AHallPhysicsPickup* Held = HeldPickup.Get())
+	{
+		if (AHallResourceMachine* Machine = FocusedMachine.Get())
+		{
+			ReleaseHeldPickup(false);
+			const float Days = Machine->AcceptItem(Held);
+			const bool bOxygen = Machine->GetResourceKind() == ERecycleResourceKind::Oxygen;
+			FFormatNamedArguments Args;
+			Args.Add(TEXT("Days"), FText::FromString(FString::Printf(TEXT("%.1f"), Days)));
+			Args.Add(TEXT("Resource"), bOxygen ? INVTEXT("氧气") : INVTEXT("电量"));
+			ShowInteractionToast(FText::Format(INVTEXT("+{Days} 天{Resource}"), Args), 1.5f);
+			return;
+		}
+		ReleaseHeldPickup(true);
+		return;
+	}
+
+	if (AHallPhysicsPickup* Pickup = FocusedPickup.Get())
+	{
+		GrabPickup(Pickup);
+		return;
+	}
 	if (AHallConsoleActor* Console = FocusedConsole.Get())
 	{
 		Console->Interact(this);

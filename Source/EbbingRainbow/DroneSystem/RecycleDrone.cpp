@@ -3,6 +3,7 @@
 #include "DroneSystem/RecycleDrone.h"
 
 #include "Core/ERAssetCatalog.h"
+#include "Core/ERLog.h"
 #include "DroneSystem/RecycleJunkActor.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SphereComponent.h"
@@ -109,12 +110,19 @@ FString ARecycleDrone::GetStateLabel() const
 {
 	switch (State)
 	{
-	case ERecycleDroneState::FollowPlayer: return TEXT("跟随");
-	case ERecycleDroneState::MovingToJunk: return TEXT("取货");
-	case ERecycleDroneState::Delivering:   return TEXT("送货");
+	case ERecycleDroneState::FollowPlayer: return TEXT("待命中");
+	case ERecycleDroneState::MovingToJunk:
+	case ERecycleDroneState::Delivering:   return TEXT("运输中");
 	case ERecycleDroneState::Stunned:      return TEXT("失控");
 	default: return TEXT("未知");
 	}
+}
+
+ARecycleJunkActor* ARecycleDrone::GetTaskJunk() const
+{
+	if (State == ERecycleDroneState::Delivering) { return CargoJunk.Get(); }
+	if (State == ERecycleDroneState::MovingToJunk) { return TargetJunk.Get(); }
+	return nullptr;
 }
 
 void ARecycleDrone::Tick(float DeltaSeconds)
@@ -225,6 +233,7 @@ void ARecycleDrone::AttachCargo(ARecycleJunkActor* Junk)
 	Junk->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepWorldTransform);
 	Junk->SetActorRelativeLocation(FVector(0.0f, 0.0f, -95.0f));
 	State = ERecycleDroneState::Delivering;
+	UE_LOG(LogERRecycle, Log, TEXT("[Recycle] drone %d picked %s"), FollowSlot + 1, *Junk->GetDisplayName());
 }
 
 void ARecycleDrone::DropCargoAtDeposit()
@@ -246,6 +255,7 @@ void ARecycleDrone::DropCargoAtDeposit()
 	CargoJunk = nullptr;
 	Junk->DropAt(DropXY);
 	State = ERecycleDroneState::FollowPlayer;
+	UE_LOG(LogERRecycle, Log, TEXT("[Recycle] drone %d delivered %s"), FollowSlot + 1, *Junk->GetDisplayName());
 }
 
 void ARecycleDrone::ForceDropCargo()

@@ -7,6 +7,13 @@
 
 /** 回收废料类型 (原型先复用 Fishermans_Cabin/无人机资产, 后续再换科幻专属模型) */
 UENUM(BlueprintType)
+enum class ERecycleResourceKind : uint8
+{
+	Oxygen UMETA(DisplayName = "氧气"),
+	Power  UMETA(DisplayName = "电量")
+};
+
+UENUM(BlueprintType)
 enum class ERecycleJunkType : uint8
 {
 	ScrapTin        UMETA(DisplayName = "废旧金属罐"),
@@ -40,6 +47,15 @@ struct FRecycleJunkTypeInfo
 
 	/** 粗略拾取半径 (cm) */
 	float PickupRadius = 55.0f;
+
+	float OxygenDays = 0.0f;
+	float PowerDays = 0.0f;
+	float MassKg = 1.0f;
+
+	float GetResourceDays(ERecycleResourceKind Kind) const
+	{
+		return Kind == ERecycleResourceKind::Oxygen ? OxygenDays : PowerDays;
+	}
 };
 
 namespace ERecycleJunkCatalog

@@ -29,7 +29,6 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 	bool CommandPickup(ARecycleJunkActor* Junk);
-	void CommandRecallDrones();
 	void FinishMissionEarly();
 
 	void NotifyEnemyDroneDestroyed(ARecycleEnemyDrone* EnemyDrone, int32 EnemyIndex);
@@ -42,6 +41,7 @@ public:
 	ARecycleDepositZone* GetDepositZone() const { return DepositZone.Get(); }
 	const TArray<TObjectPtr<ARecycleJunkActor>>& GetJunkItems() const { return JunkItems; }
 	const TArray<TObjectPtr<ARecycleDrone>>& GetDrones() const { return Drones; }
+	bool IsJunkAssigned(const ARecycleJunkActor* Junk) const;
 
 	int32 GetTotalJunkCount() const;
 	int32 GetSecuredJunkCount() const;
@@ -54,16 +54,16 @@ public:
 
 	// ---------------- 原型参数 ----------------
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Recycle")
-	float MissionDuration = 300.0f;
+	float MissionDuration = 60.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Recycle")
-	int32 DroneCount = 3;
+	int32 DroneCount = 4;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Recycle")
 	int32 JunkCount = 22;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Recycle")
-	int32 EnemyDroneCount = 5;
+	int32 EnemyDroneCount = 0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Recycle")
 	float DepositRadius = 900.0f;
@@ -88,7 +88,7 @@ private:
 	bool AutoCommandNearestJunk();
 
 	FRandomStream MissionRng;
-	float TimeRemaining = 300.0f;
+	float TimeRemaining = 60.0f;
 	float MissionElapsed = 0.0f;
 	float SecureScanTimer = 0.0f;
 	bool bMissionFinished = false;

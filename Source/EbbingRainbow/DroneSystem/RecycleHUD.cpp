@@ -43,12 +43,12 @@ void ARecycleHUD::DrawMissionStatus()
 	Canvas->TextSize(Font, TimeText, TW, TH, 1.65f, 1.65f);
 	DrawShadowText(TimeText, TimeColor, SX * 0.5f - TW * 0.5f, 26.0f, Font, 1.65f);
 
-	const FString Status = FString::Printf(TEXT("入库 %d/%d  ·  搬运中 %d  ·  估价 %d"),
+	const FString Status = FString::Printf(TEXT("入库 %d/%d  ·  运输中 %d  ·  估价 %d"),
 		GM->GetSecuredJunkCount(), GM->GetTotalJunkCount(), GM->GetCarriedJunkCount(), GM->GetSecuredValuePreview());
 	Canvas->TextSize(Font, Status, TW, TH, 1.0f, 1.0f);
 	DrawShadowText(Status, FLinearColor(0.45f, 0.95f, 1.0f), SX * 0.5f - TW * 0.5f, 68.0f, Font, 1.0f);
 
-	const FString Help = TEXT("E / 右键：指挥无人机回收    M：提前结束并回大厅");
+	const FString Help = TEXT("右键：指派空闲无人机回收    M：提前撤离");
 	DrawShadowText(Help, FLinearColor(0.93f, 0.93f, 0.90f, 0.82f), 28.0f, Canvas->SizeY - 54.0f, Font, 0.95f);
 
 	const FString Feedback = GM->GetCommandFeedback();
@@ -90,14 +90,33 @@ void ARecycleHUD::DrawWorldMarkers()
 	}
 
 	float DroneY = 28.0f;
-	for (int32 i = 0; i < GM->GetDrones().Num(); ++i)
+	for (ARecycleDrone* Drone : GM->GetDrones())
 	{
-		if (ARecycleDrone* Drone = GM->GetDrones()[i])
+		if (!Drone) { continue; }
+
+		const FString NameText = FString::Printf(TEXT("无人机 %d"), Drone->GetFollowSlot() + 1);
+		FString StateText = Drone->GetStateLabel();
+		if (Drone->IsTransporting())
 		{
-			DrawShadowText(FString::Printf(TEXT("无人机%d  %s"), i + 1, *Drone->GetStateLabel()),
-				FLinearColor(0.88f, 0.94f, 1.0f, 0.82f), 28.0f, DroneY, Font, 0.9f);
-			DroneY += 22.0f;
+			if (ARecycleJunkActor* TaskJunk = Drone->GetTaskJunk())
+			{
+				StateText += FString::Printf(TEXT(" · %s"), *TaskJunk->GetDisplayName());
+			}
 		}
+
+		float NameW = 0.0f, NameH = 0.0f, StateW = 0.0f, StateH = 0.0f;
+		Canvas->TextSize(Font, NameText, NameW, NameH, 1.05f, 1.05f);
+		Canvas->TextSize(Font, StateText, StateW, StateH, 1.05f, 1.05f);
+		const float RowX = 20.0f;
+		const float RowW = FMath::Max(300.0f, 154.0f + StateW + 24.0f);
+		DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.45f), RowX, DroneY - 4.0f, RowW, 25.0f);
+		DrawShadowText(NameText, FLinearColor(0.88f, 0.94f, 1.0f, 0.92f), RowX + 10.0f, DroneY, Font, 1.05f);
+
+		const FLinearColor StateColor = Drone->IsTransporting()
+			? FLinearColor(1.0f, 0.70f, 0.12f)
+			: (Drone->GetState() == ERecycleDroneState::Stunned ? FLinearColor(1.0f, 0.20f, 0.12f) : FLinearColor(0.45f, 0.95f, 1.0f));
+		DrawShadowText(StateText, StateColor, RowX + RowW - StateW - 12.0f, DroneY, Font, 1.05f);
+		DroneY += 28.0f;
 	}
 }
 
@@ -113,10 +132,12 @@ void ARecycleHUD::DrawCenterPrompt()
 
 	ARecyclePlayerController* PC = Cast<ARecyclePlayerController>(GetOwningPlayerController());
 	if (!PC || !PC->GetFocusedJunk()) { return; }
+	UWorld* World = GetWorld();
+	ARecycleGameMode* GM = World ? Cast<ARecycleGameMode>(World->GetAuthGameMode()) : nullptr;
 	ARecycleJunkActor* Junk = PC->GetFocusedJunk();
 	const FString Prompt = Junk->IsAvailableForPickup()
-		? FString::Printf(TEXT("E  回收 %s · %d"), *Junk->GetDisplayName(), Junk->GetEstimatedValue())
-		: (Junk->IsSecured() ? TEXT("已入库") : TEXT("搬运中"));
+		? ((GM && GM->IsJunkAssigned(Junk)) ? TEXT("无人机前往中") : FString::Printf(TEXT("右键  回收 %s · %d"), *Junk->GetDisplayName(), Junk->GetEstimatedValue()))
+		: (Junk->IsSecured() ? TEXT("已入库") : TEXT("运输中"));
 	float TW = 0.0f, TH = 0.0f;
 	Canvas->TextSize(Font, Prompt, TW, TH, 1.0f, 1.0f);
 	DrawShadowText(Prompt, FLinearColor(1.0f, 0.88f, 0.42f), CX - TW * 0.5f, CY + 28.0f, Font, 1.0f);

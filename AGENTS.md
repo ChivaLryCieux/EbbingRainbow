@@ -11,11 +11,11 @@
 
 ## 当前回收原型入口与验证
 
-- 大厅第一人称模式按 `R` 进入 `Lvl_Recycle`（临时原型入口）；任务内 `E` 或右键
+- 大厅第一人称模式按 `R` 进入 `Lvl_Recycle`（临时原型入口）；任务内右键
   命令空闲无人机回收准星对准的物资，`M` 提前撤离结算。
 - `DroneSystem/` 是回收玩法的 C++ 代码边界：GameMode 负责任务生成/倒计时/结算，
   友方无人机负责取货与送货，敌方无人机负责袭击玩家和运输中的无人机，
-  `RecycleStashSubsystem` 负责跨关卡库存，`RecycleStashDisplayActor` 负责大厅实体陈列。
+  `RecycleStashSubsystem` 负责跨关卡库存，`HallStockpileActor` 负责大厅实体倾倒，`HallPhysicsPickup`/`HallResourceMachine` 负责大厅抓取与资源转化。
 - 逻辑烟测：
 
 ```powershell
@@ -27,11 +27,22 @@
 
 - 画面验证：`powershell -ExecutionPolicy Bypass -File Scripts/recycle_shot.ps1`，
   输出 `Saved/Screenshots/RecycleMissionA.png` / `RecycleMissionB.png`。
+- 大厅资源循环烟测：
+
+```powershell
+& "D:\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" `
+    "D:\EbbingRainbow\EbbingRainbow.uproject" `
+    "/Game/Battle/Maps/Lvl_Hall" `
+    -game -nullrhi -nosound -unattended -HallLoopSmoke -log
+```
+
+- 大厅资源循环画面验证：`powershell -ExecutionPolicy Bypass -File Scripts/hall_loop_shot.ps1`，
+  输出 `Saved/Screenshots/HallLoopA.png` / `HallLoopB.png` / `HallLoopC.png`。
+
 - `.umap` 不能用普通文件复制创造新地图；`Lvl_Recycle` 这类复制关卡必须用编辑器资产系统
   `duplicate_asset`，否则包内部对象仍是旧地图名，资产注册表不会识别新路径。
 
 ## 工程命令
-
 
 ```powershell
 # 编译 C++（编辑器需关闭；本工程习惯全量构建而非 Live Coding）
@@ -166,6 +177,23 @@ ue.py` 是转发到 SteerAgents 的 shim——**新代码直接用 `steeragents`
 - 静等资源加载用 `UERAssetCatalog::LoadAsset`（同步 TryLoad + 弱引用缓存），
   但静态网格渲染数据仍会流送延迟（"Waiting on static mesh being ready"），
   开局几秒内枪形可能不可见属正常。
+- **碰撞稳健性规则（2026-11 修复子弹被吞/上下坡穿模后）**：
+  - 士兵命中唯一入口 `LegionHitScan::SegmentVsSoldierCapsule`（`Legion/Units/LegionSoldierHitScan.h`，解析式线段-胶囊，
+    单测 `EbbingRainbow.Legion.Units.SoldierHitScan`）+ `ALegionGameMode::FindFirstSoldierHit`（按
+    `ALegionUnit::GetAliveSoldierBounds()` 实时包围盒粗剔除，**禁止再用 FormationHalfExtent 剔除**——掉队/角落士兵会漏检）。
+  - 弹道遮挡统一 `TraceBulletOcclusion`（ObjectType WorldStatic+Pawn）；**不要用 ECC_WorldStatic 追踪通道**
+    （布娃娃尸体 Ragdoll 档案与投射物自身 BlockAll 球都会挡它）。
+  - 玩家投射物物理球忽略所有军团 Actor（只走数学扫描）；`NotifyHit` 先补扫本段飞行线再处理物理命中；
+    瞄准线 `GetWeaponTargetLocation` 忽略军团 PickBox（我方 PickBox 挡 Visibility，曾把准星钉在隐形盒上）。
+    士兵 HISM 已 NoCollision。
+  - 士兵贴地：每兵移动 >20cm 触发短窗射线刷新网格残差（每团每帧预算 64，>60cm 强制），垂直速率随水平速度放大，
+    硬包络 `Target-3..Target+25cm`；**禁止 XY 瞬移式 tether 夹取**（会带出几米 Z 跳变），掉队用追队速度+滑步，
+    仅长时受阻 >25m 才 `[LegionRejoin]` 归队。
+  - 单兵射界：开火必须过 `ALegionUnit::HasFireLine`（与开火同一枪口/瞄点公式的 WorldStatic 视线，逐兵缓存 0.35–0.55s，
+    每团每帧 12 次预算）；无视线时 `PickFireLineStep` 找高处/前出射击位，连续失败则持枪待机；团级 `VisibleFireFraction`
+    过低时军团继续推进而不是停在坡后；单兵受阻 >0.35s 走 `FindPath(...,MaxIters=2500)` 绕行。探针 `-LegionLOSProbe`（盲射计数）。
+  - 回归探针：`-LegionGroundProbe`（入地深度统计）、`-LegionHitProbe`（扫描 vs 暴力参照漏检/错兵 + 瞄准探针），
+    配 `-LegionPerf`；`-LegionAIShot` 的 `[LegionStabilityTest]` 已改为坡度感知（maxJumpZExcess/maxXYStep/rejoins）。
 
 ## 代码约定与已知坑
 
@@ -205,6 +233,11 @@ ue.py` 是转发到 SteerAgents 的 shim——**新代码直接用 `steeragents`
 - 瓦片 SM 材质槽固定指向 `MI_WFC_*`；换皮只改 MI，别动生成器/碰撞。
 - Painterly 后处理材质靠字符串引用，目录已在
   `DirectoriesToAlwaysCook`；挪目录要同步 `DefaultGame.ini`。
+- 运行时软引用/字符串加载的必需资产（Enhanced Input IMC、Variant_Shooter
+  第一人称武器栈、军团弹道材质等）不会被 cooker 自动纳入；新增这类资产必须
+  要么改硬引用，要么把目录加入 `DirectoriesToAlwaysCook`，否则 PIE 正常、Shipping 静默失效。
+  `.umap` 地图例外：`DirectoriesToAlwaysCook` 只枚举 `.uasset`，`OpenLevel`
+  字符串跳转到的地图必须加入 `MapsToCook`（当前 Hall/Route/ConcreteArena/NatureArena/Legion 已列）。
 - 楼梯碰撞用轴对齐台阶盒（旋转斜坡 navmesh 烘不出）；上层楼板 +4 m，
   台阶顶 416 cm 与回廊楼板齐平。
 - 生成必须**种子可复现**：同 seed 同图，派生子 seed 用 `Seed + N*k`

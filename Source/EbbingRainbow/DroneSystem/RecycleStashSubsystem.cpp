@@ -5,6 +5,7 @@
 #include "Core/ERLog.h"
 #include "Engine/GameInstance.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/Parse.h"
 
 void URecycleStashSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -13,7 +14,9 @@ void URecycleStashSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	const UGameInstance* GameInstance = GetGameInstance();
 	const FWorldContext* Context = GameInstance ? GameInstance->GetWorldContext() : nullptr;
 	const bool bGameWorld = Context && Context->WorldType == EWorldType::Game;
-	bVolatile = !bGameWorld || IsRunningDedicatedServer() || IsRunningCommandlet() || GIsAutomationTesting;
+	bVolatile = !bGameWorld || IsRunningDedicatedServer() || IsRunningCommandlet() || GIsAutomationTesting
+		|| FParse::Param(FCommandLine::Get(), TEXT("RecycleSmoke"))
+		|| FParse::Param(FCommandLine::Get(), TEXT("HallLoopSmoke"));
 	if (!bVolatile)
 	{
 		LoadStash();
@@ -91,6 +94,72 @@ TArray<FRecycleJunkStock> URecycleStashSubsystem::GetStocks() const
 	return Out;
 }
 
+float URecycleStashSubsystem::GetResourceDays(ERecycleResourceKind Kind) const
+{
+	return Kind == ERecycleResourceKind::Oxygen ? OxygenDays : PowerDays;
+}
+
+void URecycleStashSubsystem::AddResourceDays(ERecycleResourceKind Kind, float Days)
+{
+	if (Kind == ERecycleResourceKind::Oxygen) { OxygenDays += Days; }
+	else { PowerDays += Days; }
+	SaveStash();
+}
+
+bool URecycleStashSubsystem::ConsumeStashItem(ERecycleJunkType Type)
+{
+	FRecycleJunkStock* Stock = Stocks.Find(Type);
+	if (!Stock || Stock->Count <= 0) { return false; }
+
+	--Stock->Count;
+	Stock->TotalValue = FMath::Max(0, Stock->TotalValue - ERecycleJunkCatalog::GetInfo(Type).BaseValue);
+	if (Stock->Count <= 0)
+	{
+		Stocks.Remove(Type);
+	}
+	return true;
+}
+
+float URecycleStashSubsystem::InsertItemForResource(ERecycleJunkType Type, ERecycleResourceKind Kind, bool bFromStash)
+{
+	if (bFromStash && !ConsumeStashItem(Type))
+	{
+		UE_LOG(LogERRecycle, Warning, TEXT("[HallResource] insert requested stash item but stock missing: %s"), *ERecycleJunkCatalog::GetInfo(Type).DisplayName);
+	}
+
+	const float Days = ERecycleJunkCatalog::GetInfo(Type).GetResourceDays(Kind);
+	if (Kind == ERecycleResourceKind::Oxygen) { OxygenDays += Days; }
+	else { PowerDays += Days; }
+	SaveStash();
+
+	UE_LOG(LogERRecycle, Log, TEXT("[HallResource] insert %s -> %s +%.1f days total=%.1f stash=%d"),
+		*ERecycleJunkCatalog::GetInfo(Type).DisplayName,
+		Kind == ERecycleResourceKind::Oxygen ? TEXT("氧气") : TEXT("电量"),
+		Days, GetResourceDays(Kind), GetTotalCount());
+	return Days;
+}
+
+void URecycleStashSubsystem::DebugSeedForSmoke()
+{
+	if (!bVolatile || GetTotalCount() > 0) { return; }
+
+	auto Seed = [this](ERecycleJunkType Type, int32 Count)
+	{
+		FRecycleJunkStock& Stock = Stocks.FindOrAdd(Type);
+		Stock.Type = Type;
+		Stock.Count = Count;
+		Stock.TotalValue = ERecycleJunkCatalog::GetInfo(Type).BaseValue * Count;
+	};
+	Seed(ERecycleJunkType::ScrapTin, 2);
+	Seed(ERecycleJunkType::CardboardBox, 2);
+	Seed(ERecycleJunkType::Barrel, 2);
+	Seed(ERecycleJunkType::FishingGear, 2);
+	Seed(ERecycleJunkType::MachinePart, 1);
+	Seed(ERecycleJunkType::ClockworkRelic, 1);
+	Seed(ERecycleJunkType::DroneCore, 2);
+	UE_LOG(LogERRecycle, Log, TEXT("[HallLoopSmoke] seeded stash items=%d"), GetTotalCount());
+}
+
 bool URecycleStashSubsystem::SaveStash()
 {
 	if (bVolatile) { return false; }
@@ -100,6 +169,9 @@ bool URecycleStashSubsystem::SaveStash()
 	Snapshot->Items = GetStocks();
 	Snapshot->CompletedMissions = CompletedMissions;
 	Snapshot->SavedAtUnixTime = FDateTime::UtcNow().ToUnixTimestamp();
+	Snapshot->OxygenDays = OxygenDays;
+	Snapshot->PowerDays = PowerDays;
+	Snapshot->Coins = Coins;
 	const bool bOk = UGameplayStatics::SaveGameToSlot(Snapshot, GetSlotName(), 0);
 	if (!bOk)
 	{
@@ -129,6 +201,9 @@ void URecycleStashSubsystem::LoadStash()
 		Stock = Item;
 	}
 	CompletedMissions = Snapshot->CompletedMissions;
+	OxygenDays = Snapshot->OxygenDays;
+	PowerDays = Snapshot->PowerDays;
+	Coins = Snapshot->Coins;
 	UE_LOG(LogERRecycle, Log, TEXT("[RecycleStash] loaded %d items across %d missions"),
 		GetTotalCount(), CompletedMissions);
 }

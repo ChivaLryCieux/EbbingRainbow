@@ -9,7 +9,7 @@
 class UInputMappingContext;
 class ARecycleJunkActor;
 
-/** Lvl_Recycle 控制器: FPS 射击栈 + E/右键标记废料让无人机回收 */
+/** Lvl_Recycle 控制器: FPS 射击栈 + 右键标记废料让无人机回收 */
 UCLASS()
 class EBBINGRAINBOW_API ARecyclePlayerController : public APlayerController
 {
@@ -29,7 +29,6 @@ private:
 	void SetInputContextsActive(bool bActive);
 	void UpdateFocusedJunk();
 	void OnCommandPickup();
-	void OnRecallDrones();
 	void OnFinishEarly();
 
 	TWeakObjectPtr<ARecycleJunkActor> FocusedJunk;
