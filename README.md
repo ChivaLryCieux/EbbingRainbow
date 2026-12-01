@@ -1,13 +1,160 @@
 # Ebbing Rainbow (虹不我与)
 
-> **科幻大兵团军事指挥模拟游戏 (Sci-Fi Galactic Military Command Simulation)** · UE 5.8  
-> **品类定位：第一人称指挥官视角的即时战术模拟（First-person RTT）× 银河战役经营** —— 肉身在场版的《绝境北地》：弱化建造、强化单兵存在感的「指挥官亲临战场」混合体，叠加银河尺度的雇佣兵战役 Meta。非回合制战棋、非肉鸽——第一人称不是玩法本体，而是指挥视角的载体。  
-> 玩家扮演**虹膜基金会 (Iris Foundation)** 研究员，通过虹膜神经接驳技术将战术 AI 接入前线单位，围绕 **「我们面向全银河提供军事指挥服务」** 承接泰拉帝国 / 自由叛军 / 边缘自治领委托，在大尺度起伏地形上指挥多支兵团展开类《绝境北地》式即时战术对抗并改写银河战局。  
-> *(仓库同时保留早期 3D WFC 程序化战场、种子化 DAG 航线图与 4v4 回合制卡牌原型代码。)*
+> **科幻搜打撤模拟经营原型 (Sci-Fi Extraction Scavenging Management)** · UE 5.8  
+> **当前新增可玩核心：第一人称无人机回收循环** —— 玩家带领多架回收无人机进入异星山谷，在限定时间内标记、搬运、保护并回收散落物资；倒计时结束时回收区范围内的物资会被带回空间站大厅，逐步堆成玩家自己的实体“垃圾山”。  
+> 玩家仍扮演**虹膜基金会 (Iris Foundation)** 研究员。仓库同时保留并行的银河军事指挥主线：通过虹膜神经接驳技术承接泰拉帝国 / 自由叛军 / 边缘自治领委托，在大尺度起伏地形上指挥兵团作战。早期 3D WFC + 肉鸽回合制战棋原型已作为废案归档，详见 [Docs/Deprecated_WFC_Roguelike_Tactics.md](Docs/Deprecated_WFC_Roguelike_Tactics.md)。
 
 ---
 
-## 🛸 新策划案核心架构：虹膜基金会银河军事指挥（当前主线）
+## 🛰️ 当前可玩原型：无人机搜打撤模拟经营（`Lvl_Recycle` + `DroneSystem/`）
+
+> 一句话钩子：**带一队不太可靠的虹膜回收无人机，去异星山谷里把值钱、沉重、可能还很危险的东西搬回家。**
+
+这不是传统“进图捡装备撤离”的 extraction shooter 复刻，而是利用项目现有的第一人称射击栈、自然大地形、无人机资产与大厅空间，搭出的一个更轻量、更适合短视频传播和长时间游玩的循环：
+
+```
+┌────────────────────────────────────────────────────────────────┐
+│ 空间站大厅 (Lvl_Hall)                                          │
+│ - 第一人称漫游 / 虹膜终端 / 战役存档                           │
+│ - 回收物会在大厅里实体堆放，形成“捡垃圾”的长期成就感           │
+└───────────────────────────────┬────────────────────────────────┘
+                                │ 第一人称模式按 R（原型临时入口）
+                                ▼
+┌────────────────────────────────────────────────────────────────┐
+│ 异星回收山谷 (Lvl_Recycle)                                     │
+│ - 复制自 Lvl_Legion 的自然大地形                               │
+│ - 玩家第一人称搜索物资，并指挥回收无人机搬运                   │
+│ - 敌方掠夺无人机会袭击玩家与运货无人机                         │
+│ - 5 分钟倒计时，回收区范围内的物资才算成功带走                 │
+└───────────────────────────────┬────────────────────────────────┘
+                                │ 倒计时结束 / 按 M 提前撤离
+                                ▼
+┌────────────────────────────────────────────────────────────────┐
+│ 结算与返回大厅                                                 │
+│ - 入库件数 / 估价 / 遗失件数                                   │
+│ - 回收物写入跨关卡库存                                         │
+│ - 回到 Lvl_Hall 后生成一小堆实体回收物                         │
+└────────────────────────────────────────────────────────────────┘
+```
+
+### 1. 核心体验支柱
+
+* **搜（Search）**：玩家以第一人称进入开阔山地、坡谷与林地边缘，搜索散落的实体废料；物资不是抽象背包格子，而是场景里可看见、可瞄准、可被搬运的具体物件。
+* **打（Fight）**：敌对掠夺无人机会优先袭击正在运货的友方无人机，也会骚扰玩家；玩家可以用现有第一人称武器栈反击。敌方无人机被击毁后会掉落机械件或高价值无人机核心。
+* **撤（Extract）**：任务目标不是歼灭敌人，而是在倒计时结束前尽量把更多物资送进回收区。时间压力 + 运输路径 + 敌方干扰构成主要张力。
+* **经营（Management）**：回收成果跨关卡累计并在大厅实体陈列。当前已经完成“库存与收藏陈列”的最小骨架；收购清单、动态价格、赃物/违禁品风险和经费闭环是下一步扩展方向。
+
+### 2. 当前操作方式
+
+| 操作 | 效果 |
+|---|---|
+| 大厅第一人称模式按 `R` | 进入 `Lvl_Recycle` 回收原型（临时入口，后续会并入终端 UI） |
+| `WASD / 鼠标 / Shift / 空格` | 第一人称移动、视角、疾跑、跳跃 |
+| `E` 或 `右键` | 命令空闲无人机回收准星对准的物资 |
+| `左键` | 使用第一人称武器射击 |
+| `M` | 提前结束回收窗口，结算并返回大厅 |
+
+### 3. 局内规则与默认参数
+
+`ARecycleGameMode` 当前默认生成：
+
+* **任务时长**：`300s`（5 分钟）；
+* **友方回收无人机**：`3` 架；
+* **自然散落物资**：`22` 件；
+* **敌方掠夺无人机**：`5` 架；
+* **回收区半径**：`900cm`；
+* **物资散布范围**：约 `18m ~ 76m`。
+
+可回收物目前按类型、名称与基础价值区分：
+
+| 类型 | 示例价值 | 说明 |
+|---|---:|---|
+| 废旧金属罐 | 12 | 常见低价值废料 |
+| 受潮纸箱 | 10 | 常见低价值废料 |
+| 密封废料桶 | 24 | 中低价值容器 |
+| 旧渔具组件 | 18 | Fisherman's Cabin 资产复用 |
+| 损坏机械件 | 35 | 中价值机械废料，也可由敌方无人机掉落 |
+| 齿轮遗珍 | 80 | 稀有高价值收藏品 |
+| 无人机核心 | 120 | 击落敌方无人机后的高价值战利品 |
+
+回收无人机有四个基本状态：`跟随 / 取货 / 送货 / 失控`。被攻击时会掉落货物并短暂失控，玩家需要决定是否护送、撤退或冒险继续贪下一单。
+
+### 4. 回收区与物资状态
+
+* 回收区由青色窄柱状信标、地面光圈与点光源标识；
+* GameMode 周期性扫描物资是否进入范围；
+* 入库物资会在 HUD 中累计数量与估价；
+* 倒计时结束后，范围内的物资写入跨关卡库存，范围外物资记为遗失；
+* 若所有物资提前入库，任务会提前结算，不必强迫玩家干等倒计时。
+
+### 5. 大厅库存与实体“垃圾山”
+
+* `URecycleStashSubsystem` 是 `GameInstanceSubsystem`，负责跨关卡保存本次进程内的回收库存；
+* 库存按物资类型聚合：数量、总估价、最近一次任务结果；
+* `HallGameMode::StartPlay` 检测库存后，在大厅玩家出生点附近生成 `ARecycleStashDisplayActor`；
+* `ARecycleStashDisplayActor` 根据库存类型和数量生成一小堆实体回收物，形成最基础的“捡垃圾收藏”反馈；
+* **当前库存只在本次进程内有效**，尚未写入磁盘存档或银河战役经济。
+
+### 6. 代码地图
+
+| 系统 | 主要文件 |
+|---|---|
+| 任务规则 / 生成 / 结算 | `Source/EbbingRainbow/DroneSystem/RecycleGameMode.*` |
+| 友方回收无人机 | `Source/EbbingRainbow/DroneSystem/RecycleDrone.*` |
+| 敌方掠夺无人机 | `Source/EbbingRainbow/DroneSystem/RecycleEnemyDrone.*` |
+| 可回收物资 Actor | `Source/EbbingRainbow/DroneSystem/RecycleJunkActor.*` |
+| 回收物类型与价值 | `Source/EbbingRainbow/DroneSystem/RecycleTypes.*` |
+| 回收区视觉与范围判定 | `Source/EbbingRainbow/DroneSystem/RecycleDepositZone.*` |
+| 任务内输入 | `Source/EbbingRainbow/DroneSystem/RecyclePlayerController.*` |
+| 任务 HUD | `Source/EbbingRainbow/DroneSystem/RecycleHUD.*` |
+| 跨关卡库存 | `Source/EbbingRainbow/DroneSystem/RecycleStashSubsystem.*` |
+| 大厅实体陈列 | `Source/EbbingRainbow/DroneSystem/RecycleStashDisplayActor.*` |
+| 大厅入口 / 库存生成接入 | `Source/EbbingRainbow/Hall/HallPlayerController.cpp`, `HallGameMode.cpp` |
+
+### 7. 自动化验证
+
+普通编译仍使用项目标准命令：
+
+```powershell
+& "D:\UE_5.8\Engine\Build\BatchFiles\Build.bat" EbbingRainbowEditor Win64 Development `
+    -Project="D:\EbbingRainbow\EbbingRainbow.uproject" -WaitMutex
+```
+
+回收玩法提供了一个缩短任务时长、缩小散布范围、自动指挥无人机的烟测参数：
+
+```powershell
+& "D:\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" `
+    "D:\EbbingRainbow\EbbingRainbow.uproject" `
+    "/Game/Battle/Maps/Lvl_Recycle" `
+    -game -nullrhi -nosound -unattended -RecycleSmoke -log
+```
+
+已验证的日志链路包括：任务初始化、无人机接单、送货入库、结算写库存、返回大厅、生成大厅实体库存堆。画面截图可用：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File Scripts/recycle_shot.ps1
+```
+
+### 8. 当前边界与下一步优先级
+
+当前版本已经能完成最小闭环，但仍是原型，不应误认为完整经营模式：
+
+1. **库存未持久化**：目前只存在 `GameInstance` 内存中，下一步应接入 `UGalacticCampaignSaveGame` 或独立回收存档；
+2. **入口是临时快捷键**：`R` 仅用于原型验证，后续应并入大厅终端的“回收合同/废品悬赏”页面；
+3. **收购清单尚未实现**：定时收购需求、特定垃圾涨价、阵营偏好与黑市风险是经营层的下一步核心；
+4. **货物物理反馈仍较轻**：物资已能被搬运、掉落和入库，但还没有滚下坡、碰撞损坏、完整度估价与运输保护决策；
+5. **敌方行为仍简单**：敌机已经会袭击运货无人机和玩家，但还没有真正“抢走货物逃跑”的完整行为链；
+6. **无人机指挥仍是单目标点选**：后续可以增加群体命令、优先搬运高价值目标、返航护送与玩家倒地救援。
+
+推荐的下一步不是扩大地图或堆更多杂物，而是优先完成这三件事：
+
+* **库存持久化 + 大厅可回收物陈列位置固定化**；
+* **定时收购清单 / 涨价需求 / 低风险合法渠道与高风险黑市渠道**；
+* **货物完整度与运输事故**：摔坏、滚落、被抢走、被敌机截获。
+
+---
+
+## 🛸 并行主线：虹膜基金会银河军事指挥
 
 ```
                 ┌──────────────────────────────────────────────────────┐
@@ -114,165 +261,6 @@
 
 ---
 
-## 🌌 早期原型定位与功能（保留参考）
-
-`Ebbing Rainbow` 致力于打破传统 2D 卡牌构筑缺乏空间立体感、以及传统战棋地图套路固化的痛点，融合了策略卡牌的解题快感与 3D 战术战棋的空间博弈：
-
-1. **3D WFC 算法程序化地形 (Wave Function Collapse)**
-   - 告别千篇一律的固定棋盘。每场战斗前，底层 WFC 算法根据体素邻接规则进行实时空间坍缩，动态生成包含掩体、高低落差与战术隘口的立体随机战场。
-   - 当前默认的 **Blackshard 大厅**：76×76 m 基座，中心 24–28 m 见方的双层挑空中庭，外圈一圈 +4 m 环形回廊与方柱柱廊，十字天桥跨过中庭，四向各一部 8 m 宽楼梯把大厅接上回廊，最外圈是 3–4 个 24 m 级、转角削成 45° 阶梯斜面的大房间——宏观体块由建筑语法决定，具体墙/门/柱再由 socket 精确填成 kit 瓦片。
-2. **种子可复现的 DAG 航线图 (Route Map)**
-   - 一局远征由 10 层、约 25 个节点的有向无环图构成：起点单节点、终点必为战斗，中间每层 2–4 个节点，任意一条通路至少 5 场战斗；
-   - 路线由随机种子决定并显示在界面上，**同一个种子必然生成同一张图**，方便复盘、分享与问题定位。
-3. **卡牌驱动的 4v4 战术回合博弈**
-   - 融合《杀戮尖塔》式的抽牌/弃牌堆机制与行动点水晶（Action Points）；
-   - 结合顶部动态流转的**先攻队列 (Initiative Queue)**，让玩家在卡牌费用算计、走位拉扯与行动顺位拦截中寻找最佳破局点。
-4. **高沉浸感 3D 战斗反馈**
-   - 摒弃纸片人对撞：基于 UE5 Manny 骨骼网格体实现实时的移动跑位与砍杀打击动画；
-   - 击杀单位时无缝触发**物理布娃娃 (Ragdoll)** 动力学击飞，配合弧线弹跳的 3D 悬浮伤害跳字。
-5. **明日方舟风格的高科技宇宙大厅**
-   - 采用高对比度哑光黑曜石切角界面（`WBP_HallHUD`，UMG 蓝图 + C++ `UER*` 基类），左侧展现浩瀚的行星与轨道空间站，右侧集成战术终端、干员编队、实时走字时钟与一键全屏观景（Zen Mode）。
-
----
-
-## 🏛️ 三关卡核心架构
-
-```
-                     ┌──────────────────────────────┐
-                     │   空间站大厅 (Lvl_Hall)      │
-                     │  - 3D 悬浮空间站 & 行星视景  │
-                     │  - 明日方舟风格高科技战术 UI │
-                     │  - 编队 / 观景 / 局外整备    │
-                     └──────────────┬───────────────┘
-                                   │
-                          点击 [ 航线管理 ]
-                                   │
-                                   ▼
-                     ┌──────────────────────────────┐
-                     │   航线图 (Lvl_Route)         │
-                     │  - 10 层 DAG, 种子可复现     │
-                     │  - 安全 / 战斗 两类节点      │
-                     │  - 队伍完整度跨战斗累积      │
-                     └──────────────┬───────────────┘
-                                   │
-                          点击 [ 战斗 ] 节点
-                                   │
-                                   ▼
-                     ┌──────────────────────────────┐
-                     │   战术战场 (Lvl_ConcreteArena)       │
-                     │  - 3D WFC 算法随机生成地图   │
-                     │  - 4v4 特勤小队先攻博弈      │
-                     │  - 手牌构筑 + AP 水晶消耗    │
-                     │  - 真实跑动打击 + 布娃娃物理 │
-                     └───────┬──────────────┬───────┘
-                       胜利 │              │ 失败
-                            ▼              ▼
-              回到 Lvl_Route 继续选路   回到 Lvl_Hall（本局结束）
-```
-
-### 1. 空间站大厅 (`Lvl_Hall`)
-* **主要职责**：玩家的大本营、战术整备中心与远征入口。
-* **主要功能**：
-  * **3D 视界**：支持自由机位漫游与摄像机视差悬浮微倾斜（Parallax）；
-  * **战术终端 (Terminal)**：左上角黑曜石 45° 切角主标题碑（配左侧虹彩光谱条与《控制：共振》巨细对比排印），底部居中提供 **`[ 01 人员管理 ]`**（黑曜石）与 **`[ 02 航线管理 ]`**（高反差反白石膏主按钮），后者是进入航线图的唯一入口（没有进行中的远征时会先自动开新局，有则接着走）；
-  * **人员管理 (Personnel)**：全屏干员档案终端 —— 顶部 3px 通栏虹彩窄条 + 左侧 2K 无损透明人物原画顶天立地铺满左半屏 + 左下横向 4 干员反白切页坞（支持 `1-4` / `A/D` / 方向键与 `Esc`）+ 右侧 92pt 巨型粗体姓名、148pt 背景代号水印、基本属性、四学派抗性与战术技能；远征进行中时完整度显示当前值。立绘暂统一用根目录 `IMG.PNG` 占位（无损 `TC_EDITOR_ICON` 导入为 `/Game/UI/Textures/T_UI_HeroPortrait_Placeholder`），专属立绘到位后在 `FHallHeroProfile::Portrait` 逐个替换；
-  * **特勤编队 (Squads)**：展开 4 人先遣特勤小队属性面板（先锋、斥候、术师、秘术）；
-  * **全屏观景模式 (Zen Mode)**：点击左下角 👁 或按 `Esc` 隐藏所有 UI，将大厅转化为宁静的宇宙沉浸观景台。
-
-### 2. 航线图 (`Lvl_Route`)
-* **主要职责**：Roguelike 局内的路线选择层，把「一局」拆成一次 10 层的远征。
-* **主要功能**：
-  * **种子化 DAG 生成**：整张图由 `FRouteGraphGenerator` 从种子一次性生成，右上角常驻显示当前种子；同种子必然同图（节点位置、类型、连线全部一致）；
-  * **结构约束（可验证）**：10 层；第 1 层单起点、第 10 层单终点且必为战斗节点；中间每层 2–4 个节点（7 个候选槽位）；**任意一条起点→终点路径至少 5 场战斗**；
-  * **节点类型**：当前只有 `安全`（直接前进，无事发生）与 `战斗`（进入 `Lvl_ConcreteArena`），类型完全由 `GNodeTypeTable` 元数据表驱动；
-  * **状态可读**：当前节点（金色光环）/ 可选节点（青色描边 + 呼吸）/ 已走节点（暗金）/ 未解锁节点（压暗但仍可见，保证能规划整条路线）；
-  * **连线不交叉**：采用阶梯式单调连边（第 i 个上层只连 slot 区间 `[⌊iM/N⌋, ⌊(i+1)M/N⌋]` 的下层节点），结构上不可能交叉，再随机删边制造分支疏密，生成后无需修补；
-  * **横向布局**：层级沿 X 轴从左到右推进、槽位沿 Y 轴分布，整张图按窗口等比缩放铺满可用区域（竖向布局在 16:9 下会被压成屏幕中间一条窄带，故改为横向）；
-  * **局内状态跨关卡存活**：队伍完整度、当前节点、已走路径都放在 `URunSubsystem`（GameInstance 级子系统），进出战斗关卡不会丢；战斗只生成还活着的队员，胜利后把剩余完整度写回。
-
-**代码分层（从数据到界面）**：
-
-- **`RunTypes.h`**：`ERouteNodeType` / `FRouteNodeTypeInfo` 元数据表 / `FRouteNode` / `FRouteGraph` / `FRouteGenSettings` / `FRunUnitState`，纯数据结构；
-- **`FRouteGraphGenerator`**：生成 + 校验 + 最小战斗数 DP（`Generate` / `Validate` / `ComputeMinBattlesPerPath`），所有可调参数集中在 `FRouteGenSettings`；
-- **`URunSubsystem`**：整局状态（种子 / 图 / 队伍 / 当前节点 / 战斗场数）与选路接口；
-- **`ARouteGameMode` / `ARouteHUD` / `ARoutePlayerController` / `ARouteCameraPawn`**：关卡运行时，支持 `?seed=` 固定种子，`?game=` 由大厅传入；
-- **`UERRouteHUD` / `UERRouteNode` / `UERRouteNodeSigil` / `UERRouteEdgeLayer` / `UERRouteLayerRuler`**：UMG 界面层（`WBP_RouteHUD` 蓝图可手调），矢量印记与贝塞尔连线由 Slate leaf 自绘，几何工具共用 `Run/UI/SRouteMapVisuals.h` 的 `RouteVis` 命名空间。
-
-**扩展一个新节点类型**：在 `ERouteNodeType` 加一个枚举值，在 `GNodeTypeTable` 加一行（显示名 / 字形 / 颜色 / 是否战斗），生成器与 UI 都不需要改，只需在 `ARouteHUD::HandleNodeClicked` 里补上该类型的跳转或结算。
-
-### 3. 战术战场 (`Lvl_ConcreteArena`)
-* **主要职责**：Roguelike 关卡战斗核心循环。
-* **主要功能**：
-  * **WFC 地形生成器 (`ABattleArena`)**：开局毫秒级自动构建 3D 战术地图；从航线图进入时会用「节点遭遇种子」驱动，保证同一局同一节点的地形一致；默认宏观布局是 Blackshard 大厅（挑空中庭 + 环形回廊 + 天桥 + 四向楼梯 + 大房间），楼梯与 +4 m 回廊已烘焙进 navmesh，AI 与玩家都能上下；
-  * **先攻条 (Initiative Bar)**：顶部芯片式流转显示下一位行动的角色；
-  * **战术手牌区**：动态浮动的卡牌（移动卡、攻击卡、技能卡），具备悬停浮起微动效与费用不足灰显判断；
-  * **战术摄像机两态 (`ETacticalCameraMode`)**：**自由态**下 WASD / 屏幕边缘 / 中键拖拽自由取景，**聚焦态**下镜头每帧贴着当前行动棋子（敌人走位时同样跟随），跟随目标阵亡时就地转为自由态、不会突然飞回全景锚点；
-  * **战斗结算面板**：战斗结束后不再自动跳转，而是弹出玻璃质感结算窗（回合数 / 存活队员 / 队伍完整度 / 预留的得失行），由玩家点击按钮决定返回航线图还是空间站大厅；
-  * **调试作弊入口**：右上角 `DEBUG · 秒杀敌人`（仅非 Shipping 构建）一键清空敌方，走与正常战死完全相同的结算链路；
-  * **战况日志**：实时通知与战报飘屏播报。
-
-### 4. WFC 三参数生成架构（代码层）
-
-上层只依赖一个稳定入口：
-
-```cpp
-FWFCGenerationRequest Request;
-Request.Style = EWFCBuildingStyle::Style0; // 进度 -> 风格
-Request.Scale = FIntVector(14, 14, 1);     // 建筑规模（格数）
-Request.Seed  = EncounterSeed;             // 随机种子
-ArenaHost->Generate(Request);
-```
-
-- **`AWFC3DArenaHost`**：三参数容器。查 `UWFC3DStyleTable`，创建/复用/销毁具体生成器，不关心任何拓扑。
-- **`AWFC3DArenaGeneratorBase`**：通用 WFC 管线（编译模块 → 初始化求解器 → 施加约束 → 求解 → HISM 渲染）。
-- **`FWFCArchGrammar`**：宏观建筑语法层。先按种子排出 `FArchPlan`（房间/大厅/中庭/回廊/天桥/楼梯/柱位），再把每个格子的边界解析成 kit 瓦片（`ResolveWallTile` 带 d→p→o、n/h→w 的降级），最后交给生成器实例化并单独铺碰撞盒；`ER.ArchLayout` 就是在这一层切换布局。
-- **`WFC3DArenaGenerator_*`**：每种风格一个独立文件（Style0 / ThreeStory / MegaAtrium / SpiralGarden / Dungeon），各自负责模块集与初始约束。
-- **`WFC3DSolver` / `WFC3DModuleLibrary` / `WFC3DTypes`**：与风格无关的通用算法、内容编译与数据类型。
-
-新增一种风格：新建 `WFC3DArenaGenerator_XXX.h/.cpp`，在 StyleTable 资产里加一条 `Style -> GeneratorClass` 记录即可，Host、Base、Solver、战斗层都不需要改。
-
-#### 材质与纹理：Futuristic 纹理集
-
-生成的瓦片（`SM_wall_* / SM_floor_* / SM_ceil_* / SM_prop_*`）的材质槽直接指向 `MI_WFC_*`，生成器只是把 SM 塞进 HISM、不覆写材质——所以**换皮只改 MI**，WFC 算法、空间语法、碰撞与 navmesh 都不用动。
-
-- **纹理源**：`Content/Futuristic` 下的 PNG 按 `<名称>_BC / _N / _ORM` 成组导入到 `/Game/Futuristic`（1024²）：
-  - `_BC` 基础色（sRGB 开、默认压缩）；`_N` 法线（sRGB 关、`TC_Normalmap`）；`_ORM` 打包遮罩（**R=AO、G=Roughness、B=Metallic**，sRGB 关、`TC_Masks`）。
-- **母材质 `M_WFC_TintedPBR`**（唯一被改动的材质）：
-  - `BaseColor = BaseColorTex × Tint`；
-  - `Normal = NormalTex`；
-  - `AO / Roughness / Metallic = ORMTex.R / .G / .B`；
-  - 原先直接写死的 `ceiling_mat_Normal / _Roughness / _Metallic` 采样节点已删除，母材质不再引用 Fab 贴图。
-- **实例映射**：
-
-| 材质实例 | 纹理组 | 主要用途 |
-| :--- | :--- | :--- |
-| `MI_WFC_Wall_A` | `T_Wall_TechRecess` | 主墙体 |
-| `MI_WFC_Wall_B` | `T_Wall_PortalTechInset` | 门框 / 拱门 |
-| `MI_WFC_Wall_C` | `T_Wall_DarkStructuralMetal` | 结构墙、方柱 |
-| `MI_WFC_Wall_D` | `T_Wall_WarmSandstone` | 暖色房间墙 |
-| `MI_WFC_Dark` | `T_Wall_DarkStructuralMetal`（Tint 0.55） | 踢脚、压条、栏杆 |
-| `MI_WFC_Floor_A` | `T_Floor_LargeSlab` | 大厅 / 房间地面 |
-| `MI_WFC_Floor_B` | `T_Floor_DeckPlating` | 回廊 / 平台 |
-| `MI_WFC_Floor_C` | `T_Floor_TreadGrating` | 格栅、楼梯踏板 |
-| `MI_WFC_Ceil` | `T_Ceiling_Panel` | 天花板 |
-
-- **发光条**：`MI_WFC_Emit_A / C / W` 走 `M_WFC_Emissive`（Unlit，`EmissiveColor × EmissiveStrength`），是纯色光带，不参与贴图替换。
-- **换纹理后重导 / 重绑**（编辑器需先关闭）：
-
-```bat
-"D:\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" D:\EbbingRainbow\EbbingRainbow.uproject ^
-  -ExecutePythonScript="D:\EbbingRainbow\Scripts\wfc_import_futuristic_textures.py" ^
-  -unattended -nosplash -nullrhi -stdout
-
-"D:\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" D:\EbbingRainbow\EbbingRainbow.uproject ^
-  -ExecutePythonScript="D:\EbbingRainbow\Scripts\wfc_apply_futuristic_materials.py" ^
-  -unattended -nosplash -nullrhi -stdout
-```
-
-> 注意：`Content/WFCKit/Materials` 下的 `.uasset` 如果被标记为只读，保存会静默失败；`wfc_apply_futuristic_materials.py` 会先清掉只读位再保存，两个脚本都是幂等的，可以反复跑。
-
----
-
 ## 🎨 UI 美学与动效规范（Arknights × Control: Resonant）
 
 《虹不我与》全场景 UI 采用 **明日方舟式机能未来主义平面设计** 融合 **《控制：共振》式粗细巨幅排印对比**，整体气质服务于 **静谧、庄严、有神性** 的视觉目标，并以纯 C++ Slate GPU 矢量绘制 + 零分配物理弹簧动效追求性能与平面精度的上限。
@@ -339,13 +327,11 @@ ArenaHost->Generate(Request);
 - **错峰序贯入场 (`FERRevealTrack`)**：按 `(Delay, Duration)` 编排顶栏、主体、按钮坞与分割线的建筑式逐级显影；
 - **遥测译码 (`FERCipherReveal`)**：英文大写编号/代号专用，从左向右高速收敛并在 90% 进度处全部锁定（杜绝尾字停留乱码），收敛后零计算开销。
 
-### 5. 五大场景界面布局规范
+### 5. 现行场景界面布局规范
 
 1. **空间站大厅 (`WBP_HallHUD` / `WBP_HallButton`)**：全面采用《控制：共振》式无底卡纯白阴影排印——左上 `124 pt` 巨型粗体「虹不我与」（配 `(5, 7)` 黑色错位阴影）与 `13 pt` / `15 pt` 基金会标语形成 6:1 尺度反差；左下同垂直基线对齐的四枚 `21 pt` 无框按钮（「继续游戏 / 开始新游戏 / 读取存档 / 设置」），悬停仅亮起左侧 `3×18 px` 带阴影竖标并轻微右移；读取存档抽屉以 `1 px` 建筑竖线隔开，观景提示、存档提示与第一人称终端提示（`E · 接入虹膜指挥终端`）均去除了底盒与旧四角英文标尺，将大片日光建筑圣殿完整留白。
 2. **军团战场 3D HUD (`ULegionHUDWidget` / `ALegionHUD` / `UERAICommandPanel`)**：左上 `44 pt`「端点星」配虹彩竖条；左侧兵团列表与左下敌我兵力以 `3 px` 阵营色竖标 + 纯白错位阴影文字呈现，选中兵团亮起暖金竖标并右移；右上势力 Logo 下方常驻无底卡「接入 AI · 就绪」切换钮；战场内我方头顶旗标、敌方高空通天标牌、准星集火提示均改用 `ALegionHUD::DrawResonantText` 绘制纯白阴影文字与贴底细血条，战终定格为 `180 pt` 极简纯白「胜利 / 失联」。
 3. **全屏人员档案 (`WBP_PersonnelPanel` / `WBP_PersonnelMemberRow` / `WBP_PersonnelStatCell`)**：100% 全屏黑曜石底幕 + 顶部通栏 3px 虹彩窄条；**左半屏（0%–56%）全高立绘舞台**采用 `TC_EDITOR_ICON` 无压缩 2K 透明底原画（`IMG.PNG`），通过微负边距吃掉透明留白使人物与机甲顶天立地铺满左半屏且与背景零接缝；左下悬浮横向 4 干员切页坞（选中项反白高对比）；右半屏为 `92 pt` 姓名 + `148 pt` 淡水印 + `30 pt` 属性数字 + 四学派抗性色标与技能芯片。
-4. **航线图 (`WBP_RouteHUD` / `WBP_RouteNode` / `WBP_RouteLegendItem`)**：严格执行航线图铁律——**全场仅玩家当前所在节点发光**（大范围辉光交由 3D `M_Route_Halo` 与 Slate 几何像素对齐），其余节点与连线一律不发光，连线只用细实线，不放零星粒子；左上 `42 pt` 粗体 `航线图` 配虹彩竖条，右上 `38 pt` Linux Biolinum 层级计数 `01 / 10`，底部建筑刻度标尺。
-5. **早期回合制战斗 HUD 与 AI 战术终端 (`WBP_BattleHUD` / `UERAICommandPanel`)**：所有前景控件采用高对比哑光黑曜石切角底板，确保在明亮混凝土/自然岛战场上清晰锐利；左下 `HeroPlate` 呈现 `52 pt` 巨型 HP + 双层弹簧扣血条 + `18×5px` 细长 AP 格；底部 `98×132px` 切角战术手牌配反白费用章与底部学派色条；右上可折叠 **PRTS 风格 AI 战术终端**（`508px` 宽黑曜石切角框 + 左侧 3.5px 虹彩光谱条 + 单位索引 + `CMD/工具/RET/战术链路/ERR/SYS` 结构化标签日志 + 反白石膏主 `执行` 按钮）。
 
 ### 6. UI 资产自动化重建脚本
 
@@ -677,8 +663,8 @@ Remedy 公开谈过的几条原则（[PlayStation Blog 美术访谈](https://blo
 | 模块 | 技术方案 | 优势说明 |
 | :--- | :--- | :--- |
 | **游戏引擎** | Unreal Engine 5.8 | 现代渲染管线、Lumen 动态全局光照、Substrate 材质系统 |
-| **核心算法** | 3D Wave Function Collapse (C++) | 原生 C++ 实现的高性能多层体素邻接匹配与随机坍缩 |
-| **关卡结构** | 自研 DAG 路线生成器 (C++) | 种子可复现、结构约束可校验、节点类型可扩展 |
+| **回收玩法** | Actor 状态机 + GameInstanceSubsystem | 无人机拾取/运输/交付状态清晰，回收库存可跨关卡携带 |
+| **军团地形** | Landscape 局部战区切片 + 2D 坡度网格 | 兼顾自然地形表现、可通行性分析与战术寻路 |
 | **UI 系统** | **UMG 蓝图套件 + C++ Slate 图元** | `WBP_*` 可视化蓝图承载布局，`UER*` C++ 控件内嵌 Slate leaf 矢量绘制与零分配弹簧动效 |
 | **物理与动画** | Chaos Physics + Motion Warping | 真实死亡布娃娃物理模拟、平滑移动轨迹与动画打击同步 |
 | **寻路与 AI** | Navigation System (RecastNavMesh) | 战术网格多线程寻路，动态障碍物规避 |
@@ -692,9 +678,8 @@ Remedy 公开谈过的几条原则（[PlayStation Blog 美术访谈](https://blo
 * **高度独立与一键剥离**：
   * 核心代码全部隔离在 `Source/EbbingRainbow/Experimental/AITacticalCommand/`（`UBattleAICommandService`、`UERAICommandPanel`），不改动 `WBP_BattleHUD` 资产与核心战斗结算规则；
   * 通过 `Source/EbbingRainbow/EbbingRainbow.Build.cs` 中的 `bEnableExperimentalAI`（控制 `ER_WITH_AI_COMMAND` 编译宏及 `HTTP`/`Json` 模块依赖）统一管理。**正式发布时只需将其设为 `false`**（或删除 `Experimental/AITacticalCommand/` 目录），即可彻底剥离该功能。
-* **实现机制（双玩法双模挂载）**：
+* **实现机制（当前挂载：军团战场等高线地图）**：
   * **大兵团战场等高线地图视角 (`Lvl_Legion`)**：进入地图视角后，**左上角挂载「接入 AI」按钮**与左侧停靠式 PRTS 终端（不影响地图视野与右上「返回战场」按钮，且悬停/输入时自动屏蔽地图缩放与快捷键）；玩家可输入如「全部部队优先合力进攻对方第一旅」「第二旅和第四旅往北高地迂回」等中文自然语言指令；服务自动注入全部敌我旅的实时 JSON 态势（番号/编号 `P1..Pn` 与 `E1..En`/兵种/存活人数/坐标/高程/当前命令）并暴露军团 Function Calling 工具（`order_attack`、`order_all_assault`、`order_move`、`order_move_relative`、`order_halt`、`order_follow_commander`、`select_allies`、`get_legion_battle_state`），支持宽松中文旅名模糊解析并在暂停的地图上即时画出所有下达的集火与机动命令线；
-  * **旧战棋关卡 (`Lvl_ConcreteArena`)**：战斗 HUD 右上角挂载可折叠的 `AI 连接` 面板，将 3D 棋子状态（HP/AP、技能表、视线/掩体/高低差）与 Function Calling 工具表发送至外部大模型，异步驱动棋子寻路、施法与回合推进；
   * **统一协议与密钥安全**：兼容 OpenAI `/v1/chat/completions` 与 Anthropic `/v1/messages` 格式及多轮上下文管理；API 配置与 Key 仅保存在本地未跟踪目录 `Saved/ER_AIConfig.json`，不会进入 Git 仓库。
 
 ---
@@ -719,22 +704,6 @@ Remedy 公开谈过的几条原则（[PlayStation Blog 美术访谈](https://blo
 * **鼠标左键 / `Esc`**：第一人称漫游下按 `Esc` 释放光标，点击左部 **`01 兵团整备`** / **`02 银河委托`** / **`03 银河局势`** / **`04 设置`** 进入终端面板对应页签，`返回大厅` 退回；
 * **命令行截图参数**：`-HallShot`（大厅主界面）、`-GalaShot`（默认截图银河委托页）。用 `-GalaShot -GalaTab=2 -LegionSeed=2026` 截取银河局势页；此组合使用内存战役，不读写正式存档。
 * **编辑器机位调整**：在大纲中选中 `HallCameraPawn`，按 **`Ctrl + Shift + P`**（驾驶视角）漫游调整至满意角度，或按 **`Ctrl + Shift + F`**（对齐到视口）。
-
-### 航线图 (`Lvl_Route`)
-* **鼠标左键点击可选节点**：`安全` 节点直接前进（不切关卡），`战斗` 节点进入 `Lvl_ConcreteArena`；
-* **右上角信息条**：常驻显示本局种子与进度（第 X / 10 层 · 战斗 N 场）；
-* **固定种子**：以 `Lvl_Route?seed=12345` 启动可复现同一张图，便于复盘与排查；
-* **调试命令**（控制台）：`RouteDump` 打印整张图、`RouteSelect <节点Id>` 走一次与鼠标点击完全相同的逻辑、`ER.AutoWin 1` 让战斗 4 秒后自动判胜以快速验证「战斗→航线图」回环。
-
-### 战斗关卡 (`Lvl_ConcreteArena`)
-* **鼠标左键**：选中手牌、点击地图格子位移、点击敌方单位施法/攻击；
-* **快捷键 `1 ~ 4`**：快速选定手牌槽位的对应卡牌；
-* **点击右下角金色按钮 `[ 结束回合 ]`**：将先攻权移交给下一位角色；
-* **战术镜头**：`WASD` / 屏幕边缘推屏 / 中键拖拽进入自由取景（同时退出聚焦），`Q` `E` 旋转，`F` 聚焦当前行动单位，滚轮缩放；聚焦态下镜头会自动跟随该棋子移动；
-* **右上角 `[ DEBUG · 秒杀敌人 ]`**：作弊按钮，清空敌方并直接弹出战斗胜利结算（仅非 Shipping 构建可见）；
-* **结算面板**：战斗结束后点击面板按钮 —— 航线图战斗胜利时是 `[ 返回航线图 ]`，其余情况是 `[ 返回空间站大厅 ]`；
-* **调试命令**（控制台）：`BattleCheatWin`（等同作弊按钮）、`BattleResultReturn`（等同结算返回按钮）、`ER.AutoWin 1` 自动判胜 / `ER.AutoWin 2` 判胜后自动返回、`ER.AutoPlay 1` 我方回合自动结束（让 AI 自己打完整场，便于观察镜头跟随）；
-* **地形调试命令**（控制台）：`ER.ArchLayout 0|1|2` 切换宏观布局（0=旧房间图，1=旧十字中庭，2=Blackshard 大厅，默认 2，下一场生效）、`ER.ArchDump 1` 把平面图以 ASCII 打进日志（`#` 房间 `.` 大厅 `~` 回廊 `o` 柱 `=` 天桥 `D` 门）、`ER.AutoShot 1` 就绪后自动切俯瞰相机截图到 `Saved/Screenshots/WindowsEditor/`；三者也可用命令行 `-ArchDump` / `-AutoShot` 在启动时就生效。
 
 ---
 
@@ -803,51 +772,3 @@ Remedy 公开谈过的几条原则（[PlayStation Blog 美术访谈](https://blo
    - **WFC 建筑模块复用**：复用项目既有的 3D WFC 框架（`AWFC3DArenaHost` / `WFC3DSolver` / `WFCKit` 与 `Futuristic` 材质套件），在非部署区的平缓高台或交通节点处以小规模 `Scale`（如 `3×3`~`6×6` 格）按 `TerrainSeed` 随机坍缩生成**前哨碉堡、矿区精炼塔、中继站遗迹、残垣工事**（底部加设贴合地形坡度的基座裙边防浮空），风格与规模受星区类型和工业化程度控制；
    - **自然植被与掩体**：同步叠加 **`ALegionForest` 种子化林地**（已实现）与 **巨石掩体群（`SM_MWAM_StoneA~D` HISM）**；
    - **玩法管线零割裂**：只要在 `FLegionTerrainGrid::Build()` 之前生成 `ECC_WorldStatic` 的 WFC 建筑碰撞，2D 坡度/障碍寻路网格、等高线战略图以及 `ALegionGameMode::SimulateBullets` 的弹道射线遮挡都会**自动识别这些建筑墙体作为真实掩体与绕行障碍**。
-
----
-
-### 早期原型规划（3D WFC & 航线图）
-
-- [x] **DAG 航线图**：种子化 10 层路线、安全/战斗节点、队伍完整度跨战斗累积。
-- [x] **Blackshard 竞技场重构**：宽大厅 + 少而大的削角房间 + 挑空中庭 + 环形回廊 + 天桥 + 四向楼梯，楼梯已接入 navmesh（`Mezzanine path: partial=no`）。
-- [ ] **空间与地形交互机制**：引入带有击退 (Knockback) 和牵引 (Pull) 属性的卡牌，实现“撞墙眩晕”与“坠落深渊”。
-- [ ] **职业协同与合击卡组**：强化小队连携，设计跨角色状态联动（如易伤标记、元素感电）。
-- [ ] **空间站局外基建循环 (Meta-progression)**：完善大厅中的采购中心 (Store)、空间基建 (Base) 与公开招募 (Recruit)，形成完整的局外养成闭环。
-
-### 航线图：下一步建议（当前实现状态）
-
-当前 `Lvl_Route` 已能跑通完整循环：大厅进入 → 图上选路 → 战斗 → 胜利回图（带着残血）/ 失败回大厅结束本局。10 层、约 25 个节点、两类节点、种子可复现，`FRouteGraphGenerator` 的约束已在 1000 个种子上验证通过。
-
-下一步按优先级：
-
-1. **更多节点类型**：精英战 / 商店 / 事件 / 休整 / 宝箱。只需在 `ERouteNodeType` 加枚举、在 `GNodeTypeTable` 加一行，再在 `ARouteHUD::HandleNodeClicked` 补一条分支；
-2. **难度曲线**：按层数提升敌人数量与编成，遭遇种子已经按节点派生（`MakeEncounterSeed(RunSeed, NodeId)`），可直接接难度表；
-3. **队伍状态上图**：在航线图上显示 4 名队员的剩余完整度，让「走哪条路、要不要绕开战斗」真正成为取舍；
-4. **存档 / 继续**：`URunSubsystem` 目前只活在内存里，序列化后即可支持退出重进；
-5. **地图表现**：节点继续变多时可加轻微推拉或聚焦当前层，现在整图铺满不滚动。
-
-### WFC 竞技场：当前实现状态
-
-`Lvl_ConcreteArena` 的 WFC 现在有三套宏观布局，用 `ER.ArchLayout` 切换（0=旧房间图，1=旧十字中庭，2=Blackshard 大厅，默认 2）：
-
-**Blackshard 大厅（默认）**
-
-- 76×76 m 基座，由内到外：24–28 m 见方的双层挑空中庭 → 中庭外 1 格宽、+4 m 的环形回廊 → 回廊外侧一圈 4 m 方柱柱廊 → 最外圈 24 m 见方的大厅/房间；
-- 中庭正中两条 8–12 m 宽的天桥十字交叉，四向各一部 8 m 宽的纪念性楼梯（`FArchStair::Dir` 支持 ±X/±Y 四个上行方向，模型按方向旋转，碰撞用 20 级台阶盒铺出可走坡道）；
-- 3–4 个 24 m 级大房间，朝中庭的转角削成阶梯状 45° 斜面（L 形而不是方块），每条临大厅的边开 1–3 个 2 格宽（8 m）门洞；
-- 至多一个象限留作柱林广场；房间内部沿长边每两格立一根方柱（列柱厅）。
-- 楼梯落点在回廊**外侧**一格：最后一级台阶顶面 416 cm 与回廊楼板齐平，导航 `partial=no` 可直接从大厅走上 +4 m 回廊（台阶碰撞是 20 级轴对齐盒，每级 20 cm，低于 `AgentMaxStepHeight=35`）。
-- 实测（连续 6 个随机 seed）：`rooms=3–4`、`doors=4–9`、`stairs=8`、`atrium=6x6–7x7`、`Upper mezzanine nav: ok`、`Stair mid nav: ok`、`Mezzanine path: partial=no`、`Arena ready attempts=1`。
-
-**调试**
-
-- `ER.ArchLayout <0|1|2>`：切换布局风格（下一场生效）；
-- `ER.ArchDump 1`（或命令行 `-ArchDump`）：把平面图以 ASCII 打进日志（`#` 房间、`.` 大厅、`~` 回廊、`o` 柱、`=` 天桥、`D` 门）；
-- `ER.AutoShot 1`（或命令行 `-AutoShot`）：竞技场就绪后自动切一台俯瞰相机并截图到 `Saved/Screenshots/WindowsEditor/`，用于离线检查生成结果。
-
-**下一步按优先级**
-
-1. **门洞统一为 2 格宽**：目前短边仍会退化成 1 格门，可把门洞改成“至少 2 格、必要时削掉相邻角”；
-2. **把回廊接进战斗逻辑**：给 L1 加射界/高度优势判定，让楼梯与天桥真正成为战术选择；
-3. **体块再分层**：大房间局部加 +4 m 平台或夹层，形成三级高差；
-4. **验收标准**：`rooms 3–4`、每间 ≥1 个门洞、`Upper mezzanine nav: ok`、`Mezzanine path: partial=no`、`Arena ready` 一次通过，并保留随机 seed 的复现日志。

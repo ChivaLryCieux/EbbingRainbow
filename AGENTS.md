@@ -1,10 +1,37 @@
 # AGENTS.md — Ebbing Rainbow (虹不我与)
 
-科幻肉鸽回合制战棋（UE 5.8）：3D WFC 程序化战场 + 种子化 DAG 航线图 +
-卡牌/AP 战术博弈。先美后好玩；画风目标 = 绝境北地/控制/Blackshard：
-静谧、庄严、有神性。详见 `README.md`。
+当前重点是**科幻搜打撤模拟经营原型（UE 5.8）**：玩家带领多架回收无人机进入
+`Lvl_Recycle`，在限定时间内搜索、搬运并保护散落物资；倒计时结束或提前撤离后，
+回收区范围内的物资写入跨关卡库存，并在大厅 `Lvl_Hall` 中实体堆放。并行保留
+`Lvl_Legion` 银河军事指挥 / 大兵团即时战术实验。早期 3D WFC + 种子化 DAG 航线图 +
+4v4 卡牌/AP 回合制战棋已作为废案归档，详见 `README.md` 与
+`Docs/Deprecated_WFC_Roguelike_Tactics.md`；本文后续涉及 `Lvl_Route`、
+`Lvl_ConcreteArena`、回合制战斗与 WFC 竞技场的内容主要用于维护旧代码或复用技术，
+不代表当前主线玩法。画风目标仍是绝境北地/控制/Blackshard：静谧、庄严、有神性。
+
+## 当前回收原型入口与验证
+
+- 大厅第一人称模式按 `R` 进入 `Lvl_Recycle`（临时原型入口）；任务内 `E` 或右键
+  命令空闲无人机回收准星对准的物资，`M` 提前撤离结算。
+- `DroneSystem/` 是回收玩法的 C++ 代码边界：GameMode 负责任务生成/倒计时/结算，
+  友方无人机负责取货与送货，敌方无人机负责袭击玩家和运输中的无人机，
+  `RecycleStashSubsystem` 负责跨关卡库存，`RecycleStashDisplayActor` 负责大厅实体陈列。
+- 逻辑烟测：
+
+```powershell
+& "D:\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" `
+    "D:\EbbingRainbow\EbbingRainbow.uproject" `
+    "/Game/Battle/Maps/Lvl_Recycle" `
+    -game -nullrhi -nosound -unattended -RecycleSmoke -log
+```
+
+- 画面验证：`powershell -ExecutionPolicy Bypass -File Scripts/recycle_shot.ps1`，
+  输出 `Saved/Screenshots/RecycleMissionA.png` / `RecycleMissionB.png`。
+- `.umap` 不能用普通文件复制创造新地图；`Lvl_Recycle` 这类复制关卡必须用编辑器资产系统
+  `duplicate_asset`，否则包内部对象仍是旧地图名，资产注册表不会识别新路径。
 
 ## 工程命令
+
 
 ```powershell
 # 编译 C++（编辑器需关闭；本工程习惯全量构建而非 Live Coding）
@@ -45,8 +72,8 @@ ue.py` 是转发到 SteerAgents 的 shim——**新代码直接用 `steeragents`
 
 改画面相关代码后必须走完这条环，不许凭感觉收尾：
 
-1. 编译 → 启动/重进 `Lvl_ConcreteArena` 或 `Lvl_NatureArena`（或 `ER.AutoShot 1` 走完整流程）；
-2. `python -m steeragents shot <名>.png` 拿俯视/战术两个机位；
+1. 编译 → 启动/重进当前目标关卡（回收原型优先用 `Lvl_Recycle` + `Scripts/recycle_shot.ps1`；旧战棋场景才用 `Lvl_ConcreteArena` / `Lvl_NatureArena` 或 `ER.AutoShot 1`）；
+2. 回收原型直接检查脚本输出的整屏截图；其他场景用 `python -m steeragents shot <名>.png` 拿俯视/战术机位；
 3. **看图说话**：对照参考画风评估构图、留白、焦点、雾；
 4. `sa.stats()` 亮度分带：近黑比例、条带均值是否拉开层次；
 5. 不达标就回到 1。
@@ -82,7 +109,7 @@ ue.py` 是转发到 SteerAgents 的 shim——**新代码直接用 `steeragents`
 `ULandscapeSubsystem::PrioritizeGrassCreation` 近处优先+4 倍配额把就绪压到 ~1.5s；
 战斗门控在 `ALegionGameMode::bBattleStarted/BeginBattle`（加载期不计时、不索敌、不空降）。
 
-## 场景架构（当前）
+## 旧战棋场景架构（废案参考 / 技术复用）
 
 - `Lvl_Route`（空关卡，全部程序生成）：`ARouteSceneBuilder` 在
   `RouteGameMode::StartPlay` 生成，纯自发光、不依赖关卡灯光。

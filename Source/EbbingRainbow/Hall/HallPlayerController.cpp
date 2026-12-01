@@ -12,6 +12,7 @@
 #include "Hall/HallFirstPersonCharacter.h"
 #include "Hall/HallHUD.h"
 #include "InputMappingContext.h"
+#include "Kismet/GameplayStatics.h"
 #include "UI/ERHallHUD.h"
 
 AHallPlayerController::AHallPlayerController()
@@ -97,6 +98,7 @@ void AHallPlayerController::SetupInputComponent()
 	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &AHallPlayerController::OnKeyEscape);
 	InputComponent->BindKey(EKeys::E, IE_Pressed, this, &AHallPlayerController::OnKeyInteract);
 	InputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AHallPlayerController::OnLeftClick);
+	InputComponent->BindKey(EKeys::R, IE_Pressed, this, &AHallPlayerController::OnLaunchRecyclePrototype);
 }
 
 bool AHallPlayerController::IsAnyHallPanelOpen() const
@@ -348,4 +350,11 @@ void AHallPlayerController::OnLeftClick()
 	{
 		ApplyFirstPersonInputMode();
 	}
+}
+
+void AHallPlayerController::OnLaunchRecyclePrototype()
+{
+	// 回收玩法原型入口: 在大厅第一人称模式按 R 直接进入 Lvl_Recycle。
+	if (!bFirstPersonActive || bShowMouseCursor || IsAnyHallPanelOpen()) { return; }
+	UGameplayStatics::OpenLevel(this, FName(TEXT("/Game/Battle/Maps/Lvl_Recycle")));
 }

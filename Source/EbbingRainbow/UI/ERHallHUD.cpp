@@ -603,6 +603,7 @@ void UERHallHUD::ShowTitleMenu()
 		DashboardContainer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 	}
 	if (CrosshairDot) { CrosshairDot->SetVisibility(ESlateVisibility::Hidden); }
+	if (ZenHintBorder) { ZenHintBorder->SetVisibility(ESlateVisibility::Hidden); }
 	SetInteractionPromptVisible(false);
 	RefreshTitleMenuState();
 }
@@ -629,7 +630,11 @@ void UERHallHUD::EnterFirstPersonMode()
 		DashboardContainer->SetVisibility(ESlateVisibility::Hidden);
 	}
 	if (CrosshairDot) { CrosshairDot->SetVisibility(ESlateVisibility::HitTestInvisible); }
-	if (ZenHintBorder) { ZenHintBorder->SetVisibility(ESlateVisibility::Hidden); }
+	if (ZenHintText)
+	{
+		ZenHintText->SetText(INVTEXT("R 进入无人机回收原型 · E 交互 · ESC 返回"));
+	}
+	if (ZenHintBorder) { ZenHintBorder->SetVisibility(ESlateVisibility::HitTestInvisible); }
 }
 
 void UERHallHUD::SetInteractionPromptVisible(bool bVisible, const FText& PromptText)

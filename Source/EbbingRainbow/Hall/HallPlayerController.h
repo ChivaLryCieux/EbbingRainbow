@@ -47,6 +47,7 @@ private:
 	void OnKeyEscape();
 	void OnKeyInteract();
 	void OnLeftClick();
+	void OnLaunchRecyclePrototype();
 
 	void ApplyTitleInputMode();
 	void ApplyFirstPersonInputMode();
