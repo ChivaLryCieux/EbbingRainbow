@@ -42,13 +42,14 @@
 * **搜（Search）**：玩家以第一人称进入开阔山地、坡谷与林地边缘，搜索散落的实体废料；物资不是抽象背包格子，而是场景里可看见、可瞄准、可被搬运的具体物件。
 * **打（Fight）**：当前版本先关闭敌方掠夺无人机，专注验证指挥、搬运、入库循环；敌机袭击与掉落战利品代码保留，后续作为风险层重新开启。
 * **撤（Extract）**：任务目标是在倒计时结束前尽量把更多物资送进回收区。时间压力 + 运输路径构成主要张力。
+* **物理运输（Transport）**：无人机高空接近物资，垂直下放吊钩并起吊；货物使用弹簧-阻尼物理悬挂，会随加速、急停和转弯产生惯性摆动，送达后再垂直下降释放。
 * **经营（Management）**：回收成果跨关卡累计并在大厅实体陈列。当前已经完成“库存与收藏陈列”的最小骨架；收购清单、动态价格、赃物/违禁品风险和经费闭环是下一步扩展方向。
 
 ### 2. 当前操作方式
 
 | 操作 | 效果 |
 |---|---|
-| 大厅第一人称模式按 `R` | 进入 `Lvl_Recycle` 回收原型（临时入口，后续会并入终端 UI） |
+| 大厅第一人称模式按 `R` | 显示加载屏并进入 `Lvl_Recycle`；附近草皮稳定后点击「接入虹膜」开始任务（临时入口，后续会并入终端 UI） |
 | `WASD / 鼠标 / Shift / 空格` | 第一人称移动、视角、疾跑、跳跃 |
 | `右键` | 命令空闲无人机回收准星对准的物资 |
 | `左键` | 使用第一人称武器射击 |
@@ -60,7 +61,7 @@
 
 * **任务时长**：`60s`（1 分钟）；
 * **友方回收无人机**：`4` 架；
-* **自然散落物资**：`22` 件；
+* **自然散落物资**：`500` 件；
 * **敌方掠夺无人机**：`0` 架（敌机代码保留，当前默认关闭）；
 * **回收区半径**：`900cm`；
 * **物资散布范围**：约 `18m ~ 76m`。
@@ -91,7 +92,10 @@
 
 ### 4. 回收区与物资状态
 
-* 回收区由青色窄柱状信标、地面光圈与点光源标识；
+* 回收区使用无光效的中性 Cube 占位，不再使用光束、光圈或动态光源；
+* 大厅进入时先显示加载屏，附近草皮实例连续稳定后显示「接入虹膜」；点击后加载屏淡出，任务倒计时才开始并解锁第一人称输入；
+* 无人机把物资投放到回收区后立即标记为入库；
+* 散落物资不使用世界标记或光点指示，只在玩家靠近（650cm 内）且大致对准时显示 HUD 交互提示；
 * GameMode 周期性扫描物资是否进入范围；
 * 入库物资会在 HUD 中累计数量与估价；
 * 倒计时结束后，范围内的物资写入跨关卡库存，范围外物资记为遗失；
@@ -146,6 +150,7 @@
 | 跨关卡库存 | `Source/EbbingRainbow/DroneSystem/RecycleStashSubsystem.*` |
 | 大厅物资囤积 / 物理回收物 / 资源机器 | `Source/EbbingRainbow/Hall/HallStockpileActor.*`, `HallPhysicsPickup.*`, `HallResourceMachine.*` |
 | 大厅入口 / 库存生成接入 | `Source/EbbingRainbow/Hall/HallPlayerController.cpp`, `HallGameMode.cpp` |
+| 动态神性配乐系统 | `Source/EbbingRainbow/Audio/ERSacredMusicSubsystem.*` |
 
 ### 8. 自动化验证
 
@@ -193,7 +198,7 @@ powershell -ExecutionPolicy Bypass -File Scripts/hall_loop_shot.ps1
 1. **库存持久化仍是原型单槽**：独立 `-game` 已写 `ER_RecycleStash.sav`，但尚未接入银河战役经济、多存档槽或经营管理界面；
 2. **入口是临时快捷键**：`R` 仅用于原型验证，后续应并入大厅终端的“回收合同/废品悬赏”页面；
 3. **收购清单尚未实现**：定时收购需求、特定垃圾涨价、阵营偏好与黑市风险是经营层的下一步核心；
-4. **货物物理反馈仍较轻**：物资已能被搬运、掉落和入库，但还没有滚下坡、碰撞损坏、完整度估价与运输保护决策；
+4. **货物物理反馈已有骨架**：物资已具备物理悬挂、惯性摆动、释放后碰撞与落地；仍缺滚落损伤、完整度估价和运输保护决策；
 5. **敌方行为仍简单且默认关闭**：敌机代码保留，已经会袭击运货无人机和玩家，但还没有真正“抢走货物逃跑”的完整行为链；
 6. **无人机指挥仍是单目标点选**：后续可以增加群体命令、优先搬运高价值目标、返航护送与玩家倒地救援。
 
@@ -201,7 +206,40 @@ powershell -ExecutionPolicy Bypass -File Scripts/hall_loop_shot.ps1
 
 * **资源消耗与补给闭环**：氧气/电量目前只增不减，需要消耗规则与短缺后果，三资源才能成为真正的经营压力；
 * **定时收购清单 / 涨价需求 / 低风险合法渠道与高风险黑市渠道**（银河币的赚取与花费入口）；
-* **货物完整度与运输事故**：摔坏、滚落、被抢走、被敌机截获。
+* **货物完整度与运输事故**：在现有物理悬挂基础上加入摔坏、滚落、被抢走、被敌机截获；
+
+---
+
+## 🎵 程序化神性配乐系统（`Audio/ERSacredMusicSubsystem`）
+
+围绕**「绝境北地 / Control / Blackshard：静谧、庄严、有神性」**的整体基调，工程实装了一套**100% 商业合规**的原创程序化背景音乐与动态混音系统：
+
+### 1. 商业合规与原创合成管线
+* **零第三方版权与零 AI 生成**：不使用任何第三方录音、Sample Pack、外部 MIDI 或 AI 音频模型（无需 Steam AI 内容披露）。所有音频均由 `Scripts/generate_sacred_music.py`（固定种子 `SEED = 20261202`，`48 kHz / 16-bit PCM` 立体声）通过确定性数学声学 DSP 模型合成，溯源与版权说明见 [Content/Audio/Music/PROVENANCE.md](Content/Audio/Music/PROVENANCE.md)。
+* **统一调性与无缝混音**：10 条音轨全部统一在 **D Dorian** 调式下，内置立体声教堂卷积混响（`RT60 ≈ 4.5s / 6.5s`）；4 条循环层采用圆周卷积卷绕（Wrap-around）确保零爆音无缝循环，6 条点缀层以超长留白稀疏叠加。
+
+### 2. 音色三件套与 10 条音频层（`/Game/Audio/Music/`）
+
+| 资产名 | 类型 | 时长 | 音色与作用 |
+|---|---|---:|---|
+| `SW_Sacred_Drone_Base` | 无缝循环 | 48s | 16'/8'/4' 管风琴低音叠合冷色模拟合成器铺底 |
+| `SW_Sacred_Wind_North` | 无缝循环 | 36s | 北地雪线松林风声（三频段慢速共振调制） |
+| `SW_Sacred_Threat_Layer` | 无缝循环 | 24s | *Control* 式低音弦乐震音与紧张度脉动（无鼓点） |
+| `SW_Sacred_Extract_Pulse` | 无缝循环 | 16s | 撤离倒计时每 2s 一声远方圣所钟声 + 管风琴渐强 |
+| `SW_Sacred_Choir_Phrase_01..04` | 稀疏点缀 | 18–20s | 6 声部共振峰无词圣咏（Oo ↔ Oh/Ah 元音渐变）与独奏大提琴挽歌 |
+| `SW_Sacred_Harmonics_01..02` | 稀疏点缀 | 15s | 高空弓拉玻璃/金属泛音与远方小三度圣所钟声 |
+
+### 3. 运行时情景联动与调试命令
+* **核心实现**：`UERSacredMusicSubsystem`（`UTickableWorldSubsystem`）通过 `UERAssetCatalog` 加载上述 10 条 `USoundWave`，维护 4 条 2D 持续音轨并执行平滑 `FInterpTo` 音量插值与播停滞回；`Config/DefaultGame.ini` 已将 `/Game/Audio/Music` 列入 `DirectoriesToAlwaysCook`。
+* **自动情景适配**：
+  * **`Lvl_Hall`（大厅）**：保留管风琴与冷色铺底，关闭风声与紧张层，以 26–55s 大留白随机飘过圣咏与泛音；
+  * **`Lvl_Recycle`（回收山谷）**：开启松林风声与基底，开局约 `4.5s` 送出首段圣咏；物资入库触发泛音点缀（`12s` 冷却）；`35m` 内有敌方无人机逼近时平滑推起 `Threat_Layer` 并轻压圣咏人声；最后 `25s`（或 `45%` 时长）推起 `Extract_Pulse`；结算时淡出紧张层并鸣响收尾钟声；
+  * **`Lvl_Legion` / `Lvl_Route` / 竞技场**：自动切换静谧基底，自然地形关卡叠加轻量户外风声。
+* **重建、导入与控制台指令**：
+  * 重新合成 WAV：`uv run --no-project --with numpy --with scipy python Scripts/generate_sacred_music.py`
+  * 无头导入 `.uasset`：`UnrealEditor-Cmd.exe EbbingRainbow.uproject -ExecutePythonScript="D:\EbbingRainbow\Scripts\import_sacred_music.py" -nop4 -unattended -nosplash`
+  * 运行时 CVar：`ER.Music.Volume`（默认 `0.75`）、`ER.Music.Mute`（`0/1`）
+  * 非 Shipping 调试命令：`ER.Music.Status`、`ER.Music.TriggerPhrase`、`ER.Music.TriggerHarmonic`、`ER.Music.SetThreat <0..1|-1>`、`ER.Music.SetExtract <0..1|-1>`
 
 ---
 
