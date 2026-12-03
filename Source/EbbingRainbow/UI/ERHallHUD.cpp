@@ -660,7 +660,7 @@ void UERHallHUD::EnterFirstPersonMode()
 	if (CrosshairDot) { CrosshairDot->SetVisibility(ESlateVisibility::HitTestInvisible); }
 	if (ZenHintText)
 	{
-		ZenHintText->SetText(INVTEXT("R 进入无人机回收原型 · E 拿起/扔出/投入/交互 · ESC 返回"));
+		ZenHintText->SetText(INVTEXT("TAB 股价行情 · R 进入无人机回收原型 · E 拿起/扔出/投入/交互 · ESC 返回"));
 	}
 	if (ZenHintBorder) { ZenHintBorder->SetVisibility(ESlateVisibility::HitTestInvisible); }
 	if (ResourcePanelBorder) { ResourcePanelBorder->SetVisibility(ESlateVisibility::HitTestInvisible); }

@@ -7,6 +7,7 @@
 #include "UI/ERGalaCommandPanel.h"
 #include "UI/ERHallHUD.h"
 #include "UI/ERPersonnelPanel.h"
+#include "UI/ERStockMarketPanel.h"
 #include "UI/ERUITheme.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -77,6 +78,48 @@ void AHallHUD::BeginPlay()
 			{
 				FScreenshotRequest::RequestScreenshot(FPaths::ScreenShotDir() / TEXT("GalaShot"), true, true);
 			}, 1.8f, false);
+		}
+	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("StockShot")))
+	{
+		if (UWorld* World = GetWorld())
+		{
+			TWeakObjectPtr<AHallHUD> Self(this);
+			FTimerHandle T1, T2, T3, T4, T5, T6, TExit;
+			World->GetTimerManager().SetTimer(T1, [Self]()
+			{
+				if (Self.IsValid()) { Self->OpenStockMarketPanel(); }
+			}, 1.0f, false);
+			World->GetTimerManager().SetTimer(T2, []()
+			{
+				FScreenshotRequest::RequestScreenshot(FPaths::ScreenShotDir() / TEXT("StockShot_Overview.png"), true, false);
+			}, 1.3f, false);
+			World->GetTimerManager().SetTimer(T3, [Self]()
+			{
+				if (Self.IsValid() && Self->GetStockMarketPanel())
+				{
+					Self->GetStockMarketPanel()->OpenCompanyDetail(0);
+				}
+			}, 1.9f, false);
+			World->GetTimerManager().SetTimer(T4, []()
+			{
+				FScreenshotRequest::RequestScreenshot(FPaths::ScreenShotDir() / TEXT("StockShot_Kline_Bike.png"), true, false);
+			}, 2.2f, false);
+			World->GetTimerManager().SetTimer(T5, [Self]()
+			{
+				if (Self.IsValid() && Self->GetStockMarketPanel())
+				{
+					Self->GetStockMarketPanel()->OpenCompanyDetail(2);
+				}
+			}, 2.8f, false);
+			World->GetTimerManager().SetTimer(T6, []()
+			{
+				FScreenshotRequest::RequestScreenshot(FPaths::ScreenShotDir() / TEXT("StockShot_Kline_Iris.png"), true, false);
+			}, 3.1f, false);
+			World->GetTimerManager().SetTimer(TExit, []()
+			{
+				FPlatformMisc::RequestExit(false);
+			}, 3.8f, false);
 		}
 	}
 #endif
@@ -199,6 +242,61 @@ void AHallHUD::HandleGalacticPanelClosed()
 {
 	ApplyPanelInputMode(false);
 	UE_LOG(LogERHall, Log, TEXT("[Hall] Galactic Command Panel closed."));
+}
+
+void AHallHUD::OpenStockMarketPanel()
+{
+	APlayerController* PC = GetOwningPlayerController();
+	if (!PC) { return; }
+
+	if (!StockMarketPanel)
+	{
+		StockMarketPanel = CreateWidget<UERStockMarketPanel>(PC, UERStockMarketPanel::StaticClass());
+		if (!StockMarketPanel)
+		{
+			UE_LOG(LogERHall, Error, TEXT("[Hall] Failed to create StockMarketPanel."));
+			return;
+		}
+		StockMarketPanel->OnPanelClosed.AddUniqueDynamic(this, &AHallHUD::HandleStockMarketPanelClosed);
+		StockMarketPanel->AddToViewport(30);
+	}
+
+	if (!StockMarketPanel->IsPanelOpen())
+	{
+		bCursorWasVisibleBeforePanel = PC->bShowMouseCursor;
+		ApplyPanelInputMode(true);
+		StockMarketPanel->OpenPanel();
+		UE_LOG(LogERHall, Log, TEXT("[Hall] Stock Market Panel opened."));
+	}
+}
+
+void AHallHUD::CloseStockMarketPanel()
+{
+	if (!StockMarketPanel || !StockMarketPanel->IsPanelOpen()) { return; }
+	StockMarketPanel->ClosePanel();
+}
+
+void AHallHUD::ToggleStockMarketPanel()
+{
+	if (IsStockMarketPanelOpen())
+	{
+		CloseStockMarketPanel();
+	}
+	else
+	{
+		OpenStockMarketPanel();
+	}
+}
+
+bool AHallHUD::IsStockMarketPanelOpen() const
+{
+	return StockMarketPanel && StockMarketPanel->IsPanelOpen();
+}
+
+void AHallHUD::HandleStockMarketPanelClosed()
+{
+	ApplyPanelInputMode(false);
+	UE_LOG(LogERHall, Log, TEXT("[Hall] Stock Market Panel closed."));
 }
 
 void AHallHUD::ApplyPanelInputMode(bool bPanelOpen)

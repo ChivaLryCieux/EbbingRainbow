@@ -7,6 +7,7 @@
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
 #include "EngineUtils.h"
+#include "Experimental/LegionBattle/LegionDeployScreen.h"
 #include "Hall/HallCameraPawn.h"
 #include "Hall/HallConsoleActor.h"
 #include "Hall/HallPhysicsPickup.h"
@@ -19,6 +20,7 @@
 #include "Components/BoxComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "UI/ERHallHUD.h"
+#include "UI/ERStockMarketPanel.h"
 
 AHallPlayerController::AHallPlayerController()
 {
@@ -109,6 +111,7 @@ void AHallPlayerController::SetupInputComponent()
 	if (!InputComponent) { return; }
 
 	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &AHallPlayerController::OnKeyEscape);
+	InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &AHallPlayerController::OnToggleStockMarket);
 	InputComponent->BindKey(EKeys::E, IE_Pressed, this, &AHallPlayerController::OnKeyInteract);
 	InputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AHallPlayerController::OnLeftClick);
 	InputComponent->BindKey(EKeys::R, IE_Pressed, this, &AHallPlayerController::OnLaunchRecyclePrototype);
@@ -118,7 +121,7 @@ bool AHallPlayerController::IsAnyHallPanelOpen() const
 {
 	if (const AHallHUD* HallHUD = Cast<AHallHUD>(GetHUD()))
 	{
-		return HallHUD->IsGalacticPanelOpen() || HallHUD->IsPersonnelPanelOpen();
+		return HallHUD->IsGalacticPanelOpen() || HallHUD->IsPersonnelPanelOpen() || HallHUD->IsStockMarketPanelOpen();
 	}
 	return false;
 }
@@ -524,6 +527,21 @@ void AHallPlayerController::OnKeyEscape()
 	// 面板优先吃掉 Esc: 先关面板, 再谈标题/观景切换。
 	if (AHallHUD* HallHUD = Cast<AHallHUD>(GetHUD()))
 	{
+		if (HallHUD->IsStockMarketPanelOpen())
+		{
+			if (UERStockMarketPanel* StockPanel = HallHUD->GetStockMarketPanel())
+			{
+				if (StockPanel->IsShowingDetail())
+				{
+					StockPanel->ShowOverview();
+				}
+				else
+				{
+					HallHUD->CloseStockMarketPanel();
+				}
+			}
+			return;
+		}
 		if (HallHUD->IsGalacticPanelOpen())
 		{
 			HallHUD->CloseGalacticPanel();
@@ -594,7 +612,22 @@ void AHallPlayerController::OnLeftClick()
 
 void AHallPlayerController::OnLaunchRecyclePrototype()
 {
-	// 回收玩法原型入口: 在大厅第一人称模式按 R 直接进入 Lvl_Recycle。
+	// 回收玩法原型入口: 先盖上静态加载屏, 进入关卡后由同一页面等待附近草皮稳定。
 	if (!bFirstPersonActive || bShowMouseCursor || IsAnyHallPanelOpen()) { return; }
+	if (ULegionDeployScreen* Screen = CreateWidget<ULegionDeployScreen>(this, ULegionDeployScreen::StaticClass()))
+	{
+		Screen->SetupRecycleTransit();
+		Screen->AddToViewport(999);
+	}
 	UGameplayStatics::OpenLevel(this, FName(TEXT("/Game/Battle/Maps/Lvl_Recycle")));
+}
+
+void AHallPlayerController::OnToggleStockMarket()
+{
+	if (ER::Debug::IsHallShowcase()) { return; }
+	if (AHallHUD* HallHUD = Cast<AHallHUD>(GetHUD()))
+	{
+		if (HallHUD->IsGalacticPanelOpen() || HallHUD->IsPersonnelPanelOpen()) { return; }
+		HallHUD->ToggleStockMarketPanel();
+	}
 }

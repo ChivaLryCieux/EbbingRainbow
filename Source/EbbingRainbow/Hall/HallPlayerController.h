@@ -56,6 +56,7 @@ private:
 	void OnKeyInteract();
 	void OnLeftClick();
 	void OnLaunchRecyclePrototype();
+	void OnToggleStockMarket();
 
 	void ApplyTitleInputMode();
 	void ApplyFirstPersonInputMode();

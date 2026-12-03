@@ -4,10 +4,12 @@
 
 #include "DroneSystem/RecycleGameMode.h"
 #include "DroneSystem/RecycleJunkActor.h"
+#include "Core/ERLog.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "InputMappingContext.h"
+#include "UI/ERStockMarketPanel.h"
 
 ARecyclePlayerController::ARecyclePlayerController()
 {
@@ -25,15 +27,71 @@ ARecyclePlayerController::ARecyclePlayerController()
 void ARecyclePlayerController::BeginPlay()
 {
 	Super::BeginPlay();
-	SetInputMode(FInputModeGameOnly());
-	bShowMouseCursor = false;
-	SetInputContextsActive(true);
+	SetDeploymentInputLocked(true);
+}
+
+void ARecyclePlayerController::SetDeploymentInputLocked(bool bLocked)
+{
+	const bool bChanged = bDeploymentInputLocked != bLocked;
+	bDeploymentInputLocked = bLocked;
+	if (bLocked)
+	{
+		SetInputContextsActive(false);
+		// SetIgnoreMoveInput/SetIgnoreLookInput 是堆栈计数; 只有首次锁定时叠加,
+		// 否则 BeginPlay 与 HUD 各锁一次会让解锁时残留一层忽略状态。
+		if (bChanged)
+		{
+			SetIgnoreMoveInput(true);
+			SetIgnoreLookInput(true);
+		}
+		bShowMouseCursor = true;
+		bEnableClickEvents = true;
+		bEnableMouseOverEvents = true;
+		CurrentMouseCursor = EMouseCursor::Default;
+		FInputModeUIOnly Mode;
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		SetInputMode(Mode);
+	}
+	else
+	{
+		ResetIgnoreMoveInput();
+		ResetIgnoreLookInput();
+		if (IsStockMarketPanelOpen())
+		{
+			SetInputContextsActive(false);
+			bShowMouseCursor = true;
+			bEnableClickEvents = true;
+			bEnableMouseOverEvents = true;
+			FInputModeGameAndUI Mode;
+			Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+			Mode.SetHideCursorDuringCapture(false);
+			SetInputMode(Mode);
+		}
+		else
+		{
+			bShowMouseCursor = false;
+			bEnableClickEvents = false;
+			bEnableMouseOverEvents = false;
+			SetInputMode(FInputModeGameOnly());
+			SetInputContextsActive(true);
+		}
+	}
+	if (bChanged)
+	{
+		UE_LOG(LogERRecycle, Log, TEXT("[RecycleInput] lock=%d moveIgnored=%d lookIgnored=%d contexts=%d cursor=%d"),
+			(int32)bLocked, (int32)IsMoveInputIgnored(), (int32)IsLookInputIgnored(), (int32)bInputContextsActive, (int32)bShowMouseCursor);
+	}
 }
 
 void ARecyclePlayerController::OnPossess(APawn* InPawn)
 {
 	Super::OnPossess(InPawn);
-	SetInputContextsActive(true);
+	SetInputContextsActive(!bDeploymentInputLocked && !IsStockMarketPanelOpen());
+}
+
+bool ARecyclePlayerController::IsStockMarketPanelOpen() const
+{
+	return StockMarketPanel && StockMarketPanel->IsPanelOpen();
 }
 
 void ARecyclePlayerController::SetInputContextsActive(bool bActive)
@@ -63,12 +121,19 @@ void ARecyclePlayerController::SetupInputComponent()
 	if (!InputComponent) { return; }
 	InputComponent->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &ARecyclePlayerController::OnCommandPickup);
 	InputComponent->BindKey(EKeys::M, IE_Pressed, this, &ARecyclePlayerController::OnFinishEarly);
-	SetInputContextsActive(true);
+	InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &ARecyclePlayerController::OnToggleStockMarket);
+	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ARecyclePlayerController::OnCloseStockMarket);
+	SetInputContextsActive(!bDeploymentInputLocked && !IsStockMarketPanelOpen());
 }
 
 void ARecyclePlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
+	if (bDeploymentInputLocked || IsStockMarketPanelOpen())
+	{
+		FocusedJunk = nullptr;
+		return;
+	}
 	UpdateFocusedJunk();
 }
 
@@ -82,7 +147,7 @@ void ARecyclePlayerController::UpdateFocusedJunk()
 	FRotator ViewRot;
 	GetPlayerViewPoint(ViewLoc, ViewRot);
 	const FVector ViewDir = ViewRot.Vector();
-	const float MaxDistance = 12500.0f;
+	const float MaxDistance = 650.0f;
 	const FVector End = ViewLoc + ViewDir * MaxDistance;
 	FHitResult Hit;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(RecyclePickupFocus), false);
@@ -97,7 +162,7 @@ void ARecyclePlayerController::UpdateFocusedJunk()
 	if (!GM) { return; }
 
 	ARecycleJunkActor* BestJunk = nullptr;
-	float BestAngleDeg = 4.0f;
+	float BestAngleDeg = 18.0f;
 	for (ARecycleJunkActor* Junk : GM->GetJunkItems())
 	{
 		if (!Junk || !Junk->IsAvailableForPickup()) { continue; }
@@ -122,6 +187,7 @@ void ARecyclePlayerController::UpdateFocusedJunk()
 
 void ARecyclePlayerController::OnCommandPickup()
 {
+	if (bDeploymentInputLocked || IsStockMarketPanelOpen()) { return; }
 	if (ARecycleGameMode* GM = GetWorld() ? Cast<ARecycleGameMode>(GetWorld()->GetAuthGameMode()) : nullptr)
 	{
 		GM->CommandPickup(FocusedJunk.Get());
@@ -130,8 +196,64 @@ void ARecyclePlayerController::OnCommandPickup()
 
 void ARecyclePlayerController::OnFinishEarly()
 {
+	if (bDeploymentInputLocked || IsStockMarketPanelOpen()) { return; }
 	if (ARecycleGameMode* GM = GetWorld() ? Cast<ARecycleGameMode>(GetWorld()->GetAuthGameMode()) : nullptr)
 	{
 		GM->FinishMissionEarly();
+	}
+}
+
+void ARecyclePlayerController::OnToggleStockMarket()
+{
+	if (bDeploymentInputLocked) { return; }
+
+	if (!StockMarketPanel)
+	{
+		StockMarketPanel = CreateWidget<UERStockMarketPanel>(this, UERStockMarketPanel::StaticClass());
+		if (!StockMarketPanel) { return; }
+		StockMarketPanel->OnPanelClosed.AddUniqueDynamic(this, &ARecyclePlayerController::HandleStockMarketPanelClosed);
+		StockMarketPanel->AddToViewport(300);
+	}
+
+	if (StockMarketPanel->IsPanelOpen())
+	{
+		StockMarketPanel->ClosePanel();
+	}
+	else
+	{
+		SetInputContextsActive(false);
+		bShowMouseCursor = true;
+		bEnableClickEvents = true;
+		bEnableMouseOverEvents = true;
+		FInputModeGameAndUI Mode;
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		Mode.SetHideCursorDuringCapture(false);
+		SetInputMode(Mode);
+		StockMarketPanel->OpenPanel();
+	}
+}
+
+void ARecyclePlayerController::OnCloseStockMarket()
+{
+	if (!IsStockMarketPanelOpen()) { return; }
+	if (StockMarketPanel->IsShowingDetail())
+	{
+		StockMarketPanel->ShowOverview();
+	}
+	else
+	{
+		StockMarketPanel->ClosePanel();
+	}
+}
+
+void ARecyclePlayerController::HandleStockMarketPanelClosed()
+{
+	if (!bDeploymentInputLocked)
+	{
+		bShowMouseCursor = false;
+		bEnableClickEvents = false;
+		bEnableMouseOverEvents = false;
+		SetInputMode(FInputModeGameOnly());
+		SetInputContextsActive(true);
 	}
 }

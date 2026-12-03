@@ -1,0 +1,60 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Containers/Ticker.h"
+#include "Stock/StockMarketTypes.h"
+#include "Subsystems/GameInstanceSubsystem.h"
+#include "StockMarketSubsystem.generated.h"
+
+/**
+ * 银河证券实时行情与市值竞价子系统:
+ *  - 维护三家上市公司（银河共享单车集团、帝国核武器美容公司、虹膜基金会）的真实量级市值与多周期 K 线;
+ *  - 通过 CoreTicker 每 0.5 秒推进一次带均值回归的实时竞价跳动，刷新五档盘口与逐笔成交;
+ *  - 跨关卡存活于 GameInstance。
+ */
+UCLASS()
+class EBBINGRAINBOW_API UStockMarketSubsystem : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	static UStockMarketSubsystem* Get(const UObject* WorldContextObject);
+
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+
+	const TArray<FERStockCompanyData>& GetCompanies() const { return Companies; }
+	const FERStockCompanyData* GetCompany(int32 CompanyIndex) const;
+	TArray<int32> GetRankedCompanyIndices() const;
+	double GetTotalMarketCap() const;
+
+	FSimpleMulticastDelegate OnMarketUpdated;
+
+private:
+	bool HandleMarketTick(float DeltaTime);
+	void InitializeCompanies();
+	void GenerateHistoricalCandles(FERStockCompanyData& Company, FRandomStream& Rng);
+	void BuildTimeframeHistory(
+		TArray<FERStockCandle>& OutCandles,
+		double AnchorClose,
+		double Volatility,
+		double BaseVolumeHands,
+		EERStockTimeframe Timeframe,
+		bool bBearishTail,
+		FRandomStream& Rng) const;
+	void RefreshOrderBook(FERStockCompanyData& Company, FRandomStream& Rng) const;
+	void SeedInitialTrades(FERStockCompanyData& Company, FRandomStream& Rng) const;
+	void PushRecentTrade(FERStockCompanyData& Company, double Price, int32 Hands, bool bIsBuy) const;
+	FString FormatClockTime(int32 TotalSeconds) const;
+
+	TArray<FERStockCompanyData> Companies;
+	FRandomStream LiveRng;
+	FTSTicker::FDelegateHandle TickerHandle;
+
+	double TickAccumulator = 0.0;
+	double CandleRollAccumulator = 0.0;
+	int32 SimulatedClockSeconds = 14 * 3600 + 32 * 60 + 18;
+	int32 MinuteCursor = 14 * 60 + 32;
+};
