@@ -87,7 +87,7 @@ bool FLegionTerrainGrid::HasWalkableLineOfSight(int32 X0, int32 Y0, int32 X1, in
 	}
 }
 
-bool FLegionTerrainGrid::FindPath(const FVector& StartWorld, const FVector& GoalWorld, TArray<FVector>& OutWaypoints) const
+bool FLegionTerrainGrid::FindPath(const FVector& StartWorld, const FVector& GoalWorld, TArray<FVector>& OutWaypoints, int32 MaxIters) const
 {
 	OutWaypoints.Reset();
 	if (!IsBuilt())
@@ -160,7 +160,6 @@ bool FLegionTerrainGrid::FindPath(const FVector& StartWorld, const FVector& Goal
 
 	bool bReached = false;
 	int32 Iter = 0;
-	constexpr int32 MaxIters = 18000;
 
 	while (Open.Num() > 0 && Iter++ < MaxIters)
 	{

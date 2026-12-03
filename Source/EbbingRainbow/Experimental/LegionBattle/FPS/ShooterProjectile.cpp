@@ -46,6 +46,33 @@ void AShooterProjectile::BeginPlay()
 	
 	// ignore the pawn that shot this projectile
 	CollisionComponent->IgnoreActorWhenMoving(GetInstigator(), true);
+
+	// 数学扫描从出膛帧开始; 贴脸目标可能位于相机与枪口之间, 此时第一条线段退到视点
+	PrevPosForScan = GetActorLocation();
+	bPrevPosValid = true;
+	if (APawn* InstigatorPawn = GetInstigator())
+	{
+		FVector EyePos;
+		FRotator EyeRot;
+		InstigatorPawn->GetActorEyesViewPoint(EyePos, EyeRot);
+		if (FVector::DistSquared(EyePos, GetActorLocation()) <= 200.0f * 200.0f)
+		{
+			PrevPosForScan = EyePos;
+		}
+	}
+
+	// 军团士兵只由数学胶囊扫描结算; 物理球永远不许被 HISM/布娃娃/PickBox 吃掉
+	if (ALegionGameMode* GM = Cast<ALegionGameMode>(GetWorld() ? GetWorld()->GetAuthGameMode() : nullptr))
+	{
+		for (ALegionUnit* L : GM->GetPlayerLegions())
+		{
+			if (L) { CollisionComponent->IgnoreActorWhenMoving(L, true); }
+		}
+		for (ALegionUnit* L : GM->GetEnemyLegions())
+		{
+			if (L) { CollisionComponent->IgnoreActorWhenMoving(L, true); }
+		}
+	}
 }
 
 void AShooterProjectile::EndPlay(EEndPlayReason::Type EndPlayReason)
@@ -62,6 +89,26 @@ void AShooterProjectile::NotifyHit(class UPrimitiveComponent* MyComp, AActor* Ot
 	if (bHit)
 	{
 		return;
+	}
+
+	// 陡射等情形下单帧可先穿兵再撞地: 物理命中结算前, 先对同一段飞行线做士兵胶囊兜底扫描
+	if (ALegionGameMode* GM = Cast<ALegionGameMode>(GetWorld() ? GetWorld()->GetAuthGameMode() : nullptr))
+	{
+		const FVector ScanEnd = Hit.ImpactPoint.IsNearlyZero() ? Hit.Location : Hit.ImpactPoint;
+		ALegionUnit* ScanUnit = nullptr;
+		int32 ScanSoldier = INDEX_NONE;
+		FVector ScanHitPos = FVector::ZeroVector;
+		if (bPrevPosValid && GM->ScanProjectileSoldierHit(PrevPosForScan, ScanEnd, ELegionTeam::Player,
+			ScanUnit, ScanSoldier, ScanHitPos, this, GetInstigator()) && ScanUnit)
+		{
+			FVector TravelDir = (ScanEnd - PrevPosForScan).GetSafeNormal();
+			if (TravelDir.IsNearlyZero() && ProjectileMovement)
+			{
+				TravelDir = ProjectileMovement->Velocity.GetSafeNormal();
+			}
+			HandleSoldierScanHit(ScanUnit, ScanSoldier, ScanHitPos, TravelDir);
+			return;
+		}
 	}
 
 	bHit = true;
@@ -90,6 +137,29 @@ void AShooterProjectile::NotifyHit(class UPrimitiveComponent* MyComp, AActor* Ot
 
 	// BP 事件与销毁收尾 (物理命中与数学扫描命中共用)
 	FinishHit(Hit);
+}
+
+void AShooterProjectile::HandleSoldierScanHit(ALegionUnit* Unit, int32 Soldier, const FVector& HitPos, const FVector& TravelDir)
+{
+	if (bHit || !Unit || Soldier == INDEX_NONE) { return; }
+	bHit = true;
+	CollisionComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	MakeNoise(NoiseLoudness, GetInstigator(), HitPos, NoiseRange, NoiseTag);
+
+	if (bExplodeOnHit)
+	{
+		ExplosionCheck(HitPos);
+	}
+	else
+	{
+		Unit->ApplyBulletHitToSoldier(Soldier, HitDamage, TravelDir);
+	}
+
+	FHitResult ScanHit;
+	ScanHit.Location = HitPos;
+	ScanHit.ImpactPoint = HitPos;
+	ScanHit.ImpactNormal = -TravelDir;
+	FinishHit(ScanHit);
 }
 
 void AShooterProjectile::FinishHit(const FHitResult& Hit)
@@ -126,27 +196,10 @@ void AShooterProjectile::Tick(float DeltaTime)
 			ALegionUnit* HitUnit = nullptr;
 			int32 HitSoldier = INDEX_NONE;
 			FVector HitPos = FVector::ZeroVector;
-			if (GM->ScanProjectileSoldierHit(PrevPosForScan, Cur, ELegionTeam::Player, HitUnit, HitSoldier, HitPos) && HitUnit)
+			if (GM->ScanProjectileSoldierHit(PrevPosForScan, Cur, ELegionTeam::Player,
+				HitUnit, HitSoldier, HitPos, this, GetInstigator()) && HitUnit)
 			{
-				bHit = true;
-				CollisionComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-				MakeNoise(NoiseLoudness, GetInstigator(), HitPos, NoiseRange, NoiseTag);
-
-				const FVector TravelDir = (Cur - PrevPosForScan).GetSafeNormal();
-				if (bExplodeOnHit)
-				{
-					ExplosionCheck(HitPos);
-				}
-				else
-				{
-					HitUnit->ApplyBulletHitToSoldier(HitSoldier, HitDamage, TravelDir);
-				}
-
-				FHitResult ScanHit;
-				ScanHit.Location = HitPos;
-				ScanHit.ImpactPoint = HitPos;
-				ScanHit.ImpactNormal = -TravelDir;
-				FinishHit(ScanHit);
+				HandleSoldierScanHit(HitUnit, HitSoldier, HitPos, (Cur - PrevPosForScan).GetSafeNormal());
 				return;
 			}
 		}
@@ -182,6 +235,8 @@ void AShooterProjectile::ExplosionCheck(const FVector& ExplosionCenter)
 	// process the overlap results
 	for (const FOverlapResult& CurrentOverlap : Overlaps)
 	{
+		// 兵团士兵已由 ApplyExplosionToEnemySoldiers 逐兵数学结算; actor overlap 再算会重复伤害最近个体
+		if (Cast<ALegionUnit>(CurrentOverlap.GetActor())) { continue; }
 		// overlaps may return the same actor multiple times per each component overlapped
 		// ensure we only damage each actor once by adding it to a damaged list
 		if (DamagedActors.Find(CurrentOverlap.GetActor()) == INDEX_NONE)

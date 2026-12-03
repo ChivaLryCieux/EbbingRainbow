@@ -6,6 +6,24 @@
 
 ---
 
+## 🛠️ 跨设备 Clone 与环境补齐说明
+
+1. **Git LFS 拉取**：本项目资产均由 Git LFS 管理，克隆前请先安装 `git-lfs`，拉取后执行：
+   ```powershell
+   git lfs install
+   git lfs pull
+   ```
+2. **大厅 `Sci-fi Interior 20` 8K 贴图未入库（需从 Fab 补齐）**：
+   * `Lvl_Hall` 使用的房间壳体模型 `Content/Fab/Sci-fi_Interior_20/Sci_fi_interior_20.uasset` 及 12 个材质球已随仓库提交；
+   * 其配套的 45 张 8K 贴图（`*_BaseColor / *_Normal / *_Roughness / *_Metallic / *_Emissive.uasset`，总计约 **1.64 GB**，含 3 张 >100 MB 单文件）已通过 `.gitignore` 排除。
+   * 在新设备上请从 **Fab** 下载 **`Sci-fi Interior 20`**，将贴图放回 `Content/Fab/Sci-fi_Interior_20/` 即可恢复大厅完整质感（缺贴图不影响房间结构、碰撞与所有玩法运行）。
+3. **外部插件 `SteerAgents`**：
+   * `EbbingRainbow.uproject` 启用了独立仓库插件 `SteerAgents`（本机通过目录联接 `Plugins/SteerAgents -> D:\SteerAgents` 挂载，未随本仓提交）。
+   * 新设备克隆后，如需编辑器自动化工具请同步克隆 `SteerAgents` 并创建目录联接；不需要时可在 `EbbingRainbow.uproject` 中临时将其设为 `"Enabled": false`。
+4. **第三方插件 `SpinePlugin`**：源码与所需资产已随仓库提交于 `Plugins/SpinePlugin/`，新设备直接用 UE 5.8 编译即可。
+
+---
+
 ## 📈 局内外统一主循环：《虹不我与：股价挽救计划》（`Stock/` + `Tab` 行情终端）
 
 > 一句话钩子：**用最庄严神圣的冷峻神殿和圣咏，一本正经地救市、做空自家公司、故意把活儿演砸，甚至卷款跳槽改写游戏标题。**

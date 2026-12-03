@@ -65,6 +65,7 @@ bool FLegionTerrainPathfindingTest::RunTest(const FString& Parameters)
 	{
 		TestEqual(TEXT("straight segment uses sampled ground height"), Waypoints[0], GroundGoal);
 	}
+	TestFalse(TEXT("tiny iteration cap fails the U-shaped detour"), Grid.FindPath(Center(2, 5), Goal, Waypoints, 1));
 	TestTrue(TEXT("A* finds the U-shaped detour"), Grid.FindPath(Center(2, 5), Goal, Waypoints));
 	if (TestEqual(TEXT("detour retains two corners and the goal"), Waypoints.Num(), 3))
 	{

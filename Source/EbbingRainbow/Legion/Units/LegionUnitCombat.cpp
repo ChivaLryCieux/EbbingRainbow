@@ -239,7 +239,7 @@ int32 ALegionUnit::FindSoldierIndexByHit(const UPrimitiveComponent* HitComp, int
 	const FVector MyLoc = GetActorLocation();
 	const FQuat MyQuat = GetActorQuat();
 	int32 Best = INDEX_NONE;
-	float BestDistSq = MAX_FLT;
+	float BestDistSq = 200.0f * 200.0f;
 	for (int32 i = 0; i < Soldiers.Num(); ++i)
 	{
 		const FLegionSoldier& S = Soldiers[i];

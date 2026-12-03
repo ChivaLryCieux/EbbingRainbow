@@ -2,7 +2,8 @@
 
 #include "DroneSystem/RecycleHUD.h"
 
-#include "DroneSystem/RecycleDepositZone.h"
+#include "Blueprint/UserWidget.h"
+#include "Core/ERLog.h"
 #include "DroneSystem/RecycleDrone.h"
 #include "DroneSystem/RecycleGameMode.h"
 #include "DroneSystem/RecycleJunkActor.h"
@@ -10,6 +11,64 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
+#include "Experimental/LegionBattle/LegionDeployScreen.h"
+#include "GameFramework/PlayerController.h"
+
+ARecycleHUD::ARecycleHUD()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = true;
+}
+
+void ARecycleHUD::BeginPlay()
+{
+	Super::BeginPlay();
+	UE_LOG(LogERRecycle, Log, TEXT("[RecycleLoading] HUD BeginPlay"));
+	APlayerController* PC = GetOwningPlayerController();
+	if (!PC)
+	{
+		UE_LOG(LogERRecycle, Warning, TEXT("[RecycleLoading] HUD has no player controller"));
+		return;
+	}
+	if (ULegionDeployScreen* Screen = CreateWidget<ULegionDeployScreen>(PC, ULegionDeployScreen::StaticClass()))
+	{
+		LoadingScreen = Screen;
+		Screen->SetupRecycleLoading();
+		Screen->AddToViewport(500);
+		UE_LOG(LogERRecycle, Log, TEXT("[RecycleLoading] screen created and added to viewport"));
+		if (ARecyclePlayerController* RPC = Cast<ARecyclePlayerController>(PC))
+		{
+			RPC->SetDeploymentInputLocked(true);
+		}
+	}
+	else
+	{
+		UE_LOG(LogERRecycle, Warning, TEXT("[RecycleLoading] failed to create loading screen"));
+	}
+}
+
+void ARecycleHUD::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (!LoadingScreen || bRecycleTransitionCommitted) { return; }
+	if (LoadingScreen->IsInViewport())
+	{
+		LoadingScreen->TickRecycleLoading(DeltaSeconds);
+		return;
+	}
+
+	// 加载屏已完全移除后再切输入模式, 避免 UMG 仍占据视口时 GameOnly 不生效。
+	bRecycleTransitionCommitted = true;
+	if (ARecycleGameMode* GM = GetWorld() ? Cast<ARecycleGameMode>(GetWorld()->GetAuthGameMode()) : nullptr)
+	{
+		GM->BeginMission();
+	}
+	if (ARecyclePlayerController* RPC = Cast<ARecyclePlayerController>(GetOwningPlayerController()))
+	{
+		RPC->SetDeploymentInputLocked(false);
+	}
+	UE_LOG(LogERRecycle, Log, TEXT("[RecycleLoading] screen removed; mission input unlocked"));
+}
 
 void ARecycleHUD::DrawShadowText(const FString& Text, const FLinearColor& Color, float X, float Y, UFont* Font, float Scale)
 {
@@ -22,8 +81,11 @@ void ARecycleHUD::DrawHUD()
 {
 	Super::DrawHUD();
 	if (!Canvas) { return; }
+	UWorld* World = GetWorld();
+	ARecycleGameMode* GM = World ? Cast<ARecycleGameMode>(World->GetAuthGameMode()) : nullptr;
+	if (!GM || !GM->IsMissionStarted()) { return; }
 	DrawMissionStatus();
-	DrawWorldMarkers();
+	DrawDroneStatus();
 	DrawCenterPrompt();
 	DrawResultPanel();
 }
@@ -59,35 +121,12 @@ void ARecycleHUD::DrawMissionStatus()
 	}
 }
 
-void ARecycleHUD::DrawWorldMarkers()
+void ARecycleHUD::DrawDroneStatus()
 {
 	UWorld* World = GetWorld();
 	ARecycleGameMode* GM = World ? Cast<ARecycleGameMode>(World->GetAuthGameMode()) : nullptr;
-	ARecyclePlayerController* PC = Cast<ARecyclePlayerController>(GetOwningPlayerController());
-	if (!GM || !PC) { return; }
+	if (!GM) { return; }
 	UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
-
-	for (ARecycleJunkActor* Junk : GM->GetJunkItems())
-	{
-		if (!Junk) { continue; }
-		const FVector P = Canvas->Project(Junk->GetActorLocation());
-		if (P.X < -40.0f || P.Y < -40.0f || P.X > Canvas->SizeX + 40.0f || P.Y > Canvas->SizeY + 40.0f) { continue; }
-		const bool bFocused = PC->GetFocusedJunk() == Junk;
-		FLinearColor C = Junk->IsSecured() ? FLinearColor(0.25f, 1.0f, 0.45f) : (Junk->IsCarried() ? FLinearColor(1.0f, 0.70f, 0.12f) : FLinearColor(0.30f, 0.88f, 1.0f));
-		const float Size = bFocused ? 8.0f : 4.0f;
-		DrawRect(C, P.X - Size * 0.5f, P.Y - Size * 0.5f, Size, Size);
-		if (bFocused)
-		{
-			const FString Label = FString::Printf(TEXT("%s  %d"), *Junk->GetDisplayName(), Junk->GetEstimatedValue());
-			DrawShadowText(Label, C, P.X + 12.0f, P.Y - 10.0f, Font, 0.95f);
-		}
-	}
-
-	if (ARecycleDepositZone* Zone = GM->GetDepositZone())
-	{
-		const FVector P = Canvas->Project(Zone->GetActorLocation() + FVector(0.0f, 0.0f, 210.0f));
-		DrawShadowText(TEXT("回收区"), FLinearColor(0.35f, 1.0f, 1.0f), P.X - 24.0f, P.Y, Font, 1.0f);
-	}
 
 	float DroneY = 28.0f;
 	for (ARecycleDrone* Drone : GM->GetDrones())

@@ -8,8 +8,10 @@
 #include "Engine/LocalPlayer.h"
 #include "EngineUtils.h"
 #include "Experimental/LegionBattle/LegionDeployScreen.h"
+#include "Components/WidgetInteractionComponent.h"
 #include "Hall/HallCameraPawn.h"
 #include "Hall/HallConsoleActor.h"
+#include "Hall/HallDiegeticScreenActor.h"
 #include "Hall/HallPhysicsPickup.h"
 #include "Hall/HallResourceMachine.h"
 #include "Hall/HallFPPawn.h"
@@ -30,6 +32,16 @@ AHallPlayerController::AHallPlayerController()
 	PhysicsHandle->AngularStiffness = 1500.0f;
 	PhysicsHandle->AngularDamping = 500.0f;
 	PhysicsHandle->InterpolationSpeed = 25.0f;
+
+	WidgetInteractor = CreateDefaultSubobject<UWidgetInteractionComponent>(TEXT("WidgetInteractor"));
+	WidgetInteractor->InteractionSource = EWidgetInteractionSource::Mouse;
+	WidgetInteractor->InteractionDistance = 1200.0f;
+	WidgetInteractor->TraceChannel = ECC_Visibility;
+	WidgetInteractor->bEnableHitTesting = true;
+	WidgetInteractor->bShowDebug = false;
+	WidgetInteractor->bAutoActivate = false;
+	WidgetInteractor->VirtualUserIndex = 0;
+	WidgetInteractor->PointerIndex = 0;
 
 	bShowMouseCursor = true;
 	bEnableClickEvents = true;
@@ -111,17 +123,23 @@ void AHallPlayerController::SetupInputComponent()
 	if (!InputComponent) { return; }
 
 	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &AHallPlayerController::OnKeyEscape);
-	InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &AHallPlayerController::OnToggleStockMarket);
 	InputComponent->BindKey(EKeys::E, IE_Pressed, this, &AHallPlayerController::OnKeyInteract);
-	InputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AHallPlayerController::OnLeftClick);
+	InputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AHallPlayerController::OnLeftMousePressed);
+	InputComponent->BindKey(EKeys::LeftMouseButton, IE_Released, this, &AHallPlayerController::OnLeftMouseReleased);
+	InputComponent->BindKey(EKeys::MouseScrollUp, IE_Pressed, this, &AHallPlayerController::OnMouseWheelUp);
+	InputComponent->BindKey(EKeys::MouseScrollDown, IE_Pressed, this, &AHallPlayerController::OnMouseWheelDown);
 	InputComponent->BindKey(EKeys::R, IE_Pressed, this, &AHallPlayerController::OnLaunchRecyclePrototype);
 }
 
 bool AHallPlayerController::IsAnyHallPanelOpen() const
 {
+	if (ActiveScreen.IsValid())
+	{
+		return true;
+	}
 	if (const AHallHUD* HallHUD = Cast<AHallHUD>(GetHUD()))
 	{
-		return HallHUD->IsGalacticPanelOpen() || HallHUD->IsPersonnelPanelOpen() || HallHUD->IsStockMarketPanelOpen();
+		return HallHUD->IsGalacticPanelOpen() || HallHUD->IsPersonnelPanelOpen();
 	}
 	return false;
 }
@@ -150,6 +168,17 @@ void AHallPlayerController::EnterFirstPerson()
 void AHallPlayerController::ReturnToTitleMenu()
 {
 	if (ER::Debug::IsHallShowcase() || !bFirstPersonActive) { return; }
+	if (ActiveScreen.IsValid())
+	{
+		if (WidgetInteractor) { WidgetInteractor->Deactivate(); }
+		ActiveScreen->SetFocused(false, nullptr);
+		ActiveScreen = nullptr;
+		if (APawn* ControlledPawn = GetPawn())
+		{
+			ControlledPawn->SetActorHiddenInGame(false);
+			ControlledPawn->SetActorEnableCollision(true);
+		}
+	}
 	bFirstPersonActive = false;
 
 	DropHeldPickupGently();
@@ -164,6 +193,74 @@ void AHallPlayerController::ReturnToTitleMenu()
 
 	ApplyTitleInputMode();
 	ApplyMenuCamera(true);
+	UpdateInputContextState();
+}
+
+void AHallPlayerController::EnterDiegeticScreen(AHallDiegeticScreenActor* Screen)
+{
+	if (!Screen || ActiveScreen.Get() == Screen) { return; }
+	if (!bFirstPersonActive)
+	{
+		EnterFirstPerson();
+	}
+
+	DropHeldPickupGently();
+	ClearInteractionFocus();
+	ActiveScreen = Screen;
+	Screen->SetFocused(true, this);
+
+	// 推镜至终端正前方时临时隐藏第一人称躯体并关闭其碰撞, 防止角色网格遮挡 3D 屏幕画面与鼠标射线
+	if (APawn* ControlledPawn = GetPawn())
+	{
+		ControlledPawn->SetActorHiddenInGame(true);
+		ControlledPawn->SetActorEnableCollision(false);
+	}
+
+	if (AHallHUD* HallHUD = Cast<AHallHUD>(GetHUD()))
+	{
+		if (UERHallHUD* HallWidget = HallHUD->GetHallWidget())
+		{
+			HallWidget->SetDiegeticFocusMode(true);
+		}
+	}
+
+	SetViewTargetWithBlend(Screen, 0.35f, EViewTargetBlendFunction::VTBlend_Cubic, 2.0f);
+	if (WidgetInteractor)
+	{
+		WidgetInteractor->Activate(true);
+	}
+	ApplyTitleInputMode();
+	UpdateInputContextState();
+}
+
+void AHallPlayerController::ExitDiegeticScreen()
+{
+	if (!ActiveScreen.IsValid()) { return; }
+	if (WidgetInteractor)
+	{
+		WidgetInteractor->Deactivate();
+	}
+	ActiveScreen->SetFocused(false, nullptr);
+	ActiveScreen = nullptr;
+
+	if (AHallHUD* HallHUD = Cast<AHallHUD>(GetHUD()))
+	{
+		if (UERHallHUD* HallWidget = HallHUD->GetHallWidget())
+		{
+			HallWidget->SetDiegeticFocusMode(false);
+		}
+	}
+
+	if (bFirstPersonActive)
+	{
+		ApplyFirstPersonInputMode();
+		if (APawn* ControlledPawn = GetPawn())
+		{
+			ControlledPawn->SetActorHiddenInGame(false);
+			ControlledPawn->SetActorEnableCollision(true);
+			SetViewTargetWithBlend(ControlledPawn, 0.35f, EViewTargetBlendFunction::VTBlend_Cubic, 2.0f);
+		}
+	}
 	UpdateInputContextState();
 }
 
@@ -293,6 +390,24 @@ void AHallPlayerController::UpdateInteractionFocus(float DeltaTime)
 		}
 	}
 
+	AHallDiegeticScreenActor* BestScreen = nullptr;
+	float BestScreenDistanceSq = TNumericLimits<float>::Max();
+	for (TActorIterator<AHallDiegeticScreenActor> It(World); It; ++It)
+	{
+		AHallDiegeticScreenActor* Screen = *It;
+		float DistanceSq = 0.0f;
+		if (Screen && Screen->IsInteractionCandidate(ViewLocation, ViewForward, DistanceSq) && DistanceSq < BestScreenDistanceSq)
+		{
+			BestScreen = Screen;
+			BestScreenDistanceSq = DistanceSq;
+		}
+	}
+	if (BestConsole && BestScreen)
+	{
+		if (BestScreenDistanceSq < BestConsoleDistanceSq) { BestConsole = nullptr; }
+		else { BestScreen = nullptr; }
+	}
+
 	AHallResourceMachine* BestMachine = nullptr;
 	float BestMachineDistanceSq = TNumericLimits<float>::Max();
 	for (TActorIterator<AHallResourceMachine> It(World); It; ++It)
@@ -344,6 +459,7 @@ void AHallPlayerController::UpdateInteractionFocus(float DeltaTime)
 	}
 
 	FocusedConsole = BestConsole;
+	FocusedScreen = BestScreen;
 	FocusedMachine = BestMachine;
 	FocusedPickup = BestPickup;
 
@@ -376,6 +492,10 @@ void AHallPlayerController::UpdateInteractionFocus(float DeltaTime)
 	{
 		Prompt = BestMachine->GetInteractionPrompt(nullptr);
 	}
+	else if (BestScreen)
+	{
+		Prompt = BestScreen->GetInteractionPrompt();
+	}
 	else if (BestConsole)
 	{
 		Prompt = BestConsole->GetInteractionPrompt();
@@ -399,6 +519,7 @@ void AHallPlayerController::UpdateInteractionFocus(float DeltaTime)
 void AHallPlayerController::ClearInteractionFocus()
 {
 	FocusedConsole = nullptr;
+	FocusedScreen = nullptr;
 	FocusedPickup = nullptr;
 	FocusedMachine = nullptr;
 	if (bLastPromptVisible)
@@ -524,24 +645,23 @@ float AHallPlayerController::DebugAcceptHeldIntoMachine(AHallResourceMachine* Ma
 
 void AHallPlayerController::OnKeyEscape()
 {
+	if (ActiveScreen.IsValid())
+	{
+		if (UERStockMarketPanel* StockPanel = ActiveScreen->GetStockPanel())
+		{
+			if (StockPanel->IsShowingDetail())
+			{
+				StockPanel->ShowOverview();
+				return;
+			}
+		}
+		ExitDiegeticScreen();
+		return;
+	}
+
 	// 面板优先吃掉 Esc: 先关面板, 再谈标题/观景切换。
 	if (AHallHUD* HallHUD = Cast<AHallHUD>(GetHUD()))
 	{
-		if (HallHUD->IsStockMarketPanelOpen())
-		{
-			if (UERStockMarketPanel* StockPanel = HallHUD->GetStockMarketPanel())
-			{
-				if (StockPanel->IsShowingDetail())
-				{
-					StockPanel->ShowOverview();
-				}
-				else
-				{
-					HallHUD->CloseStockMarketPanel();
-				}
-			}
-			return;
-		}
 		if (HallHUD->IsGalacticPanelOpen())
 		{
 			HallHUD->CloseGalacticPanel();
@@ -595,18 +715,52 @@ void AHallPlayerController::OnKeyInteract()
 		GrabPickup(Pickup);
 		return;
 	}
+	if (AHallDiegeticScreenActor* Screen = FocusedScreen.Get())
+	{
+		EnterDiegeticScreen(Screen);
+		return;
+	}
 	if (AHallConsoleActor* Console = FocusedConsole.Get())
 	{
 		Console->Interact(this);
 	}
 }
 
-void AHallPlayerController::OnLeftClick()
+void AHallPlayerController::OnLeftMousePressed()
 {
+	if (ActiveScreen.IsValid() && WidgetInteractor)
+	{
+		WidgetInteractor->PressPointerKey(EKeys::LeftMouseButton);
+		return;
+	}
 	// 防御性兜底: 若外部 UI 曾释放光标但没有打开面板, 点击视口重新捕获第一人称视角。
 	if (bFirstPersonActive && bShowMouseCursor && !IsAnyHallPanelOpen())
 	{
 		ApplyFirstPersonInputMode();
+	}
+}
+
+void AHallPlayerController::OnLeftMouseReleased()
+{
+	if (ActiveScreen.IsValid() && WidgetInteractor)
+	{
+		WidgetInteractor->ReleasePointerKey(EKeys::LeftMouseButton);
+	}
+}
+
+void AHallPlayerController::OnMouseWheelUp()
+{
+	if (ActiveScreen.IsValid() && WidgetInteractor)
+	{
+		WidgetInteractor->ScrollWheel(1.0f);
+	}
+}
+
+void AHallPlayerController::OnMouseWheelDown()
+{
+	if (ActiveScreen.IsValid() && WidgetInteractor)
+	{
+		WidgetInteractor->ScrollWheel(-1.0f);
 	}
 }
 
@@ -620,14 +774,4 @@ void AHallPlayerController::OnLaunchRecyclePrototype()
 		Screen->AddToViewport(999);
 	}
 	UGameplayStatics::OpenLevel(this, FName(TEXT("/Game/Battle/Maps/Lvl_Recycle")));
-}
-
-void AHallPlayerController::OnToggleStockMarket()
-{
-	if (ER::Debug::IsHallShowcase()) { return; }
-	if (AHallHUD* HallHUD = Cast<AHallHUD>(GetHUD()))
-	{
-		if (HallHUD->IsGalacticPanelOpen() || HallHUD->IsPersonnelPanelOpen()) { return; }
-		HallHUD->ToggleStockMarketPanel();
-	}
 }

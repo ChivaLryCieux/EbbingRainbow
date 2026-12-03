@@ -228,6 +228,7 @@ ArenaHost->Generate(Request);
 
 **调试**
 
+- `ER.VoxelMotif <-1|0..5>`（或命令行 `-VoxelMotif=N`）：强制体素竞技场使用指定几何母题（`-1` 为种子自动抽选，6 种母题为 `SteppedZiggurat / TwinCitadel / AxialTerrace / CourtyardHollow / FracturedArchipelago / SpiralAscent`）；自动化压测见 `EbbingRainbow.WFC.Voxel.GeometricPlan`；
 - `ER.ArchLayout <0|1|2>`：切换布局风格（下一场生效）；
 - `ER.ArchDump 1`（或命令行 `-ArchDump`）：把平面图以 ASCII 打进日志（`#` 房间、`.` 大厅、`~` 回廊、`o` 柱、`=` 天桥、`D` 门）；
 - `ER.AutoShot 1`（或命令行 `-AutoShot`）：竞技场就绪后自动切一台俯瞰相机并截图到 `Saved/Screenshots/WindowsEditor/`，用于离线检查生成结果。

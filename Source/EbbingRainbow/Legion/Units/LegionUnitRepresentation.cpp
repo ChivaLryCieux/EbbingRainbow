@@ -647,7 +647,7 @@ void ALegionUnit::ComputeSoldierTransforms(const FLegionSoldier& S, float TimeSe
 	const FLegionInstancedTransformParams& Params, FTransform& OutBody, FTransform& OutHead) const
 {
 	const bool bUseHomeOffset = S.LocalOffset.IsNearlyZero(0.5f);
-	FVector Offset = (!bUseHomeOffset ? S.LocalOffset : S.HomeOffset) + FVector(0.0f, 0.0f, S.DieT >= 0.0f ? S.GroundZ : 0.0f);
+	FVector Offset = bUseHomeOffset ? S.HomeOffset : S.LocalOffset;
 	if (bUseHomeOffset) { Offset.Z = S.GroundZ; }
 	FVector Shrink = FVector(1.0f);
 	const float BaseYaw = S.CurYaw - Params.ActorYaw + S.JitterYaw;

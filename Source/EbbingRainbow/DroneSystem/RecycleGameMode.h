@@ -14,7 +14,7 @@ class ARecycleJunkActor;
 
 /**
  * Lvl_Recycle 搜打撤原型:
- * 玩家带多架回收无人机进入 Legion 自然地形, 5 分钟内指挥无人机把废料送进回收区;
+ * 玩家带多架回收无人机进入 Legion 自然地形, 60 秒内指挥无人机把废料送进回收区;
  * 倒计时结束时范围内的所有物资写回跨关卡仓库, 并返回 Lvl_Hall 堆成实体收藏。
  */
 UCLASS()
@@ -30,6 +30,10 @@ public:
 
 	bool CommandPickup(ARecycleJunkActor* Junk);
 	void FinishMissionEarly();
+
+	/** 加载屏确认附近草皮稳定后调用: 启动任务计时并解锁玩家输入 */
+	void BeginMission();
+	bool IsMissionStarted() const { return bMissionStarted; }
 
 	void NotifyEnemyDroneDestroyed(ARecycleEnemyDrone* EnemyDrone, int32 EnemyIndex);
 
@@ -60,7 +64,7 @@ public:
 	int32 DroneCount = 4;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Recycle")
-	int32 JunkCount = 22;
+	int32 JunkCount = 500;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Recycle")
 	int32 EnemyDroneCount = 0;
@@ -91,6 +95,9 @@ private:
 	float TimeRemaining = 60.0f;
 	float MissionElapsed = 0.0f;
 	float SecureScanTimer = 0.0f;
+	bool bMissionInitialized = false;
+	bool bMissionStartRequested = false;
+	bool bMissionStarted = false;
 	bool bMissionFinished = false;
 	FRecycleMissionResult MissionResult;
 	FTimerHandle TravelTimer;

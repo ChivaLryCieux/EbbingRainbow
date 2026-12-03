@@ -9,7 +9,6 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "InputMappingContext.h"
-#include "UI/ERStockMarketPanel.h"
 
 ARecyclePlayerController::ARecyclePlayerController()
 {
@@ -56,25 +55,11 @@ void ARecyclePlayerController::SetDeploymentInputLocked(bool bLocked)
 	{
 		ResetIgnoreMoveInput();
 		ResetIgnoreLookInput();
-		if (IsStockMarketPanelOpen())
-		{
-			SetInputContextsActive(false);
-			bShowMouseCursor = true;
-			bEnableClickEvents = true;
-			bEnableMouseOverEvents = true;
-			FInputModeGameAndUI Mode;
-			Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-			Mode.SetHideCursorDuringCapture(false);
-			SetInputMode(Mode);
-		}
-		else
-		{
-			bShowMouseCursor = false;
-			bEnableClickEvents = false;
-			bEnableMouseOverEvents = false;
-			SetInputMode(FInputModeGameOnly());
-			SetInputContextsActive(true);
-		}
+		bShowMouseCursor = false;
+		bEnableClickEvents = false;
+		bEnableMouseOverEvents = false;
+		SetInputMode(FInputModeGameOnly());
+		SetInputContextsActive(true);
 	}
 	if (bChanged)
 	{
@@ -86,12 +71,7 @@ void ARecyclePlayerController::SetDeploymentInputLocked(bool bLocked)
 void ARecyclePlayerController::OnPossess(APawn* InPawn)
 {
 	Super::OnPossess(InPawn);
-	SetInputContextsActive(!bDeploymentInputLocked && !IsStockMarketPanelOpen());
-}
-
-bool ARecyclePlayerController::IsStockMarketPanelOpen() const
-{
-	return StockMarketPanel && StockMarketPanel->IsPanelOpen();
+	SetInputContextsActive(!bDeploymentInputLocked);
 }
 
 void ARecyclePlayerController::SetInputContextsActive(bool bActive)
@@ -121,15 +101,13 @@ void ARecyclePlayerController::SetupInputComponent()
 	if (!InputComponent) { return; }
 	InputComponent->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &ARecyclePlayerController::OnCommandPickup);
 	InputComponent->BindKey(EKeys::M, IE_Pressed, this, &ARecyclePlayerController::OnFinishEarly);
-	InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &ARecyclePlayerController::OnToggleStockMarket);
-	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ARecyclePlayerController::OnCloseStockMarket);
-	SetInputContextsActive(!bDeploymentInputLocked && !IsStockMarketPanelOpen());
+	SetInputContextsActive(!bDeploymentInputLocked);
 }
 
 void ARecyclePlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
-	if (bDeploymentInputLocked || IsStockMarketPanelOpen())
+	if (bDeploymentInputLocked)
 	{
 		FocusedJunk = nullptr;
 		return;
@@ -187,7 +165,7 @@ void ARecyclePlayerController::UpdateFocusedJunk()
 
 void ARecyclePlayerController::OnCommandPickup()
 {
-	if (bDeploymentInputLocked || IsStockMarketPanelOpen()) { return; }
+	if (bDeploymentInputLocked) { return; }
 	if (ARecycleGameMode* GM = GetWorld() ? Cast<ARecycleGameMode>(GetWorld()->GetAuthGameMode()) : nullptr)
 	{
 		GM->CommandPickup(FocusedJunk.Get());
@@ -196,64 +174,9 @@ void ARecyclePlayerController::OnCommandPickup()
 
 void ARecyclePlayerController::OnFinishEarly()
 {
-	if (bDeploymentInputLocked || IsStockMarketPanelOpen()) { return; }
+	if (bDeploymentInputLocked) { return; }
 	if (ARecycleGameMode* GM = GetWorld() ? Cast<ARecycleGameMode>(GetWorld()->GetAuthGameMode()) : nullptr)
 	{
 		GM->FinishMissionEarly();
-	}
-}
-
-void ARecyclePlayerController::OnToggleStockMarket()
-{
-	if (bDeploymentInputLocked) { return; }
-
-	if (!StockMarketPanel)
-	{
-		StockMarketPanel = CreateWidget<UERStockMarketPanel>(this, UERStockMarketPanel::StaticClass());
-		if (!StockMarketPanel) { return; }
-		StockMarketPanel->OnPanelClosed.AddUniqueDynamic(this, &ARecyclePlayerController::HandleStockMarketPanelClosed);
-		StockMarketPanel->AddToViewport(300);
-	}
-
-	if (StockMarketPanel->IsPanelOpen())
-	{
-		StockMarketPanel->ClosePanel();
-	}
-	else
-	{
-		SetInputContextsActive(false);
-		bShowMouseCursor = true;
-		bEnableClickEvents = true;
-		bEnableMouseOverEvents = true;
-		FInputModeGameAndUI Mode;
-		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-		Mode.SetHideCursorDuringCapture(false);
-		SetInputMode(Mode);
-		StockMarketPanel->OpenPanel();
-	}
-}
-
-void ARecyclePlayerController::OnCloseStockMarket()
-{
-	if (!IsStockMarketPanelOpen()) { return; }
-	if (StockMarketPanel->IsShowingDetail())
-	{
-		StockMarketPanel->ShowOverview();
-	}
-	else
-	{
-		StockMarketPanel->ClosePanel();
-	}
-}
-
-void ARecyclePlayerController::HandleStockMarketPanelClosed()
-{
-	if (!bDeploymentInputLocked)
-	{
-		bShowMouseCursor = false;
-		bEnableClickEvents = false;
-		bEnableMouseOverEvents = false;
-		SetInputMode(FInputModeGameOnly());
-		SetInputContextsActive(true);
 	}
 }

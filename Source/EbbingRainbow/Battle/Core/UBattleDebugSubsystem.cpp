@@ -10,8 +10,14 @@
 #include "TimerManager.h"
 
 #if !UE_BUILD_SHIPPING
+#include "Battle/Units/BattleUnit.h"
 #include "Camera/CameraActor.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "GameFramework/PlayerController.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "NavigationSystem.h"
 #include "UnrealClient.h"
 
 /** 调试：>0 时战斗开始 4 秒后自动判胜，便于验证"战斗→航线图"回环。 */
@@ -31,7 +37,11 @@ void UBattleDebugSubsystem::OnArenaReady(ABattleGameMode* GameMode)
 		return;
 	}
 
-	if (CVarAutoShot.GetValueOnGameThread() > 0 || ER::Debug::IsAutoShot())
+	if (FParse::Param(FCommandLine::Get(), TEXT("PieceShot")))
+	{
+		SchedulePieceShot(GameMode);
+	}
+	else if (CVarAutoShot.GetValueOnGameThread() > 0 || ER::Debug::IsAutoShot())
 	{
 		ScheduleAutoShot(GameMode);
 	}
@@ -97,6 +107,93 @@ void UBattleDebugSubsystem::ScheduleAutoShot(ABattleGameMode* GameMode)
 					UE_LOG(LogERBattle, Log, TEXT("[Battle] AutoShot: 已请求截图。"));
 				}), 2.5f, false);
 		}), 1.5f, false);
+}
+
+void UBattleDebugSubsystem::SchedulePieceShot(ABattleGameMode* GameMode)
+{
+	UWorld* World = GetWorld();
+	if (!World || !GameMode)
+	{
+		return;
+	}
+
+	World->GetTimerManager().SetTimer(PieceShotTimerHandle, FTimerDelegate::CreateWeakLambda(
+		this, [this, World, GameMode]()
+		{
+			const TArray<ABattleUnit*>& Units = GameMode->GetPlayerUnits();
+			if (Units.Num() == 0)
+			{
+				return;
+			}
+
+			// 找平地基准点: 以 Units[0] 为基准沿 +Y 排开 4 个棋子面向 +X (避开 -Y 高台)
+			UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+			FVector Base = Units[0]->GetActorLocation();
+			for (int32 i = 0; i < Units.Num(); ++i)
+			{
+				ABattleUnit* U = Units[i];
+				if (!U) { continue; }
+				FVector Desired(Base.X, Base.Y + (i - 1.0f) * 240.0f, Base.Z);
+				if (NavSys)
+				{
+					FNavLocation NavLoc;
+					if (NavSys->ProjectPointToNavigation(Desired, NavLoc, FVector(180.0f, 180.0f, 350.0f)))
+					{
+						Desired = NavLoc.Location + FVector(0.0f, 0.0f, U->GetCapsuleHalfHeight() + 2.0f);
+					}
+				}
+				U->SetActorLocation(Desired, false, nullptr, ETeleportType::TeleportPhysics);
+				U->SetActorRotation(FRotator::ZeroRotator);
+
+				const USkeletalMeshComponent* SkelComp = U->GetMesh();
+				const USkeletalMesh* SkelAsset = SkelComp ? SkelComp->GetSkeletalMeshAsset() : nullptr;
+				UE_LOG(LogERBattle, Log, TEXT("[PieceShot] Unit[%d] %s mesh=%s loc=%s"),
+					i, *U->Stats.DisplayName,
+					SkelAsset ? *SkelAsset->GetName() : TEXT("NONE"),
+					*Desired.ToCompactString());
+			}
+
+			// 3/4 近景摄像机: 位于 +X 前方开放视野
+			const FVector RowCenter = Base + FVector(0.0f, 120.0f, 0.0f);
+			const FVector Focus = RowCenter + FVector(90.0f, 0.0f, 70.0f);
+			const FVector CamPos = RowCenter + FVector(740.0f, 220.0f, 210.0f);
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			ACameraActor* Cam = World->SpawnActor<ACameraActor>(
+				ACameraActor::StaticClass(), CamPos, (Focus - CamPos).Rotation(), Params);
+			if (Cam)
+			{
+				if (APlayerController* PC = World->GetFirstPlayerController())
+				{
+					PC->SetViewTargetWithBlend(Cam, 0.0f);
+					PC->ConsoleCommand(TEXT("r.MotionBlurQuality 0"), false);
+				}
+				ShotCamera = Cam;
+			}
+
+			World->GetTimerManager().SetTimer(PieceShotTimerHandle, FTimerDelegate::CreateWeakLambda(
+				this, [this, World, GameMode]()
+				{
+					FScreenshotRequest::RequestScreenshot(TEXT("PieceShowcase_Idle"), false, false);
+					UE_LOG(LogERBattle, Log, TEXT("[PieceShot] 已请求 Idle 截图。"));
+
+					// 随即令 4 枚棋子沿 +X 迈步移动, 0.45s 后无动态模糊截取 Move 动作
+					for (ABattleUnit* U : GameMode->GetPlayerUnits())
+					{
+						if (U)
+						{
+							U->MoveTo(U->GetActorLocation() + FVector(380.0f, 0.0f, 0.0f));
+						}
+					}
+
+					World->GetTimerManager().SetTimer(PieceShotTimerHandle, FTimerDelegate::CreateWeakLambda(
+						this, []()
+						{
+							FScreenshotRequest::RequestScreenshot(TEXT("PieceShowcase_Move"), false, false);
+							UE_LOG(LogERBattle, Log, TEXT("[PieceShot] 已请求 Move 截图。"));
+						}), 0.45f, false);
+				}), 2.8f, false);
+		}), 0.8f, false);
 }
 
 void UBattleDebugSubsystem::ScheduleAutoWin(ABattleGameMode* GameMode, int32 AutoWin)

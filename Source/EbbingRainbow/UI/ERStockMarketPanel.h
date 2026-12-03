@@ -9,6 +9,7 @@
 
 class UBorder;
 class UButton;
+class UCanvasPanelSlot;
 class UERActionButton;
 class UERStockChartWidget;
 class UERStockSparklineWidget;
@@ -50,6 +51,10 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "ERUI|Stock")
 	void SetTimeframe(EERStockTimeframe NewTimeframe);
+
+	/** 3D 场景化嵌入模式: 不透明纯深墨底幕、紧凑边距、关闭时保持屏幕常亮并只广播退出焦点 */
+	UFUNCTION(BlueprintCallable, Category = "ERUI|Stock")
+	void SetEmbeddedScreenMode(bool bInEmbedded);
 
 	UPROPERTY(BlueprintAssignable, Category = "ERUI|Stock")
 	FOnStockMarketPanelClosed OnPanelClosed;
@@ -129,6 +134,8 @@ private:
 	UFUNCTION() void OnTimeframeMin15Clicked() { SetTimeframe(EERStockTimeframe::Min15); }
 	UFUNCTION() void OnTimeframeDailyClicked() { SetTimeframe(EERStockTimeframe::Daily); }
 
+	UPROPERTY(Transient) TObjectPtr<UImage> ScrimImage;
+	TObjectPtr<UCanvasPanelSlot> MainColSlot;
 	UPROPERTY(Transient) TObjectPtr<UWidget> DetailHeaderLogoBox;
 	UPROPERTY(Transient) TObjectPtr<UImage> DetailHeaderLogoImage;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> HeaderKickerText;
@@ -168,10 +175,13 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> BookImbalanceText;
 	TArray<FTradeRowWidgets> TradeRows;
 
+	void ApplyEmbeddedScreenStyle();
+
 	FDelegateHandle MarketUpdateHandle;
 	bool bBuilt = false;
 	bool bIsOpen = false;
 	bool bShowingDetail = false;
+	bool bEmbeddedScreenMode = false;
 	int32 SelectedCompanyIndex = 0;
 	EERStockTimeframe ActiveTimeframe = EERStockTimeframe::Min1;
 };

@@ -7,10 +7,12 @@
 #include "HallPlayerController.generated.h"
 
 class AHallConsoleActor;
+class AHallDiegeticScreenActor;
 class AHallPhysicsPickup;
 class AHallResourceMachine;
 class UInputMappingContext;
 class UPhysicsHandleComponent;
+class UWidgetInteractionComponent;
 
 /**
  * 空间站大厅玩家控制器:
@@ -40,6 +42,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Hall")
 	void ReturnToTitleMenu();
 
+	/** 推镜进入 / 退出 3D 场景化终端交互 */
+	UFUNCTION(BlueprintCallable, Category = "Hall")
+	void EnterDiegeticScreen(AHallDiegeticScreenActor* Screen);
+
+	UFUNCTION(BlueprintCallable, Category = "Hall")
+	void ExitDiegeticScreen();
+
+	UFUNCTION(BlueprintPure, Category = "Hall")
+	bool IsInDiegeticScreen() const { return ActiveScreen.IsValid(); }
+
 	bool DebugGrabPickup(AHallPhysicsPickup* Pickup);
 	float DebugThrowHeldPickup();
 	float DebugAcceptHeldIntoMachine(AHallResourceMachine* Machine);
@@ -54,9 +66,11 @@ protected:
 private:
 	void OnKeyEscape();
 	void OnKeyInteract();
-	void OnLeftClick();
+	void OnLeftMousePressed();
+	void OnLeftMouseReleased();
+	void OnMouseWheelUp();
+	void OnMouseWheelDown();
 	void OnLaunchRecyclePrototype();
-	void OnToggleStockMarket();
 
 	void ApplyTitleInputMode();
 	void ApplyFirstPersonInputMode();
@@ -85,12 +99,17 @@ private:
 	FText InteractionToastText;
 
 	TWeakObjectPtr<AHallConsoleActor> FocusedConsole;
+	TWeakObjectPtr<AHallDiegeticScreenActor> FocusedScreen;
+	TWeakObjectPtr<AHallDiegeticScreenActor> ActiveScreen;
 	TWeakObjectPtr<AHallPhysicsPickup> FocusedPickup;
 	TWeakObjectPtr<AHallResourceMachine> FocusedMachine;
 	TWeakObjectPtr<AHallPhysicsPickup> HeldPickup;
 
 	UPROPERTY()
 	TObjectPtr<UPhysicsHandleComponent> PhysicsHandle;
+
+	UPROPERTY()
+	TObjectPtr<UWidgetInteractionComponent> WidgetInteractor;
 
 	TSoftObjectPtr<UInputMappingContext> DefaultMappingContext;
 	TSoftObjectPtr<UInputMappingContext> MouseLookMappingContext;

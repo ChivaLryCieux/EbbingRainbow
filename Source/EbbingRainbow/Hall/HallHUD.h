@@ -9,7 +9,6 @@
 class UERHallHUD;
 class UERGalaCommandPanel;
 class UERPersonnelPanel;
-class UERStockMarketPanel;
 class UUserWidget;
 
 /**
@@ -57,30 +56,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Hall|Galactic")
 	bool IsGalacticPanelOpen() const;
 
-	UFUNCTION(BlueprintCallable, Category = "Hall|Stock")
-	void OpenStockMarketPanel();
-
-	UFUNCTION(BlueprintCallable, Category = "Hall|Stock")
-	void CloseStockMarketPanel();
-
-	UFUNCTION(BlueprintCallable, Category = "Hall|Stock")
-	void ToggleStockMarketPanel();
-
-	UFUNCTION(BlueprintPure, Category = "Hall|Stock")
-	bool IsStockMarketPanelOpen() const;
-
-	UFUNCTION(BlueprintPure, Category = "Hall|Stock")
-	UERStockMarketPanel* GetStockMarketPanel() const { return StockMarketPanel; }
-
 private:
 	UFUNCTION()
 	void HandlePersonnelPanelClosed();
 
 	UFUNCTION()
 	void HandleGalacticPanelClosed();
-
-	UFUNCTION()
-	void HandleStockMarketPanelClosed();
 
 	/** 面板打开时强制释放光标; 关闭时恢复到打开前的输入状态 */
 	void ApplyPanelInputMode(bool bPanelOpen);
@@ -93,9 +74,6 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UERGalaCommandPanel> GalacticPanel;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UERStockMarketPanel> StockMarketPanel;
 
 	/** 打开面板前的光标状态 (关闭时精确还原) */
 	bool bCursorWasVisibleBeforePanel = true;

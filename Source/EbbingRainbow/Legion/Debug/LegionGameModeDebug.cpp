@@ -10,8 +10,18 @@
 #include "Experimental/LegionBattle/LegionHUDWidget.h"
 #include "Experimental/LegionBattle/LegionPlayerController.h"
 #include "Experimental/LegionBattle/LegionUnit.h"
+#include "Legion/Units/LegionSoldierHitScan.h"
+
+#if !UE_BUILD_SHIPPING
+namespace LegionLOSProbeRuntime
+{
+	extern int32 ShotsByTeam[2];
+	extern int32 BlindByTeam[2];
+}
+#endif
 
 #include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
@@ -92,6 +102,258 @@ void ALegionGameMode::ForceBattleEndForTest(bool bVictory)
 void ALegionGameMode::HandleAutoShot()
 {
 #if !UE_BUILD_SHIPPING
+	// 碰撞诊断探针: 只观测不改模拟, 供贴地/命中回归对照
+	struct FLegionCollisionProbeState
+	{
+		float NextGroundSampleTime = 0.0f;
+		float NextGroundLogTime = 0.0f;
+		int32 Samples = 0;
+		float MaxSink = -100000.0f;
+		float MaxFloat = -100000.0f;
+		int32 Over15 = 0;
+		int32 Over50 = 0;
+		TArray<float> SinkSamples;
+		bool bGroundFinalLogged = false;
+		bool bHitProbeDone = false;
+		bool bAimPending = false;
+		float AimProbeTime = 0.0f;
+		bool bAimDone = false;
+	};
+	static FLegionCollisionProbeState ProbeState;
+	static const bool bGroundProbeRequested = FParse::Param(FCommandLine::Get(), TEXT("LegionGroundProbe"));
+	static const bool bHitProbeRequested = FParse::Param(FCommandLine::Get(), TEXT("LegionHitProbe"));
+	static const bool bLOSProbeRequested = FParse::Param(FCommandLine::Get(), TEXT("LegionLOSProbe"));
+	static float NextLOSProbeLogTime = 0.0f;
+
+	if (bBattleStarted && bGroundProbeRequested)
+	{
+		UWorld* World = GetWorld();
+		if (World && Elapsed >= ProbeState.NextGroundSampleTime)
+		{
+			ProbeState.NextGroundSampleTime = Elapsed + 0.25f;
+			auto SampleLegion = [&](ALegionUnit* Unit)
+			{
+				if (!Unit) { return; }
+				for (int32 s = 0; s < Unit->GetSoldierCount(); ++s)
+				{
+					FVector Feet;
+					if (!Unit->GetAliveSoldierFeet(s, Feet)) { continue; }
+					FHitResult GroundHit;
+					FCollisionObjectQueryParams ObjParams;
+					ObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
+					FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(LegionGroundProbe), false);
+					QueryParams.AddIgnoredActor(Unit);
+					if (!World->LineTraceSingleByObjectType(GroundHit,
+						FVector(Feet.X, Feet.Y, Feet.Z + 3000.0f), FVector(Feet.X, Feet.Y, Feet.Z - 3000.0f),
+						ObjParams, QueryParams)) { continue; }
+					const float Sink = GroundHit.Location.Z - Feet.Z;
+					++ProbeState.Samples;
+					ProbeState.SinkSamples.Add(Sink);
+					ProbeState.MaxSink = FMath::Max(ProbeState.MaxSink, Sink);
+					ProbeState.MaxFloat = FMath::Max(ProbeState.MaxFloat, -Sink);
+					if (Sink > 15.0f) { ++ProbeState.Over15; }
+					if (Sink > 50.0f) { ++ProbeState.Over50; }
+				}
+			};
+			for (ALegionUnit* L : PlayerLegions) { SampleLegion(L); }
+			for (ALegionUnit* L : EnemyLegions) { SampleLegion(L); }
+		}
+
+		const bool bFinal = !ProbeState.bGroundFinalLogged
+			&& ((bPerfTestRequested && PerfTestStage >= 4) || (!bPerfTestRequested && Elapsed >= 20.0f));
+		if ((Elapsed >= ProbeState.NextGroundLogTime && ProbeState.Samples > 0) || bFinal)
+		{
+			ProbeState.NextGroundLogTime = Elapsed + 2.0f;
+			TArray<float> Sorted = ProbeState.SinkSamples;
+			Sorted.Sort();
+			const float P95 = Sorted.Num() > 0 ? Sorted[FMath::Min(Sorted.Num() - 1, (int32)(Sorted.Num() * 0.95f))] : 0.0f;
+			UE_LOG(LogERLegion, Log, TEXT("[LegionGroundProbe] t=%.2f samples=%d maxSink=%.1f p95Sink=%.1f >15cm=%d >50cm=%d maxFloat=%.1f%s"),
+				Elapsed, ProbeState.Samples, ProbeState.MaxSink, P95, ProbeState.Over15, ProbeState.Over50, ProbeState.MaxFloat,
+				bFinal ? TEXT(" final=1") : TEXT(""));
+			if (bFinal) { ProbeState.bGroundFinalLogged = true; }
+		}
+	}
+
+	if (bBattleStarted && bLOSProbeRequested)
+	{
+		static bool bLOSFinalLogged = false;
+		static float EngagedVisibleTimeSum = 0.0f;
+		static float EngagedVisibleWeightedSum = 0.0f;
+		static float LastVisibleSampleElapsed = 0.0f;
+		const float VisibleSampleDt = FMath::Max(0.0f, Elapsed - LastVisibleSampleElapsed);
+		LastVisibleSampleElapsed = Elapsed;
+		auto AccumulateVisibleFraction = [&](ALegionUnit* L)
+		{
+			if (L && L->GetLegionState() == ELegionState::Engaged && L->GetLOSSamples() >= 3)
+			{
+				EngagedVisibleTimeSum += VisibleSampleDt;
+				EngagedVisibleWeightedSum += L->GetVisibleFireFraction() * VisibleSampleDt;
+			}
+		};
+		for (ALegionUnit* L : PlayerLegions) { AccumulateVisibleFraction(L); }
+		for (ALegionUnit* L : EnemyLegions) { AccumulateVisibleFraction(L); }
+
+		const bool bLOSFinal = (bPerfTestRequested && PerfTestStage >= 4) || (!bPerfTestRequested && Elapsed >= 20.0f);
+		if (!bLOSFinalLogged && (Elapsed >= NextLOSProbeLogTime || bLOSFinal))
+		{
+			NextLOSProbeLogTime = Elapsed + 5.0f;
+			int32 Shots = LegionLOSProbeRuntime::ShotsByTeam[0] + LegionLOSProbeRuntime::ShotsByTeam[1];
+			int32 Blind = LegionLOSProbeRuntime::BlindByTeam[0] + LegionLOSProbeRuntime::BlindByTeam[1];
+			int32 Rejoins = 0;
+			for (ALegionUnit* L : PlayerLegions) { if (L) { Rejoins += L->GetRejoinCount(); } }
+			for (ALegionUnit* L : EnemyLegions) { if (L) { Rejoins += L->GetRejoinCount(); } }
+			const float MeanVisibleFraction = EngagedVisibleTimeSum > 0.0f ? EngagedVisibleWeightedSum / EngagedVisibleTimeSum : 0.0f;
+			UE_LOG(LogERLegion, Log, TEXT("[LegionLOSProbe] t=%.2f shots=%d blind=%d blindPct=%.1f player=%d/%d enemy=%d/%d rejoins=%d meanVisibleFrac=%.3f%s"),
+				Elapsed, Shots, Blind, Shots > 0 ? 100.0f * Blind / Shots : 0.0f,
+				LegionLOSProbeRuntime::BlindByTeam[0], LegionLOSProbeRuntime::ShotsByTeam[0],
+				LegionLOSProbeRuntime::BlindByTeam[1], LegionLOSProbeRuntime::ShotsByTeam[1], Rejoins,
+				MeanVisibleFraction, bLOSFinal ? TEXT(" final=1") : TEXT(""));
+			if (bLOSFinal) { bLOSFinalLogged = true; }
+		}
+	}
+
+	if (bBattleStarted && bHitProbeRequested && !ProbeState.bHitProbeDone && Elapsed >= 3.0f)
+	{
+		ProbeState.bHitProbeDone = true;
+		UWorld* World = GetWorld();
+		int32 Total = 0, RefHit = 0, ScanMissed = 0, ScanWrongSoldier = 0;
+		if (World)
+		{
+			for (ALegionUnit* Enemy : EnemyLegions)
+			{
+				if (!Enemy || Enemy->IsWiped()) { continue; }
+				for (int32 s = 0; s < Enemy->GetSoldierCount(); ++s)
+				{
+					FVector Feet;
+					if (!Enemy->GetAliveSoldierFeet(s, Feet)) { continue; }
+					const FVector Chest = Feet + FVector(0.0f, 0.0f, 100.0f);
+					TArray<TPair<FVector, FVector>> Segments;
+					for (int32 YawStep = 0; YawStep < 8; ++YawStep)
+					{
+						const float Yaw = FMath::DegreesToRadians(YawStep * 45.0f);
+						const FVector Dir(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.0f);
+						Segments.Add(TPair<FVector, FVector>(Chest - Dir * 600.0f, Chest + Dir * 600.0f));
+					}
+					for (int32 YawDeg : { 0, 90 })
+					{
+						const float Yaw = FMath::DegreesToRadians((float)YawDeg);
+						const FVector Dir(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.0f);
+						Segments.Add(TPair<FVector, FVector>(Chest - Dir * 600.0f + FVector(0.0f, 0.0f, 600.0f),
+							Chest + Dir * 100.0f + FVector(0.0f, 0.0f, -100.0f)));
+					}
+
+					for (const TPair<FVector, FVector>& Segment : Segments)
+					{
+						++Total;
+						FVector ScanEnd = Segment.Value;
+						FHitResult TerrainHit;
+						FCollisionObjectQueryParams ObjParams;
+						ObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
+						FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(LegionHitProbe), false);
+						if (World->LineTraceSingleByObjectType(TerrainHit, Segment.Key, Segment.Value, ObjParams, QueryParams))
+						{
+							ScanEnd = FMath::Lerp(Segment.Key, Segment.Value, FMath::Clamp(TerrainHit.Time, 0.0f, 1.0f));
+						}
+
+						float RefT = 2.0f;
+						ALegionUnit* RefUnit = nullptr;
+						int32 RefSoldier = INDEX_NONE;
+						for (ALegionUnit* RefEnemy : EnemyLegions)
+						{
+							if (!RefEnemy || RefEnemy->IsWiped()) { continue; }
+							for (int32 rs = 0; rs < RefEnemy->GetSoldierCount(); ++rs)
+							{
+								FVector RF;
+								if (!RefEnemy->GetAliveSoldierFeet(rs, RF)) { continue; }
+								float T = 0.0f;
+								if (LegionHitScan::SegmentVsSoldierCapsule(Segment.Key, ScanEnd, RF, T) && T < RefT)
+								{
+									RefT = T;
+									RefUnit = RefEnemy;
+									RefSoldier = rs;
+								}
+							}
+						}
+						const bool bRef = RefUnit != nullptr;
+						if (bRef) { ++RefHit; }
+
+						ALegionUnit* ScanUnit = nullptr;
+						int32 ScanSoldier = INDEX_NONE;
+						FVector ScanHitPos = FVector::ZeroVector;
+						const bool bScan = ScanProjectileSoldierHit(Segment.Key, Segment.Value, ELegionTeam::Player, ScanUnit, ScanSoldier, ScanHitPos);
+						if (bRef && !bScan) { ++ScanMissed; }
+						if (bRef && bScan && (ScanUnit != RefUnit || ScanSoldier != RefSoldier))
+						{
+							const FVector AB = Segment.Value - Segment.Key;
+							const float LenSq = AB.SizeSquared();
+							const float ScanT = LenSq > SMALL_NUMBER ? FMath::Clamp(FVector::DotProduct(ScanHitPos - Segment.Key, AB) / LenSq, 0.0f, 1.0f) : 0.0f;
+							if (ScanT > RefT + 0.02f) { ++ScanWrongSoldier; }
+						}
+					}
+				}
+			}
+		}
+		UE_LOG(LogERLegion, Log, TEXT("[LegionHitProbe] total=%d refHit=%d missed=%d wrong=%d"), Total, RefHit, ScanMissed, ScanWrongSoldier);
+
+		if (World)
+		{
+			APlayerController* PC = World->GetFirstPlayerController();
+			ALegionCommanderCharacter* Cmd = PC ? Cast<ALegionCommanderCharacter>(PC->GetPawn()) : nullptr;
+			ALegionUnit* P0 = PlayerLegions.Num() > 0 ? PlayerLegions[0].Get() : nullptr;
+			if (Cmd && P0)
+			{
+				ALegionUnit* NearestEnemy = nullptr;
+				float BestD2 = MAX_FLT;
+				for (ALegionUnit* E : EnemyLegions)
+				{
+					if (!E || E->IsWiped()) { continue; }
+					const float D2 = FVector::DistSquared(P0->GetActorLocation(), E->GetActorLocation());
+					if (D2 < BestD2) { BestD2 = D2; NearestEnemy = E; }
+				}
+				const FVector Pos = P0->GetActorLocation() + FVector(0.0f, 0.0f, 200.0f);
+				const FVector AimAt = NearestEnemy ? NearestEnemy->GetActorLocation() + FVector(0.0f, 0.0f, 100.0f)
+					: Pos + FVector(1000.0f, 0.0f, 100.0f);
+				const FRotator Face = (AimAt - Pos).Rotation();
+				Cmd->TeleportTo(Pos, Face, false, true);
+				PC->SetControlRotation(Face);
+				ProbeState.bAimPending = true;
+				ProbeState.AimProbeTime = Elapsed + 0.3f;
+			}
+		}
+	}
+
+	if (bBattleStarted && bHitProbeRequested && ProbeState.bAimPending && !ProbeState.bAimDone && Elapsed >= ProbeState.AimProbeTime)
+	{
+		ProbeState.bAimDone = true;
+		ProbeState.bAimPending = false;
+		UWorld* World = GetWorld();
+		APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+		ALegionCommanderCharacter* Cmd = PC ? Cast<ALegionCommanderCharacter>(PC->GetPawn()) : nullptr;
+		if (World && Cmd && Cmd->GetFirstPersonCameraComponent())
+		{
+			const FVector Aim = Cmd->GetWeaponTargetLocation();
+			const FVector Cam = Cmd->GetFirstPersonCameraComponent()->GetComponentLocation();
+			FHitResult AimHit;
+			FCollisionQueryParams QueryParams;
+			QueryParams.AddIgnoredActor(Cmd);
+			for (ALegionUnit* L : PlayerLegions) { if (L) { QueryParams.AddIgnoredActor(L); } }
+			for (ALegionUnit* L : EnemyLegions) { if (L) { QueryParams.AddIgnoredActor(L); } }
+			const FVector End = Cam + Cmd->GetFirstPersonCameraComponent()->GetForwardVector() * 10000.0f;
+			World->LineTraceSingleByChannel(AimHit, Cam, End, ECC_Visibility, QueryParams);
+			float EnemyDist = 0.0f;
+			float BestD2 = MAX_FLT;
+			for (ALegionUnit* E : EnemyLegions)
+			{
+				if (!E || E->IsWiped()) { continue; }
+				const float D2 = FVector::DistSquared(Cam, E->GetActorLocation() + FVector(0.0f, 0.0f, 100.0f));
+				if (D2 < BestD2) { BestD2 = D2; EnemyDist = FMath::Sqrt(D2); }
+			}
+			UE_LOG(LogERLegion, Log, TEXT("[LegionAimProbe] camToAim=%.1fcm hitActor=%s/%s enemyDist=%.1fcm"),
+				FVector::Dist(Cam, Aim), *GetNameSafe(AimHit.GetActor()),
+				AimHit.GetActor() ? *AimHit.GetActor()->GetClass()->GetName() : TEXT("none"), EnemyDist);
+		}
+	}
+
 	// -LegionPerf: 骨骼兵性能标尺 — 全军突击诱使高峰交战, 切俯瞰机位 (全兵可见的最坏渲染情形)
 	// 采样真实帧耗时写 [LegionPerf] 单行日志, 供逐档兵力对照; 与其它截图自动化互斥
 	if (bPerfTestRequested)

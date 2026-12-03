@@ -233,7 +233,8 @@ public:
 	 *  命中则返回 true 并输出目标团/士兵索引/命中点。取代逐兵物理命中胶囊 (性能)。
 	 *  与士兵子弹同一套胶囊参数 (R40, 轴段 +15..+165), 只扫 ShooterTeam 的敌对阵营。 */
 	bool ScanProjectileSoldierHit(const FVector& Start, const FVector& End, ELegionTeam ShooterTeam,
-		ALegionUnit*& OutUnit, int32& OutSoldierIndex, FVector& OutHitPos);
+		ALegionUnit*& OutUnit, int32& OutSoldierIndex, FVector& OutHitPos,
+		const AActor* IgnoreA = nullptr, const AActor* IgnoreB = nullptr);
 
 	/** 爆炸对敌对士兵的数学结算 (取代物理 overlap 命中代理), 返回命中士兵数 */
 	int32 ApplyExplosionToEnemySoldiers(const FVector& Center, float Radius, float Damage, ELegionTeam ShooterTeam);
@@ -342,14 +343,13 @@ private:
 	UPROPERTY()
 	TObjectPtr<ULegionBoltFX> BoltFX;
 
-	/** 子弹命中扫描的复用 scratch, 避免每发子弹重复分配候选数组 */
-	struct FLegionBulletHitCandidate
-	{
-		TWeakObjectPtr<ALegionUnit> Unit;
-		int32 SoldierIndex = INDEX_NONE;
-		FVector Feet = FVector::ZeroVector;
-	};
-	TArray<FLegionBulletHitCandidate> BulletHitCandidates;
+	/** 沿线段查找最早命中的敌对士兵 (精确胶囊测试 + 兵团 AABB 粗剔除) */
+	bool FindFirstSoldierHit(const FVector& A, const FVector& B, ELegionTeam ShooterTeam,
+		ALegionUnit*& OutUnit, int32& OutSoldier, FVector& OutHitPos, float& OutT) const;
+
+	/** 弹道遮挡统一查询: 地形/静态物与 Pawn; 明确排除布娃娃尸体与投射物自身的 BlockAll 球 */
+	bool TraceBulletOcclusion(const FVector& A, const FVector& B, FHitResult& OutHit,
+		const AActor* IgnoreA = nullptr, const AActor* IgnoreB = nullptr) const;
 
 	/** 逐帧推进全部在飞子弹: 线段扫描敌兵胶囊/地形静态物, 命中即结算, 脱靶即湮灭 */
 	void SimulateBullets(float DeltaSeconds);

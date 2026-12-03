@@ -9,6 +9,7 @@
 class USphereComponent;
 class UProjectileMovementComponent;
 class ACharacter;
+class ALegionUnit;
 class UPrimitiveComponent;
 
 /**
@@ -98,6 +99,9 @@ protected:
 
 	/** 命中后的统一收尾 (噪声/BP 事件/延迟销毁), 物理命中与数学扫描命中共用 */
 	void FinishHit(const FHitResult& Hit);
+
+	/** 数学扫描命中士兵后的统一结算 (Tick 逐帧扫描与 NotifyHit 兜底扫描共用) */
+	void HandleSoldierScanHit(ALegionUnit* Unit, int32 Soldier, const FVector& HitPos, const FVector& TravelDir);
 
 	/** Handles collision */
 	virtual void NotifyHit(class UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveComponent* OtherComp, bool bSelfMoved, FVector HitLocation, FVector HitNormal, FVector NormalImpulse, const FHitResult& Hit) override;

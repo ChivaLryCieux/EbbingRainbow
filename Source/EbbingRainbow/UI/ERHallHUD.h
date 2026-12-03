@@ -63,6 +63,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "ERUI|Hall")
 	void SetInteractionPromptVisible(bool bVisible, const FText& PromptText = FText::GetEmpty());
 
+	/** 推镜接入 3D 场景化终端时隐藏第一人称准星、底部提示与左上角资源面板 */
+	UFUNCTION(BlueprintCallable, Category = "ERUI|Hall")
+	void SetDiegeticFocusMode(bool bFocused);
+
 	/** 兼容旧入口: 航线图已不再是Hall主流程, 保留给调试/旧蓝图调用 */
 	UFUNCTION(BlueprintCallable, Category = "ERUI|Hall")
 	void LaunchRouteMap();

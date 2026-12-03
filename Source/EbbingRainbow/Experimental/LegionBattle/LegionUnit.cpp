@@ -8,6 +8,7 @@
 #include "Experimental/LegionBattle/LegionGameMode.h"
 #include "Legion/LegionPerf.h"
 #include "Legion/Terrain/LegionTerrainGrid.h"
+#include "Legion/Units/LegionSoldierHitScan.h"
 
 #include "Animation/AnimSingleNodeInstance.h"
 #include "Animation/BlendSpace.h"
@@ -39,18 +40,16 @@ ALegionUnit::ALegionUnit()
 
 	SoldierHISM = CreateDefaultSubobject<UHierarchicalInstancedStaticMeshComponent>(TEXT("SoldierHISM"));
 	SoldierHISM->SetupAttachment(PickBox);
-	// 只挡 WorldDynamic (指挥官手枪弹): 命中具体士兵实例而非隐形判定盒
-	SoldierHISM->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	// 士兵命中一律走数学胶囊扫描, HISM 不再需要碰撞 (也省掉逐实例物理体更新)
+	SoldierHISM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	SoldierHISM->SetCollisionResponseToAllChannels(ECR_Ignore);
-	SoldierHISM->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
 	SoldierHISM->SetCanEverAffectNavigation(false);
 	SoldierHISM->SetMobility(EComponentMobility::Movable);
 
 	ExtraHISM = CreateDefaultSubobject<UHierarchicalInstancedStaticMeshComponent>(TEXT("ExtraHISM"));
 	ExtraHISM->SetupAttachment(PickBox);
-	ExtraHISM->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	ExtraHISM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	ExtraHISM->SetCollisionResponseToAllChannels(ECR_Ignore);
-	ExtraHISM->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
 	ExtraHISM->SetCanEverAffectNavigation(false);
 	ExtraHISM->SetMobility(EComponentMobility::Movable);
 
@@ -318,6 +317,8 @@ void ALegionUnit::RebuildFormation()
 		if (TraceGroundZ(InitWorld, InitZ))
 		{
 			S.WorldZ = InitZ;
+			S.GroundTraceXY = FVector2D(InitWorld.X, InitWorld.Y);
+			S.bHasGroundTrace = true;
 			float GridZ = InitZ;
 			if (TerrainGrid && TerrainGrid->IsBuilt() && TerrainGrid->SampleHeightBilinear(InitWorld, GridZ))
 			{
@@ -398,6 +399,7 @@ void ALegionUnit::RebuildFormation()
 	{
 		if (Bar) { Bar->SetVisibility(false); }
 	}
+	UpdateAliveSoldierBounds();
 
 	UE_LOG(LogERLegion, Log, TEXT("[Legion] %s init: class=%s team=%d soldiers=%d organic extent=(%.0f,%.0f)"),
 		*Callsign, *ERGalacticMeta::GetClassCode(Archetype), (int32)Team, N, MaxAbsX, MaxAbsY);
@@ -409,6 +411,7 @@ void ALegionUnit::Tick(float DeltaSeconds)
 	LegionPerf::FScope PerfScope(LegionPerf::Get().UnitTickMs);
 
 	const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+	EngagedLOSDebounceTimer = FMath::Max(0.0f, EngagedLOSDebounceTimer - DeltaSeconds);
 	bool bNeedTransforms = bSoldierTransformsDirty;
 	ALegionGameMode* GM = Cast<ALegionGameMode>(GetWorld() ? GetWorld()->GetAuthGameMode() : nullptr);
 
@@ -527,12 +530,19 @@ void ALegionUnit::Tick(float DeltaSeconds)
 			const float EffRange = bAttackGoal
 				? ((State == ELegionState::Engaged) ? RawRange * 0.96f : RawRange * 0.85f)
 				: RawRange;
-			const bool bInRange = (DistFinal <= EffRange);
+			bool bInRange = (DistFinal <= EffRange);
+			if (bAttackGoal && bInRange && EngagedLOSDebounceTimer <= 0.0f && LOSSamples >= 3
+				&& DistFinal > RawRange * 0.35f
+				&& VisibleFireFraction < ((State == ELegionState::Engaged) ? 0.25f : 0.40f))
+			{
+				bInRange = false;
+			}
 
 			if (bInRange)
 			{
 				if (bAttackGoal)
 				{
+					if (State != ELegionState::Engaged) { EngagedLOSDebounceTimer = 1.5f; }
 					State = ELegionState::Engaged;
 					DesiredFacingYaw = (FinalDest - GetActorLocation()).Rotation().Yaw;
 				}
@@ -545,6 +555,7 @@ void ALegionUnit::Tick(float DeltaSeconds)
 			}
 			else
 			{
+				EngagedLOSDebounceTimer = 0.0f;
 				State = ELegionState::Moving;
 				const FVector ToWp = ImmediateGoal - GetActorLocation();
 				const float CurMoveSpeed = MoveSpeed * FMath::Clamp(DirectiveSpeedMul, 0.45f, 1.25f);
@@ -621,6 +632,41 @@ void ALegionUnit::Tick(float DeltaSeconds)
 			bSoldierTransformsDirty = bAnyDying;
 		}
 	}
+	UpdateAliveSoldierBounds();
+}
+
+void ALegionUnit::UpdateAliveSoldierBounds()
+{
+	AliveSoldierBounds = FBox();
+	bool bHasAlive = false;
+	float MinX = 0.0f, MinY = 0.0f, MinZ = 0.0f;
+	float MaxX = 0.0f, MaxY = 0.0f, MaxZ = 0.0f;
+	for (int32 i = 0; i < Soldiers.Num(); ++i)
+	{
+		FVector Feet;
+		if (!GetAliveSoldierFeet(i, Feet)) { continue; }
+		if (!bHasAlive)
+		{
+			MinX = MaxX = Feet.X;
+			MinY = MaxY = Feet.Y;
+			MinZ = MaxZ = Feet.Z;
+			bHasAlive = true;
+		}
+		else
+		{
+			MinX = FMath::Min(MinX, Feet.X); MaxX = FMath::Max(MaxX, Feet.X);
+			MinY = FMath::Min(MinY, Feet.Y); MaxY = FMath::Max(MaxY, Feet.Y);
+			MinZ = FMath::Min(MinZ, Feet.Z); MaxZ = FMath::Max(MaxZ, Feet.Z);
+		}
+	}
+	if (!bHasAlive) { return; }
+
+	constexpr float Margin = 80.0f;
+	AliveSoldierBounds = FBox(
+		FVector(MinX - LegionHitScan::CapsuleRadius - Margin, MinY - LegionHitScan::CapsuleRadius - Margin,
+			MinZ + LegionHitScan::AxisLo - LegionHitScan::CapsuleRadius - Margin),
+		FVector(MaxX + LegionHitScan::CapsuleRadius + Margin, MaxY + LegionHitScan::CapsuleRadius + Margin,
+			MaxZ + LegionHitScan::AxisHi + LegionHitScan::CapsuleRadius + Margin));
 }
 
 void ALegionUnit::ResetMotionTelemetry()
@@ -628,12 +674,14 @@ void ALegionUnit::ResetMotionTelemetry()
 	for (FLegionSoldier& S : Soldiers)
 	{
 		S.MaxFrameJumpZ = 0.0f;
+		S.MaxFrameXYStep = 0.0f;
 		S.MaxFrameJumpAnimDir = 0.0f;
 		S.ZFlipCount = 0;
 		S.YawFlipCount = 0;
 		S.PrevDeltaZ = 0.0f;
 		S.PrevDeltaYaw = 0.0f;
 		S.PrevTelZ = S.WorldZ;
+		S.PrevTelXY = S.WorldPosXY;
 		S.PrevTelYaw = S.CurYaw;
 		S.PrevTelAnimDir = S.SmoothedAnimDir;
 		S.bTelPrimed = false;
@@ -643,6 +691,7 @@ void ALegionUnit::ResetMotionTelemetry()
 bool ALegionUnit::EvaluateMotionStability(FString& OutSummary) const
 {
 	float MaxJumpZ = 0.0f;
+	float MaxXYStep = 0.0f;
 	float MaxJumpAnimDir = 0.0f;
 	int32 MaxZFlips = 0;
 	int32 MaxYawFlips = 0;
@@ -653,6 +702,7 @@ bool ALegionUnit::EvaluateMotionStability(FString& OutSummary) const
 	{
 		if (!S.bAlive) { continue; }
 		MaxJumpZ = FMath::Max(MaxJumpZ, S.MaxFrameJumpZ);
+		MaxXYStep = FMath::Max(MaxXYStep, S.MaxFrameXYStep);
 		MaxJumpAnimDir = FMath::Max(MaxJumpAnimDir, S.MaxFrameJumpAnimDir);
 		MaxZFlips = FMath::Max(MaxZFlips, S.ZFlipCount);
 		MaxYawFlips = FMath::Max(MaxYawFlips, S.YawFlipCount);
@@ -668,8 +718,8 @@ bool ALegionUnit::EvaluateMotionStability(FString& OutSummary) const
 	}
 
 	const bool bOk = (MaxJumpZ < 4.5f) && (MaxZFlips <= 3) && (MaxYawFlips <= 3) && (MaxJumpAnimDir < 30.0f);
-	OutSummary = FString::Printf(TEXT("maxJumpZ=%.2fcm maxZFlips=%d maxYawFlips=%d maxAnimDirJump=%.1fdeg plantedZero=%d/%d"),
-		MaxJumpZ, MaxZFlips, MaxYawFlips, MaxJumpAnimDir, PlantedZeroVel, PlantedChecked);
+	OutSummary = FString::Printf(TEXT("maxJumpZExcess=%.2fcm maxXYStep=%.1fcm rejoins=%d maxZFlips=%d maxYawFlips=%d maxAnimDirJump=%.1fdeg plantedZero=%d/%d"),
+		MaxJumpZ, MaxXYStep, RejoinCount, MaxZFlips, MaxYawFlips, MaxJumpAnimDir, PlantedZeroVel, PlantedChecked);
 	return bOk;
 }
 

@@ -4,6 +4,7 @@
 #include "Core/ERLog.h"
 #include "Core/ERDebug.h"
 #include "Hall/HallCameraPawn.h"
+#include "Hall/HallDiegeticScreenActor.h"
 #include "Hall/HallFirstPersonCharacter.h"
 #include "Hall/HallPlayerController.h"
 #include "Hall/HallPhysicsPickup.h"
@@ -72,16 +73,54 @@ void AHallGameMode::StartPlay()
 {
 	Super::StartPlay();
 
+	UWorld* World = GetWorld();
+	AActor* PlayerStart = FindPlayerStart(nullptr);
+	const FTransform StartTransform = PlayerStart ? PlayerStart->GetActorTransform() : FTransform::Identity;
+	const FVector Forward = StartTransform.GetRotation().GetForwardVector();
+	const FVector Right = StartTransform.GetRotation().GetRightVector();
+
+	// 若大厅未手动摆放 3D 股价终端, 在玩家出生点前侧空地兜底生成一台纯 3D 场景化行情终端
+	if (World && !ER::Debug::IsHallShowcase())
+	{
+		bool bHasStockScreen = false;
+		for (TActorIterator<AHallDiegeticScreenActor> It(World); It; ++It)
+		{
+			bHasStockScreen = true;
+			break;
+		}
+		if (!bHasStockScreen)
+		{
+			const FVector StartLoc = StartTransform.GetLocation();
+			FVector Candidate = StartLoc + Forward * 460.0f - Right * 200.0f;
+			FHitResult WallHit;
+			FCollisionQueryParams WallParams(SCENE_QUERY_STAT(HallScreenWall), false);
+			if (World->LineTraceSingleByChannel(WallHit, StartLoc + FVector(0.0f, 0.0f, 90.0f), Candidate + FVector(0.0f, 0.0f, 90.0f), ECC_WorldStatic, WallParams))
+			{
+				Candidate = WallHit.ImpactPoint - (Candidate - StartLoc).GetSafeNormal2D() * 90.0f;
+			}
+			FHitResult FloorHit;
+			FCollisionQueryParams FloorParams(SCENE_QUERY_STAT(HallScreenGround), false);
+			if (World->LineTraceSingleByChannel(FloorHit, Candidate + FVector(0.0f, 0.0f, 220.0f), Candidate - FVector(0.0f, 0.0f, 1200.0f), ECC_WorldStatic, FloorParams))
+			{
+				Candidate = FloorHit.ImpactPoint;
+			}
+			const FRotator FacingRot = (StartLoc - Candidate).GetSafeNormal2D().Rotation();
+			FActorSpawnParameters SpawnParams;
+			SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			if (AHallDiegeticScreenActor* SpawnedScreen = World->SpawnActor<AHallDiegeticScreenActor>(Candidate, FacingRot, SpawnParams))
+			{
+				UE_LOG(LogERHall, Log, TEXT("[Hall] diegetic stock screen fallback spawned at %s"), *Candidate.ToString());
+			}
+		}
+	}
+
 	URecycleStashSubsystem* Stash = URecycleStashSubsystem::Get(this);
 	bHallLoopSmoke = FParse::Param(FCommandLine::Get(), TEXT("HallLoopSmoke"));
 	if (bHallLoopSmoke && Stash)
 	{
 		Stash->DebugSeedForSmoke();
 	}
-	if (!Stash) { return; }
-
-	UWorld* World = GetWorld();
-	if (!World) { return; }
+	if (!Stash || !World) { return; }
 
 	AHallStockpileActor* ExistingStockpile = nullptr;
 	for (TActorIterator<AHallStockpileActor> It(World); It; ++It)
@@ -90,11 +129,6 @@ void AHallGameMode::StartPlay()
 		break;
 	}
 	SmokeStockpile = ExistingStockpile;
-
-	AActor* PlayerStart = FindPlayerStart(nullptr);
-	const FTransform StartTransform = PlayerStart ? PlayerStart->GetActorTransform() : FTransform::Identity;
-	const FVector Forward = StartTransform.GetRotation().GetForwardVector();
-	const FVector Right = StartTransform.GetRotation().GetRightVector();
 
 	if (!ExistingStockpile && Stash->GetTotalCount() > 0)
 	{

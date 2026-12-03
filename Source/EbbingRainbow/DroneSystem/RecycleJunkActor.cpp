@@ -3,18 +3,30 @@
 #include "DroneSystem/RecycleJunkActor.h"
 
 #include "Core/ERAssetCatalog.h"
-#include "Core/ERLog.h"
+#include "Components/BoxComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
 
 ARecycleJunkActor::ARecycleJunkActor()
 {
 	PrimaryActorTick.bCanEverTick = false;
 
+	PhysicsBody = CreateDefaultSubobject<UBoxComponent>(TEXT("PhysicsBody"));
+	RootComponent = PhysicsBody;
+	PhysicsBody->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	PhysicsBody->SetCollisionObjectType(ECC_WorldDynamic);
+	PhysicsBody->SetCollisionResponseToAllChannels(ECR_Ignore);
+	PhysicsBody->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
+	PhysicsBody->SetSimulatePhysics(false);
+	PhysicsBody->SetUseCCD(true);
+	PhysicsBody->SetLinearDamping(0.12f);
+	PhysicsBody->SetAngularDamping(0.22f);
+
 	PickupSphere = CreateDefaultSubobject<USphereComponent>(TEXT("PickupSphere"));
-	RootComponent = PickupSphere;
+	PickupSphere->SetupAttachment(PhysicsBody);
 	PickupSphere->InitSphereRadius(55.0f);
 	PickupSphere->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	PickupSphere->SetCollisionObjectType(ECC_WorldDynamic);
@@ -22,7 +34,7 @@ ARecycleJunkActor::ARecycleJunkActor()
 	PickupSphere->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 
 	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
-	Mesh->SetupAttachment(PickupSphere);
+	Mesh->SetupAttachment(PhysicsBody);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 }
 
@@ -41,18 +53,29 @@ void ARecycleJunkActor::InitializeJunk(ERecycleJunkType InType)
 	{
 		StaticMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	}
+	if (!StaticMesh) { return; }
+
 	Mesh->SetStaticMesh(StaticMesh);
 	Mesh->SetRelativeScale3D(FVector(TypeInfo.MeshScale));
 
-	if (StaticMesh)
+	const FBox Box = StaticMesh->GetBoundingBox();
+	FVector Extent = Box.GetExtent() * TypeInfo.MeshScale;
+	Extent.X = FMath::Max(6.0f, Extent.X);
+	Extent.Y = FMath::Max(6.0f, Extent.Y);
+	Extent.Z = FMath::Max(6.0f, Extent.Z);
+	BodyHalfHeight = Extent.Z;
+	PhysicsBody->SetBoxExtent(Extent);
+	Mesh->SetRelativeLocation(-Box.GetCenter() * TypeInfo.MeshScale);
+	PhysicsBody->SetMassOverrideInKg(NAME_None, FMath::Max(0.1f, TypeInfo.MassKg), true);
+
+	if (UWorld* World = GetWorld(); World && World->IsGameWorld())
 	{
-		const FBox Box = StaticMesh->GetBoundingBox();
-		const FVector Center = Box.GetCenter();
-		// 让网格几何中心水平对齐 root, 底面贴到拾取球底部; actor 根点本身放在 地面+Radius。
-		Mesh->SetRelativeLocation(FVector(
-			-Center.X * TypeInfo.MeshScale,
-			-Center.Y * TypeInfo.MeshScale,
-			-TypeInfo.PickupRadius - Box.Min.Z * TypeInfo.MeshScale));
+		UPhysicalMaterial* RuntimeMaterial = NewObject<UPhysicalMaterial>(this);
+		RuntimeMaterial->Friction = 0.72f;
+		RuntimeMaterial->Restitution = 0.12f;
+		RuntimeMaterial->FrictionCombineMode = EFrictionCombineMode::Max;
+		RuntimeMaterial->bOverrideRestitutionCombineMode = true;
+		PhysicsBody->SetPhysMaterialOverride(RuntimeMaterial);
 	}
 }
 
@@ -71,29 +94,58 @@ ARecycleJunkActor* ARecycleJunkActor::SpawnJunk(UWorld* World, ERecycleJunkType 
 
 void ARecycleJunkActor::PlaceOnGround(const FVector& GroundLocation)
 {
-	SetActorLocation(GroundLocation + FVector(0.0f, 0.0f, TypeInfo.PickupRadius));
+	SetActorLocation(GroundLocation + FVector(0.0f, 0.0f, BodyHalfHeight + 2.0f));
+}
+
+void ARecycleJunkActor::EnablePhysics()
+{
+	PhysicsBody->SetSimulatePhysics(true);
+	PhysicsBody->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	PhysicsBody->SetCollisionObjectType(ECC_PhysicsBody);
+	PhysicsBody->SetCollisionResponseToAllChannels(ECR_Block);
+	PhysicsBody->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+	PhysicsBody->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
+	PhysicsBody->SetEnableGravity(true);
 }
 
 void ARecycleJunkActor::BeginCarry(AActor* Carrier)
 {
 	bCarried = true;
 	CarryingActor = Carrier;
-	SetActorEnableCollision(false);
+	EnablePhysics();
+}
+
+void ARecycleJunkActor::EndCarry()
+{
+	bCarried = false;
+	CarryingActor = nullptr;
+	if (PhysicsBody)
+	{
+		PhysicsBody->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+		PhysicsBody->SetSimulatePhysics(true);
+	}
 }
 
 void ARecycleJunkActor::DropAt(const FVector& GroundLocation)
 {
-	DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 	bCarried = false;
 	CarryingActor = nullptr;
+	if (PhysicsBody)
+	{
+		PhysicsBody->SetSimulatePhysics(false);
+	}
 	PlaceOnGround(GroundLocation);
-	SetActorEnableCollision(true);
+	EndCarry();
 }
 
 void ARecycleJunkActor::ForceDrop()
 {
 	if (!bCarried) { return; }
-	FVector Ground = GetActorLocation();
-	Ground.Z -= TypeInfo.PickupRadius;
-	DropAt(Ground);
+	EndCarry();
+}
+
+FVector ARecycleJunkActor::GetGrabPoint() const
+{
+	if (!PhysicsBody) { return GetActorLocation(); }
+	return PhysicsBody->GetComponentTransform().TransformPosition(FVector(0.0f, 0.0f, BodyHalfHeight * 0.85f));
 }

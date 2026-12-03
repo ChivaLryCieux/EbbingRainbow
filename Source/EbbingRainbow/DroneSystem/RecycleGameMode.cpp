@@ -38,6 +38,19 @@ void ARecycleGameMode::StartPlay()
 	GetWorldTimerManager().SetTimer(InitTimer, this, &ARecycleGameMode::InitializeMission, 0.75f, false);
 }
 
+void ARecycleGameMode::BeginMission()
+{
+	if (bMissionStarted || bMissionFinished) { return; }
+	bMissionStartRequested = true;
+	if (!bMissionInitialized) { return; }
+
+	bMissionStarted = true;
+	TimeRemaining = MissionDuration;
+	MissionElapsed = 0.0f;
+	SecureScanTimer = 0.0f;
+	UE_LOG(LogERRecycle, Log, TEXT("[Recycle] mission started after loading"));
+}
+
 void ARecycleGameMode::InitializeMission()
 {
 	int32 Seed = 20261;
@@ -85,15 +98,22 @@ void ARecycleGameMode::InitializeMission()
 	{
 		JunkCount = 8;
 		ScatterMaxRadius = 4200.0f;
+		MissionDuration = 90.0f;
+		TimeRemaining = MissionDuration;
 		UE_LOG(LogERRecycle, Log, TEXT("[RecycleSmoke] enabled"));
 	}
 
 	SpawnDrones(StartPos);
 	ScatterJunk(StartPos);
 	SpawnEnemyDrones(StartPos);
+	bMissionInitialized = true;
 	SetCommandFeedback(TEXT("虹膜回收协议上线：标记废料，无人机开始作业"));
 	UE_LOG(LogERRecycle, Log, TEXT("[Recycle] mission init seed=%d junk=%d drones=%d enemies=%d"),
 		Seed, JunkItems.Num(), Drones.Num(), EnemyDrones.Num());
+	if (bMissionStartRequested)
+	{
+		BeginMission();
+	}
 }
 
 void ARecycleGameMode::SpawnDrones(const FVector& PlayerPos)
@@ -184,7 +204,7 @@ bool ARecycleGameMode::TraceGroundLocation(const FVector& XYPos, FVector& OutGro
 void ARecycleGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (bMissionFinished) { return; }
+	if (bMissionFinished || !bMissionStarted) { return; }
 
 	MissionElapsed += DeltaSeconds;
 	TimeRemaining = FMath::Max(0.0f, TimeRemaining - DeltaSeconds);
@@ -246,7 +266,7 @@ bool ARecycleGameMode::IsJunkAssigned(const ARecycleJunkActor* Junk) const
 
 bool ARecycleGameMode::CommandPickup(ARecycleJunkActor* Junk)
 {
-	if (bMissionFinished) { return false; }
+	if (!bMissionStarted || bMissionFinished) { return false; }
 	if (!Junk || !Junk->IsAvailableForPickup())
 	{
 		SetCommandFeedback(TEXT("该物资不可回收：已被搬运或已入库"));
@@ -298,7 +318,7 @@ bool ARecycleGameMode::CommandPickup(ARecycleJunkActor* Junk)
 
 void ARecycleGameMode::FinishMissionEarly()
 {
-	if (bMissionFinished) { return; }
+	if (!bMissionStarted || bMissionFinished) { return; }
 	SetCommandFeedback(TEXT("提前结束回收窗口"));
 	FinishMission();
 }

@@ -17,7 +17,17 @@
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/SkyLight.h"
 #include "EngineUtils.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+
+#if !UE_BUILD_SHIPPING
+static TAutoConsoleVariable<int32> CVarVoxelMotif(
+	TEXT("ER.VoxelMotif"), -1,
+	TEXT("体素竞技场母题覆盖: -1=按种子自动 0=Ziggurat 1=TwinCitadel 2=AxialTerrace 3=Courtyard 4=Archipelago 5=Spiral"),
+	ECVF_Cheat);
+#endif
 
 namespace
 {
@@ -28,7 +38,6 @@ namespace
 
 	// 标签位: bit0 = Void, bit1..4 = L0..L3
 	constexpr uint8 DomAll = 0x1F;
-	constexpr uint8 DomVoid = 0x01;
 
 	FORCEINLINE bool LabelsCompatible(int32 A, int32 B)
 	{
@@ -41,6 +50,66 @@ namespace
 			^ static_cast<uint32>(Z * 2246822519) ^ static_cast<uint32>(S * 2654435761);
 		H = (H ^ (H >> 13)) * 1274126177u;
 		return H ^ (H >> 16);
+	}
+
+	int32 ResolveForcedMotif(int32 ExplicitOverride)
+	{
+		if (ExplicitOverride >= 0 && ExplicitOverride < 6)
+		{
+			return ExplicitOverride;
+		}
+#if !UE_BUILD_SHIPPING
+		int32 CliMotif = -1;
+		if (FParse::Value(FCommandLine::Get(), TEXT("VoxelMotif="), CliMotif)
+			&& CliMotif >= 0 && CliMotif < 6)
+		{
+			return CliMotif;
+		}
+		const int32 CVarVal = CVarVoxelMotif.GetValueOnGameThread();
+		if (CVarVal >= 0 && CVarVal < 6)
+		{
+			return CVarVal;
+		}
+#endif
+		return -1;
+	}
+
+	/** 映射到 [-1, 1]^2 几何空间 (焦心偏移 + 90° 旋转 + 镜像 + 长宽比) */
+	void TransformCoord(
+		int32 Rot90, bool bFlipX, bool bFlipY,
+		float Cx, float Cy, float AspectX, float AspectY,
+		int32 X, int32 Y, float& OutUX, float& OutUY)
+	{
+		float DX = (X - Cx) / 9.0f;
+		float DY = (Y - Cy) / 9.0f;
+		if (bFlipX) { DX = -DX; }
+		if (bFlipY) { DY = -DY; }
+		float RX = DX;
+		float RY = DY;
+		switch (Rot90 & 3)
+		{
+		case 1: RX = -DY; RY = DX;  break;
+		case 2: RX = -DX; RY = -DY; break;
+		case 3: RX = DY;  RY = -DX; break;
+		default: break;
+		}
+		OutUX = RX * AspectX;
+		OutUY = RY * AspectY;
+	}
+
+	float MetricDist(int32 Metric, float UX, float UY)
+	{
+		const float AX = FMath::Abs(UX);
+		const float AY = FMath::Abs(UY);
+		const float LInf = FMath::Max(AX, AY);
+		const float L1 = (AX + AY) * 0.78f;
+		switch (Metric)
+		{
+		case 0: return LInf;                                   // 切比雪夫方阵
+		case 1: return L1;                                     // 曼哈顿菱形
+		case 2: return FMath::Lerp(LInf, L1, 0.42f);           // 八角几何切角
+		default: return FMath::Max(AX * 1.15f, AY * 0.85f);    // 各向异性矩形
+		}
 	}
 }
 
@@ -89,55 +158,253 @@ UMaterialInterface* AWFC3DArenaGenerator_Voxel::LoadMat(const TCHAR* Path)
 }
 
 // ---------------------------------------------------------------------------
-// 高度场
+// 高度场 (6 种几何建筑母题 + WFC 坍缩 + 细网格切角)
 // ---------------------------------------------------------------------------
 
-float AWFC3DArenaGenerator_Voxel::PriorWeight(
-	int32 Motif, int32 MaxL, float Cx, float Cy, int32 X, int32 Y, int32 Label) const
+const TCHAR* AWFC3DArenaGenerator_Voxel::MotifName(EVoxMotif M)
 {
-	const float Dx = X - Cx;
-	const float Dy = Y - Cy;
-	const float R = FMath::Sqrt(Dx * Dx + Dy * Dy) / 9.0f;
+	switch (M)
+	{
+	case EVoxMotif::SteppedZiggurat:      return TEXT("SteppedZiggurat");
+	case EVoxMotif::TwinCitadel:          return TEXT("TwinCitadel");
+	case EVoxMotif::AxialTerrace:         return TEXT("AxialTerrace");
+	case EVoxMotif::CourtyardHollow:      return TEXT("CourtyardHollow");
+	case EVoxMotif::FracturedArchipelago: return TEXT("FracturedArchipelago");
+	case EVoxMotif::SpiralAscent:         return TEXT("SpiralAscent");
+	default:                              return TEXT("Unknown");
+	}
+}
+
+void AWFC3DArenaGenerator_Voxel::SampleFieldParams(
+	FRandomStream& Rng, int32 ForcedMotif, FVoxFieldParams& OutParams) const
+{
+	const int32 Resolved = ResolveForcedMotif(ForcedMotif);
+	OutParams.Motif = (Resolved >= 0)
+		? static_cast<EVoxMotif>(Resolved)
+		: static_cast<EVoxMotif>(Rng.RandRange(0, static_cast<int32>(EVoxMotif::Count) - 1));
+
+	// 二面角对称群 D4 + 度量与纵横比变化 -> 即使同一母题也有极强随机几何变体
+	OutParams.Metric = Rng.RandRange(0, 3);
+	OutParams.Rot90 = Rng.RandRange(0, 3);
+	OutParams.bFlipX = Rng.FRand() < 0.5f;
+	OutParams.bFlipY = Rng.FRand() < 0.5f;
+	OutParams.Cx = 9.0f + Rng.FRandRange(-2.5f, 2.5f);
+	OutParams.Cy = 9.0f + Rng.FRandRange(-2.5f, 2.5f);
+	OutParams.AspectX = Rng.FRandRange(0.78f, 1.28f);
+	OutParams.AspectY = Rng.FRandRange(0.78f, 1.28f);
+	OutParams.AngleRad = (Rng.RandRange(0, 1) == 0) ? 0.0f : (PI * 0.25f);
+	OutParams.MaxL = (OutParams.Motif == EVoxMotif::SteppedZiggurat
+		|| OutParams.Motif == EVoxMotif::SpiralAscent)
+		? 3 : Rng.RandRange(2, 3);
+	OutParams.CoherenceBias = Rng.FRandRange(2.2f, 3.6f);
+	OutParams.EntropyTemp = Rng.FRandRange(0.82f, 1.38f);
+	OutParams.SplitPos = Rng.RandRange(3, 6);
+	OutParams.bClockwise = Rng.FRand() < 0.5f;
+	OutParams.SlabStyle = Rng.RandRange(0, 3);
+	OutParams.ShellYawDeg = (Rng.FRand() < 0.5f) ? 0.0f : 45.0f;
+}
+
+float AWFC3DArenaGenerator_Voxel::PriorWeight(
+	const FVoxFieldParams& P, int32 X, int32 Y, int32 Label) const
+{
+	float UX = 0.0f;
+	float UY = 0.0f;
+	TransformCoord(P.Rot90, P.bFlipX, P.bFlipY, P.Cx, P.Cy, P.AspectX, P.AspectY, X, Y, UX, UY);
+
+	const float AX = FMath::Abs(UX);
+	const float AY = FMath::Abs(UY);
+	const float LInf = FMath::Max(AX, AY);
+	const float L1 = (AX + AY) * 0.78f;
+	const float R = MetricDist(P.Metric, UX, UY);
+	const int32 MaxL = P.MaxL;
+	const bool bGridBorder = (X == 0 || Y == 0 || X == GridW - 1 || Y == GridH - 1);
+
+	float VoidW = 0.0f;
+	int32 TargetL = 0;
+
+	switch (P.Motif)
+	{
+	case EVoxMotif::SteppedZiggurat:
+	{
+		// 正方/菱形/八角阶梯金字塔 + 四角几何缺口
+		TargetL = (R < 0.34f) ? MaxL : (R < 0.62f) ? (MaxL - 1) : (R < 0.86f) ? (MaxL - 2) : 0;
+		if ((LInf > 0.82f && L1 > 1.18f) || R > 1.02f)
+		{
+			VoidW = 0.72f;
+		}
+		else if (bGridBorder)
+		{
+			VoidW = 0.24f;
+		}
+		break;
+	}
+	case EVoxMotif::TwinCitadel:
+	{
+		// 双生错位堡垒 + 中央下沉海峡 + 仅外围两端楔形缺口 (禁止内部针孔)
+		const float BastionA = FMath::Max(FMath::Abs(UX + 0.52f) * 1.35f, FMath::Abs(UY - 0.16f) * 0.95f);
+		const float BastionB = FMath::Max(FMath::Abs(UX - 0.52f) * 1.35f, FMath::Abs(UY + 0.16f) * 0.95f);
+		const float BastionD = FMath::Min(BastionA, BastionB);
+		const bool bOuterBand = (X <= 3 || X >= GridW - 4 || Y <= 3 || Y >= GridH - 4);
+		if (AX < 0.22f)
+		{
+			TargetL = 0;
+			if (AY > 0.68f && bOuterBand)
+			{
+				VoidW = 0.78f;
+			}
+		}
+		else
+		{
+			TargetL = (BastionD < 0.32f) ? MaxL : (BastionD < 0.58f) ? (MaxL - 1) : (BastionD < 0.85f) ? 1 : 0;
+			if ((LInf > 0.92f && bOuterBand) || bGridBorder)
+			{
+				VoidW = 0.34f;
+			}
+		}
+		break;
+	}
+	case EVoxMotif::AxialTerrace:
+	{
+		// 定向阶梯断层台地 + 侧翼几何剪切
+		const float CosA = FMath::Cos(P.AngleRad);
+		const float SinA = FMath::Sin(P.AngleRad);
+		const float Along = UX * CosA + UY * SinA;
+		const float Perp = -UX * SinA + UY * CosA;
+		const float Fault = (Perp > 0.12f) ? 0.18f : -0.18f;
+		const float T = Along + Fault;
+		TargetL = (T < -0.38f) ? 0 : (T < 0.05f) ? 1 : (T < 0.48f) ? FMath::Min(2, MaxL) : MaxL;
+		if (FMath::Abs(Perp) > 0.82f || FMath::Abs(Along) > 0.96f)
+		{
+			VoidW = 0.68f;
+		}
+		else if (bGridBorder)
+		{
+			VoidW = 0.22f;
+		}
+		break;
+	}
+	case EVoxMotif::CourtyardHollow:
+	{
+		// 下沉几何圣殿内庭 + 高台回廊翼 + 开放门阙
+		const float CourtD = FMath::Max(AX * 1.08f, AY * 1.08f);
+		const bool bGateway = (UX > 0.30f && AY < 0.34f);
+		if (CourtD < 0.40f || bGateway)
+		{
+			TargetL = 0;
+		}
+		else if (CourtD < 0.68f)
+		{
+			TargetL = 1;
+		}
+		else
+		{
+			TargetL = (AX > 0.58f && AY > 0.58f) ? MaxL : FMath::Min(2, MaxL);
+		}
+		if (LInf > 0.88f && !bGateway)
+		{
+			VoidW = 0.62f;
+		}
+		else if (bGridBorder && !bGateway)
+		{
+			VoidW = 0.25f;
+		}
+		break;
+	}
+	case EVoxMotif::FracturedArchipelago:
+	{
+		// 正交虚空裂隙切割群岛 + 双确定性通道桥 (与锚点对齐)
+		const float RiftU = (P.SplitPos - 4.5f) * 0.08f;
+		const bool bBridgeBand = (FMath::Abs(UY + 0.48f) < 0.19f) || (FMath::Abs(UY - 0.48f) < 0.19f);
+		const bool bInRift = FMath::Abs(UX - RiftU) < 0.18f && !bBridgeBand;
+		const bool bBridge = bBridgeBand && FMath::Abs(UX - RiftU) < 0.24f;
+		if (bInRift)
+		{
+			VoidW = 0.94f;
+			TargetL = 0;
+		}
+		else if (bBridge)
+		{
+			VoidW = 0.0f;
+			TargetL = (MaxL >= 3) ? 1 : 0;
+		}
+		else
+		{
+			const float ShardD = MetricDist(P.Metric, UX - (UX > RiftU ? 0.48f : -0.48f), UY);
+			TargetL = (ShardD < 0.34f) ? MaxL : (ShardD < 0.62f) ? FMath::Min(2, MaxL) : 1;
+			if (LInf > 0.88f || (AX > 0.76f && AY > 0.76f))
+			{
+				VoidW = 0.65f;
+			}
+			else if (bGridBorder)
+			{
+				VoidW = 0.24f;
+			}
+		}
+		break;
+	}
+	case EVoxMotif::SpiralAscent:
+	default:
+	{
+		// 四象限阶梯螺旋升台 + 单边虚空断层缝 (保证 |ΔL|<=1 无矛盾)
+		const bool bVoidSeam = (UX > 0.20f && AY < 0.16f);
+		if (bVoidSeam)
+		{
+			VoidW = 0.88f;
+			TargetL = 0;
+		}
+		else if (LInf < 0.26f)
+		{
+			TargetL = 1;
+		}
+		else
+		{
+			int32 Q = 0;
+			if (UX >= 0.0f && UY >= 0.0f)      { Q = 0; }
+			else if (UX < 0.0f && UY >= 0.0f)  { Q = 1; }
+			else if (UX < 0.0f && UY < 0.0f)   { Q = 2; }
+			else                               { Q = 3; }
+			if (!P.bClockwise)
+			{
+				Q = (4 - Q) & 3;
+			}
+			TargetL = FMath::Clamp(Q, 0, MaxL);
+			if (LInf > 0.94f || (AX > 0.82f && AY > 0.82f))
+			{
+				VoidW = 0.44f;
+			}
+			else if (bGridBorder)
+			{
+				VoidW = 0.15f;
+			}
+		}
+		break;
+	}
+	}
 
 	if (Label == 0)
 	{
-		// Void: 只允许外圈, 边界格额外放开 -> 破碎漂浮边缘
-		float W = (R > 0.8f) ? 0.25f : 0.0f;
-		if (X == 0 || Y == 0 || X == GridW - 1 || Y == GridH - 1)
-		{
-			W = FMath::Max(W, 0.5f);
-		}
-		return W;
+		return VoidW;
 	}
 
-	const int32 L = Label - 1;
-	int32 E;
-	if (Motif == 0)
+	const int32 L = FMath::Clamp(Label - 1, 0, 3);
+	TargetL = FMath::Clamp(TargetL, 0, MaxL);
+	const int32 D = FMath::Abs(L - TargetL);
+	float W = (D == 0) ? 1.0f : (D == 1) ? 0.30f : (D == 2) ? 0.04f : 0.0f;
+	if (L > MaxL)
 	{
-		// Bowl: 中心低外圈高 (圆形剧场)
-		E = (R < 0.45f) ? 0 : (R < 0.68f) ? 1 : (R < 0.88f) ? 2 : 3;
+		W *= 0.15f;
 	}
-	else
-	{
-		// Ziggurat: 中心祭坛向外下降
-		E = (R < 0.30f) ? MaxL : (R < 0.55f) ? MaxL - 1 : (R < 0.80f) ? MaxL - 2 : 0;
-		E = FMath::Clamp(E, 0, 3);
-	}
-
-	const int32 D = FMath::Abs(L - E);
-	return (D == 0) ? 1.0f : (D == 1) ? 0.35f : (D == 2) ? 0.05f : 0.0f;
+	return (W > 0.0f) ? FMath::Pow(W, P.EntropyTemp) : 0.0f;
 }
 
 bool AWFC3DArenaGenerator_Voxel::CollapseHeightField(
-	FRandomStream& Rng, int32 Motif, float Cx, float Cy, uint8* OutL)
+	FRandomStream& Rng, const FVoxFieldParams& P, uint8* OutL)
 {
 	// 在 10x10 宏格 (2x2 子格, 末行/末列 1 宽) 上坍缩: 平台至少 800cm 厚,
 	// 楼梯低格背后必有同层入口格, 细环结构性不可达的问题从根上消失。
 	constexpr int32 MW = 10;
 	constexpr int32 MH = 10;
 	auto MIdx = [](int32 X, int32 Y) { return X + Y * MW; };
-
-	const int32 MaxL = (Motif == 1) ? Rng.RandRange(2, 3) : 3;
 
 	uint8 Dom[MW * MH];
 	FMemory::Memset(Dom, DomAll, sizeof(Dom));
@@ -201,6 +468,119 @@ bool AWFC3DArenaGenerator_Voxel::CollapseHeightField(
 		return true;
 	};
 
+	// 母题几何锚点约束: 只施加不引发矛盾的可选锚点
+	auto TryAnchor = [&](int32 MX, int32 MY, int32 Label)
+	{
+		if (MX < 0 || MY < 0 || MX >= MW || MY >= MH || Label < 0 || Label > 4)
+		{
+			return;
+		}
+		const int32 Idx = MIdx(MX, MY);
+		if ((Dom[Idx] & (1 << Label)) == 0)
+		{
+			return;
+		}
+		uint8 Backup[MW * MH];
+		FMemory::Memcpy(Backup, Dom, sizeof(Dom));
+		Dom[Idx] = static_cast<uint8>(1 << Label);
+		if (!Propagate(Idx))
+		{
+			FMemory::Memcpy(Dom, Backup, sizeof(Dom));
+		}
+	};
+
+	auto MapMacro = [&](int32 UXM, int32 UYM, int32& OutMX, int32& OutMY)
+	{
+		int32 X = UXM;
+		int32 Y = UYM;
+		for (int32 R = 0; R < (P.Rot90 & 3); ++R)
+		{
+			const int32 NX = Y;
+			const int32 NY = 9 - X;
+			X = NX;
+			Y = NY;
+		}
+		if (P.bFlipX) { X = 9 - X; }
+		if (P.bFlipY) { Y = 9 - Y; }
+		OutMX = X;
+		OutMY = Y;
+	};
+	auto TryAnchorRot = [&](int32 UXM, int32 UYM, int32 Label)
+	{
+		int32 MX = 0, MY = 0;
+		MapMacro(UXM, UYM, MX, MY);
+		TryAnchor(MX, MY, Label);
+	};
+
+	const int32 CenterMX = FMath::Clamp(FMath::RoundToInt(P.Cx * 0.5f), 2, 7);
+	const int32 CenterMY = FMath::Clamp(FMath::RoundToInt(P.Cy * 0.5f), 2, 7);
+	const int32 HighLab = FMath::Clamp(P.MaxL + 1, 1, 4);
+
+	switch (P.Motif)
+	{
+	case EVoxMotif::SteppedZiggurat:
+		TryAnchor(CenterMX, CenterMY, HighLab);
+		TryAnchor(0, 0, 0);
+		TryAnchor(9, 0, 0);
+		TryAnchor(0, 9, 0);
+		TryAnchor(9, 9, 0);
+		if (P.Metric == 1 || P.Metric == 2)
+		{
+			TryAnchor(1, 0, 0); TryAnchor(0, 1, 0);
+			TryAnchor(8, 0, 0); TryAnchor(9, 1, 0);
+			TryAnchor(0, 8, 0); TryAnchor(1, 9, 0);
+			TryAnchor(9, 8, 0); TryAnchor(8, 9, 0);
+		}
+		break;
+	case EVoxMotif::TwinCitadel:
+		TryAnchorRot(2, 5, HighLab);
+		TryAnchorRot(7, 4, FMath::Max(2, HighLab - 1));
+		TryAnchorRot(4, 5, 1);
+		TryAnchorRot(4, 0, 0); TryAnchorRot(5, 0, 0);
+		TryAnchorRot(4, 1, 0); TryAnchorRot(5, 1, 0);
+		TryAnchorRot(4, 9, 0); TryAnchorRot(5, 9, 0);
+		TryAnchorRot(4, 8, 0); TryAnchorRot(5, 8, 0);
+		TryAnchorRot(0, 0, 0); TryAnchorRot(9, 9, 0);
+		break;
+	case EVoxMotif::AxialTerrace:
+		TryAnchorRot(0, 0, 0); TryAnchorRot(1, 0, 0); TryAnchorRot(0, 1, 0);
+		TryAnchorRot(9, 9, 0); TryAnchorRot(8, 9, 0); TryAnchorRot(9, 8, 0);
+		TryAnchorRot(1, 5, 1);
+		TryAnchorRot(8, 4, HighLab);
+		break;
+	case EVoxMotif::CourtyardHollow:
+		TryAnchor(CenterMX, CenterMY, 1);
+		TryAnchor(CenterMX - 1, CenterMY, 1);
+		TryAnchorRot(1, 1, HighLab);
+		TryAnchorRot(8, 8, HighLab);
+		TryAnchorRot(0, 0, 0);
+		TryAnchorRot(0, 9, 0);
+		TryAnchorRot(9, 4, 1);
+		TryAnchorRot(9, 5, 1);
+		break;
+	case EVoxMotif::FracturedArchipelago:
+	{
+		// 双岛主峰 + 两端开放裂谷 + 双确认可通行窄桥 + 外角剪切
+		TryAnchorRot(2, 4, HighLab);
+		TryAnchorRot(7, 5, FMath::Max(2, HighLab - 1));
+		TryAnchorRot(4, 2, 1); TryAnchorRot(5, 2, 1);
+		TryAnchorRot(4, 7, 1); TryAnchorRot(5, 7, 1);
+		TryAnchorRot(4, 0, 0); TryAnchorRot(4, 1, 0);
+		TryAnchorRot(4, 4, 0); TryAnchorRot(4, 5, 0);
+		TryAnchorRot(4, 8, 0); TryAnchorRot(4, 9, 0);
+		TryAnchorRot(0, 0, 0); TryAnchorRot(9, 9, 0);
+		break;
+	}
+	case EVoxMotif::SpiralAscent:
+		TryAnchor(CenterMX, CenterMY, 2);
+		TryAnchorRot(6, 4, 0); TryAnchorRot(7, 4, 0);
+		TryAnchorRot(8, 4, 0); TryAnchorRot(9, 4, 0);
+		TryAnchorRot(0, 0, 0); TryAnchorRot(9, 9, 0);
+		break;
+	default:
+		break;
+	}
+
 	for (int32 Settled = 0; Settled < MW * MH; ++Settled)
 	{
 		// 最小熵未定格 + 小随机扰动
@@ -228,7 +608,7 @@ bool AWFC3DArenaGenerator_Voxel::CollapseHeightField(
 		const int32 X = Best % MW;
 		const int32 Y = Best / MW;
 
-		// 已坍缩同标签邻居数 -> 权重 x3/个, 促成大平台
+		// 已坍缩同标签邻居数 -> 权重乘以 CoherenceBias^SameN, 促成整洁大平台
 		int32 SameN[5] = { 0, 0, 0, 0, 0 };
 		for (int32 S = 0; S < 4; ++S)
 		{
@@ -254,9 +634,17 @@ bool AWFC3DArenaGenerator_Voxel::CollapseHeightField(
 		for (int32 Lb = 0; Lb < 5; ++Lb)
 		{
 			Weights[Lb] = ((Dom[Best] & (1 << Lb)) == 0) ? 0.0f
-				: PriorWeight(Motif, MaxL, Cx, Cy, RX, RY, Lb)
-					* FMath::Pow(3.0f, SameN[Lb]);
+				: PriorWeight(P, RX, RY, Lb) * FMath::Pow(P.CoherenceBias, SameN[Lb]);
 			Total += Weights[Lb];
+		}
+		if (Total <= 0.0f)
+		{
+			// 若先验全 0 (强约束裁剪后), 退化为均匀分布避免无谓失败
+			for (int32 Lb = 0; Lb < 5; ++Lb)
+			{
+				Weights[Lb] = ((Dom[Best] & (1 << Lb)) == 0) ? 0.0f : 1.0f;
+				Total += Weights[Lb];
+			}
 		}
 		if (Total <= 0.0f)
 		{
@@ -293,84 +681,156 @@ bool AWFC3DArenaGenerator_Voxel::CollapseHeightField(
 	return true;
 }
 
-bool AWFC3DArenaGenerator_Voxel::BuildBowlField(
-	FRandomStream& Rng, float Cx, float Cy, uint8* OutL)
+void AWFC3DArenaGenerator_Voxel::ChiselGeometricEdges(
+	FRandomStream& Rng, const FVoxFieldParams& P, uint8* L) const
 {
-	// 确定性同心台地: 环形分层 + 低频噪声弯折带边界 + 外圈随机缺口。
-	// Bowl 走 WFC 先验时环带被逐格坍缩切成 20+ 碎片区域, 楼梯连通性
-	// 结构性凑不齐; 公式化生成反而更像"圆形剧场", 台地也更干净。
-	constexpr int32 MW = 10;
-	constexpr int32 MH = 10;
-	auto MIdx = [](int32 X, int32 Y) { return X + Y * MW; };
-	const float SaltV = Rng.RandRange(0, 999) + 0.71f;
-
-	uint8 M[MW * MH];
-	for (int32 MY = 0; MY < MH; ++MY)
-	{
-		for (int32 MX = 0; MX < MW; ++MX)
-		{
-			// 代表子格坐标 (末行/末列宏格宽 1)
-			const float RX = FMath::Min(MX * 2, GridW - 1) + 0.5f;
-			const float RY = FMath::Min(MY * 2, GridH - 1) + 0.5f;
-			const float R = FMath::Sqrt(
-				FMath::Square(RX - Cx) + FMath::Square(RY - Cy)) / 9.0f;
-
-			// 不抖动: 逐宏格 ±1 会埋进大量异层孤岛/碎片区域, 楼梯邻接
-			// 结构性凑不齐。同心台地本身就够 (宏格量化边缘已呈阶梯状),
-			// 蜿蜒感交给外圈缺口与焦点偏移。
-			int32 E = (R < 0.45f) ? 0 : (R < 0.68f) ? 1 : (R < 0.88f) ? 2 : 3;
-			M[MIdx(MX, MY)] = static_cast<uint8>(FMath::Clamp(E, 0, 3));
-
-			// 虚空缺口只啃最外圈 (R>0.88): 内部台地保持实心环带,
-			// 每个高度层 1~2 个连通区域, 楼梯邻接才有冗余边可用;
-			// 边缘残破的"漂浮碎壳"轮廓由外圈缺口承担。
-			const float Bite = ValueNoise3(MX * 0.7f + 40.0f, MY * 0.7f, SaltV);
-			const float V = (VoxHash(MX, MY, 97, 0) & 0xFFFF) / 65535.0f;
-			const float VoidP = (R > 0.92f) ? 0.5f : 0.0f;
-			if (V < VoidP || (R > 0.88f && Bite < 0.30f))
-			{
-				M[MIdx(MX, MY)] = LVoid;
-			}
-		}
-	}
-
-	// |ΔL|<=1 松弛 (边界弯折可能拉出 2 级落差)
-	for (int32 Guard = 0; Guard < 8; ++Guard)
-	{
-		bool bAny = false;
-		for (int32 MY = 0; MY < MH; ++MY)
-		{
-			for (int32 MX = 0; MX < MW; ++MX)
-			{
-				const int32 A = MIdx(MX, MY);
-				if (M[A] == LVoid) { continue; }
-				for (int32 S = 1; S <= 2; ++S)
-				{
-					const int32 BX = MX + VDX[S];
-					const int32 BY = MY + VDY[S];
-					if (BX >= MW || BY >= MH) { continue; }
-					const int32 B = MIdx(BX, BY);
-					if (M[B] == LVoid) { continue; }
-					if (M[A] > M[B] + 1) { M[A] = M[B] + 1; bAny = true; }
-					else if (M[B] > M[A] + 1) { M[B] = M[A] + 1; bAny = true; }
-				}
-			}
-		}
-		if (!bAny) { break; }
-	}
-
+	// 细网格几何切角: 对邻接 2 个及以上 Void 的外凸 1x1 宏格角进行台阶化倒角,
+	// 打破纯 2x2 块感, 让轮廓呈现 45° 阶梯斜切与建筑台地感。
+	TArray<int32> CornerCands;
 	for (int32 Y = 0; Y < GridH; ++Y)
 	{
 		for (int32 X = 0; X < GridW; ++X)
 		{
-			OutL[VoxCell(X, Y)] = M[MIdx(X / 2, Y / 2)];
+			const int32 Idx = VoxCell(X, Y);
+			if (L[Idx] == LVoid)
+			{
+				continue;
+			}
+			int32 VoidAdj = 0;
+			for (int32 S = 0; S < 4; ++S)
+			{
+				const int32 NX = X + VDX[S];
+				const int32 NY = Y + VDY[S];
+				if (NX < 0 || NY < 0 || NX >= GridW || NY >= GridH
+					|| L[VoxCell(NX, NY)] == LVoid)
+				{
+					++VoidAdj;
+				}
+			}
+			if (VoidAdj >= 2)
+			{
+				CornerCands.Add(Idx);
+			}
 		}
 	}
-	return true;
+
+	const float TrimChance = (P.Motif == EVoxMotif::SteppedZiggurat
+		|| P.Motif == EVoxMotif::FracturedArchipelago) ? 0.55f : 0.40f;
+	for (const int32 Idx : CornerCands)
+	{
+		const int32 X = Idx % GridW;
+		const int32 Y = Idx / GridW;
+		if (Rng.FRand() > TrimChance)
+		{
+			continue;
+		}
+		// 统计西/东出生侧余量, 避免削光出生格
+		int32 West = 0, East = 0;
+		for (int32 CY = 0; CY < GridH; ++CY)
+		{
+			for (int32 CX = 0; CX < GridW; ++CX)
+			{
+				if (L[VoxCell(CX, CY)] == LVoid) { continue; }
+				if (CX <= 4) { ++West; }
+				if (CX >= 14) { ++East; }
+			}
+		}
+		if ((X <= 4 && West <= 14) || (X >= 14 && East <= 14))
+		{
+			continue;
+		}
+		// 一半概率切为 Void (斜切轮廓), 一半概率降一层 (建筑退台)
+		if (L[Idx] > 0 && Rng.FRand() < 0.5f)
+		{
+			bool bDropOk = true;
+			const uint8 NewL = L[Idx] - 1;
+			for (int32 S = 0; S < 4; ++S)
+			{
+				const int32 NX = X + VDX[S];
+				const int32 NY = Y + VDY[S];
+				if (NX >= 0 && NY >= 0 && NX < GridW && NY < GridH)
+				{
+					const uint8 NL = L[VoxCell(NX, NY)];
+					if (NL != LVoid && FMath::Abs(static_cast<int32>(NL) - static_cast<int32>(NewL)) > 1)
+					{
+						bDropOk = false;
+						break;
+					}
+				}
+			}
+			if (bDropOk)
+			{
+				L[Idx] = NewL;
+			}
+		}
+		else
+		{
+			L[Idx] = LVoid;
+		}
+	}
 }
 
 void AWFC3DArenaGenerator_Voxel::FixupSmallRegions(uint8* L)
 {
+	// 清理偶发的内部小型虚空针孔 (不碰触地图边界且面积 <4 格的 Void 块直接填平)
+	{
+		uint8 VSeen[GridW * GridH];
+		FMemory::Memzero(VSeen, sizeof(VSeen));
+		for (int32 I = 0; I < GridW * GridH; ++I)
+		{
+			if (L[I] != LVoid || VSeen[I])
+			{
+				continue;
+			}
+			TArray<int32> Comp;
+			TArray<int32> Stack;
+			Stack.Add(I);
+			VSeen[I] = 1;
+			bool bTouchesBorder = false;
+			uint8 MinNeighborL = 255;
+			while (Stack.Num() > 0)
+			{
+				const int32 A = Stack.Pop();
+				Comp.Add(A);
+				const int32 AX = A % GridW;
+				const int32 AY = A / GridW;
+				if (AX == 0 || AY == 0 || AX == GridW - 1 || AY == GridH - 1)
+				{
+					bTouchesBorder = true;
+				}
+				for (int32 S = 0; S < 4; ++S)
+				{
+					const int32 BX = AX + VDX[S];
+					const int32 BY = AY + VDY[S];
+					if (BX < 0 || BY < 0 || BX >= GridW || BY >= GridH)
+					{
+						continue;
+					}
+					const int32 B = VoxCell(BX, BY);
+					if (L[B] == LVoid)
+					{
+						if (!VSeen[B])
+						{
+							VSeen[B] = 1;
+							Stack.Add(B);
+						}
+					}
+					else
+					{
+						MinNeighborL = FMath::Min(MinNeighborL, L[B]);
+					}
+				}
+			}
+			if (!bTouchesBorder && Comp.Num() < 4 && MinNeighborL != 255)
+			{
+				for (const int32 Cell : Comp)
+				{
+					L[Cell] = MinNeighborL;
+				}
+			}
+		}
+	}
+
 	// <14 格的同高连通块并入接壤最多的邻层 (平票取最低);
 	// 只向下并会留下被高层包围的孤岛, 区域数一多楼梯邻接必断。
 	bool bChanged = true;
@@ -474,7 +934,7 @@ void AWFC3DArenaGenerator_Voxel::FixupSmallRegions(uint8* L)
 				{
 					const int32 BX = X + VDX[S];
 					const int32 BY = Y + VDY[S];
-					if (BX >= GridW || BY >= GridH)
+					if (BX < 0 || BY < 0 || BX >= GridW || BY >= GridH)
 					{
 						continue;
 					}
@@ -1098,24 +1558,42 @@ bool AWFC3DArenaGenerator_Voxel::MergeSmallestUnreached(FVoxPlan& Plan) const
 	return true;
 }
 
-bool AWFC3DArenaGenerator_Voxel::BuildPlan(
-	int32 Seed, FRandomStream& Rng, FVoxPlan& OutPlan)
+void AWFC3DArenaGenerator_Voxel::DumpPlanAscii(const FVoxPlan& Plan, int32 Seed) const
 {
-	OutPlan.Motif = Rng.RandRange(0, 1);
-	const float Cx = 9.0f + Rng.RandRange(-2, 2);
-	const float Cy = 9.0f + Rng.RandRange(-2, 2);
-
-	const bool bFieldOk = (OutPlan.Motif == 0)
-		? BuildBowlField(Rng, Cx, Cy, OutPlan.L)
-		: CollapseHeightField(Rng, OutPlan.Motif, Cx, Cy, OutPlan.L);
-	if (!bFieldOk)
+	UE_LOG(LogERWFC, Log, TEXT("[VoxelDump] seed=%d motif=%s stairs=%d maxL=%d"),
+		Seed, MotifName(Plan.Motif), Plan.Stairs.Num(), Plan.MaxPresentLev);
+	for (int32 Y = 0; Y < GridH; ++Y)
 	{
-		UE_LOG(LogERWFC, Warning, TEXT("[VoxDiag] motif=%d fail: collapse"), OutPlan.Motif);
+		FString Row;
+		for (int32 X = 0; X < GridW; ++X)
+		{
+			const int32 I = VoxCell(X, Y);
+			if (Plan.L[I] == LVoid) { Row += TEXT("~"); }
+			else if (Plan.LowEntry.Contains(I)) { Row += TEXT("S"); }
+			else if (Plan.CoverCells.Contains(I)) { Row += TEXT("C"); }
+			else { Row += FString::Printf(TEXT("%d"), Plan.L[I]); }
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[VoxelDump] %s"), *Row);
+	}
+}
+
+bool AWFC3DArenaGenerator_Voxel::BuildPlan(
+	int32 Seed, FRandomStream& Rng, FVoxPlan& OutPlan, int32 ForcedMotif)
+{
+	SampleFieldParams(Rng, ForcedMotif, OutPlan.Params);
+	OutPlan.Motif = OutPlan.Params.Motif;
+	OutPlan.CoverCells.Reset();
+
+	if (!CollapseHeightField(Rng, OutPlan.Params, OutPlan.L))
+	{
+		UE_LOG(LogERWFC, Warning, TEXT("[VoxDiag] motif=%s fail: collapse"),
+			MotifName(OutPlan.Motif));
 		return false;
 	}
+	ChiselGeometricEdges(Rng, OutPlan.Params, OutPlan.L);
 	FixupSmallRegions(OutPlan.L);
 
-	// 最大同层连通区域 >= 非 Void 格数 20% (保证大块平地, 两种母题都能过)
+	// 最大同层连通区域 >= 非 Void 格数 18% (保证主要平地尺寸)
 	int32 NonVoid = 0;
 	int32 Region[GridW * GridH];
 	FMemory::Memset(Region, 0xFF, sizeof(Region));
@@ -1159,15 +1637,15 @@ bool AWFC3DArenaGenerator_Voxel::BuildPlan(
 		}
 		BestRegion = FMath::Max(BestRegion, Size);
 	}
-	if (NonVoid == 0 || BestRegion * 5 < NonVoid)
+	if (NonVoid == 0 || BestRegion * 6 < NonVoid)
 	{
 		UE_LOG(LogERWFC, Warning,
-			TEXT("[VoxDiag] motif=%d fail: region nonvoid=%d best=%d"),
-			OutPlan.Motif, NonVoid, BestRegion);
+			TEXT("[VoxDiag] motif=%s fail: region nonvoid=%d best=%d"),
+			MotifName(OutPlan.Motif), NonVoid, BestRegion);
 		return false;
 	}
 
-	// 出生侧: x<=4 与 x>=14 各 >=8 个非 Void 格
+	// 出生侧: x<=4 与 x>=14 各 >=12 个非 Void 格
 	int32 West = 0;
 	int32 East = 0;
 	for (int32 Y = 0; Y < GridH; ++Y)
@@ -1182,30 +1660,38 @@ bool AWFC3DArenaGenerator_Voxel::BuildPlan(
 			if (X >= 14) { ++East; }
 		}
 	}
-	if (West < 8 || East < 8)
+	if (West < 12 || East < 12)
 	{
 		UE_LOG(LogERWFC, Warning,
-			TEXT("[VoxDiag] motif=%d fail: spawn west=%d east=%d"),
-			OutPlan.Motif, West, East);
+			TEXT("[VoxDiag] motif=%s fail: spawn west=%d east=%d"),
+			MotifName(OutPlan.Motif), West, East);
 		return false;
 	}
 
 	// 连通修复环: 摆楼梯 -> BFS -> 把不可达的最小区域并入接壤最多的
-	// 邻层 -> 重摆。每轮区域数 -1, 最多 4 轮必然收敛; 比直接换母题
-	// 便宜, 也保住 Bowl 的出场率。
+	// 邻层 -> 重摆。最多 6 轮收敛。
 	int32 Reached = 0;
-	for (int32 Rep = 0; Rep < 4; ++Rep)
+	for (int32 Rep = 0; Rep < 6; ++Rep)
 	{
 		if (!PlaceStairs(Rng, OutPlan))
 		{
-			UE_LOG(LogERWFC, Warning, TEXT("[VoxDiag] motif=%d fail: stairs"), OutPlan.Motif);
+			UE_LOG(LogERWFC, Warning, TEXT("[VoxDiag] motif=%s fail: stairs"),
+				MotifName(OutPlan.Motif));
 			return false;
 		}
 		if (CheckConnectivity(OutPlan, &Reached))
 		{
+			OutPlan.MaxPresentLev = 0;
+			for (int32 I = 0; I < GridW * GridH; ++I)
+			{
+				if (OutPlan.L[I] != LVoid)
+				{
+					OutPlan.MaxPresentLev = FMath::Max(OutPlan.MaxPresentLev, OutPlan.L[I]);
+				}
+			}
 			return true;
 		}
-		if (Rep == 3)
+		if (Rep == 5)
 		{
 			break;
 		}
@@ -1223,27 +1709,79 @@ bool AWFC3DArenaGenerator_Voxel::BuildPlan(
 			NumRegions = FMath::Max(NumRegions, OutPlan.RegionOf[I] + 1);
 		}
 		UE_LOG(LogERWFC, Warning,
-			TEXT("[VoxDiag] motif=%d fail: conn stairs=%d regions=%d reached=%d"),
-			OutPlan.Motif, OutPlan.Stairs.Num(), NumRegions, Reached);
-		static int32 Dumped = 0;
-		if (Dumped < 2 && OutPlan.Motif == 0)
-		{
-			++Dumped;
-			for (int32 DY_ = 0; DY_ < GridH; ++DY_)
-			{
-				FString Row;
-				for (int32 DX_ = 0; DX_ < GridW; ++DX_)
-				{
-					const int32 I = VoxCell(DX_, DY_);
-					if (OutPlan.L[I] == LVoid) { Row += TEXT("~"); }
-					else if (OutPlan.LowEntry.Contains(I)) { Row += TEXT("l"); }
-					else { Row += FString::Printf(TEXT("%d"), OutPlan.L[I]); }
-				}
-				UE_LOG(LogERWFC, Warning, TEXT("[VoxDiag] %s"), *Row);
-			}
-		}
+			TEXT("[VoxDiag] motif=%s fail: conn stairs=%d regions=%d reached=%d"),
+			MotifName(OutPlan.Motif), OutPlan.Stairs.Num(), NumRegions, Reached);
 		return false;
 	}
+}
+
+bool AWFC3DArenaGenerator_Voxel::BuildPlanForTest(
+	int32 Seed, int32 ForcedMotif,
+	int32& OutMotif, int32& OutNonVoid, int32& OutStairs,
+	int32& OutWest, int32& OutEast, float& OutMaxAdj, uint32& OutHash)
+{
+	FRandomStream Rng(Seed);
+	FVoxPlan Plan;
+	Plan.ShellR = Rng.FRandRange(7000.0f, 9000.0f);
+	bool bOk = false;
+	for (int32 Try = 0; Try < 30; ++Try)
+	{
+		Plan.Stairs.Reset();
+		if (BuildPlan(Seed, Rng, Plan, ForcedMotif))
+		{
+			bOk = true;
+			break;
+		}
+	}
+	if (!bOk)
+	{
+		return false;
+	}
+
+	PartitionBlocks(Plan, Seed, INDEX_NONE);
+
+	OutMotif = static_cast<int32>(Plan.Motif);
+	OutNonVoid = 0;
+	OutWest = 0;
+	OutEast = 0;
+	OutHash = 2166136261u;
+	for (int32 Y = 0; Y < GridH; ++Y)
+	{
+		for (int32 X = 0; X < GridW; ++X)
+		{
+			const uint8 LVal = Plan.L[VoxCell(X, Y)];
+			OutHash = (OutHash ^ static_cast<uint32>(LVal + 1)) * 16777619u;
+			if (LVal != LVoid)
+			{
+				++OutNonVoid;
+				if (X <= 4) { ++OutWest; }
+				if (X >= 14) { ++OutEast; }
+			}
+		}
+	}
+	OutStairs = Plan.Stairs.Num();
+	OutMaxAdj = 0.0f;
+	for (int32 Y = 0; Y < GridH; ++Y)
+	{
+		for (int32 X = 0; X < GridW; ++X)
+		{
+			const int32 A = Plan.BlockOf[VoxCell(X, Y)];
+			if (A < 0) { continue; }
+			for (int32 S = 1; S <= 2; ++S)
+			{
+				const int32 BX = X + VDX[S];
+				const int32 BY = Y + VDY[S];
+				if (BX < 0 || BY < 0 || BX >= GridW || BY >= GridH) { continue; }
+				const int32 B = Plan.BlockOf[VoxCell(BX, BY)];
+				if (B >= 0 && B != A && Plan.Blocks[A].Lev == Plan.Blocks[B].Lev)
+				{
+					OutMaxAdj = FMath::Max(OutMaxAdj,
+						FMath::Abs(Plan.Blocks[A].TopOff - Plan.Blocks[B].TopOff));
+				}
+			}
+		}
+	}
+	return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -1317,12 +1855,9 @@ float AWFC3DArenaGenerator_Voxel::ValueNoise3(float X, float Y, float Z) const
 void AWFC3DArenaGenerator_Voxel::PartitionBlocks(
 	FVoxPlan& Plan, int32 Seed, int32 ProbeCell) const
 {
-	// 中块切分: 1x1 / 2x1 / 1x2 / 2x2 拼合, 平台不再是大板+碎粒而是
-	// 中等块拼缝; 独立随机流 (Seed+7919) 不影响地形/楼梯序列。
+	// 几何条板切分: 支持 3x1 / 1x3 / 2x2 / 2x1 / 1x2 / 1x1 拼合,
+	// 权重由 SlabStyle 决定, 形成方向感强烈的粗野主义建筑板缝。
 	FRandomStream BR(Seed + 7919);
-	// Perlin 噪声原点偏移 (种子化)
-	const float NoOX = (Seed % 1013) * 0.731f + 11.3f;
-	const float NoOY = (Seed % 797) * 0.417f + 3.7f;
 	Plan.Blocks.Reset();
 	FMemory::Memset(Plan.BlockOf, 0xFF, sizeof(Plan.BlockOf));
 
@@ -1346,6 +1881,10 @@ void AWFC3DArenaGenerator_Voxel::PartitionBlocks(
 		return true;
 	};
 
+	const int32 SlabStyle = Plan.Params.SlabStyle;
+	static const float QuantSteps[5] = { -24.0f, -12.0f, 0.0f, 12.0f, 24.0f };
+	static const float BottomSteps[4] = { 0.0f, 180.0f, 360.0f, 540.0f };
+
 	for (int32 Y = 0; Y < GridH; ++Y)
 	{
 		for (int32 X = 0; X < GridW; ++X)
@@ -1359,23 +1898,53 @@ void AWFC3DArenaGenerator_Voxel::PartitionBlocks(
 			const float R = BR.FRand();
 			int32 W = 1;
 			int32 H = 1;
-			const bool bAlt = BR.FRand() < 0.5f;
-			if (R < 0.45f)
+
+			if (SlabStyle == 1)
 			{
-				// 2x2 -> 2x1/1x2 -> 1x1
-				if (Fits(X, Y, 2, 2, Lev)) { W = 2; H = 2; }
-				else if (!bAlt && Fits(X, Y, 2, 1, Lev)) { W = 2; H = 1; }
-				else if (Fits(X, Y, 1, 2, Lev)) { W = 1; H = 2; }
-				else if (bAlt && Fits(X, Y, 2, 1, Lev)) { W = 2; H = 1; }
+				// X-Striated: 长条横板主导
+				if (R < 0.40f && Fits(X, Y, 3, 1, Lev)) { W = 3; H = 1; }
+				else if (R < 0.80f && Fits(X, Y, 2, 1, Lev)) { W = 2; H = 1; }
+				else if (Fits(X, Y, 2, 2, Lev)) { W = 2; H = 2; }
 			}
-			else if (R < 0.80f)
+			else if (SlabStyle == 2)
 			{
-				const int32 AW = bAlt ? 2 : 1;
-				const int32 AH = bAlt ? 1 : 2;
-				const int32 BW = bAlt ? 1 : 2;
-				const int32 BH = bAlt ? 2 : 1;
-				if (Fits(X, Y, AW, AH, Lev)) { W = AW; H = AH; }
-				else if (Fits(X, Y, BW, BH, Lev)) { W = BW; H = BH; }
+				// Y-Striated: 纵条板主导
+				if (R < 0.40f && Fits(X, Y, 1, 3, Lev)) { W = 1; H = 3; }
+				else if (R < 0.80f && Fits(X, Y, 1, 2, Lev)) { W = 1; H = 2; }
+				else if (Fits(X, Y, 2, 2, Lev)) { W = 2; H = 2; }
+			}
+			else if (SlabStyle == 3)
+			{
+				// MonolithGrid: 方整巨块主导
+				if (R < 0.65f && Fits(X, Y, 2, 2, Lev)) { W = 2; H = 2; }
+				else if (Fits(X, Y, 2, 1, Lev)) { W = 2; H = 1; }
+				else if (Fits(X, Y, 1, 2, Lev)) { W = 1; H = 2; }
+			}
+			else
+			{
+				// Mixed: 3x1 / 1x3 / 2x2 / 2x1 / 1x2 混合
+				const bool bAlt = BR.FRand() < 0.5f;
+				if (R < 0.22f)
+				{
+					if (bAlt && Fits(X, Y, 3, 1, Lev)) { W = 3; H = 1; }
+					else if (!bAlt && Fits(X, Y, 1, 3, Lev)) { W = 1; H = 3; }
+					else if (Fits(X, Y, 2, 2, Lev)) { W = 2; H = 2; }
+				}
+				else if (R < 0.58f)
+				{
+					if (Fits(X, Y, 2, 2, Lev)) { W = 2; H = 2; }
+					else if (bAlt && Fits(X, Y, 2, 1, Lev)) { W = 2; H = 1; }
+					else if (Fits(X, Y, 1, 2, Lev)) { W = 1; H = 2; }
+				}
+				else if (R < 0.86f)
+				{
+					const int32 AW = bAlt ? 2 : 1;
+					const int32 AH = bAlt ? 1 : 2;
+					const int32 BW = bAlt ? 1 : 2;
+					const int32 BH = bAlt ? 2 : 1;
+					if (Fits(X, Y, AW, AH, Lev)) { W = AW; H = AH; }
+					else if (Fits(X, Y, BW, BH, Lev)) { W = BW; H = BH; }
+				}
 			}
 
 			FVoxBlock Bl;
@@ -1384,8 +1953,6 @@ void AWFC3DArenaGenerator_Voxel::PartitionBlocks(
 			Bl.W = W;
 			Bl.H = H;
 			Bl.Lev = Lev;
-			const float Cx = X + W * 0.5f;
-			const float Cy = Y + H * 0.5f;
 
 			bool bRole = (ProbeCell == Idx);
 			for (int32 DY_ = 0; DY_ < H && !bRole; ++DY_)
@@ -1400,18 +1967,20 @@ void AWFC3DArenaGenerator_Voxel::PartitionBlocks(
 				}
 			}
 			Bl.bPinned = bRole ? 1 : 0;
-			// Perlin 双频起伏: 宏观 45cm + 微观 8cm+抖动; pinned 块锁 0
-			const float Macro = 45.0f * FMath::PerlinNoise2D(
-				FVector2D(Cx * 0.12f + NoOX, Cy * 0.12f + NoOY));
-			const float Micro = 8.0f * FMath::PerlinNoise2D(
-				FVector2D(Cx * 0.83f + NoOY, Cy * 0.83f + NoOX))
-				+ BR.FRandRange(-4.0f, 4.0f); // 每块必抽, 固定流序
-			Bl.TopOff = bRole ? 0.0f
-				: FMath::Clamp(Macro + Micro, -55.0f, 55.0f);
-			static const float BottomSteps[4] = { 0.0f, 200.0f, 400.0f, 600.0f };
-			Bl.Bottom = -100.0f - BottomSteps[BR.RandRange(0, 3)];
-			// 平台基底先全混凝土, 大理石以后只做点缀
-			Bl.Mat = EVoxMat::Concrete;
+
+			// 量化几何台阶起伏 (代替有机 Perlin 波动), pinned 块锁 0
+			const int32 StepHash = static_cast<int32>(
+				VoxHash(X / 2, Y / 2, Lev + Plan.Params.Rot90, Seed) % 5);
+			Bl.TopOff = bRole ? 0.0f : QuantSteps[StepHash];
+			Bl.Bottom = -140.0f - BottomSteps[BR.RandRange(0, 3)];
+
+			// 高台焦点区 (MaxPresentLev >= 2) 成片铺设白大理石顶板
+			const bool bHighSanctum = (Lev == Plan.MaxPresentLev && Plan.MaxPresentLev >= 2)
+				|| (Lev == 3);
+			const uint32 MarbleHash = VoxHash(X / 2, Y / 2, 31, Seed);
+			Bl.Mat = (bHighSanctum && (MarbleHash % 100) < 65)
+				? EVoxMat::Marble
+				: EVoxMat::Concrete;
 
 			const int32 BIdx = Plan.Blocks.Add(Bl);
 			for (int32 DY_ = 0; DY_ < H; ++DY_)
@@ -1442,12 +2011,11 @@ void AWFC3DArenaGenerator_Voxel::PartitionBlocks(
 			I, B, Plan.L[I], Plan.Blocks.Num());
 		FVoxBlock Bl;
 		Bl.X = I % GridW; Bl.Y = I / GridW; Bl.W = 1; Bl.H = 1;
-		Bl.Lev = Plan.L[I]; Bl.Bottom = -100.0f; Bl.Mat = EVoxMat::Concrete;
+		Bl.Lev = Plan.L[I]; Bl.Bottom = -140.0f; Bl.Mat = EVoxMat::Concrete;
 		Plan.BlockOf[I] = static_cast<int16>(Plan.Blocks.Add(Bl));
 	}
 
-	// ---- nav 安全松弛: 同层相邻块 |Δh|<=30 (step 35 留余量) ----
-	// 块邻接 = 同层且共享至少一条格边
+	// ---- nav 安全松弛: 同层相邻块 |Δh|<=24 (step 35 留充足余量) ----
 	TSet<uint32> AdjPairs;
 	for (int32 Y = 0; Y < GridH; ++Y)
 	{
@@ -1462,7 +2030,7 @@ void AWFC3DArenaGenerator_Voxel::PartitionBlocks(
 			{
 				const int32 BX = X + VDX[S];
 				const int32 BY = Y + VDY[S];
-				if (BX >= GridW || BY >= GridH)
+				if (BX < 0 || BY < 0 || BX >= GridW || BY >= GridH)
 				{
 					continue;
 				}
@@ -1495,7 +2063,7 @@ void AWFC3DArenaGenerator_Voxel::PartitionBlocks(
 					continue;
 				}
 				const float NewH = FMath::Clamp(B0.TopOff,
-					B1.TopOff - 30.0f, B1.TopOff + 30.0f);
+					B1.TopOff - 24.0f, B1.TopOff + 24.0f);
 				if (FMath::Abs(NewH - B0.TopOff) > 0.01f)
 				{
 					B0.TopOff = NewH;
@@ -1508,7 +2076,6 @@ void AWFC3DArenaGenerator_Voxel::PartitionBlocks(
 			break;
 		}
 	}
-	// 整厘米化 + 统计
 	float HMin = FLT_MAX;
 	float HMax = -FLT_MAX;
 	float MaxAdj = 0.0f;
@@ -1539,7 +2106,7 @@ void AWFC3DArenaGenerator_Voxel::PartitionBlocks(
 }
 
 void AWFC3DArenaGenerator_Voxel::BuildCollision(
-	const FVoxPlan& Plan, FRandomStream& Rng, int32 ProbeCell)
+	FVoxPlan& Plan, FRandomStream& Rng, int32 ProbeCell)
 {
 	if (!CollisionHISM)
 	{
@@ -1559,21 +2126,8 @@ void AWFC3DArenaGenerator_Voxel::BuildCollision(
 	{
 		CollisionHISM->AddInstance(FTransform(FRotator::ZeroRotator, Center, Size / 100.0f), false);
 	};
-	auto AddColRot = [&](const FRotator& Rot, const FVector& Center, const FVector& Size)
-	{
-		CollisionHISM->AddInstance(FTransform(Rot, Center, Size / 100.0f), false);
-	};
-	(void)AddColRot;
 
-	TSet<int64> StairCells;
-	for (const FVoxStair& St : Plan.Stairs)
-	{
-		StairCells.Add((static_cast<int64>(St.LowX) << 32) | St.LowY);
-		StairCells.Add((static_cast<int64>(St.LowX + VDX[St.Dir]) << 32) | (St.LowY + VDY[St.Dir]));
-	}
-	(void)StairCells;
-
-	// 平台实心柱: -100 .. L*200
+	// 平台实心柱: -140 .. L*200 + TopOff
 	for (int32 Y = 0; Y < GridH; ++Y)
 	{
 		for (int32 X = 0; X < GridW; ++X)
@@ -1583,18 +2137,15 @@ void AWFC3DArenaGenerator_Voxel::BuildCollision(
 			{
 				continue;
 			}
-			// 顶面含共享块起伏 TopOff (25 < step 35, nav 连续)
 			const float Top = L * LayerH
 				+ Plan.Blocks[Plan.BlockOf[VoxCell(X, Y)]].TopOff;
 			AddCol(FVector(X * CellSize + 200.0f, Y * CellSize + 200.0f,
-				(Top - 100.0f) * 0.5f),
-				FVector(400.0f, 400.0f, Top + 100.0f));
+				(Top - 140.0f) * 0.5f),
+				FVector(400.0f, 400.0f, Top + 140.0f));
 		}
 	}
 
-	// 楼梯碰撞: 8 级轴对齐台阶盒 (与可见台阶同足迹同顶面)。
-	// 旋转斜坡盒 navmesh 烘不成连通面 (Atrium 已踩过坑), 台阶盒最稳:
-	// 步高 25 < AgentMaxStepHeight, 最后一级顶面与高侧柱顶齐平。
+	// 楼梯碰撞: 8 级轴对齐台阶盒 (与可见台阶同足迹同顶面)
 	for (const FVoxStair& St : Plan.Stairs)
 	{
 		const float LowTop = Plan.L[VoxCell(St.LowX, St.LowY)] * LayerH;
@@ -1606,98 +2157,139 @@ void AWFC3DArenaGenerator_Voxel::BuildCollision(
 		{
 			const float Along = -200.0f + (I + 0.5f) * 50.0f;
 			const float Top = LowTop + (I + 1) * 25.0f;
-			const FVector C(LX + DxF * Along, LY + DyF * Along, (Top - 100.0f) * 0.5f);
+			const FVector C(LX + DxF * Along, LY + DyF * Along, (Top - 140.0f) * 0.5f);
 			const FVector Size = (St.Dir == 1 || St.Dir == 3)
-				? FVector(50.0f, 400.0f, Top + 100.0f)
-				: FVector(400.0f, 50.0f, Top + 100.0f);
+				? FVector(50.0f, 400.0f, Top + 140.0f)
+				: FVector(400.0f, 50.0f, Top + 140.0f);
 			AddCol(C, Size);
 		}
 	}
 
-	// 掩体: 每 ~12 个非楼梯格 1 个, 避开楼梯角色格 + 地面探针格
+	// 几何掩体: 只放在开阔位 (>=3 个同层非 Void 邻居, 且互不相邻), 不堵窄道
+	Plan.CoverCells.Reset();
 	TArray<int32> CoverCand;
 	for (int32 Y = 0; Y < GridH; ++Y)
 	{
 		for (int32 X = 0; X < GridW; ++X)
 		{
 			const int32 Idx = VoxCell(X, Y);
-			if (Plan.L[Idx] == LVoid || Plan.RoleCells.Contains(Idx)
-				|| Idx == ProbeCell)
+			const uint8 L = Plan.L[Idx];
+			if (L == LVoid || Plan.RoleCells.Contains(Idx) || Idx == ProbeCell)
 			{
 				continue;
 			}
-			CoverCand.Add(Idx);
+			int32 SameNeighbors = 0;
+			for (int32 S = 0; S < 4; ++S)
+			{
+				const int32 NX = X + VDX[S];
+				const int32 NY = Y + VDY[S];
+				if (NX >= 0 && NY >= 0 && NX < GridW && NY < GridH
+					&& Plan.L[VoxCell(NX, NY)] == L)
+				{
+					++SameNeighbors;
+				}
+			}
+			if (SameNeighbors >= 3)
+			{
+				CoverCand.Add(Idx);
+			}
 		}
 	}
-	const int32 WantCover = CoverCand.Num() / 12;
+	const int32 WantCover = FMath::Clamp(CoverCand.Num() / 11, 6, 18);
 	for (int32 I = CoverCand.Num() - 1; I > 0; --I)
 	{
 		CoverCand.Swap(I, Rng.RandRange(0, I));
 	}
-	for (int32 I = 0; I < WantCover && I < CoverCand.Num(); ++I)
+	for (int32 I = 0; I < CoverCand.Num() && Plan.CoverCells.Num() < WantCover; ++I)
 	{
-		const int32 X = CoverCand[I] % GridW;
-		const int32 Y = CoverCand[I] / GridW;
-		// 半格对齐掩体: 400x200 贴格半边, 底面含块起伏
-		const float Top = Plan.L[VoxCell(X, Y)] * LayerH
-			+ Plan.Blocks[Plan.BlockOf[VoxCell(X, Y)]].TopOff;
-		const float H = (Rng.FRand() < 0.5f) ? 100.0f : 150.0f;
+		const int32 Idx = CoverCand[I];
+		const int32 X = Idx % GridW;
+		const int32 Y = Idx / GridW;
+
+		bool bTooClose = false;
+		for (int32 S = 0; S < 4; ++S)
+		{
+			const int32 NX = X + VDX[S];
+			const int32 NY = Y + VDY[S];
+			if (NX >= 0 && NY >= 0 && NX < GridW && NY < GridH
+				&& Plan.CoverCells.Contains(VoxCell(NX, NY)))
+			{
+				bTooClose = true;
+				break;
+			}
+		}
+		if (bTooClose)
+		{
+			continue;
+		}
+		Plan.CoverCells.Add(Idx);
+
+		const float Top = Plan.L[Idx] * LayerH + Plan.Blocks[Plan.BlockOf[Idx]].TopOff;
 		const bool bXLong = Rng.FRand() < 0.5f;
+		const bool bHalfCover = Rng.FRand() < 0.60f;
 		const float Half = (Rng.FRand() < 0.5f) ? -100.0f : 100.0f;
-		const FVector C(X * CellSize + 200.0f + (bXLong ? 0.0f : Half),
-			Y * CellSize + 200.0f + (bXLong ? Half : 0.0f),
-			Top + H * 0.5f);
-		const FVector Size = bXLong ? FVector(400.0f, 200.0f, H)
-			: FVector(200.0f, 400.0f, H);
-		AddCol(C, Size);
-		// 掩体可见部分混凝土 (不可见碰撞已挡导航)
-		AddBox(EVoxMat::Concrete, C, Size);
+
+		if (bHalfCover)
+		{
+			// 半掩体矮墙: 340x70x108 + 顶部白大理石压顶帽 (阻挡低/中射线 -> Half Cover)
+			const float BodyH = 108.0f;
+			const FVector C(
+				X * CellSize + 200.0f + (bXLong ? 0.0f : Half),
+				Y * CellSize + 200.0f + (bXLong ? Half : 0.0f),
+				Top + BodyH * 0.5f);
+			const FVector Size = bXLong ? FVector(340.0f, 70.0f, BodyH)
+				: FVector(70.0f, 340.0f, BodyH);
+			AddCol(C, Size);
+			AddBox(EVoxMat::Concrete, C, Size);
+			const FVector CapSize = bXLong ? FVector(352.0f, 82.0f, 14.0f)
+				: FVector(82.0f, 352.0f, 14.0f);
+			AddBox(EVoxMat::Marble, FVector(C.X, C.Y, Top + BodyH + 7.0f), CapSize);
+		}
+		else
+		{
+			// 全掩体粗野方碑 / 屏墙: 阻挡全高视线 -> Full Cover
+			const bool bSquarePillar = Rng.FRand() < 0.35f;
+			const float H = bSquarePillar ? 225.0f : 205.0f;
+			const FVector C(
+				X * CellSize + 200.0f + (bSquarePillar ? 0.0f : (bXLong ? 0.0f : Half * 0.7f)),
+				Y * CellSize + 200.0f + (bSquarePillar ? 0.0f : (bXLong ? Half * 0.7f : 0.0f)),
+				Top + H * 0.5f);
+			const FVector Size = bSquarePillar ? FVector(125.0f, 125.0f, H)
+				: (bXLong ? FVector(220.0f, 75.0f, H) : FVector(75.0f, 220.0f, H));
+			AddCol(C, Size);
+			AddBox(EVoxMat::Concrete, C, Size);
+			if (Rng.FRand() < 0.40f)
+			{
+				const FVector SlitSize = bSquarePillar ? FVector(16.0f, 130.0f, 160.0f)
+					: (bXLong ? FVector(14.0f, 82.0f, 150.0f) : FVector(82.0f, 14.0f, 150.0f));
+				AddBox(EVoxMat::Glow, C, SlitSize);
+			}
+		}
 	}
 }
 
 void AWFC3DArenaGenerator_Voxel::BuildVisual(const FVoxPlan& Plan, FRandomStream& Rng)
 {
-	// ---- 1) 共享块切分: 每块一个盒, XY 缩 6cm 出拼缝, z Bottom..顶 ----
+	// ---- 1) 共享条板: 主柱体混凝土封严接缝 + 顶层 16cm 倒角盖板 (Concrete/Marble) ----
 	for (const FVoxBlock& Bl : Plan.Blocks)
 	{
 		const float Top = Bl.Lev * LayerH + Bl.TopOff;
-		const FVector Center((Bl.X + Bl.W * 0.5f) * CellSize,
+		const float CapH = 16.0f;
+		const float ShaftTop = FMath::Max(Bl.Bottom + 20.0f, Top - CapH);
+		const FVector ShaftCenter((Bl.X + Bl.W * 0.5f) * CellSize,
 			(Bl.Y + Bl.H * 0.5f) * CellSize,
-			(Bl.Bottom + Top) * 0.5f);
-		AddBox(Bl.Mat, Center,
-			FVector(Bl.W * CellSize - 6.0f, Bl.H * CellSize - 6.0f,
-				Top - Bl.Bottom));
+			(Bl.Bottom + ShaftTop) * 0.5f);
+		AddBox(EVoxMat::Concrete, ShaftCenter,
+			FVector(Bl.W * CellSize - 2.0f, Bl.H * CellSize - 2.0f, ShaftTop - Bl.Bottom));
+
+		const FVector CapCenter((Bl.X + Bl.W * 0.5f) * CellSize,
+			(Bl.Y + Bl.H * 0.5f) * CellSize,
+			Top - CapH * 0.5f);
+		AddBox(Bl.Mat, CapCenter,
+			FVector(Bl.W * CellSize - 10.0f, Bl.H * CellSize - 10.0f, CapH));
 	}
 
-	// ---- 2) 崖面中板: 每面 30% 概率一块 200/400 宽板, 凸出 50-100 ----
-	auto FaceBlock = [&](int32 X, int32 Y, int32 S, float LoZ, float HiZ)
-	{
-		if (Rng.FRand() >= 0.3f || HiZ - LoZ < 60.0f)
-		{
-			return;
-		}
-		const float Along = (Rng.FRand() < 0.5f) ? 200.0f : 400.0f;
-		const float Thick = Rng.FRandRange(50.0f, 100.0f);
-		const float Top = HiZ - Rng.FRandRange(0.0f, 50.0f);
-		const float Height = FMath::Min(Top - LoZ,
-			Rng.FRandRange(0.5f, 1.0f) * (HiZ - LoZ));
-		const FVector Pos(
-			X * CellSize + 200.0f + VDX[S] * (200.0f + Thick * 0.5f - 10.0f),
-			Y * CellSize + 200.0f + VDY[S] * (200.0f + Thick * 0.5f - 10.0f),
-			Top - Height * 0.5f);
-		const float TOff = (Along < 400.0f)
-			? ((Rng.FRand() < 0.5f) ? -100.0f : 100.0f) : 0.0f;
-		FVector P2 = Pos;
-		const int32 T = (S + 1) % 4;
-		P2.X += VDX[T] * TOff;
-		P2.Y += VDY[T] * TOff;
-		const EVoxMat M = EVoxMat::Concrete;
-		const FVector Size = (S == 1 || S == 3)
-			? FVector(Thick, Along, Height)
-			: FVector(Along, Thick, Height);
-		AddBox(M, P2, Size);
-	};
-
+	// ---- 2) 崖面建筑檐口、竖向肋柱与克制内凹光缝 ----
 	for (int32 Y = 0; Y < GridH; ++Y)
 	{
 		for (int32 X = 0; X < GridW; ++X)
@@ -1713,11 +2305,13 @@ void AWFC3DArenaGenerator_Voxel::BuildVisual(const FVoxPlan& Plan, FRandomStream
 			{
 				const int32 NX = X + VDX[S];
 				const int32 NY = Y + VDY[S];
-				float LoTop = -100.0f;
+				float LoTop = -140.0f;
 				bool bFace = false;
+				bool bOuterVoid = false;
 				if (NX < 0 || NY < 0 || NX >= GridW || NY >= GridH)
 				{
 					bFace = true;
+					bOuterVoid = true;
 				}
 				else
 				{
@@ -1725,6 +2319,7 @@ void AWFC3DArenaGenerator_Voxel::BuildVisual(const FVoxPlan& Plan, FRandomStream
 					if (NL == LVoid)
 					{
 						bFace = true;
+						bOuterVoid = true;
 					}
 					else if (NL < L)
 					{
@@ -1733,20 +2328,55 @@ void AWFC3DArenaGenerator_Voxel::BuildVisual(const FVoxPlan& Plan, FRandomStream
 							+ Plan.Blocks[Plan.BlockOf[VoxCell(NX, NY)]].TopOff;
 					}
 				}
-				if (bFace && Top > LoTop + 20.0f)
+				if (!bFace || Top <= LoTop + 30.0f)
 				{
-					FaceBlock(X, Y, S, LoTop, Top);
+					continue;
+				}
+
+				const float EdgeX = X * CellSize + 200.0f + VDX[S] * 204.0f;
+				const float EdgeY = Y * CellSize + 200.0f + VDY[S] * 204.0f;
+
+				// 水平悬挑檐口条 (外崖与高层陡崖)
+				if (bOuterVoid || L >= 2)
+				{
+					const FVector CorniceSize = (S == 1 || S == 3)
+						? FVector(34.0f, 392.0f, 24.0f)
+						: FVector(392.0f, 34.0f, 24.0f);
+					AddBox(EVoxMat::Concrete, FVector(EdgeX, EdgeY, Top - 20.0f), CorniceSize);
+				}
+
+				// 交替竖向结构肋柱
+				if (((X + Y) & 1) == 0 && (Top - LoTop) >= 120.0f)
+				{
+					const float RibH = FMath::Min(Top - LoTop, 420.0f);
+					const FVector RibSize = (S == 1 || S == 3)
+						? FVector(56.0f, 64.0f, RibH)
+						: FVector(64.0f, 56.0f, RibH);
+					AddBox(EVoxMat::Concrete,
+						FVector(EdgeX + VDX[S] * 12.0f, EdgeY + VDY[S] * 12.0f,
+							Top - RibH * 0.5f),
+						RibSize);
+				}
+
+				// 克制内凹光缝: 仅在部分 L2/L3 内部落差崖面檐下 (~14%)
+				if (!bOuterVoid && L >= 2 && (VoxHash(X, Y, S, 911) % 7) == 0)
+				{
+					const FVector GlowSize = (S == 1 || S == 3)
+						? FVector(12.0f, 280.0f, 12.0f)
+						: FVector(280.0f, 12.0f, 12.0f);
+					AddBox(EVoxMat::Glow, FVector(EdgeX, EdgeY, Top - 42.0f), GlowSize);
 				}
 			}
 		}
 	}
 
-	// ---- 3) 悬浮岛底部钟乳 ----
+	// ---- 3) 阶梯倒金字塔沉箱底座 (正交居中收束, 无随机偏移噪点) ----
 	for (int32 Y = 0; Y < GridH; ++Y)
 	{
 		for (int32 X = 0; X < GridW; ++X)
 		{
-			if (Plan.L[VoxCell(X, Y)] == LVoid)
+			const uint8 L = Plan.L[VoxCell(X, Y)];
+			if (L == LVoid)
 			{
 				continue;
 			}
@@ -1764,52 +2394,116 @@ void AWFC3DArenaGenerator_Voxel::BuildVisual(const FVoxPlan& Plan, FRandomStream
 					}
 				}
 			}
-			if (!bEdge)
+			if (!bEdge && (((X + Y) & 1) != 0 || L < 2))
 			{
 				continue;
 			}
+
 			const float R = FMath::Sqrt(FMath::Square(X - 9.0f) + FMath::Square(Y - 9.0f)) / 9.0f;
-			const float Total = 200.0f + FMath::Clamp(1.0f - R, 0.0f, 1.0f) * 800.0f;
-			// 从共享块 Bottom 起挂, 最小块 100 (400->200->100)
+			const float DepthScale = 0.55f + 0.45f * FMath::Clamp(1.0f - R, 0.0f, 1.0f)
+				+ (L >= 2 ? 0.35f : 0.0f);
 			float Z = Plan.Blocks[Plan.BlockOf[VoxCell(X, Y)]].Bottom;
-			float Sz = 400.0f;
-			float OX = X * CellSize + 200.0f;
-			float OY = Y * CellSize + 200.0f;
-			float Acc = 0.0f;
-			while (Acc < Total && Sz >= 100.0f)
+			const float OX = X * CellSize + 200.0f;
+			const float OY = Y * CellSize + 200.0f;
+
+			static const float CaissonW[3] = { 340.0f, 220.0f, 110.0f };
+			static const float CaissonH[3] = { 220.0f, 280.0f, 360.0f };
+			const int32 Tiers = bEdge ? 2 : 3;
+			for (int32 T = 0; T < Tiers; ++T)
 			{
-				const float H = Sz * Rng.FRandRange(0.5f, 1.0f);
-				AddBox(EVoxMat::Concrete,
-					FVector(OX, OY, Z - H * 0.5f), FVector(Sz, Sz, H));
+				const float H = CaissonH[T] * DepthScale;
+				AddBox(EVoxMat::Concrete, FVector(OX, OY, Z - H * 0.5f),
+					FVector(CaissonW[T], CaissonW[T], H));
 				Z -= H;
-				Acc += H;
-				const float NSz = Sz * 0.5f;
-				OX += Rng.FRandRange(-(Sz - NSz) * 0.5f, (Sz - NSz) * 0.5f);
-				OY += Rng.FRandRange(-(Sz - NSz) * 0.5f, (Sz - NSz) * 0.5f);
-				Sz = NSz;
+			}
+			// 稀疏垂向深渊悬柱 (高台核心处)
+			if (!bEdge && L >= Plan.MaxPresentLev && (VoxHash(X, Y, 7, 13) % 5) == 0)
+			{
+				const float PierH = 900.0f + (VoxHash(X, Y, 17, 29) % 7) * 120.0f;
+				AddBox(EVoxMat::Concrete, FVector(OX, OY, Z - PierH * 0.5f),
+					FVector(96.0f, 96.0f, PierH));
 			}
 		}
 	}
 
-	// ---- 4) 楼梯视觉: 8 级台阶, 25 高 x 50 深, 混凝土 ----
-	for (const FVoxStair& St : Plan.Stairs)
+	// ---- 4) 楼梯视觉: 8 级混凝土台阶 + 侧缘大理石护边 + 顶步微弱光带 ----
+	for (int32 StIdx = 0; StIdx < Plan.Stairs.Num(); ++StIdx)
 	{
+		const FVoxStair& St = Plan.Stairs[StIdx];
 		const float LowTop = Plan.L[VoxCell(St.LowX, St.LowY)] * LayerH;
 		const float LX = St.LowX * CellSize + 200.0f;
 		const float LY = St.LowY * CellSize + 200.0f;
+		const bool bXDir = (St.Dir == 1 || St.Dir == 3);
 		for (int32 I = 0; I < 8; ++I)
 		{
-			// 第 i 级: 从低格远端边起 i*50 深, 顶面 LowTop+(i+1)*25
 			const float Along = -200.0f + (I + 0.5f) * 50.0f;
 			const float TopZ = LowTop + (I + 1) * 25.0f;
 			const FVector C(
 				LX + VDX[St.Dir] * Along, LY + VDY[St.Dir] * Along,
-				(LowTop - 100.0f + TopZ) * 0.5f);
-			const FVector Size = (St.Dir == 1 || St.Dir == 3)
-				? FVector(50.0f, 400.0f, TopZ - LowTop + 100.0f)
-				: FVector(400.0f, 50.0f, TopZ - LowTop + 100.0f);
+				(LowTop - 140.0f + TopZ) * 0.5f);
+			const FVector Size = bXDir
+				? FVector(50.0f, 400.0f, TopZ - LowTop + 140.0f)
+				: FVector(400.0f, 50.0f, TopZ - LowTop + 140.0f);
 			AddBox(EVoxMat::Concrete, C, Size);
 		}
+		// 两侧大理石斜梁护边 (视觉装饰, 不参与碰撞/导航)
+		const int32 Perp = (St.Dir + 1) % 4;
+		for (int32 Side = -1; Side <= 1; Side += 2)
+		{
+			const float CurbX = LX + VDX[Perp] * (Side * 188.0f);
+			const float CurbY = LY + VDY[Perp] * (Side * 188.0f);
+			const FVector CurbSize = bXDir ? FVector(396.0f, 22.0f, 224.0f)
+				: FVector(22.0f, 396.0f, 224.0f);
+			AddBox(EVoxMat::Marble, FVector(CurbX, CurbY, LowTop + 112.0f), CurbSize);
+		}
+		// 一半楼梯顶端加一条微弱水平光带提升路径可读性
+		if ((StIdx & 1) == 0)
+		{
+			const float AlongTop = 186.0f;
+			const FVector GlowPos(
+				LX + VDX[St.Dir] * AlongTop, LY + VDY[St.Dir] * AlongTop,
+				LowTop + 194.0f);
+			const FVector GlowSize = bXDir ? FVector(12.0f, 340.0f, 10.0f)
+				: FVector(340.0f, 12.0f, 10.0f);
+			AddBox(EVoxMat::Glow, GlowPos, GlowSize);
+		}
+	}
+
+	// ---- 5) 纪念性高空跨门横梁 (仅视觉, 净高 >=380cm, 不影响地面导航) ----
+	int32 LintelsPlaced = 0;
+	for (int32 StIdx = 0; StIdx < Plan.Stairs.Num() && LintelsPlaced < 3; ++StIdx)
+	{
+		const FVoxStair& St = Plan.Stairs[StIdx];
+		if ((StIdx % 2) != 0 && LintelsPlaced > 0)
+		{
+			continue;
+		}
+		const float HighTop = (Plan.L[VoxCell(St.LowX, St.LowY)] + 1) * LayerH;
+		const float LX = St.LowX * CellSize + 200.0f;
+		const float LY = St.LowY * CellSize + 200.0f;
+		const bool bXDir = (St.Dir == 1 || St.Dir == 3);
+		const int32 Perp = (St.Dir + 1) % 4;
+
+		const float Span = 460.0f;
+		const float BeamZ = HighTop + 380.0f;
+		const float PillarBot = HighTop - 200.0f;
+		const float PillarH = BeamZ - PillarBot;
+
+		for (int32 Side = -1; Side <= 1; Side += 2)
+		{
+			const FVector PierPos(
+				LX + VDX[Perp] * (Side * 224.0f),
+				LY + VDY[Perp] * (Side * 224.0f),
+				PillarBot + PillarH * 0.5f);
+			AddBox(EVoxMat::Concrete, PierPos, FVector(56.0f, 56.0f, PillarH));
+		}
+		const FVector BeamSize = bXDir ? FVector(92.0f, Span, 104.0f)
+			: FVector(Span, 92.0f, 104.0f);
+		AddBox(EVoxMat::Concrete, FVector(LX, LY, BeamZ + 52.0f), BeamSize);
+		const FVector SoffitSize = bXDir ? FVector(98.0f, Span - 20.0f, 14.0f)
+			: FVector(Span - 20.0f, 98.0f, 14.0f);
+		AddBox(EVoxMat::Marble, FVector(LX, LY, BeamZ - 7.0f), SoffitSize);
+		++LintelsPlaced;
 	}
 }
 
@@ -1820,35 +2514,25 @@ void AWFC3DArenaGenerator_Voxel::BuildShell(
 {
 	const FVector Center(3800.0f, 3800.0f, 0.0f);
 	const float R = Plan.ShellR;
+	const FRotator ShellRot(0.0f, Plan.Params.ShellYawDeg, 0.0f);
 
-	auto MatPick = [&](float Fr) -> EVoxMat
+	auto PushBox = [&](EVoxMat M, const FVector& C, const FVector& Size, const FRotator& Rot)
 	{
-		// 外壳统一混凝土: 大理石/彩色渐变只留平台点缀 (美术要求)
-		(void)Fr;
-		return EVoxMat::Concrete;
-	};
-	auto MatPickKid = [&](float Fr) -> EVoxMat
-	{
-		(void)Fr;
-		return EVoxMat::Concrete;
-	};
-	auto PushBox = [&](EVoxMat M, const FVector& C, float Sz, const FRotator& Rot)
-	{
-		const FTransform T(Rot, C, FVector(Sz / 100.0f));
+		const FTransform T(Rot, C, Size / 100.0f);
 		switch (M)
 		{
 		case EVoxMat::Concrete: OutConcrete.Add(T); break;
-		case EVoxMat::Marble: OutMarble.Add(T); break;
-		case EVoxMat::Glow: OutGlow.Add(T); break;
-		case EVoxMat::Glass: OutGlass.Add(T); break;
+		case EVoxMat::Marble:   OutMarble.Add(T); break;
+		case EVoxMat::Glow:     OutGlow.Add(T); break;
+		case EVoxMat::Glass:    OutGlass.Add(T); break;
 		default: break;
 		}
 	};
-	// 可玩包围盒: XY 0..7600 留 800 边距, z 不低于 -600;
-	// 落进去的块沿径向推出方形外 800+ 处 (保持数量)
+
+	// 可玩包围盒外推保护: 保持 XY 0..7600 留 >=1400cm 边距
 	auto PushOutside = [&Center](FVector& P)
 	{
-		if (P.Z <= -600.0f)
+		if (P.Z <= -700.0f)
 		{
 			return;
 		}
@@ -1859,107 +2543,94 @@ void AWFC3DArenaGenerator_Voxel::BuildShell(
 		{
 			return;
 		}
-		// 方形半边 4600 (3800..8400), 目标 max-norm 6000 (>1400 边距)
-		if (FMath::Abs(P.X - Center.X) < 4600.0f && FMath::Abs(P.Y - Center.Y) < 4600.0f)
+		if (FMath::Abs(DX_) < 5200.0f && FMath::Abs(DY_) < 5200.0f)
 		{
-			const float T = 6000.0f / M;
+			const float T = 6200.0f / M;
 			P.X = Center.X + DX_ * T;
 			P.Y = Center.Y + DY_ * T;
 		}
 	};
 
-	// 外壳带: 3D 抖动网格 (G=1000) 均匀布点 -> 密度有界不再稀疏
-	const float G = 1000.0f;
-	const float Extent = R * 1.3f;
 	const int32 ShellStart = OutConcrete.Num() + OutMarble.Num() + OutGlass.Num();
-	for (float OX = -Extent; OX < Extent; OX += G)
+
+	// 1) 漂浮建筑阶梯卫星台地 (统一正交/45°对齐, 无杂乱小碎石)
+	const int32 TerraceCount = Rng.RandRange(12, 18);
+	for (int32 I = 0; I < TerraceCount; ++I)
 	{
-		for (float OY = -Extent; OY < Extent; OY += G)
+		// 围绕外环取离散正交或八分角方向, 增强构图纪律感
+		const int32 Sector = I % 8;
+		const float Ang = (Sector * 45.0f + Rng.FRandRange(-12.0f, 12.0f)) * (PI / 180.0f);
+		const float Dist = R * Rng.FRandRange(0.95f, 1.32f);
+		FVector P(
+			Center.X + FMath::Cos(Ang) * Dist,
+			Center.Y + FMath::Sin(Ang) * Dist,
+			Rng.FRandRange(-950.0f, 350.0f));
+		PushOutside(P);
+
+		const bool bSwap = (I & 1) != 0;
+		const float L0 = Rng.FRandRange(600.0f, 1450.0f);
+		const float W0 = Rng.FRandRange(380.0f, 820.0f);
+		const float H0 = Rng.FRandRange(180.0f, 420.0f);
+		const FVector S0 = bSwap ? FVector(W0, L0, H0) : FVector(L0, W0, H0);
+		PushBox(EVoxMat::Concrete, P, S0, ShellRot);
+
+		// 上层缩进平台 (偶带大理石面)
+		const FVector S1(S0.X * 0.62f, S0.Y * 0.62f, Rng.FRandRange(90.0f, 180.0f));
+		const EVoxMat TopMat = ((I % 4) == 0) ? EVoxMat::Marble : EVoxMat::Concrete;
+		PushBox(TopMat, P + FVector(0.0f, 0.0f, (S0.Z + S1.Z) * 0.5f), S1, ShellRot);
+
+		// 下层倒阶沉箱
+		const FVector S2(S0.X * 0.50f, S0.Y * 0.50f, Rng.FRandRange(220.0f, 480.0f));
+		PushBox(EVoxMat::Concrete, P - FVector(0.0f, 0.0f, (S0.Z + S2.Z) * 0.5f), S2, ShellRot);
+
+		// 极简棱镜玻璃片翼 (仅部分卫星平台伴生)
+		if ((I % 3) == 0)
 		{
-			for (float OZ = -0.75f * R; OZ < 0.15f * R; OZ += G)
-			{
-				FVector P(Center.X + OX + G * 0.5f + Rng.FRandRange(-0.4f * G, 0.4f * G),
-					Center.Y + OY + G * 0.5f + Rng.FRandRange(-0.4f * G, 0.4f * G),
-					Center.Z + OZ + G * 0.5f + Rng.FRandRange(-0.4f * G, 0.4f * G));
-				const float Dist = (P - Center).Size();
-				const float SkipR = Rng.FRand();
-				if (Dist < 0.92f * R || Dist > 1.25f * R || SkipR < 0.12f)
-				{
-					continue;
-				}
-				PushOutside(P);
-				const float RF = Rng.FRand();
-				float Mother = (RF < 0.70f) ? Rng.FRandRange(300.0f, 900.0f)
-					: (RF < 0.95f) ? Rng.FRandRange(900.0f, 1500.0f)
-					: Rng.FRandRange(1500.0f, 2200.0f);
-				const EVoxMat M = MatPick(Rng.FRand());
-				if (M == EVoxMat::Glass && Mother > 600.0f)
-				{
-					Mother = Rng.FRandRange(200.0f, 600.0f);
-				}
-				const FRotator MotherRot(Rng.FRandRange(-9.0f, 9.0f),
-					Rng.FRandRange(0.0f, 360.0f), Rng.FRandRange(-9.0f, 9.0f));
-				PushBox(M, P, Mother, MotherRot);
-				// 子块: 1-3 个, 母块 0.4-0.6 倍 (>=150), 切向/径向偏移
-				const int32 Kids = Rng.RandRange(1, 3);
-				const FVector Dir = (P - Center).GetSafeNormal();
-				const FVector T1 = FVector::CrossProduct(Dir, FVector::UpVector).GetSafeNormal();
-				const FVector T2 = FVector::CrossProduct(Dir, T1).GetSafeNormal();
-				for (int32 K = 0; K < Kids; ++K)
-				{
-					const float Sz = FMath::Max(150.0f,
-						Mother * Rng.FRandRange(0.4f, 0.6f));
-					FVector KP = P
-						+ T1 * Rng.FRandRange(-0.5f * Mother, 0.5f * Mother)
-						+ T2 * Rng.FRandRange(-0.5f * Mother, 0.5f * Mother)
-						+ Dir * Rng.FRandRange(-0.3f * Mother, 0.3f * Mother);
-					PushOutside(KP);
-					const FRotator KRot(Rng.FRandRange(-20.0f, 20.0f),
-						Rng.FRandRange(0.0f, 360.0f), Rng.FRandRange(-20.0f, 20.0f));
-					PushBox(MatPickKid(Rng.FRand()), KP, Sz, KRot);
-				}
-			}
+			const float FinH = Rng.FRandRange(520.0f, 920.0f);
+			const FVector FinOffset = ShellRot.RotateVector(FVector(S0.X * 0.58f, 0.0f, FinH * 0.25f));
+			PushBox(EVoxMat::Glass, P + FinOffset, FVector(36.0f, S0.Y * 0.72f, FinH), ShellRot);
 		}
 	}
 
-	// 远景巨柱: 剪影
-	const int32 Pillars = Rng.RandRange(4, 8);
+	// 2) 远景粗野巨柱与悬浮中空门框 (Control / Blackshard 式标志剪影)
+	const int32 Pillars = Rng.RandRange(6, 10);
 	for (int32 I = 0; I < Pillars; ++I)
 	{
 		const float Ang = Rng.FRandRange(0.0f, 2.0f * PI);
-		const float Dist = R * Rng.FRandRange(1.2f, 1.5f);
-		FVector P(Center.X + FMath::Cos(Ang) * Dist,
+		const float Dist = R * Rng.FRandRange(1.18f, 1.55f);
+		FVector P(
+			Center.X + FMath::Cos(Ang) * Dist,
 			Center.Y + FMath::Sin(Ang) * Dist,
-			Rng.FRandRange(-2000.0f, -500.0f));
+			Rng.FRandRange(-2200.0f, -600.0f));
 		PushOutside(P);
-		const float W = Rng.FRandRange(400.0f, 800.0f);
-		const float H = Rng.FRandRange(3000.0f, 5000.0f);
-		const FTransform T(FRotator::ZeroRotator,
-			FVector(P.X, P.Y, P.Z + H * 0.5f), FVector(W / 100.0f, W / 100.0f, H / 100.0f));
-		OutConcrete.Add(T);
+		const float W = Rng.FRandRange(340.0f, 660.0f);
+		const float H = Rng.FRandRange(2800.0f, 5200.0f);
+		PushBox(EVoxMat::Concrete, FVector(P.X, P.Y, P.Z + H * 0.5f), FVector(W, W, H), ShellRot);
 	}
 
-	// 内侧碎屑: 抖动网格 (步长 900) 覆盖环带 [4800, 0.92R], 均匀 50%
-	const float DG = 900.0f;
-	const float DExtent = R * 0.92f;
-	for (float OX = -DExtent; OX < DExtent; OX += DG)
+	const int32 FrameCount = Rng.RandRange(2, 3);
+	for (int32 I = 0; I < FrameCount; ++I)
 	{
-		for (float OY = -DExtent; OY < DExtent; OY += DG)
-		{
-			FVector P(Center.X + OX + DG * 0.5f + Rng.FRandRange(-0.4f * DG, 0.4f * DG),
-				Center.Y + OY + DG * 0.5f + Rng.FRandRange(-0.4f * DG, 0.4f * DG),
-				Rng.FRandRange(-2500.0f, 600.0f));
-			const float HDist = FVector2D(P.X - Center.X, P.Y - Center.Y).Size();
-			const float KeepR = Rng.FRand();
-			if (HDist < 4800.0f || HDist > 0.92f * R || KeepR >= 0.5f)
-			{
-				continue;
-			}
-			PushOutside(P);
-			PushBox(MatPickKid(Rng.FRand()), P, Rng.FRandRange(100.0f, 300.0f),
-				FRotator::ZeroRotator);
-		}
+		const float Ang = (I * 120.0f + Rng.FRandRange(15.0f, 65.0f)) * (PI / 180.0f);
+		const float Dist = R * Rng.FRandRange(1.22f, 1.48f);
+		FVector P(
+			Center.X + FMath::Cos(Ang) * Dist,
+			Center.Y + FMath::Sin(Ang) * Dist,
+			Rng.FRandRange(-200.0f, 600.0f));
+		PushOutside(P);
+		const float FW = Rng.FRandRange(1400.0f, 2200.0f);
+		const float FH = Rng.FRandRange(1600.0f, 2400.0f);
+		const float Thick = Rng.FRandRange(140.0f, 210.0f);
+		const FRotator FrameRot(0.0f, Plan.Params.ShellYawDeg + (I % 2) * 90.0f, 0.0f);
+		const FVector RightV = FrameRot.RotateVector(FVector(0.0f, 1.0f, 0.0f));
+
+		// 左右柱 + 顶底梁构成干净的悬浮几何框
+		PushBox(EVoxMat::Concrete, P - RightV * (FW * 0.5f), FVector(Thick, Thick, FH), FrameRot);
+		PushBox(EVoxMat::Concrete, P + RightV * (FW * 0.5f), FVector(Thick, Thick, FH), FrameRot);
+		PushBox(EVoxMat::Concrete, P + FVector(0.0f, 0.0f, FH * 0.5f), FVector(Thick, FW + Thick, Thick), FrameRot);
+		PushBox(EVoxMat::Concrete, P - FVector(0.0f, 0.0f, FH * 0.5f), FVector(Thick, FW + Thick, Thick), FrameRot);
 	}
+
 	UE_LOG(LogERWFC, Log, TEXT("[Voxel] Shell instances: %d"),
 		OutConcrete.Num() + OutMarble.Num() + OutGlass.Num() - ShellStart);
 }
@@ -2059,8 +2730,15 @@ bool AWFC3DArenaGenerator_Voxel::Generate(const FWFCGenerationRequest& Request)
 			(St.LowY + 0.5f + VDY[St.Dir] * 0.5f) * CellSize,
 			LowTop + 100.0f);
 	}
-	// 地面探针: L=0 非角色格, 4 邻居也全是 L=0 非角色格, 离楼梯最远;
-	// 找不到则放宽为仅自身条件
+	// 地面探针: 取场内最低非 Void 层 MinLev 的非角色格, 4 邻同层优先, 离楼梯最远
+	uint8 MinLev = LVoid;
+	for (int32 I = 0; I < GridW * GridH; ++I)
+	{
+		if (Plan.L[I] != LVoid && Plan.L[I] < MinLev)
+		{
+			MinLev = Plan.L[I];
+		}
+	}
 	int32 ProbeCell = INDEX_NONE;
 	auto PickProbe = [&](bool bRequireFlatNeighbors) -> int32
 	{
@@ -2071,26 +2749,26 @@ bool AWFC3DArenaGenerator_Voxel::Generate(const FWFCGenerationRequest& Request)
 			for (int32 X = 0; X < GridW; ++X)
 			{
 				const int32 I = VoxCell(X, Y);
-				if (Plan.L[I] != 0 || Plan.RoleCells.Contains(I))
+				if (Plan.L[I] != MinLev || Plan.RoleCells.Contains(I))
 				{
 					continue;
 				}
 				if (bRequireFlatNeighbors)
 				{
-					bool bOk = true;
-					for (int32 S = 0; S < 4 && bOk; ++S)
+					bool bFlatOk = true;
+					for (int32 S = 0; S < 4 && bFlatOk; ++S)
 					{
 						const int32 NX = X + VDX[S];
 						const int32 NY = Y + VDY[S];
 						const int32 NI = (NX >= 0 && NY >= 0 && NX < GridW && NY < GridH)
 							? VoxCell(NX, NY) : INDEX_NONE;
-						if (NI == INDEX_NONE || Plan.L[NI] != 0
+						if (NI == INDEX_NONE || Plan.L[NI] != MinLev
 							|| Plan.RoleCells.Contains(NI))
 						{
-							bOk = false;
+							bFlatOk = false;
 						}
 					}
-					if (!bOk)
+					if (!bFlatOk)
 					{
 						continue;
 					}
@@ -2110,21 +2788,29 @@ bool AWFC3DArenaGenerator_Voxel::Generate(const FWFCGenerationRequest& Request)
 		}
 		return BestI;
 	};
-	ProbeCell = PickProbe(true);
-	if (ProbeCell == INDEX_NONE)
+	if (MinLev != LVoid)
 	{
-		ProbeCell = PickProbe(false);
-	}
-	if (ProbeCell != INDEX_NONE)
-	{
-		LastResult.GroundNavProbe = FVector(
-			(ProbeCell % GridW) * CellSize + 200.0f,
-			(ProbeCell / GridW) * CellSize + 200.0f, 20.0f);
+		ProbeCell = PickProbe(true);
+		if (ProbeCell == INDEX_NONE)
+		{
+			ProbeCell = PickProbe(false);
+		}
+		if (ProbeCell != INDEX_NONE)
+		{
+			LastResult.GroundNavProbe = FVector(
+				(ProbeCell % GridW) * CellSize + 200.0f,
+				(ProbeCell / GridW) * CellSize + 200.0f,
+				MinLev * LayerH + 20.0f);
+		}
 	}
 
 	// ---- 碰撞 + 可见实例 (共享块切分先行) ----
 	PartitionBlocks(Plan, Seed, ProbeCell);
 	BuildCollision(Plan, Rng, ProbeCell);
+	if (ER::Debug::IsArchDump())
+	{
+		DumpPlanAscii(Plan, Seed);
+	}
 	BuildVisual(Plan, Rng);
 	SpawnLighting(Rng);
 
@@ -2166,10 +2852,10 @@ bool AWFC3DArenaGenerator_Voxel::Generate(const FWFCGenerationRequest& Request)
 	LastResult.DurationMs = DurationMs;
 
 	UE_LOG(LogERWFC, Log,
-		TEXT("[Voxel] Generated seed=%d motif=%s tries=%d stairs=%d shellR=%.0f "
+		TEXT("[Voxel] Generated seed=%d motif=%s metric=%d rot=%d slab=%d tries=%d stairs=%d shellR=%.0f "
 			"instances: concrete=%d marble=%d glow=%d glass=%d in %.2f ms."),
-		Seed, Plan.Motif == 0 ? TEXT("Bowl") : TEXT("Ziggurat"), Tries,
-		Plan.Stairs.Num(), Plan.ShellR,
+		Seed, MotifName(Plan.Motif), Plan.Params.Metric, Plan.Params.Rot90, Plan.Params.SlabStyle,
+		Tries, Plan.Stairs.Num(), Plan.ShellR,
 		Counts[0], Counts[1], Counts[2], Counts[3], DurationMs);
 	return true;
 }

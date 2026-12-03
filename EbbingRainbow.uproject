@@ -77,6 +77,10 @@
 		{
 			"Name": "PCG",
 			"Enabled": true
+		},
+		{
+			"Name": "SpinePlugin",
+			"Enabled": true
 		}
 	]
 }

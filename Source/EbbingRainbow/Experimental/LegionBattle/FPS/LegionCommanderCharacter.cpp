@@ -423,11 +423,28 @@ FVector ALegionCommanderCharacter::GetWeaponTargetLocation()
 
 	FCollisionQueryParams QueryParams;
 	QueryParams.AddIgnoredActor(this);
+	ALegionGameMode* GM = Cast<ALegionGameMode>(GetWorld() ? GetWorld()->GetAuthGameMode() : nullptr);
+	if (GM)
+	{
+		// 编队级 PickBox 只是 RTS 点选代理, 绝不应挡住第一人称瞄准线
+		for (ALegionUnit* L : GM->GetPlayerLegions()) { if (L) { QueryParams.AddIgnoredActor(L); } }
+		for (ALegionUnit* L : GM->GetEnemyLegions()) { if (L) { QueryParams.AddIgnoredActor(L); } }
+	}
 
 	GetWorld()->LineTraceSingleByChannel(OutHit, Start, End, ECC_Visibility, QueryParams);
 
-	// return either the impact point or the trace end
-	return OutHit.bBlockingHit ? OutHit.ImpactPoint : OutHit.TraceEnd;
+	const FVector AimEnd = OutHit.bBlockingHit ? OutHit.ImpactPoint : OutHit.TraceEnd;
+	if (GM)
+	{
+		ALegionUnit* HitUnit = nullptr;
+		int32 HitSoldier = INDEX_NONE;
+		FVector SoldierHitPos = FVector::ZeroVector;
+		if (GM->ScanProjectileSoldierHit(Start, AimEnd, ELegionTeam::Player, HitUnit, HitSoldier, SoldierHitPos, this) && HitUnit)
+		{
+			return SoldierHitPos;
+		}
+	}
+	return AimEnd;
 }
 
 void ALegionCommanderCharacter::AddWeaponClass(const TSubclassOf<AShooterWeapon>& WeaponClass)

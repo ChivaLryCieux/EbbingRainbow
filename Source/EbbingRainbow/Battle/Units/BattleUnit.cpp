@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Battle/Units/BattleUnit.h"
+#include "Battle/Units/BattlePieceAnimInstance.h"
 #include "Battle/Units/TurretAnimInstance.h"
 #include "Core/ERLog.h"
 #include "Battle/Core/UBattleContext.h"
@@ -107,12 +108,34 @@ ABattleUnit::ABattleUnit()
 
 void ABattleUnit::EnsurePresentationAssets()
 {
-	if (bPresentationReady && PresentationTeam == Team)
+	int32 PieceIndex = -1;
+	if (Team != EBattleTeam::Enemy)
+	{
+		if (Stats.DisplayName == TEXT("磐")) { PieceIndex = 0; }
+		else if (Stats.DisplayName == TEXT("燧")) { PieceIndex = 1; }
+		else if (Stats.DisplayName == TEXT("霆")) { PieceIndex = 2; }
+		else if (Stats.DisplayName == TEXT("蚀")) { PieceIndex = 3; }
+		else
+		{
+			switch (Stats.School)
+			{
+			case EDamageType::Kinetic:  PieceIndex = 0; break;
+			case EDamageType::Thermal:  PieceIndex = 1; break;
+			case EDamageType::Electric: PieceIndex = 2; break;
+			case EDamageType::Chemical: PieceIndex = 3; break;
+			default:                    PieceIndex = 0; break;
+			}
+		}
+	}
+
+	const FString NewKey = (Team == EBattleTeam::Enemy)
+		? TEXT("Enemy")
+		: FString::Printf(TEXT("Player_%d"), PieceIndex);
+	if (PresentationKey == NewKey)
 	{
 		return;
 	}
-	bPresentationReady = true;
-	PresentationTeam = Team;
+	PresentationKey = NewKey;
 
 	UERAssetCatalog* Catalog = UERAssetCatalog::Get(this);
 	if (!Catalog)
@@ -120,6 +143,7 @@ void ABattleUnit::EnsurePresentationAssets()
 		return; // 无世界 (CDO/编辑器预览): 保持白模圆柱
 	}
 
+	bUsesCustomPiece = false;
 	AttackAnimSequence = nullptr;
 	MoveAnimSequence = nullptr;
 	MoveMontage = nullptr;
@@ -153,6 +177,46 @@ void ABattleUnit::EnsurePresentationAssets()
 		if (LabelWidgetComp)
 		{
 			LabelWidgetComp->SetRelativeLocation(FVector(0.0f, 0.0f, 88.0f + 72.0f));
+		}
+		return;
+	}
+
+	// 我方棋子: 优先加载 4 款定制骨骼棋子 (磐/燧/霆/蚀) 与独立 Idle/Move/Attack 动画
+	static const TCHAR* const PieceNames[4] = {
+		TEXT("Unit1_Basalt"),
+		TEXT("Unit2_Flint"),
+		TEXT("Unit3_Arc"),
+		TEXT("Unit4_Verdigris")
+	};
+	const TCHAR* PieceName = PieceNames[FMath::Clamp(PieceIndex, 0, 3)];
+	const FString SkmPath = FString::Printf(TEXT("/Game/Battle/Units/Pieces/SKM_%s.SKM_%s"), PieceName, PieceName);
+	if (USkeletalMesh* PieceMesh = Catalog->LoadAsset<USkeletalMesh>(*SkmPath))
+	{
+		bUsesCustomPiece = true;
+		GetMesh()->SetSkeletalMeshAsset(PieceMesh);
+		GetMesh()->SetRelativeLocation(FVector(0.0f, 0.0f, -88.0f));
+		GetMesh()->SetRelativeRotation(FRotator::ZeroRotator);
+		GetMesh()->SetRelativeScale3D(FVector(1.0f));
+		if (BodyMesh)
+		{
+			BodyMesh->SetVisibility(false);
+		}
+		if (LabelWidgetComp)
+		{
+			LabelWidgetComp->SetRelativeLocation(FVector(0.0f, 0.0f, 88.0f + 78.0f));
+		}
+
+		UAnimSequence* IdleSeq = Catalog->LoadAsset<UAnimSequence>(
+			*FString::Printf(TEXT("/Game/Battle/Units/Pieces/AS_%s_Idle.AS_%s_Idle"), PieceName, PieceName));
+		UAnimSequence* MoveSeq = Catalog->LoadAsset<UAnimSequence>(
+			*FString::Printf(TEXT("/Game/Battle/Units/Pieces/AS_%s_Move.AS_%s_Move"), PieceName, PieceName));
+		UAnimSequence* AttackSeq = Catalog->LoadAsset<UAnimSequence>(
+			*FString::Printf(TEXT("/Game/Battle/Units/Pieces/AS_%s_Attack.AS_%s_Attack"), PieceName, PieceName));
+
+		GetMesh()->SetAnimInstanceClass(UBattlePieceAnimInstance::StaticClass());
+		if (UBattlePieceAnimInstance* PieceAnim = Cast<UBattlePieceAnimInstance>(GetMesh()->GetAnimInstance()))
+		{
+			PieceAnim->ConfigureAnimations(IdleSeq, MoveSeq, AttackSeq, (float)(GetUniqueID() % 97) * 0.61f);
 		}
 		return;
 	}
@@ -253,7 +317,7 @@ void ABattleUnit::BeginPlay()
 		DiscMID = TeamDisc->CreateAndSetMaterialInstanceDynamic(0);
 	}
 
-	if (GetMesh() && Team != EBattleTeam::Enemy)
+	if (GetMesh() && Team != EBattleTeam::Enemy && !bUsesCustomPiece)
 	{
 		for (int32 i = 0; i < GetMesh()->GetNumMaterials(); ++i)
 		{
@@ -1028,6 +1092,11 @@ void ABattleUnit::PlayMoveAnimation()
 		return;
 	}
 	UAnimInstance* AnimInst = MeshComp->GetAnimInstance();
+	if (UBattlePieceAnimInstance* PieceAnim = Cast<UBattlePieceAnimInstance>(AnimInst))
+	{
+		PieceAnim->SetMoving(true, MoveSpeed);
+		return;
+	}
 	if (UTurretAnimInstance* TurretAnim = Cast<UTurretAnimInstance>(AnimInst))
 	{
 		TurretAnim->SetMoving(true, MoveSpeed);
@@ -1059,6 +1128,11 @@ void ABattleUnit::StopMoveAnimation()
 		return;
 	}
 	UAnimInstance* AnimInst = MeshComp->GetAnimInstance();
+	if (UBattlePieceAnimInstance* PieceAnim = Cast<UBattlePieceAnimInstance>(AnimInst))
+	{
+		PieceAnim->SetMoving(false, 0.0f);
+		return;
+	}
 	if (UTurretAnimInstance* TurretAnim = Cast<UTurretAnimInstance>(AnimInst))
 	{
 		TurretAnim->SetMoving(false, 0.0f);
@@ -1147,6 +1221,11 @@ float ABattleUnit::PlayAttackAnimation()
 {
 	if (USkeletalMeshComponent* MeshComp = GetMesh())
 	{
+		if (UBattlePieceAnimInstance* PieceAnim = Cast<UBattlePieceAnimInstance>(MeshComp->GetAnimInstance()))
+		{
+			const float Len = PieceAnim->TriggerAttack();
+			return (Len > KINDA_SMALL_NUMBER) ? FMath::Clamp(Len * AttackHitFraction, 0.12f, 0.75f) : 0.0f;
+		}
 		if (UTurretAnimInstance* TurretAnim = Cast<UTurretAnimInstance>(MeshComp->GetAnimInstance()))
 		{
 			TurretAnim->TriggerAttack(0.55f);
@@ -1208,9 +1287,13 @@ void ABattleUnit::PlayHitReaction(const FVector& FromWorldLocation)
 	{
 		if (USkeletalMeshComponent* MeshComp = GetMesh())
 		{
-			if (UTurretAnimInstance* TurretAnim = Cast<UTurretAnimInstance>(MeshComp->GetAnimInstance()))
+			const FVector LocalFrom = MeshComp->GetComponentTransform().InverseTransformVectorNoScale(ToSource);
+			if (UBattlePieceAnimInstance* PieceAnim = Cast<UBattlePieceAnimInstance>(MeshComp->GetAnimInstance()))
 			{
-				const FVector LocalFrom = MeshComp->GetComponentTransform().InverseTransformVectorNoScale(ToSource);
+				PieceAnim->TriggerHit(LocalFrom, 0.35f);
+			}
+			else if (UTurretAnimInstance* TurretAnim = Cast<UTurretAnimInstance>(MeshComp->GetAnimInstance()))
+			{
 				TurretAnim->TriggerHit(LocalFrom, 0.38f);
 			}
 		}
@@ -1293,11 +1376,10 @@ void ABattleUnit::EnableRagdoll()
 		return;
 	}
 
-	// 兜底: 骨骼网格体没带物理资产时, 手动挂上 Mannequin 的 PA。
-	// 走资产目录而不是 ConstructorHelpers (后者只允许在构造函数中调用)
+	// 兜底: 骨骼网格体没带物理资产时, 仅 Manny 走 PA_Mannequin 兜底; 定制棋子无 PA 时不强制开启物理模拟
 	if (USkeletalMesh* SkelMesh = MeshComp->GetSkeletalMeshAsset())
 	{
-		if (!SkelMesh->GetPhysicsAsset())
+		if (!SkelMesh->GetPhysicsAsset() && !bUsesCustomPiece)
 		{
 			if (UERAssetCatalog* Catalog = UERAssetCatalog::Get(this))
 			{
@@ -1308,6 +1390,11 @@ void ABattleUnit::EnableRagdoll()
 				}
 			}
 		}
+	}
+
+	if (!MeshComp->GetPhysicsAsset())
+	{
+		return;
 	}
 
 	// 先回到 ABP 再开物理, 布娃娃才能从当前姿态平滑混合

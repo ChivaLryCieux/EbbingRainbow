@@ -87,6 +87,10 @@ void UERStockMarketPanel::NativeDestruct()
 
 FReply UERStockMarketPanel::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
+	if (bEmbeddedScreenMode)
+	{
+		return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+	}
 	if (bIsOpen)
 	{
 		const FKey Key = InKeyEvent.GetKey();
@@ -141,16 +145,51 @@ void UERStockMarketPanel::OpenPanel()
 	SetVisibility(ESlateVisibility::Visible);
 	BindMarketDelegate(true);
 	ShowOverview();
-	SetKeyboardFocus();
+	ApplyEmbeddedScreenStyle();
+	if (!bEmbeddedScreenMode)
+	{
+		SetKeyboardFocus();
+	}
 }
 
 void UERStockMarketPanel::ClosePanel()
 {
+	if (bEmbeddedScreenMode)
+	{
+		OnPanelClosed.Broadcast();
+		return;
+	}
 	if (!bIsOpen) { return; }
 	bIsOpen = false;
 	BindMarketDelegate(false);
 	SetVisibility(ESlateVisibility::Collapsed);
 	OnPanelClosed.Broadcast();
+}
+
+void UERStockMarketPanel::SetEmbeddedScreenMode(bool bInEmbedded)
+{
+	bEmbeddedScreenMode = bInEmbedded;
+	ApplyEmbeddedScreenStyle();
+}
+
+void UERStockMarketPanel::ApplyEmbeddedScreenStyle()
+{
+	if (ScrimImage)
+	{
+		ScrimImage->SetColorAndOpacity(bEmbeddedScreenMode
+			? FLinearColor(0.005f, 0.006f, 0.010f, 1.0f)
+			: FLinearColor(0.004f, 0.005f, 0.008f, 0.90f));
+	}
+	if (MainColSlot)
+	{
+		MainColSlot->SetOffsets(bEmbeddedScreenMode
+			? FMargin(32.0f, 20.0f, 32.0f, 20.0f)
+			: FMargin(56.0f, 28.0f, 56.0f, 28.0f));
+	}
+	if (CloseButton)
+	{
+		CloseButton->SetLabel(bEmbeddedScreenMode ? INVTEXT("离开终端 [ESC]") : INVTEXT("关闭 [TAB]"));
+	}
 }
 
 void UERStockMarketPanel::ShowOverview()
@@ -262,12 +301,12 @@ void UERStockMarketPanel::BuildLayout()
 	WidgetTree->RootWidget = Root;
 
 	// 深墨全屏底幕
-	UImage* Scrim = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("StockScrim"));
-	Scrim->SetBrush(ERUI::WhiteBrush());
-	Scrim->SetColorAndOpacity(FLinearColor(0.004f, 0.005f, 0.008f, 0.90f));
-	Scrim->SetVisibility(ESlateVisibility::Visible);
+	ScrimImage = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("StockScrim"));
+	ScrimImage->SetBrush(ERUI::WhiteBrush());
+	ScrimImage->SetColorAndOpacity(FLinearColor(0.004f, 0.005f, 0.008f, 0.90f));
+	ScrimImage->SetVisibility(ESlateVisibility::Visible);
 	{
-		UCanvasPanelSlot* S = Root->AddChildToCanvas(Scrim);
+		UCanvasPanelSlot* S = Root->AddChildToCanvas(ScrimImage);
 		S->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
 		S->SetOffsets(FMargin(0.0f));
 	}
@@ -284,9 +323,9 @@ void UERStockMarketPanel::BuildLayout()
 
 	UVerticalBox* MainCol = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("StockMainCol"));
 	{
-		UCanvasPanelSlot* S = Root->AddChildToCanvas(MainCol);
-		S->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
-		S->SetOffsets(FMargin(56.0f, 28.0f, 56.0f, 28.0f));
+		MainColSlot = Root->AddChildToCanvas(MainCol);
+		MainColSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
+		MainColSlot->SetOffsets(FMargin(56.0f, 28.0f, 56.0f, 28.0f));
 	}
 
 	// ---- 顶栏 ----
@@ -392,6 +431,7 @@ void UERStockMarketPanel::BuildLayout()
 		OS->SetHorizontalAlignment(HAlign_Fill);
 		OS->SetVerticalAlignment(VAlign_Fill);
 	}
+	ApplyEmbeddedScreenStyle();
 }
 
 UWidget* UERStockMarketPanel::BuildOverviewPage()
@@ -943,17 +983,17 @@ UWidget* UERStockMarketPanel::BuildDetailPage()
 		{
 			UBorder* TradeCard = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
 			TradeCard->SetBrush(ERUI::RoundedBrush(0.0f, FLinearColor(0.008f, 0.010f, 0.015f, 0.95f), 1.0f, FLinearColor(0.92f, 0.92f, 0.90f, 0.16f)));
-			TradeCard->SetPadding(FMargin(12.0f, 10.0f));
+			TradeCard->SetPadding(FMargin(12.0f, 8.0f));
 
 			UVerticalBox* TradeBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
 			UTextBlock* TradeTitle = ERUI::MakeText(this, INVTEXT("逐笔成交"), EERTypeScale::Caption, StockBoneCol, false);
 			ERUI::ApplyResonantText(TradeTitle, 14, true, 120, StockBoneCol, FVector2D(1.0f, 1.5f), 0.82f);
-			TradeBox->AddChildToVerticalBox(TradeTitle)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 6.0f));
-			TradeBox->AddChildToVerticalBox(MakeHairline(0.16f))->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 6.0f));
+			TradeBox->AddChildToVerticalBox(TradeTitle)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 4.0f));
+			TradeBox->AddChildToVerticalBox(MakeHairline(0.16f))->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 4.0f));
 
-			TradeRows.Reset(8);
-			TradeRows.SetNum(8);
-			for (int32 i = 0; i < 8; ++i)
+			TradeRows.Reset(5);
+			TradeRows.SetNum(5);
+			for (int32 i = 0; i < 5; ++i)
 			{
 				UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 				UTextBlock* TimeT = ERUI::MakeText(this, FText::GetEmpty(), EERTypeScale::Micro, StockDimCol, false);
@@ -975,7 +1015,7 @@ UWidget* UERStockMarketPanel::BuildDetailPage()
 				TradeRows[i].TimeText = TimeT;
 				TradeRows[i].PriceText = PriceT;
 				TradeRows[i].VolumeText = VolT;
-				TradeBox->AddChildToVerticalBox(Row)->SetPadding(FMargin(2.0f, 2.0f));
+				TradeBox->AddChildToVerticalBox(Row)->SetPadding(FMargin(2.0f, 1.5f));
 			}
 
 			TradeCard->SetContent(TradeBox);

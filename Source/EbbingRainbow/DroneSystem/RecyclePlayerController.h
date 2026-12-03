@@ -8,7 +8,6 @@
 
 class UInputMappingContext;
 class ARecycleJunkActor;
-class UERStockMarketPanel;
 
 /** Lvl_Recycle 控制器: FPS 射击栈 + 右键标记废料让无人机回收 */
 UCLASS()
@@ -29,25 +28,15 @@ public:
 	/** 加载屏期间封锁第一人称输入, 草皮就绪后解锁 */
 	void SetDeploymentInputLocked(bool bLocked);
 
-	bool IsStockMarketPanelOpen() const;
-
 private:
 	void SetInputContextsActive(bool bActive);
 	void UpdateFocusedJunk();
 	void OnCommandPickup();
 	void OnFinishEarly();
-	void OnToggleStockMarket();
-	void OnCloseStockMarket();
-
-	UFUNCTION()
-	void HandleStockMarketPanelClosed();
 
 	TWeakObjectPtr<ARecycleJunkActor> FocusedJunk;
 	bool bInputContextsActive = false;
 	bool bDeploymentInputLocked = true;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UERStockMarketPanel> StockMarketPanel;
 
 	TSoftObjectPtr<UInputMappingContext> DefaultMappingContext;
 	TSoftObjectPtr<UInputMappingContext> MouseLookMappingContext;

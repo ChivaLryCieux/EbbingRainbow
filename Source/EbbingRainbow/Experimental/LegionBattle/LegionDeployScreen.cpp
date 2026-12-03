@@ -65,19 +65,40 @@ TSharedRef<SWidget> ULegionDeployScreen::RebuildWidget()
 void ULegionDeployScreen::SetupInteractive()
 {
 	bTransit = false;
+	bRecycleTheme = false;
+	TakeOverTransitScreen();
+}
 
+void ULegionDeployScreen::SetupTransit()
+{
+	bTransit = true;
+	bRecycleTheme = false;
+	GTransitDeployScreen = this;
+}
+
+void ULegionDeployScreen::SetupRecycleTransit()
+{
+	bTransit = true;
+	bRecycleTheme = true;
+	GTransitDeployScreen = this;
+}
+
+void ULegionDeployScreen::SetupRecycleLoading()
+{
+	bTransit = false;
+	bRecycleTheme = true;
+	TakeOverTransitScreen();
+	UE_LOG(LogERRecycle, Log, TEXT("[RecycleLoading] SetupRecycleLoading"));
+}
+
+void ULegionDeployScreen::TakeOverTransitScreen()
+{
 	// 接管大厅过渡屏: 若其在 travel 后仍滞留视口 (z-order 更高, 会盖住本屏), 立即移除
 	if (GTransitDeployScreen.IsValid() && GTransitDeployScreen.Get() != this)
 	{
 		GTransitDeployScreen->RemoveFromParent();
 	}
 	GTransitDeployScreen.Reset();
-}
-
-void ULegionDeployScreen::SetupTransit()
-{
-	bTransit = true;
-	GTransitDeployScreen = this;
 }
 
 void ULegionDeployScreen::Build()
@@ -109,7 +130,8 @@ void ULegionDeployScreen::Build()
 	}
 
 	// 1. 星球名 —— 超大粗体骨白字, 绝对视觉主导
-	PlanetText = ERUI::MakeText(this, GetPlanetDisplayName(), EERTypeScale::Hero, T->Bone, false);
+	const FText Title = bRecycleTheme ? INVTEXT("回收山谷") : GetPlanetDisplayName();
+	PlanetText = ERUI::MakeText(this, Title, EERTypeScale::Hero, T->Bone, false);
 	PlanetText->SetFont(ERUI::FontBold((int32)PlanetFontSize, 0));
 	PlanetText->SetJustification(ETextJustify::Center);
 	if (UVerticalBoxSlot* S = CenterCol->AddChildToVerticalBox(PlanetText))
@@ -136,8 +158,10 @@ void ULegionDeployScreen::Build()
 	}
 
 	// 3. 连接文案 —— 小字, 与星球名形成夸张巨细对比
-	FlavorText = ERUI::MakeText(this, INVTEXT("连接中……我们所做的一切都是有意义的，对吧？"),
-		EERTypeScale::Caption, T->BoneSecondary, false);
+	const FText Flavor = bRecycleTheme
+		? (bTransit ? INVTEXT("正在连接回收协议……") : INVTEXT("正在生成附近草皮……回收协议待命"))
+		: INVTEXT("连接中……我们所做的一切都是有意义的，对吧？");
+	FlavorText = ERUI::MakeText(this, Flavor, EERTypeScale::Caption, T->BoneSecondary, false);
 	FlavorText->SetFont(ERUI::FontRegular((int32)FlavorFontSize, 40));
 	FlavorText->SetJustification(ETextJustify::Center);
 	if (UVerticalBoxSlot* S = CenterCol->AddChildToVerticalBox(FlavorText))
@@ -166,7 +190,8 @@ void ULegionDeployScreen::Build()
 		EnterBorder->SetBrushColor(FLinearColor::White);
 		EnterBorder->SetPadding(FMargin(36.0f, 13.0f));
 
-		EnterText = ERUI::MakeText(this, INVTEXT("接入虹膜"), EERTypeScale::Body, T->Bone, false);
+		EnterText = ERUI::MakeText(this, bRecycleTheme ? INVTEXT("进入回收区") : INVTEXT("接入虹膜"),
+			EERTypeScale::Body, T->Bone, false);
 		EnterText->SetFont(ERUI::FontBold((int32)EnterFontSize, 140));
 		EnterBorder->SetContent(EnterText);
 		EnterButton->SetContent(EnterBorder);
@@ -187,6 +212,10 @@ void ULegionDeployScreen::NativeConstruct()
 	{
 		bBuilt = true;
 		Build();
+	}
+	if (bRecycleTheme)
+	{
+		UE_LOG(LogERRecycle, Log, TEXT("[RecycleLoading] NativeConstruct transit=%d"), (int32)bTransit);
 	}
 
 	if (bTransit)
@@ -291,6 +320,10 @@ void ULegionDeployScreen::RevealEnterButton()
 	EnterRevealAlpha = 0.0f;
 	EnterButton->SetVisibility(ESlateVisibility::Visible);
 	EnterButton->SetRenderOpacity(0.0f);
+	if (bRecycleTheme)
+	{
+		UE_LOG(LogERRecycle, Log, TEXT("[RecycleLoading] connect button revealed"));
+	}
 }
 
 void ULegionDeployScreen::TickEnterButtonVisual()
@@ -340,8 +373,11 @@ void ULegionDeployScreen::PollReadiness()
 	else if (Grass > 0) { bGrassDone = (StablePolls >= 4); }
 	else { bGrassDone = (StablePolls >= 4) && (LiveTime >= 6.0f); }
 
-	const bool bTimeout = (LiveTime >= ForceReadySeconds);
-	bReady = (LiveTime >= MinDwellSeconds) && ((bStreamDone && bGrassDone) || bTimeout);
+	// 回收模式只以「附近草皮稳定」为准: 500 件物资带来的额外网格/纹理流送不应拖住任务,
+	// 但草皮必须等可见泡内实例连续稳定后才放行。军团模式仍等待流送与植被同时就绪。
+	const bool bTimeout = !bRecycleTheme && (LiveTime >= ForceReadySeconds);
+	const bool bEnvironmentReady = bRecycleTheme ? bGrassDone : ((bStreamDone && bGrassDone) || bTimeout);
+	bReady = (LiveTime >= MinDwellSeconds) && bEnvironmentReady;
 	if (bTimeout && !bTimeoutLogged)
 	{
 		bTimeoutLogged = true;
@@ -353,7 +389,14 @@ void ULegionDeployScreen::PollReadiness()
 	{
 		bReadyApplied = true;
 		RevealEnterButton();
-		UE_LOG(LogERLegion, Log, TEXT("[Deploy] Link ready in %.1fs (grass instances=%d)"), LiveTime, Grass);
+		if (bRecycleTheme)
+		{
+			UE_LOG(LogERRecycle, Log, TEXT("[RecycleLoading] nearby grass ready in %.1fs (instances=%d)"), LiveTime, Grass);
+		}
+		else
+		{
+			UE_LOG(LogERLegion, Log, TEXT("[Deploy] Link ready in %.1fs (grass instances=%d)"), LiveTime, Grass);
+		}
 	}
 
 	// 生长曲线遥测 (~2s 一行): 离线验收时据此判断植被构筑是收尾平台期还是无限 churn
@@ -361,8 +404,16 @@ void ULegionDeployScreen::PollReadiness()
 	if (TelemetryTimer >= 2.0f)
 	{
 		TelemetryTimer = 0.0f;
-		UE_LOG(LogERLegion, Log, TEXT("[Deploy] t=%.1fs wanting=%d grass=%d stable=%d stream=%d"),
-			LiveTime, Wanting, Grass, StablePolls, (int32)bStreamDone);
+		if (bRecycleTheme)
+		{
+			UE_LOG(LogERRecycle, Log, TEXT("[RecycleLoading] t=%.1fs wanting=%d grass=%d stable=%d stream=%d"),
+				LiveTime, Wanting, Grass, StablePolls, (int32)bStreamDone);
+		}
+		else
+		{
+			UE_LOG(LogERLegion, Log, TEXT("[Deploy] t=%.1fs wanting=%d grass=%d stable=%d stream=%d"),
+				LiveTime, Wanting, Grass, StablePolls, (int32)bStreamDone);
+		}
 	}
 }
 
@@ -374,24 +425,77 @@ void ULegionDeployScreen::HandleEnterClicked()
 	bDismissing = true;
 	if (EnterButton) { EnterButton->SetVisibility(ESlateVisibility::Hidden); }
 
-	// 世界立即激活: 淡出期间玩家已能看到兵团待命
+	// 世界立即激活: 淡出期间玩家已能看到战场/回收区
 	if (UWorld* World = GetWorld())
 	{
-		if (ALegionGameMode* GM = Cast<ALegionGameMode>(World->GetAuthGameMode()))
+		if (!bRecycleTheme)
 		{
-			GM->BeginBattle();
+			if (ALegionGameMode* GM = Cast<ALegionGameMode>(World->GetAuthGameMode()))
+			{
+				GM->BeginBattle();
+			}
+			if (ALegionPlayerController* LPC = Cast<ALegionPlayerController>(World->GetFirstPlayerController()))
+			{
+				LPC->SetDeploymentInputLocked(false);
+			}
 		}
-		if (ALegionPlayerController* LPC = Cast<ALegionPlayerController>(World->GetFirstPlayerController()))
-		{
-			LPC->SetDeploymentInputLocked(false);
-		}
+		// 回收模式由 RecycleHUD 在页面完全移除后启动任务并解锁输入,
+		// 避免 UMG 仍占据视口时提前切回 GameOnly。
 	}
 	RestoreGrassBoost();
+}
+
+void ULegionDeployScreen::TickRecycleLoading(float DeltaSeconds)
+{
+	if (!bRecycleTheme || bTransit) { return; }
+	if (LiveTime <= 0.0f)
+	{
+		UE_LOG(LogERRecycle, Log, TEXT("[RecycleLoading] HUD-driven tick started delta=%.4f"), DeltaSeconds);
+	}
+
+	if (bDismissing)
+	{
+		FadeAlpha -= DeltaSeconds / 0.45f;
+		if (FadeAlpha <= 0.0f)
+		{
+			RemoveFromParent();
+			return;
+		}
+		SetRenderOpacity(FadeAlpha);
+		return;
+	}
+
+	LiveTime += DeltaSeconds;
+	if (bEnterRevealed && EnterRevealAlpha < 1.0f)
+	{
+		EnterRevealAlpha = FMath::Min(1.0f, EnterRevealAlpha + DeltaSeconds / 0.3f);
+		if (EnterButton) { EnterButton->SetRenderOpacity(EnterRevealAlpha); }
+	}
+	TickEnterButtonVisual();
+
+	PollAccum += DeltaSeconds;
+	if (PollAccum >= 0.15f)
+	{
+		PollAccum = 0.0f;
+		PollReadiness();
+	}
+
+	// 正常流程等待玩家点击「接入虹膜」; 仅无渲染烟测自动点击以验证后续链路。
+	if (bReady && FParse::Param(FCommandLine::Get(), TEXT("RecycleSmoke")))
+	{
+		ReadyAutoEnterTimer += DeltaSeconds;
+		if (ReadyAutoEnterTimer >= 0.35f)
+		{
+			HandleEnterClicked();
+		}
+	}
 }
 
 void ULegionDeployScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	// 回收加载由 RecycleHUD 驱动, 避免与 Slate Tick 双推进。
+	if (bRecycleTheme && !bTransit) { return; }
 
 	// 过渡模式兜底: 正常路径下本屏会被交互式接驳屏接管移除 (或随 PIE travel 销毁);
 	// 若 travel 失败/异常滞留, 超时自行退场, 避免永久盖住大厅 —— 超时期间若仍在阻塞加载,
@@ -446,8 +550,8 @@ void ULegionDeployScreen::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 		PollReadiness();
 	}
 
-	// -DeployShot 离线验收链路: 就绪后稍作停留 (供 LegionDeployReady 截图), 自动点击「接入虹膜」;
-	// LiveTime>=5.5 与就绪+1.2s 取较晚者, 保证 4.5s 的就绪态截图完成前屏幕不会提前退场
+	// 军团自动化链路: 就绪后稍作停留 (供 LegionDeployReady 截图), 自动点击「接入虹膜」。
+	// 回收模式已在 NativeTick 顶部返回, 由 RecycleHUD 驱动。
 	if (bReady && FParse::Param(FCommandLine::Get(), TEXT("-DeployShot")))
 	{
 		ReadyAutoEnterTimer += InDeltaTime;

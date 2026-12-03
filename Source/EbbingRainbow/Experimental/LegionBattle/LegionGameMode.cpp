@@ -10,6 +10,7 @@
 #include "Experimental/LegionBattle/LegionUnit.h"
 #include "Legion/FX/LegionBoltFX.h"
 #include "Legion/LegionPerf.h"
+#include "Legion/Units/LegionSoldierHitScan.h"
 
 #include "Animation/AnimationAsset.h"
 #include "Animation/BlendSpace.h"
@@ -532,6 +533,58 @@ void ALegionGameMode::EmitBoltEvent(ELegionBoltEventType Type, const FVector& Po
 	Ev.Team = Team;
 }
 
+bool ALegionGameMode::TraceBulletOcclusion(const FVector& A, const FVector& B, FHitResult& OutHit,
+	const AActor* IgnoreA, const AActor* IgnoreB) const
+{
+	UWorld* World = GetWorld();
+	if (!World) { return false; }
+	FCollisionObjectQueryParams ObjectTypes;
+	ObjectTypes.AddObjectTypesToQuery(ECC_WorldStatic);
+	ObjectTypes.AddObjectTypesToQuery(ECC_Pawn);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(LegionBulletOcclusion), false);
+	if (IgnoreA) { Params.AddIgnoredActor(IgnoreA); }
+	if (IgnoreB) { Params.AddIgnoredActor(IgnoreB); }
+	return World->LineTraceSingleByObjectType(OutHit, A, B, ObjectTypes, Params);
+}
+
+bool ALegionGameMode::FindFirstSoldierHit(const FVector& A, const FVector& B, ELegionTeam ShooterTeam,
+	ALegionUnit*& OutUnit, int32& OutSoldier, FVector& OutHitPos, float& OutT) const
+{
+	OutUnit = nullptr;
+	OutSoldier = INDEX_NONE;
+	OutHitPos = FVector::ZeroVector;
+	OutT = 2.0f;
+
+	const TArray<TObjectPtr<ALegionUnit>>& Foes =
+		(ShooterTeam == ELegionTeam::Player) ? EnemyLegions : PlayerLegions;
+	const FVector Direction = B - A;
+	for (ALegionUnit* Foe : Foes)
+	{
+		if (!Foe || Foe->IsWiped()) { continue; }
+		const FBox& Bounds = Foe->GetAliveSoldierBounds();
+		if (!Bounds.IsValid) { continue; }
+		if (!Bounds.IsInsideOrOn(A) && !FMath::LineBoxIntersection(Bounds, A, B, Direction)) { continue; }
+
+		const int32 Count = Foe->GetSoldierCount();
+		for (int32 s = 0; s < Count; ++s)
+		{
+			FVector Feet;
+			if (!Foe->GetAliveSoldierFeet(s, Feet)) { continue; }
+			float EntryT = 0.0f;
+			if (LegionHitScan::SegmentVsSoldierCapsule(A, B, Feet, EntryT) && EntryT < OutT)
+			{
+				OutT = EntryT;
+				OutUnit = Foe;
+				OutSoldier = s;
+			}
+		}
+	}
+
+	if (!OutUnit) { return false; }
+	OutHitPos = FMath::Lerp(A, B, OutT);
+	return true;
+}
+
 void ALegionGameMode::SimulateBullets(float DeltaSeconds)
 {
 	if (Bullets.Num() == 0) { return; }
@@ -542,12 +595,6 @@ void ALegionGameMode::SimulateBullets(float DeltaSeconds)
 
 	// 单发命中伤害: 士兵统一 40HP, 两枪倒
 	constexpr float BulletDamage = 25.0f;
-	// 士兵胶囊近似: 半径 40cm, 轴段覆盖脚底 +15..+165
-	constexpr float CapsuleRadius = 40.0f;
-	constexpr float AxisLo = 15.0f;
-	constexpr float AxisHi = 165.0f;
-	// 沿飞行线段步进采样间距 (远小于胶囊半径, 保证不穿透漏检)
-	constexpr float StepCm = 15.0f;
 
 	for (int32 i = Bullets.Num() - 1; i >= 0; --i)
 	{
@@ -566,80 +613,21 @@ void ALegionGameMode::SimulateBullets(float DeltaSeconds)
 		float TerrainT = 1.0f;
 		FHitResult TerrainHit;
 		bool bTerrainImpact = false;
-		if (!bKill)
+		if (!bKill && TraceBulletOcclusion(B.PrevPos, B.Pos, TerrainHit))
 		{
-			FCollisionQueryParams Params(SCENE_QUERY_STAT(LegionBulletTerrain), false);
-			if (World->LineTraceSingleByChannel(TerrainHit, B.PrevPos, B.Pos, ECC_WorldStatic, Params))
-			{
-				TerrainT = FMath::Clamp(TerrainHit.Time, 0.0f, 1.0f);
-				SegEnd = FMath::Lerp(B.PrevPos, B.Pos, TerrainT);
-				bKill = true; // 无论是否先打中士兵, 子弹最多飞到遮挡点
-				bTerrainImpact = true;
-			}
+			TerrainT = FMath::Clamp(TerrainHit.Time, 0.0f, 1.0f);
+			SegEnd = FMath::Lerp(B.PrevPos, B.Pos, TerrainT);
+			bKill = true; // 无论是否先打中士兵, 子弹最多飞到遮挡点
+			bTerrainImpact = true;
 		}
 
 		// 2. 敌兵胶囊扫描 (仅敌方阵营: 弹道不允许误伤友军, 穿透己方队列是设计选择)
 		if (!bKill || TerrainT < 1.0f)
 		{
-			const TArray<TObjectPtr<ALegionUnit>>& Foes =
-				(B.Team == ELegionTeam::Player) ? EnemyLegions : PlayerLegions;
-
-			const float SegLen = FVector::Dist(B.PrevPos, SegEnd);
-			const int32 Steps = FMath::Max(1, FMath::CeilToInt(SegLen / StepCm));
-			const FVector SegMid = (B.PrevPos + SegEnd) * 0.5f;
-
-			BulletHitCandidates.Reset();
-			for (ALegionUnit* Foe : Foes)
-			{
-				if (!Foe || Foe->IsWiped()) { continue; }
-
-				// 粗剔除: 线段中点距团中心超过编队半径+射程余量则整团跳过
-				const float RoughR = Foe->GetFormationHalfExtent().GetMax() + SegLen + 200.0f;
-				if (FVector::DistSquared2D(SegMid, Foe->GetActorLocation()) > RoughR * RoughR) { continue; }
-
-				const int32 Count = Foe->GetSoldierCount();
-				for (int32 s = 0; s < Count; ++s)
-				{
-					FVector Feet;
-					if (!Foe->GetAliveSoldierFeet(s, Feet)) { continue; }
-					FLegionBulletHitCandidate& Candidate = BulletHitCandidates.AddDefaulted_GetRef();
-					Candidate.Unit = Foe;
-					Candidate.SoldierIndex = s;
-					Candidate.Feet = Feet;
-				}
-			}
-
-			// 时间优先扫描: 第一个命中的采样点就是子弹终点, 无需把每个士兵都扫完整段
 			ALegionUnit* HitUnit = nullptr;
 			int32 HitSoldier = INDEX_NONE;
-			bFoundHit = false;
-			const bool bHasHitCandidates = (BulletHitCandidates.Num() > 0);
-			for (int32 k = 0; bHasHitCandidates && k <= Steps && !bFoundHit; ++k)
-			{
-				const float T = (float)k / (float)Steps;
-				const FVector P = FMath::Lerp(B.PrevPos, SegEnd, T);
-				for (const FLegionBulletHitCandidate& Candidate : BulletHitCandidates)
-				{
-					ALegionUnit* CandidateUnit = Candidate.Unit.Get();
-					if (!CandidateUnit) { continue; }
-
-					// 垂直胶囊点测: 水平偏移 + 轴向夹取
-					const FVector& Feet = Candidate.Feet;
-					const float Dz = (P.Z < Feet.Z + AxisLo) ? (Feet.Z + AxisLo - P.Z)
-						: (P.Z > Feet.Z + AxisHi) ? (P.Z - Feet.Z - AxisHi) : 0.0f;
-					const float Dx = P.X - Feet.X;
-					const float Dy = P.Y - Feet.Y;
-					if (Dx * Dx + Dy * Dy + Dz * Dz <= CapsuleRadius * CapsuleRadius)
-					{
-						HitUnit = CandidateUnit;
-						HitSoldier = Candidate.SoldierIndex;
-						SoldierHitPos = P;
-						bFoundHit = true;
-						break;
-					}
-				}
-			}
-
+			float HitT = 0.0f;
+			bFoundHit = FindFirstSoldierHit(B.PrevPos, SegEnd, B.Team, HitUnit, HitSoldier, SoldierHitPos, HitT);
 			if (HitUnit && HitSoldier != INDEX_NONE)
 			{
 				const FVector HitDir = B.Vel.GetSafeNormal();
@@ -689,76 +677,23 @@ void ALegionGameMode::SimulateBullets(float DeltaSeconds)
 }
 
 bool ALegionGameMode::ScanProjectileSoldierHit(const FVector& Start, const FVector& End, ELegionTeam ShooterTeam,
-	ALegionUnit*& OutUnit, int32& OutSoldierIndex, FVector& OutHitPos)
+	ALegionUnit*& OutUnit, int32& OutSoldierIndex, FVector& OutHitPos, const AActor* IgnoreA, const AActor* IgnoreB)
 {
 	OutUnit = nullptr;
 	OutSoldierIndex = INDEX_NONE;
 	UWorld* World = GetWorld();
 	if (!World) { return false; }
 
-	// 与士兵子弹同一套胶囊近似与步进参数
-	constexpr float CapsuleRadius = 40.0f;
-	constexpr float AxisLo = 15.0f;
-	constexpr float AxisHi = 165.0f;
-	constexpr float StepCm = 15.0f;
-
 	// 地形遮挡截断: 士兵躲在坡后不应被穿透命中 (投射物物理体随后会自然撞上地形)
 	FVector SegEnd = End;
 	FHitResult TerrainHit;
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(LegionBulletTerrain), false);
-	if (World->LineTraceSingleByChannel(TerrainHit, Start, End, ECC_WorldStatic, Params))
+	if (TraceBulletOcclusion(Start, End, TerrainHit, IgnoreA, IgnoreB))
 	{
 		SegEnd = FMath::Lerp(Start, End, FMath::Clamp(TerrainHit.Time, 0.0f, 1.0f));
 	}
 
-	const TArray<TObjectPtr<ALegionUnit>>& Foes =
-		(ShooterTeam == ELegionTeam::Player) ? EnemyLegions : PlayerLegions;
-
-	const float SegLen = FVector::Dist(Start, SegEnd);
-	const int32 Steps = FMath::Max(1, FMath::CeilToInt(SegLen / StepCm));
-	const FVector SegMid = (Start + SegEnd) * 0.5f;
-
-	BulletHitCandidates.Reset();
-	for (ALegionUnit* Foe : Foes)
-	{
-		if (!Foe || Foe->IsWiped()) { continue; }
-		const float RoughR = Foe->GetFormationHalfExtent().GetMax() + SegLen + 200.0f;
-		if (FVector::DistSquared2D(SegMid, Foe->GetActorLocation()) > RoughR * RoughR) { continue; }
-
-		const int32 Count = Foe->GetSoldierCount();
-		for (int32 s = 0; s < Count; ++s)
-		{
-			FVector Feet;
-			if (!Foe->GetAliveSoldierFeet(s, Feet)) { continue; }
-			FLegionBulletHitCandidate& Candidate = BulletHitCandidates.AddDefaulted_GetRef();
-			Candidate.Unit = Foe;
-			Candidate.SoldierIndex = s;
-			Candidate.Feet = Feet;
-		}
-	}
-
-	for (int32 k = 0; k <= Steps; ++k)
-	{
-		const float T = (float)k / (float)Steps;
-		const FVector P = FMath::Lerp(Start, SegEnd, T);
-		for (const FLegionBulletHitCandidate& Candidate : BulletHitCandidates)
-		{
-			if (!Candidate.Unit.IsValid()) { continue; }
-			const FVector& Feet = Candidate.Feet;
-			const float Dz = (P.Z < Feet.Z + AxisLo) ? (Feet.Z + AxisLo - P.Z)
-				: (P.Z > Feet.Z + AxisHi) ? (P.Z - Feet.Z - AxisHi) : 0.0f;
-			const float Dx = P.X - Feet.X;
-			const float Dy = P.Y - Feet.Y;
-			if (Dx * Dx + Dy * Dy + Dz * Dz <= CapsuleRadius * CapsuleRadius)
-			{
-				OutUnit = Candidate.Unit.Get();
-				OutSoldierIndex = Candidate.SoldierIndex;
-				OutHitPos = P;
-				return true;
-			}
-		}
-	}
-	return false;
+	float HitT = 0.0f;
+	return FindFirstSoldierHit(Start, SegEnd, ShooterTeam, OutUnit, OutSoldierIndex, OutHitPos, HitT);
 }
 
 int32 ALegionGameMode::ApplyExplosionToEnemySoldiers(const FVector& Center, float Radius, float Damage, ELegionTeam ShooterTeam)
@@ -780,7 +715,7 @@ int32 ALegionGameMode::ApplyExplosionToEnemySoldiers(const FVector& Center, floa
 			FVector Feet;
 			if (!Foe->GetAliveSoldierFeet(s, Feet)) { continue; }
 			// 胶囊躯干中心近似 (脚底 +90cm)
-			const FVector Chest = Feet + FVector(0.0f, 0.0f, 90.0f);
+			const FVector Chest = Feet + FVector(0.0f, 0.0f, (LegionHitScan::AxisLo + LegionHitScan::AxisHi) * 0.5f);
 			if (FVector::DistSquared(Center, Chest) <= RadiusSq)
 			{
 				const FVector Dir = (Chest - Center).GetSafeNormal();

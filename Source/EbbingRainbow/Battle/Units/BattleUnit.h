@@ -231,10 +231,10 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
-	/** 表现资产按阵营加载 (我方=UE Manny，敌方=科幻四足炮台), BeginPlay/InitUnit 调用 */
+	/** 表现资产按阵营与特勤职业加载 (我方四款定制棋子/Manny兜底，敌方=科幻四足炮台), BeginPlay/InitUnit 调用 */
 	void EnsurePresentationAssets();
-	bool bPresentationReady = false;
-	EBattleTeam PresentationTeam = EBattleTeam::Player;
+	FString PresentationKey;
+	bool bUsesCustomPiece = false;
 
 	UPROPERTY(VisibleAnywhere, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> BodyMesh;

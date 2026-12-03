@@ -660,10 +660,23 @@ void UERHallHUD::EnterFirstPersonMode()
 	if (CrosshairDot) { CrosshairDot->SetVisibility(ESlateVisibility::HitTestInvisible); }
 	if (ZenHintText)
 	{
-		ZenHintText->SetText(INVTEXT("TAB 股价行情 · R 进入无人机回收原型 · E 拿起/扔出/投入/交互 · ESC 返回"));
+		ZenHintText->SetText(INVTEXT("R 进入无人机回收原型 · E 拿起/扔出/投入/接入终端 · ESC 返回"));
 	}
 	if (ZenHintBorder) { ZenHintBorder->SetVisibility(ESlateVisibility::HitTestInvisible); }
 	if (ResourcePanelBorder) { ResourcePanelBorder->SetVisibility(ESlateVisibility::HitTestInvisible); }
+}
+
+void UERHallHUD::SetDiegeticFocusMode(bool bFocused)
+{
+	if (!bFirstPersonMode) { return; }
+	const ESlateVisibility Vis = bFocused ? ESlateVisibility::Hidden : ESlateVisibility::HitTestInvisible;
+	if (CrosshairDot) { CrosshairDot->SetVisibility(Vis); }
+	if (ZenHintBorder) { ZenHintBorder->SetVisibility(Vis); }
+	if (ResourcePanelBorder) { ResourcePanelBorder->SetVisibility(Vis); }
+	if (bFocused && InteractionPromptBorder)
+	{
+		InteractionPromptBorder->SetVisibility(ESlateVisibility::Hidden);
+	}
 }
 
 void UERHallHUD::SetInteractionPromptVisible(bool bVisible, const FText& PromptText)

@@ -32,9 +32,11 @@ private:
 
 #if !UE_BUILD_SHIPPING
 	void ScheduleAutoShot(ABattleGameMode* GameMode);
+	void SchedulePieceShot(ABattleGameMode* GameMode);
 	void ScheduleAutoWin(ABattleGameMode* GameMode, int32 AutoWin);
 
 	FTimerHandle AutoShotTimerHandle;
+	FTimerHandle PieceShotTimerHandle;
 	FTimerHandle AutoWinTimerHandle;
 	FTimerHandle AutoReturnTimerHandle;
 #endif

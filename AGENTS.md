@@ -145,8 +145,11 @@ ue.py` 是转发到 SteerAgents 的 shim——**新代码直接用 `steeragents`
   （起 `-game` 进 Lvl_Route，等 `-RouteShot` 截图后关进程）。
   关卡没有自带无界 PostProcessVolume 时，builder 才会生成固定曝光+bloom+暗角的体积。
 - **一场景一关卡**（战斗场景）：`Lvl_ConcreteArena` = 混凝土浮岛
-  （默认体素生成器 `WFC3DArenaGenerator_Voxel`，Perlin 双频
-  起伏+中块平台+破碎漂浮外壳，混凝土/大理石/玻璃三色+辉光渐变）；
+  （默认体素生成器 `WFC3DArenaGenerator_Voxel`，6 种几何建筑母题
+  `SteppedZiggurat / TwinCitadel / AxialTerrace / CourtyardHollow / FracturedArchipelago / SpiralAscent` +
+  D4 对称群与度量变换 + 细网格切角 + 量化台阶起伏 + 倒金字塔沉箱底座 +
+  对齐悬浮门框/巨柱外壳，混凝土/大理石/玻璃/克制光缝；支持 `ER.VoxelMotif -1|0..5`
+  与 `-VoxelMotif=N` 调试覆盖，单测 `EbbingRainbow.WFC.Voxel.GeometricPlan`）；
   `Lvl_NatureArena` = 自然岛（`WFC3DArenaGenerator_Nature`，Gaea 高度图
   随机截取+Perlin 岛形，可玩区=宏观骨架（主坡/洼地）+150cm 梯田台地+细节，
   起伏调参见该生成器头文件 `Relief*` 常量，PMC 地形+HISM nav 代理层）。

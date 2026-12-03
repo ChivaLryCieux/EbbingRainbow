@@ -32,6 +32,9 @@ class IConsoleVariable;
  *      全部在 BeginBattle 之前冻结, 敌军不会趁加载白嫖机动)。
  *  - 过渡模式 (大厅出击点击后, SetupTransit):
  *      纯静态视觉 (无按钮无轮询), 在 OpenLevel 卡顿期间盖住画面, 与关卡内的接驳屏视觉连续。
+ *  - 回收模式 (SetupRecycleTransit / SetupRecycleLoading):
+ *      复用同一视觉与草皮就绪轮询, 但只等待附近草皮稳定; 就绪后显示「接入虹膜」,
+ *      由玩家点击后才开始回收任务。
  *
  * 自动化截图链路 (-LegionShot/-SkyShot/-MapShot) 与 -NoDeployScreen 不创建本屏。
  */
@@ -47,6 +50,15 @@ public:
 	/** 大厅过渡模式: 静态画面, 只作视觉衔接 */
 	void SetupTransit();
 
+	/** 大厅 -> 回收关卡的静态过渡屏: 复用同一视觉, 文案切换为回收协议 */
+	void SetupRecycleTransit();
+
+	/** 回收关卡加载模式: 等待附近草皮稳定后显示「接入虹膜」, 点击后开始任务 */
+	void SetupRecycleLoading();
+
+	/** 由 RecycleHUD 驱动, 避免 nullrhi/无 Slate Tick 时加载门控停住 */
+	void TickRecycleLoading(float DeltaSeconds);
+
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
@@ -56,6 +68,7 @@ protected:
 
 private:
 	void Build();
+	void TakeOverTransitScreen();
 	void PollReadiness();
 	int32 CountGrassInstances(bool& bOutAnyLandscape) const;
 
@@ -67,6 +80,7 @@ private:
 	void TickEnterButtonVisual();
 
 	bool bTransit = false;
+	bool bRecycleTheme = false;
 	bool bBuilt = false;
 	bool bDismissing = false;
 	bool bReady = false;

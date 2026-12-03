@@ -330,6 +330,25 @@ struct FLegionSoldier
 	/** 目标重选倒计时 (s) */
 	float TargetReselectTimer = 0.0f;
 
+	/** 个体视线缓存: 目标是否被地形遮挡, 以及连续无视线时长/寻位失败计数 */
+	float LOSCheckTimer = 0.0f;
+	bool bLOSValid = false;
+	bool bTargetVisible = false;
+	int32 LOSTargetSoldier = INDEX_NONE;
+	TWeakObjectPtr<ALegionUnit> LOSTargetUnit;
+	float NoLOSTime = 0.0f;
+	uint8 LOSSeekFails = 0;
+	float LOSForceReselectTimer = 0.0f;
+	float LOSHoldTimer = 0.0f;
+	bool bFireLineStepVerified = false;
+
+	/** 个体局部绕行路径 (栅格 A* 世界 XY 路径点) */
+	TArray<FVector2D> PathXY;
+	int32 PathIdx = 0;
+	FVector2D PathGoalXY = FVector2D::ZeroVector;
+	float PathCooldown = 0.0f;
+	float DetourTime = 0.0f;
+
 	/** 当前点射连发剩余发数, 归零后触发战术游走拉扯 */
 	int32 BurstShotsLeft = 4;
 
@@ -354,6 +373,11 @@ struct FLegionSoldier
 	float RayGroundOffset = 0.0f;
 	float SmoothedRayOffset = 0.0f;
 	bool bWorldZInitialized = false;
+	/** 最近一次高精度贴地射线采样点 (距离触发刷新, 避免 250cm 网格残差长期过期) */
+	FVector2D GroundTraceXY = FVector2D::ZeroVector;
+	bool bHasGroundTrace = false;
+	/** 移动完全受阻的持续秒数; 仅用于极端掉队后的最后归队保险 */
+	float BlockedTime = 0.0f;
 
 	/** 表现层上次写入的局部变换缓存: 驻立士兵变换不变时整帧跳过组件写入与下游级联 */
 	FVector LastRepLoc = FVector(1.0e9f, 0.0f, 0.0f);
@@ -370,11 +394,13 @@ struct FLegionSoldier
 
 	/** 多帧运动稳定性遥测 (测试窗口内记录单帧跃变与高频翻转) */
 	float PrevTelZ = 0.0f;
+	FVector2D PrevTelXY = FVector2D::ZeroVector;
 	float PrevTelYaw = 0.0f;
 	float PrevTelAnimDir = 0.0f;
 	float PrevDeltaZ = 0.0f;
 	float PrevDeltaYaw = 0.0f;
 	float MaxFrameJumpZ = 0.0f;
+	float MaxFrameXYStep = 0.0f;
 	float MaxFrameJumpAnimDir = 0.0f;
 	int32 ZFlipCount = 0;
 	int32 YawFlipCount = 0;

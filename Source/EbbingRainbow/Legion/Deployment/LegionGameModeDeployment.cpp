@@ -530,11 +530,11 @@ void ALegionGameMode::SpawnForest()
 	// 连通性: 三条纵向车道 (我方线 -> 敌方线) 中, 无树时本就连通的, 种树后也必须连通
 	struct FLane { FVector From, To; bool bBaseOk = false; };
 	TArray<FLane> Lanes;
-	for (const float DX : { -9000.0f, 0.0f, 9000.0f })
+	for (const float LaneDX : { -9000.0f, 0.0f, 9000.0f })
 	{
 		FLane L;
-		L.From = TerrainGrid.ClampToWalkable(DeployCenter - BattleForward * (LineDistance * 0.5f) + BattleRight * DX);
-		L.To   = TerrainGrid.ClampToWalkable(DeployCenter + BattleForward * (LineDistance * 0.5f) + BattleRight * DX);
+		L.From = TerrainGrid.ClampToWalkable(DeployCenter - BattleForward * (LineDistance * 0.5f) + BattleRight * LaneDX);
+		L.To   = TerrainGrid.ClampToWalkable(DeployCenter + BattleForward * (LineDistance * 0.5f) + BattleRight * LaneDX);
 		Lanes.Add(L);
 	}
 	TerrainGrid.ResetTrees();

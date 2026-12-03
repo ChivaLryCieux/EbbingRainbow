@@ -157,6 +157,12 @@ public:
 	/** 查询存活士兵脚底世界位置 (供弹道扫描); 士兵阵亡/索引越界返回 false */
 	bool GetAliveSoldierFeet(int32 SoldierIndex, FVector& OutFeet) const;
 
+	/** 全部存活士兵胶囊的世界空间粗包围盒 (Tick/编队重建末刷新, 供弹道扫描粗剔除) */
+	const FBox& GetAliveSoldierBounds() const { return AliveSoldierBounds; }
+	int32 GetRejoinCount() const { return RejoinCount; }
+	int32 GetLOSSamples() const { return LOSSamples; }
+	float GetVisibleFireFraction() const { return VisibleFireFraction; }
+
 	/** 随机取一名存活士兵索引 (弹道目标选择); 全灭返回 INDEX_NONE */
 	int32 PickRandomAliveSoldier() const;
 
@@ -216,9 +222,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Legion|Visual", meta = (ClampMin = "1200.0", ClampMax = "15000.0"))
 	float EnemySkyBannerHeight = 6000.0f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Legion|Terrain", meta = (ClampMin = "0.05", ClampMax = "2.0"))
-	float GroundConformInterval = 0.15f;
-
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Legion|Terrain", meta = (ClampMin = "1.0", ClampMax = "40.0"))
 	float GroundConformSpeed = 10.0f;
 
@@ -256,6 +259,8 @@ private:
 	void UpdateOrderVisuals(float TimeSeconds);
 	void ConformToTerrain(float DeltaSeconds);
 	bool TraceGroundZ(const FVector& XY, float& OutZ) const;
+	bool TraceGroundZWindow(const FVector2D& XY, float ZHigh, float ZLow, float& OutZ) const;
+	void UpdateAliveSoldierBounds();
 	void StartDying(int32 SoldierIndex);
 	void FireRangedVolley(ALegionUnit* Target);
 	void ApplyPeerSeparation(float DeltaSeconds);
@@ -266,9 +271,13 @@ private:
 	void UpdateSoldiersMicroAI(float DeltaSeconds, float Now, ALegionGameMode* GM);
 	void DriveSoldierAnimation(FLegionSoldier& S, int32 SoldierIndex, float DeltaSeconds);
 	bool IsFriendlyBlockingFireLine(int32 SoldierIndex, const FVector2D& AimDir2D, float CheckDist, float& OutClearSideSign) const;
+	bool IsStepClearOfPeers(int32 SoldierIndex, const FVector2D& HomeWorldXY, const FVector2D& CandWorldXY, float& OutNearestPeerSq) const;
 	bool PickConflictFreeStepOffset(int32 SoldierIndex, const FVector2D& HomeWorldXY, float MinStepDist, float MaxRadius,
 		const FVector2D& PreferredDir, float DirSpreadRad, FVector2D& OutOffset);
-	int32 PickSoldierCombatTarget(FLegionSoldier& S, int32 SoldierIndex, ALegionUnit* Foe, bool bForceReselect, FVector& OutTargetFeet);
+	bool HasFireLine(const FVector& FromFeet, const FVector& ToFeet) const;
+	bool PickFireLineStep(int32 SoldierIndex, const FVector2D& HomeWorldXY, const FVector& TargetFeet, float MaxRadius,
+		int32& LOSBudget, FVector2D& OutOffset, bool& bOutVisible);
+	int32 PickSoldierCombatTarget(FLegionSoldier& S, int32 SoldierIndex, ALegionUnit* Foe, bool bForceReselect, FVector& OutTargetFeet, int32& LOSBudget);
 
 	void SpawnSkeletalSoldier(FLegionSoldier& S);
 	void ApplyAnimStateToSoldiers();
@@ -385,6 +394,10 @@ private:
 
 	float LegionHP = 0.0f;
 	int32 AliveCount = 0;
+	int32 RejoinCount = 0;
+	int32 LOSSamples = 0;
+	float VisibleFireFraction = 0.0f;
+	float EngagedLOSDebounceTimer = 0.0f;
 	int32 TargetSoldierCount = 0;
 	float SoldierXYScale = 1.0f;
 
@@ -425,11 +438,10 @@ private:
 	bool bSoldierTransformsDirty = true;
 	/** 远距手枪隐藏状态 (带滞回, 仅表现层) */
 	bool bGunsHiddenForDistance = false;
-	float GroundConformTimer = 0.0f;
 	/** 贴地已收敛: 静止军团跳过每帧射线+Z插值+SetActorLocation 级联, 移动/击退时自动重新激活 */
 	bool bGroundConverged = false;
-	int32 GroundTraceCursor = 0;
 	FVector FormationHalfExtent = FVector(300.0f, 300.0f, 0.0f);
+	FBox AliveSoldierBounds;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> FrameMID;

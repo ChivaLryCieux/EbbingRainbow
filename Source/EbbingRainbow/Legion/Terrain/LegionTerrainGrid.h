@@ -33,7 +33,7 @@ public:
 	FVector ClampToWalkable(const FVector& WorldPos) const;
 
 	/** 寻找从 Start 到 Goal 的平滑路径点序列 (世界空间 XY, Z 取地表高) */
-	bool FindPath(const FVector& StartWorld, const FVector& GoalWorld, TArray<FVector>& OutWaypoints) const;
+	bool FindPath(const FVector& StartWorld, const FVector& GoalWorld, TArray<FVector>& OutWaypoints, int32 MaxIters = 18000) const;
 
 	/** 计算高低差战术加成倍率 (攻击方相对受击方的高度优势, 范围约 0.80 ~ 1.35) */
 	static float ComputeElevationMultiplier(float AttackerZ, float DefenderZ);
