@@ -1,26 +1,32 @@
-"""Optimize, normalize, rig, animate, and export the 4 tactics chess pieces from D:/EbbingRainbow/blend/.
+"""Optimize, normalize, rig, animate, and export the 4 tactics chess pieces from <PROJECT_ROOT>/blend/.
 
 Preserves original 1号..4号.blend untouched.
 Outputs:
-  - D:/EbbingRainbow/blend/optimized/Unit{1..4}_{Name}.blend
-  - D:/EbbingRainbow/blend/export/SKM_Unit{1..4}_{Name}.fbx
-  - D:/EbbingRainbow/blend/export/AS_Unit{1..4}_{Name}_{Idle,Move,Attack}.fbx
-  - Preview PNGs (mid-Move pose) in the scratch directory if requested via --render-dir or default.
+  - <PROJECT_ROOT>/blend/optimized/Unit{1..4}_{Name}.blend
+  - <PROJECT_ROOT>/blend/export/SKM_Unit{1..4}_{Name}.fbx
+  - <PROJECT_ROOT>/blend/export/AS_Unit{1..4}_{Name}_{Idle,Move,Attack}.fbx
+  - Preview PNGs (mid-Move pose) in ER_PREVIEW_DIR or Saved/BlenderPreviews.
 
 Run headless:
-  blender.exe --background --factory-startup --python D:/EbbingRainbow/Scripts/blender_prepare_pieces.py
+  blender.exe --background --factory-startup --python Scripts/blender_prepare_pieces.py
 """
 
 import math
 import os
+import sys
+from pathlib import Path
+
 import bmesh
 import bpy
 import mathutils
 
-SRC_DIR = r"D:\EbbingRainbow\blend"
-OPT_DIR = r"D:\EbbingRainbow\blend\optimized"
-EXP_DIR = r"D:\EbbingRainbow\blend\export"
-PREVIEW_DIR = r"C:\Users\LRY\.gemini\antigravity\brain\c4f5e70b-c221-49e5-bcf5-e5e994cc909e\scratch"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _project_paths import proj_path
+
+SRC_DIR = proj_path("blend")
+OPT_DIR = proj_path("blend", "optimized")
+EXP_DIR = proj_path("blend", "export")
+PREVIEW_DIR = os.environ.get("ER_PREVIEW_DIR") or proj_path("Saved", "BlenderPreviews")
 
 os.makedirs(OPT_DIR, exist_ok=True)
 os.makedirs(EXP_DIR, exist_ok=True)

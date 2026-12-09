@@ -1,7 +1,7 @@
 """在编辑器内创建 /Game/Battle/Maps/Lvl_Route 并设置默认 GameMode。
 
 用法（编辑器启动时执行）：
-  UnrealEditor.exe EbbingRainbow.uproject -ExecutePythonScript="D:/EbbingRainbow/Scripts/create_route_level.py"
+  "<UE_ROOT>/Engine/Binaries/Win64/UnrealEditor.exe" "<PROJECT_ROOT>/EbbingRainbow.uproject" -ExecutePythonScript="<PROJECT_ROOT>/Scripts/create_route_level.py"
 
 也可以从编辑器 Python 控制台执行。
 """

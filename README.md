@@ -2,7 +2,7 @@
 
 > **《虹不我与：股价挽救计划》 · UE 5.8 科幻多业务经营 / 金融黑色幽默原型**  
 > **统一局内外主循环**：玩家扮演市值仅剩 **1 亿**的**虹膜基金会 (Iris Foundation)** 总裁，在以《控制》式庄严神性美学包装的宇宙中，自由选择多种业务（垃圾回收、军事指挥、战棋比赛等，类似《深空当铺》的多职业自由经营）来挽救——或做空——自家公司的股价。  
-> **当前可玩原型**：支持按 `Tab` 呼出的**实时股价竞价排行与交互式 K 线终端**（`Stock/` + `ERStockMarketPanel`）、第一人称**无人机搜打撤与大厅实体经营**（`Lvl_Recycle` + `DroneSystem/`），以及并行的**银河军事指挥**大兵团战术线（`Lvl_Legion`）。早期 3D WFC + 肉鸽回合制战棋原型已作为废案归档，详见 [Docs/Deprecated_WFC_Roguelike_Tactics.md](Docs/Deprecated_WFC_Roguelike_Tactics.md)。
+> **当前可玩原型**：支持大厅（`Lvl_Hall`）走近 **`E`** 入座 3D 棋盘（或按 **`L`** 呼出纯 2D 面板）的**9×9 卡牌驱动围棋科技考古解谜**（`RelicDeck/` + `ERRelicGoBoardWidget` + `ERRelicDeckPanel`）、按 `Tab` 呼出的**实时股价竞价排行与交互式 K 线终端**（`Stock/` + `ERStockMarketPanel`）、第一人称**无人机搜打撤与大厅实体经营**（`Lvl_Recycle` + `DroneSystem/`），以及并行的**银河军事指挥**大兵团战术线（`Lvl_Legion`）。早期 3D WFC + 肉鸽回合制战棋原型已作为废案归档，详见 [Docs/Deprecated_WFC_Roguelike_Tactics.md](Docs/Deprecated_WFC_Roguelike_Tactics.md)。
 
 ---
 
@@ -18,8 +18,12 @@
    * 其配套的 45 张 8K 贴图（`*_BaseColor / *_Normal / *_Roughness / *_Metallic / *_Emissive.uasset`，总计约 **1.64 GB**，含 3 张 >100 MB 单文件）已通过 `.gitignore` 排除。
    * 在新设备上请从 **Fab** 下载 **`Sci-fi Interior 20`**，将贴图放回 `Content/Fab/Sci-fi_Interior_20/` 即可恢复大厅完整质感（缺贴图不影响房间结构、碰撞与所有玩法运行）。
 3. **外部插件 `SteerAgents`**：
-   * `EbbingRainbow.uproject` 启用了独立仓库插件 `SteerAgents`（本机通过目录联接 `Plugins/SteerAgents -> D:\SteerAgents` 挂载，未随本仓提交）。
-   * 新设备克隆后，如需编辑器自动化工具请同步克隆 `SteerAgents` 并创建目录联接；不需要时可在 `EbbingRainbow.uproject` 中临时将其设为 `"Enabled": false`。
+   * `EbbingRainbow.uproject` 启用了独立仓库插件 `SteerAgents`（通过目录联接 `Plugins/SteerAgents -> <SteerAgents 仓库>` 挂载，未随本仓提交）。
+   * 新设备克隆后，可先克隆 `SteerAgents`（到工程根目录 `SteerAgents/` 或父目录同级），再运行一键交接脚本自动检查并完成环境变量、`Plugins/SteerAgents` 联接、`EditorSettings.ini` 与 Python 客户端配置：
+     ```powershell
+     powershell -ExecutionPolicy Bypass -File Scripts/setup_machine.ps1 -Apply -InstallPythonClient
+     ```
+   * 不需要编辑器自动化工具时，也可在 `EbbingRainbow.uproject` 中临时将其设为 `"Enabled": false`。
 4. **第三方插件 `SpinePlugin`**：源码与所需资产已随仓库提交于 `Plugins/SpinePlugin/`，新设备直接用 UE 5.8 编译即可。
 
 ---
@@ -84,11 +88,32 @@
 离线自动截图验证（分别抓取总览页、银河共享单车 K 线、虹膜基金会 K 线到 `Saved/Screenshots/WindowsEditor/`）：
 
 ```powershell
-& "D:\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" `
-    "D:\EbbingRainbow\EbbingRainbow.uproject" `
+# 在工程根目录执行（$UE = $env:UE_ROOT，或先执行 . Scripts/_paths.ps1）
+& "$UE\Engine\Binaries\Win64\UnrealEditor.exe" `
+    "$PWD\EbbingRainbow.uproject" `
     "/Game/Battle/Maps/Lvl_Hall" `
     -game -windowed -ResX=1920 -ResY=1080 -ForceRes -unattended -StockShot -log
 ```
+
+---
+
+## 🃏 实验原型：大厅密室 9×9 卡牌驱动围棋科技考古解谜（`Lvl_Hall` + `RelicDeck/` + `E` 入座 / `L` 呼出）
+
+> 一句话钩子：**坐在空间站大厅的纯木棋盘校验台前，面对毫无官方译名的 12 种确定性失落协议，借 9×9 围棋规则、实物爆裂命柱与出牌前全息虚影复盘反推底层机理，亲手分类、命名并击穿 3 具黑匣校验体。**
+
+* **入口与桌面化交互**：
+  * **3D 实木棋盘 + 可摆 Cube 命柱 + 极简 HUD 融合（`ARelicGoBoardActor` + `ARelicPillarActor` + `UERRelicDeckPanel`）**：在 `Lvl_Hall` 中可自由摆放纯棕色 9×9 实木棋盘与最多 `3+3` 根外围 3D Cube 命柱（未手摆时分别在地面兜底与棋盘左右自动补齐）。走近按 **`E`** 切换正对对称俯视镜头入座（不歪斜），新落子触发竖直降落光束、扩散能量环与瞬时点光；按 **`Esc`** 先退出复盘虚影再起身返回漫游。
+  * **纯 2D 备选面板**：大厅漫游下按 **`L`** 随时呼出/合上纯 2D「9×9 棋盘校验台」（打开后输入框内打字不会误关）。
+  * **底部与左右栏无赘字布局**：顶部仅留关卡进度、校验体名称与敌方下一张意图卡；**底部从左到右依次为大字能量、大字抽/弃牌堆、点击即触发的极简手牌（未标注前仅见代号、纯数字能耗与分类色条）及结束回合按钮**；**右侧**为宽敞的 **`3×4` 代号索引网格 + `2×2` 分类按钮 + 名称/多行备注框**，分类颜色（落子亮蔚蓝 / 围杀朱红 / 干涉琥珀金）实时同步为手牌、已用牌、意图卡与芯片的实线描边。
+  * **左栏本回合复盘 + 半透明虚影对比**：本回合双方打出的牌暂留棋盘**左侧栏**（点击**结束回合**后己方已用牌才入弃牌堆并清除左栏）；点击左栏任意一张牌即可在 3D（玻璃材质 `M_Voxel_Glass`）/ 2D 棋盘上切换出**使用该牌之前的半透明棋盘虚影**并用青框标出变更格位，再点、点棋盘或按 `Esc` 退出。
+* **核心棋盘与解谜机制（`FRelicGoBoard` + `FRelicDeckMatch`）**：
+  * **9×9 棋盘与 4 个 4×4 象限**：坐标 `A–I / 1–9`，中轴线 `E / 5` 独立于四象限外并标有天元与星位；严格执行「先提非行动方 0 气连通块，重算后再判行动方自提」铁律。悬停任意棋子/盘内柱高亮连通块与气眼，`1` 气濒危块与气眼脉冲预警；每次出牌与敌方回合生成分步演播队列（点棋盘或按 `空格` 可快进）。
+  * **1 根命柱 = 1 条命（1 HP）+ 3D 破碎爆裂**：取消 HUD 命柱数字，完全以 3D 实物表达——我方 `3` 根外围柱（各 `1/1 HP`），第 `1–3` 关校验体分别持有 `3` 根外围、`3` 外围+`1` 盘内（`E5`）、`3` 外围+`2` 盘内（`C5/G5`）。提走 `1–2 / 3–4 / 5+` 子分别直接击碎 `1 / 2 / 3` 根命柱（外围先碎再顺延盘内；盘内柱 0 气同样整根碎裂）；命柱碎裂瞬间爆出 3D 飞片、扩散冲击环与底座残骸。
+  * **12 种中性代号协议（100% 确定性 + 命柱联动，禁止随机）**：统一代号 `R-01 ~ R-12`（16 张牌库），所有卡牌点击即触发且**零随机效果**，全部与当前敌我存活命柱数量（`OwnP` / `OppP`）、总柱数（`OwnP + OppP`）及柱数差（`OwnP - OppP`）确定性联动；敌人严格复用完全同一套协议与回响规则。
+  * **猜想标注与单步实验回溯**：分类支持 **未归类 / 落子 / 围杀 / 干涉**，自定义名称与多行备注跨小局保留；每场提供 `1` 次「实验回溯」（完整还原棋盘、命柱、牌堆、已用复盘栏与 `Rng` 抽牌流，保留笔记），全破 3 具校验体后可自主「揭晓官方档案」。
+* **代码地图与自动化验证**：
+  * 代码位置：`Source/EbbingRainbow/RelicDeck/RelicCardTypes.h`、`Source/EbbingRainbow/RelicDeck/RelicGoBoard.*`、`Source/EbbingRainbow/RelicDeck/RelicDeckMatch.*`、`Source/EbbingRainbow/RelicDeck/RelicGoBoardActor.*`、`Source/EbbingRainbow/RelicDeck/RelicPillarActor.*`、`Source/EbbingRainbow/UI/ERRelicGoBoardWidget.*`、`Source/EbbingRainbow/UI/ERRelicDeckPanel.*`、`Source/EbbingRainbow/Hall/HallHUD.*`、`Source/EbbingRainbow/Hall/HallPlayerController.*`、`Source/EbbingRainbow/Hall/HallGameMode.cpp`。
+  * 无头逻辑烟测：`& "$UE\Engine\Binaries\Win64\UnrealEditor.exe" "$PWD\EbbingRainbow.uproject" "/Game/Battle/Maps/Lvl_Hall" -game -nullrhi -nosound -unattended -RelicDeckSmoke -log`（验证 `[RelicDeckSmoke] PASS ... uiOpen=1 uiClose=1 board3D=1 hudLink=1 stones=4 pillars=6 ghost=1 shatterShards=14`）。
 
 ---
 
@@ -243,15 +268,15 @@
 普通编译仍使用项目标准命令：
 
 ```powershell
-& "D:\UE_5.8\Engine\Build\BatchFiles\Build.bat" EbbingRainbowEditor Win64 Development `
-    -Project="D:\EbbingRainbow\EbbingRainbow.uproject" -WaitMutex
+& "$UE\Engine\Build\BatchFiles\Build.bat" EbbingRainbowEditor Win64 Development `
+    -Project="$PWD\EbbingRainbow.uproject" -WaitMutex
 ```
 
 回收玩法提供了一个减少物资数量、缩小散布范围、自动指挥无人机的烟测参数：
 
 ```powershell
-& "D:\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" `
-    "D:\EbbingRainbow\EbbingRainbow.uproject" `
+& "$UE\Engine\Binaries\Win64\UnrealEditor.exe" `
+    "$PWD\EbbingRainbow.uproject" `
     "/Game/Battle/Maps/Lvl_Recycle" `
     -game -nullrhi -nosound -unattended -RecycleSmoke -log
 ```
@@ -265,8 +290,8 @@ powershell -ExecutionPolicy Bypass -File Scripts/recycle_shot.ps1
 大厅资源循环的自动化烟测（播种 12 件内存库存、自动抓取/投入/投掷并记录碰撞，不写真实存档）：
 
 ```powershell
-& "D:\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" `
-    "D:\EbbingRainbow\EbbingRainbow.uproject" `
+& "$UE\Engine\Binaries\Win64\UnrealEditor.exe" `
+    "$PWD\EbbingRainbow.uproject" `
     "/Game/Battle/Maps/Lvl_Hall" `
     -game -nullrhi -nosound -unattended -HallLoopSmoke -log
 ```
@@ -323,7 +348,7 @@ powershell -ExecutionPolicy Bypass -File Scripts/hall_loop_shot.ps1
   * **`Lvl_Legion` / `Lvl_Route` / 竞技场**：自动切换静谧基底，自然地形关卡叠加轻量户外风声。
 * **重建、导入与控制台指令**：
   * 重新合成 WAV：`uv run --no-project --with numpy --with scipy python Scripts/generate_sacred_music.py`
-  * 无头导入 `.uasset`：`UnrealEditor-Cmd.exe EbbingRainbow.uproject -ExecutePythonScript="D:\EbbingRainbow\Scripts\import_sacred_music.py" -nop4 -unattended -nosplash`
+  * 无头导入 `.uasset`：`& "$UE\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\EbbingRainbow.uproject" -ExecutePythonScript="$PWD\Scripts\import_sacred_music.py" -nop4 -unattended -nosplash`
   * 运行时 CVar：`ER.Music.Volume`（默认 `0.75`）、`ER.Music.Mute`（`0/1`）
   * 非 Shipping 调试命令：`ER.Music.Status`、`ER.Music.TriggerPhrase`、`ER.Music.TriggerHarmonic`、`ER.Music.SetThreat <0..1|-1>`、`ER.Music.SetExtract <0..1|-1>`
 
@@ -514,8 +539,7 @@ powershell -ExecutionPolicy Bypass -File Scripts/hall_loop_shot.ps1
 
 ```powershell
 # 确保已编译最新 C++ 且 UnrealEditor 处于运行状态（SteerAgents MCP 就绪）
-$env:PYTHONPATH = "D:\SteerAgents\client\src"
-& "D:\UE_5.8\Engine\Binaries\ThirdParty\Python3\Win64\python.exe" Scripts/upgrade_ui_arknights.py
+python Scripts/upgrade_ui_arknights.py
 ```
 
 ---

@@ -1,16 +1,24 @@
 """Headless UE 5.8 import & PBR material setup for the 4 Blender tactics chess pieces.
 
 Run headless:
-  UnrealEditor-Cmd.exe D:/EbbingRainbow/EbbingRainbow.uproject ^
-    -ExecutePythonScript="D:/EbbingRainbow/Scripts/import_battle_pieces.py" ^
+  "<UE_ROOT>/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" "<PROJECT_ROOT>/EbbingRainbow.uproject" ^
+    -ExecutePythonScript="<PROJECT_ROOT>/Scripts/import_battle_pieces.py" ^
     -unattended -nop4 -nosplash -nullrhi -stdout
 """
 
 import os
 import unreal
 
+
+def _project_root():
+    try:
+        return os.path.normpath(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()))
+    except Exception:
+        return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
 PKG_DIR = "/Game/Battle/Units/Pieces"
-EXP_DIR = r"D:\EbbingRainbow\blend\export"
+EXP_DIR = os.path.join(_project_root(), "blend", "export")
 
 UNITS = [
     "Unit1_Basalt",

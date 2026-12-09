@@ -6,9 +6,11 @@
 #include "GameFramework/HUD.h"
 #include "HallHUD.generated.h"
 
+class ARelicGoBoardActor;
 class UERHallHUD;
 class UERGalaCommandPanel;
 class UERPersonnelPanel;
+class UERRelicDeckPanel;
 class UUserWidget;
 
 /**
@@ -56,12 +58,31 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Hall|Galactic")
 	bool IsGalacticPanelOpen() const;
 
+	/** 打开科技考古无文字卡牌校验台 (大厅第一人称按 L 呼出) */
+	UFUNCTION(BlueprintCallable, Category = "Hall|RelicDeck")
+	void OpenRelicDeckPanel();
+
+	/** 以 3D 桌台叠加模式打开校验台 (走近 3D 棋盘按 E 入座时由 HallPlayerController 调用) */
+	UFUNCTION(BlueprintCallable, Category = "Hall|RelicDeck")
+	void OpenRelicDeckPanelFor3DBoard(ARelicGoBoardActor* Board);
+
+	UFUNCTION(BlueprintCallable, Category = "Hall|RelicDeck")
+	void CloseRelicDeckPanel();
+
+	UFUNCTION(BlueprintPure, Category = "Hall|RelicDeck")
+	bool IsRelicDeckPanelOpen() const;
+
+	bool IsPointerOverRelicDeckHUD() const;
+
 private:
 	UFUNCTION()
 	void HandlePersonnelPanelClosed();
 
 	UFUNCTION()
 	void HandleGalacticPanelClosed();
+
+	UFUNCTION()
+	void HandleRelicDeckPanelClosed();
 
 	/** 面板打开时强制释放光标; 关闭时恢复到打开前的输入状态 */
 	void ApplyPanelInputMode(bool bPanelOpen);
@@ -75,6 +96,10 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UERGalaCommandPanel> GalacticPanel;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UERRelicDeckPanel> RelicDeckPanel;
+
 	/** 打开面板前的光标状态 (关闭时精确还原) */
 	bool bCursorWasVisibleBeforePanel = true;
+	bool bRelicDeckWas3DMode = false;
 };

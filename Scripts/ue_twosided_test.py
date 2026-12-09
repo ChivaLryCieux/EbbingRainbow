@@ -4,6 +4,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _project_paths import proj_path
 from mcp_call import MCP
 from mcp_admin import text_of
 
@@ -49,7 +50,7 @@ for tag, y, yaw in (("front", 700, -90), ("back", -700, 90)):
     })
     try:
         data = json.loads(text_of(r))["returnValue"]["image"]["data"]
-        out = rf"D:\EbbingRainbow\Saved\Screenshots\arch_twosided_{tag}.png"
+        out = proj_path("Saved", "Screenshots", f"arch_twosided_{tag}.png")
         open(out, "wb").write(base64.b64decode(data))
         print("WROTE", out)
     except Exception as exc:

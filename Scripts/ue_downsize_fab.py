@@ -5,10 +5,11 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _project_paths import proj_path
 from mcp_call import MCP
 from mcp_admin import text_of
 
-FAB_DIR = r"D:\EbbingRainbow\Content\Fab\Sci-fi_Interior_20"
+FAB_DIR = proj_path("Content", "Fab", "Sci-fi_Interior_20")
 SUFFIX = ("_BaseColor", "_Normal", "_Roughness", "_Metallic", "_Emissive")
 
 
@@ -66,7 +67,7 @@ def run():
     print(json.dumps(res, ensure_ascii=False, indent=1)[:8000])
     # Save the whole texture set via the asset tool in one call.
     save_args = {"asset_paths": paths}
-    with open(r"D:\EbbingRainbow\Scripts\fab_tex_paths.json", "w", encoding="utf-8") as f:
+    with open(proj_path("Scripts", "fab_tex_paths.json"), "w", encoding="utf-8") as f:
         json.dump(save_args, f)
     res2 = m.call("call_tool", {
         "toolset_name": "editor_toolset.toolsets.asset.AssetTools",

@@ -1,6 +1,12 @@
-param(
-    [string]$Out = "Saved/Screenshots/editor_capture.png"
+﻿param(
+    [string]$Out = ""
 )
+
+# 公共路径解析：任意机器 / 盘符 / 目录都可运行
+. "$PSScriptRoot\_paths.ps1"
+# -Out 留空或写相对路径时按工程根解析（默认 Saved/Screenshots/editor_capture.png）
+if (-not $Out) { $Out = Join-Path $Screenshots "editor_capture.png" }
+elseif (-not [System.IO.Path]::IsPathRooted($Out)) { $Out = Join-Path $Proj $Out }
 
 Add-Type @"
 using System;

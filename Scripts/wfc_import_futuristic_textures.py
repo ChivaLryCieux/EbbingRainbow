@@ -6,8 +6,8 @@ Reads every PNG in Content/Futuristic and applies the right sampler setup:
   *_ORM      -> packed mask (R=AO, G=Roughness, B=Metallic), sRGB off, TC_Masks
 
 Run headless (editor must be closed):
-  UnrealEditor-Cmd.exe EbbingRainbow.uproject ^
-      -ExecutePythonScript="D:\\EbbingRainbow\\Scripts\\wfc_import_futuristic_textures.py" ^
+  "<UE_ROOT>/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" "<PROJECT_ROOT>/EbbingRainbow.uproject" ^
+      -ExecutePythonScript="<PROJECT_ROOT>/Scripts/wfc_import_futuristic_textures.py" ^
       -unattended -nosplash -nullrhi -stdout
 
 Follow up with wfc_apply_futuristic_materials.py to re-link the material instances.
@@ -17,7 +17,15 @@ import os
 
 import unreal
 
-ROOT = r"D:\EbbingRainbow"
+
+def _project_root():
+    try:
+        return os.path.normpath(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()))
+    except Exception:
+        return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+ROOT = _project_root()
 SRC = os.path.join(ROOT, "Content", "Futuristic")
 DST = "/Game/Futuristic"
 REPORT = os.path.join(ROOT, "Scripts", "wfc_futuristic_import.json")

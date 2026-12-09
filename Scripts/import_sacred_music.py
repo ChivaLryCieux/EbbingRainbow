@@ -4,14 +4,22 @@ Imports all 10 WAV files from Content/Audio/Music/Source/ into /Game/Audio/Music
 and configures looping + virtualization properties on continuous loop assets.
 
 Usage:
-    & "D:\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "D:\EbbingRainbow\EbbingRainbow.uproject" `
-        -ExecutePythonScript="D:\EbbingRainbow\Scripts\import_sacred_music.py" -nop4 -unattended -nosplash
+    & "$env:UE_ROOT\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\EbbingRainbow.uproject" `
+        -ExecutePythonScript="$PWD\Scripts\import_sacred_music.py" -nop4 -unattended -nosplash
 """
 
 import os
 import unreal
 
-SRC_DIR = "D:/EbbingRainbow/Content/Audio/Music/Source"
+
+def _project_root():
+    try:
+        return os.path.normpath(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()))
+    except Exception:
+        return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+SRC_DIR = os.path.join(_project_root(), "Content", "Audio", "Music", "Source").replace("\\", "/")
 DEST_DIR = "/Game/Audio/Music"
 
 # (asset_name, is_loop)

@@ -9,8 +9,8 @@
     (氛围只给能看的默认值, 精修归用户手调 —— 与关卡自调约定一致)
 
 用法:
-  "D:\\UE_5.8\\Engine\\Binaries\\Win64\\UnrealEditor.exe" D:\\EbbingRainbow\\EbbingRainbow.uproject ^
-      -ExecutePythonScript="D:\\EbbingRainbow\\Scripts\\legion_make_level.py" -unattended -nosplash
+  & "$env:UE_ROOT/Engine/Binaries/Win64/UnrealEditor.exe" "$PWD/EbbingRainbow.uproject" `
+      -ExecutePythonScript="$PWD/Scripts/legion_make_level.py" -unattended -nosplash
 
 幂等: 已存在同名列会复用并补齐缺失项, 可反复跑。
 """

@@ -1,4 +1,4 @@
-﻿# Unreal Engine Git LFS & Attributes Configuration
+# Unreal Engine Git LFS & Attributes Configuration
 # =================================================
 
 # Unreal Engine Binary Assets (Tracked by Git LFS & Lockable)
@@ -77,3 +77,11 @@
 *.md text eol=native
 *.bat text eol=crlf
 *.sh text eol=lf
+
+# --- Exception: E-R-Terrain.u16 ---
+# The heightmap was committed in f7ba16a6 as a raw blob, BEFORE the "*.u16 filter=lfs"
+# rule was added in 2be581de. History therefore holds a non-pointer object, and
+# git-lfs fsck / clone report "should have been a pointer but was not".
+# The rule below must come AFTER "*.u16 filter=lfs" (last matching line wins).
+# Excluding this single path keeps the 32MB blob intact and stops the false alarm.
+Content/Nature/E-R-Terrain.u16 -filter -diff -merge -text

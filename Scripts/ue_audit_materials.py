@@ -3,12 +3,13 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _project_paths import proj_path
 from mcp_call import MCP
 from mcp_admin import text_of
 
 m = MCP()
 assert m.init()
-paths = json.load(open(r"D:\EbbingRainbow\Scripts\wfc_asset_paths.json", encoding="utf-8"))["asset_paths"]
+paths = json.load(open(proj_path("Scripts", "wfc_asset_paths.json"), encoding="utf-8"))["asset_paths"]
 
 script = """
 import json

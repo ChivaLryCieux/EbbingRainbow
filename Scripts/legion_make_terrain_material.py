@@ -6,8 +6,8 @@
  - 同步精修 Lvl_Legion 的低角度主光、雾效层次与克制后处理。
 
 Run headless:
-  "D:\\UE_5.8\\Engine\\Binaries\\Win64\\UnrealEditor-Cmd.exe" D:\\EbbingRainbow\\EbbingRainbow.uproject ^
-      -ExecutePythonScript="D:\\EbbingRainbow\\Scripts\\legion_make_terrain_material.py" -unattended -nosplash -nullrhi -stdout
+  & "$env:UE_ROOT/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" "$PWD/EbbingRainbow.uproject" `
+      -ExecutePythonScript="$PWD/Scripts/legion_make_terrain_material.py" -unattended -nosplash -nullrhi -stdout
 """
 import unreal
 

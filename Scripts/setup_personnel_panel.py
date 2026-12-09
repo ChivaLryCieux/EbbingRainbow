@@ -3,8 +3,9 @@
 大厅「人员管理」面板资产生成脚本 (WBP + 占位立绘).
 
 用法 (确保 UnrealEditor 已开启, 且已编译包含 UERPersonnelPanel 的 C++):
-    $env:PYTHONPATH = "D:/SteerAgents/client/src"
-    & "D:/UE_5.8/Engine/Binaries/ThirdParty/Python3/Win64/python.exe" Scripts/setup_personnel_panel.py
+    python Scripts/setup_personnel_panel.py
+    # 或使用引擎 Python:
+    # & "$env:UE_ROOT/Engine/Binaries/ThirdParty/Python3/Win64/python.exe" Scripts/setup_personnel_panel.py
 
 生成/同步:
   /Game/UI/Textures/T_UI_HeroPortrait_Placeholder    <- 根目录 IMG.PNG (占位立绘)
@@ -15,6 +16,13 @@
 """
 
 import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _project_paths import ensure_steeragents, proj_posix
+
+ensure_steeragents()
 
 from steeragents.console import exec_py
 from steeragents.toolsets import call, connect
@@ -156,16 +164,16 @@ def rounded(radius, fill, outline_w=0.0, outline=None):
 
 def import_portrait(m):
     print("=== [1] Importing portrait placeholder (IMG.PNG) ===")
-    py(m, f"""
+    src_posix = proj_posix("IMG.PNG")
+    staged_dir_posix = proj_posix("Saved", "PortraitPlaceholder")
+    py(m, f"src = {src_posix!r}\nstaged_dir = {staged_dir_posix!r}\n" + """
 import os, unreal
 from PIL import Image
 EAL = unreal.EditorAssetLibrary
 tools = unreal.AssetToolsHelpers.get_asset_tools()
-src = 'D:/EbbingRainbow/IMG.PNG'
 if not os.path.isfile(src):
     raise RuntimeError('IMG.PNG not found at ' + src)
 # 源图 2695x3579 太大: 立绘最大显示宽度 ~400px, 下采样到 1024 宽即可, 资产从 7.8MB 降到 ~1MB
-staged_dir = 'D:/EbbingRainbow/Saved/PortraitPlaceholder'
 os.makedirs(staged_dir, exist_ok=True)
 staged = staged_dir + '/T_UI_HeroPortrait_Placeholder.png'
 img = Image.open(src).convert('RGB')

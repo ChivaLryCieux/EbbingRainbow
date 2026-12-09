@@ -73,4 +73,7 @@ def build(path):
 
 
 if __name__ == "__main__":
-    build(sys.argv[1] if len(sys.argv) > 1 else r"D:\EbbingRainbow\Scripts\T_SkyAmbient.dds")
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from _project_paths import proj_path
+    build(sys.argv[1] if len(sys.argv) > 1 else proj_path("Scripts", "T_SkyAmbient.dds"))

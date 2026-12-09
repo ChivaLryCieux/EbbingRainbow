@@ -1,6 +1,11 @@
 import io
+import sys
+from pathlib import Path
 
-path = r"D:\EbbingRainbow\Source\EbbingRainbow\WFC\Arch\WFCArchGrammar.cpp"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _project_paths import proj_path
+
+path = proj_path("Source", "EbbingRainbow", "WFC", "Arch", "WFCArchGrammar.cpp")
 with io.open(path, "r", encoding="utf-8-sig", newline="") as f:
     text = f.read()
 

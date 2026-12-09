@@ -21,12 +21,16 @@ analyse_painterly_shots.py
 
 import os
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from _project_paths import proj_path
 
 import numpy as np
 from PIL import Image
 
-SHOT_DIR = r"D:\EbbingRainbow\Saved\Screenshots"
-DOC_DIR = r"D:\EbbingRainbow\Docs"
+SHOT_DIR = proj_path("Saved", "Screenshots")
+DOC_DIR = proj_path("Docs")
 
 
 def find_shot(name):

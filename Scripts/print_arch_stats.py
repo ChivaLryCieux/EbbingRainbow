@@ -1,8 +1,13 @@
 import glob
 import json
 import os
+import sys
+from pathlib import Path
 
-root = r"D:\EbbingRainbow\sci_fi_interior_20fbx\WFC_Kit\levels"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _project_paths import proj_path
+
+root = proj_path("sci_fi_interior_20fbx", "WFC_Kit", "levels")
 for p in sorted(glob.glob(os.path.join(root, "arch_seed*.json"))):
     with open(p, encoding="utf-8") as f:
         s = json.load(f)["stats"]

@@ -6,8 +6,8 @@
 - 密度单位: 每 10m x 10m (1000x1000 cm) 的实例数; Fishermans 草是整丛大簇, 密度远低于原 MWAM 草叶。
 
 用法:
-  "D:\\UE_5.8\\Engine\\Binaries\\Win64\\UnrealEditor-Cmd.exe" D:\\EbbingRainbow\\EbbingRainbow.uproject ^
-      -ExecutePythonScript="D:\\EbbingRainbow\\Scripts\\grass_apply_fishermans.py" -unattended -nosplash
+  & "$env:UE_ROOT/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" "$PWD/EbbingRainbow.uproject" `
+      -ExecutePythonScript="$PWD/Scripts/grass_apply_fishermans.py" -unattended -nosplash
 """
 
 import os

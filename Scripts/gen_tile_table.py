@@ -1,8 +1,13 @@
 import json
 import os
+import sys
+from pathlib import Path
 
-KIT = r"D:\EbbingRainbow\sci_fi_interior_20fbx\WFC_Kit"
-OUT = r"D:\EbbingRainbow\Source\EbbingRainbow\Legacy\Atrium\WFCKitTileTable.h"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _project_paths import proj_path
+
+KIT = proj_path("sci_fi_interior_20fbx", "WFC_Kit")
+OUT = proj_path("Source", "EbbingRainbow", "Legacy", "Atrium", "WFCKitTileTable.h")
 
 data = json.load(open(os.path.join(KIT, "tilesets", "kit.json"), encoding="utf-8"))
 walls = [t for t in data["tiles"] if t["layer"] == "wall"]

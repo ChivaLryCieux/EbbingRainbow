@@ -17,8 +17,10 @@
 #include "Hall/HallFPPawn.h"
 #include "Hall/HallFirstPersonCharacter.h"
 #include "Hall/HallHUD.h"
+#include "Hall/HallStockpileActor.h"
 #include "InputMappingContext.h"
 #include "PhysicsEngine/PhysicsHandleComponent.h"
+#include "RelicDeck/RelicGoBoardActor.h"
 #include "Components/BoxComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "UI/ERHallHUD.h"
@@ -126,20 +128,26 @@ void AHallPlayerController::SetupInputComponent()
 	InputComponent->BindKey(EKeys::E, IE_Pressed, this, &AHallPlayerController::OnKeyInteract);
 	InputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AHallPlayerController::OnLeftMousePressed);
 	InputComponent->BindKey(EKeys::LeftMouseButton, IE_Released, this, &AHallPlayerController::OnLeftMouseReleased);
+	InputComponent->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &AHallPlayerController::OnRightMousePressed);
+	InputComponent->BindKey(EKeys::F, IE_Pressed, this, &AHallPlayerController::OnBoardSandboxFlip);
+	InputComponent->BindKey(EKeys::G, IE_Pressed, this, &AHallPlayerController::OnBoardSandboxRotate);
+	InputComponent->BindKey(EKeys::C, IE_Pressed, this, &AHallPlayerController::OnBoardSandboxClear);
+	InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &AHallPlayerController::OnBoardSandboxPreset);
 	InputComponent->BindKey(EKeys::MouseScrollUp, IE_Pressed, this, &AHallPlayerController::OnMouseWheelUp);
 	InputComponent->BindKey(EKeys::MouseScrollDown, IE_Pressed, this, &AHallPlayerController::OnMouseWheelDown);
 	InputComponent->BindKey(EKeys::R, IE_Pressed, this, &AHallPlayerController::OnLaunchRecyclePrototype);
+	InputComponent->BindKey(EKeys::L, IE_Pressed, this, &AHallPlayerController::OnOpenRelicDeckPrototype);
 }
 
 bool AHallPlayerController::IsAnyHallPanelOpen() const
 {
-	if (ActiveScreen.IsValid())
+	if (ActiveScreen.IsValid() || ActiveGoBoard.IsValid())
 	{
 		return true;
 	}
 	if (const AHallHUD* HallHUD = Cast<AHallHUD>(GetHUD()))
 	{
-		return HallHUD->IsGalacticPanelOpen() || HallHUD->IsPersonnelPanelOpen();
+		return HallHUD->IsGalacticPanelOpen() || HallHUD->IsPersonnelPanelOpen() || HallHUD->IsRelicDeckPanelOpen();
 	}
 	return false;
 }
@@ -173,6 +181,16 @@ void AHallPlayerController::ReturnToTitleMenu()
 		if (WidgetInteractor) { WidgetInteractor->Deactivate(); }
 		ActiveScreen->SetFocused(false, nullptr);
 		ActiveScreen = nullptr;
+		if (APawn* ControlledPawn = GetPawn())
+		{
+			ControlledPawn->SetActorHiddenInGame(false);
+			ControlledPawn->SetActorEnableCollision(true);
+		}
+	}
+	if (ActiveGoBoard.IsValid())
+	{
+		ActiveGoBoard->SetFocused(false, nullptr);
+		ActiveGoBoard = nullptr;
 		if (APawn* ControlledPawn = GetPawn())
 		{
 			ControlledPawn->SetActorHiddenInGame(false);
@@ -264,6 +282,70 @@ void AHallPlayerController::ExitDiegeticScreen()
 	UpdateInputContextState();
 }
 
+void AHallPlayerController::EnterDiegeticGoBoard(ARelicGoBoardActor* Board)
+{
+	if (!Board || ActiveGoBoard.Get() == Board) { return; }
+	if (!bFirstPersonActive)
+	{
+		EnterFirstPerson();
+	}
+
+	DropHeldPickupGently();
+	ClearInteractionFocus();
+	ActiveGoBoard = Board;
+	Board->SetFocused(true, this);
+
+	if (APawn* ControlledPawn = GetPawn())
+	{
+		ControlledPawn->SetActorHiddenInGame(true);
+		ControlledPawn->SetActorEnableCollision(false);
+	}
+
+	if (AHallHUD* HallHUD = Cast<AHallHUD>(GetHUD()))
+	{
+		if (UERHallHUD* HallWidget = HallHUD->GetHallWidget())
+		{
+			HallWidget->SetDiegeticFocusMode(true);
+		}
+		HallHUD->OpenRelicDeckPanelFor3DBoard(Board);
+	}
+
+	SetViewTargetWithBlend(Board, 0.42f, EViewTargetBlendFunction::VTBlend_Cubic, 2.0f);
+	ApplyTitleInputMode();
+	UpdateInputContextState();
+}
+
+void AHallPlayerController::ExitDiegeticGoBoard()
+{
+	if (!ActiveGoBoard.IsValid()) { return; }
+	ActiveGoBoard->SetFocused(false, nullptr);
+	ActiveGoBoard = nullptr;
+
+	if (AHallHUD* HallHUD = Cast<AHallHUD>(GetHUD()))
+	{
+		if (HallHUD->IsRelicDeckPanelOpen())
+		{
+			HallHUD->CloseRelicDeckPanel();
+		}
+		if (UERHallHUD* HallWidget = HallHUD->GetHallWidget())
+		{
+			HallWidget->SetDiegeticFocusMode(false);
+		}
+	}
+
+	if (bFirstPersonActive)
+	{
+		ApplyFirstPersonInputMode();
+		if (APawn* ControlledPawn = GetPawn())
+		{
+			ControlledPawn->SetActorHiddenInGame(false);
+			ControlledPawn->SetActorEnableCollision(true);
+			SetViewTargetWithBlend(ControlledPawn, 0.38f, EViewTargetBlendFunction::VTBlend_Cubic, 2.0f);
+		}
+	}
+	UpdateInputContextState();
+}
+
 void AHallPlayerController::ApplyTitleInputMode()
 {
 	bShowMouseCursor = true;
@@ -309,6 +391,20 @@ void AHallPlayerController::PlayerTick(float DeltaTime)
 		DropHeldPickupGently();
 	}
 	UpdateHeldTarget();
+	if (ActiveGoBoard.IsValid())
+	{
+		const AHallHUD* HallHUD = Cast<AHallHUD>(GetHUD());
+		const bool bOverHUD = HallHUD && HallHUD->IsPointerOverRelicDeckHUD();
+		FHitResult BoardHit;
+		if (!bOverHUD && GetHitResultUnderCursor(ECC_Visibility, false, BoardHit))
+		{
+			ActiveGoBoard->UpdateCursorHit(BoardHit);
+		}
+		else
+		{
+			ActiveGoBoard->ClearCursorHover();
+		}
+	}
 	UpdateInteractionFocus(DeltaTime);
 }
 
@@ -402,10 +498,39 @@ void AHallPlayerController::UpdateInteractionFocus(float DeltaTime)
 			BestScreenDistanceSq = DistanceSq;
 		}
 	}
-	if (BestConsole && BestScreen)
+
+	ARelicGoBoardActor* BestGoBoard = nullptr;
+	float BestGoBoardDistanceSq = TNumericLimits<float>::Max();
+	for (TActorIterator<ARelicGoBoardActor> It(World); It; ++It)
 	{
-		if (BestScreenDistanceSq < BestConsoleDistanceSq) { BestConsole = nullptr; }
-		else { BestScreen = nullptr; }
+		ARelicGoBoardActor* Board = *It;
+		float DistanceSq = 0.0f;
+		if (Board && Board->IsInteractionCandidate(ViewLocation, ViewForward, DistanceSq) && DistanceSq < BestGoBoardDistanceSq)
+		{
+			BestGoBoard = Board;
+			BestGoBoardDistanceSq = DistanceSq;
+		}
+	}
+
+	// Console / Screen / GoBoard 三类交互台之间按距离取最近者
+	float BestStationDistSq = BestConsole ? BestConsoleDistanceSq : TNumericLimits<float>::Max();
+	if (BestScreen && BestScreenDistanceSq < BestStationDistSq)
+	{
+		BestConsole = nullptr;
+		BestStationDistSq = BestScreenDistanceSq;
+	}
+	else if (BestScreen)
+	{
+		BestScreen = nullptr;
+	}
+	if (BestGoBoard && BestGoBoardDistanceSq < BestStationDistSq)
+	{
+		BestConsole = nullptr;
+		BestScreen = nullptr;
+	}
+	else
+	{
+		BestGoBoard = nullptr;
 	}
 
 	AHallResourceMachine* BestMachine = nullptr;
@@ -460,6 +585,7 @@ void AHallPlayerController::UpdateInteractionFocus(float DeltaTime)
 
 	FocusedConsole = BestConsole;
 	FocusedScreen = BestScreen;
+	FocusedGoBoard = BestGoBoard;
 	FocusedMachine = BestMachine;
 	FocusedPickup = BestPickup;
 
@@ -492,6 +618,10 @@ void AHallPlayerController::UpdateInteractionFocus(float DeltaTime)
 	{
 		Prompt = BestMachine->GetInteractionPrompt(nullptr);
 	}
+	else if (BestGoBoard)
+	{
+		Prompt = BestGoBoard->GetInteractionPrompt();
+	}
 	else if (BestScreen)
 	{
 		Prompt = BestScreen->GetInteractionPrompt();
@@ -520,6 +650,7 @@ void AHallPlayerController::ClearInteractionFocus()
 {
 	FocusedConsole = nullptr;
 	FocusedScreen = nullptr;
+	FocusedGoBoard = nullptr;
 	FocusedPickup = nullptr;
 	FocusedMachine = nullptr;
 	if (bLastPromptVisible)
@@ -645,6 +776,11 @@ float AHallPlayerController::DebugAcceptHeldIntoMachine(AHallResourceMachine* Ma
 
 void AHallPlayerController::OnKeyEscape()
 {
+	if (ActiveGoBoard.IsValid())
+	{
+		ExitDiegeticGoBoard();
+		return;
+	}
 	if (ActiveScreen.IsValid())
 	{
 		if (UERStockMarketPanel* StockPanel = ActiveScreen->GetStockPanel())
@@ -662,6 +798,11 @@ void AHallPlayerController::OnKeyEscape()
 	// 面板优先吃掉 Esc: 先关面板, 再谈标题/观景切换。
 	if (AHallHUD* HallHUD = Cast<AHallHUD>(GetHUD()))
 	{
+		if (HallHUD->IsRelicDeckPanelOpen())
+		{
+			HallHUD->CloseRelicDeckPanel();
+			return;
+		}
 		if (HallHUD->IsGalacticPanelOpen())
 		{
 			HallHUD->CloseGalacticPanel();
@@ -715,6 +856,11 @@ void AHallPlayerController::OnKeyInteract()
 		GrabPickup(Pickup);
 		return;
 	}
+	if (ARelicGoBoardActor* GoBoard = FocusedGoBoard.Get())
+	{
+		EnterDiegeticGoBoard(GoBoard);
+		return;
+	}
 	if (AHallDiegeticScreenActor* Screen = FocusedScreen.Get())
 	{
 		EnterDiegeticScreen(Screen);
@@ -728,6 +874,15 @@ void AHallPlayerController::OnKeyInteract()
 
 void AHallPlayerController::OnLeftMousePressed()
 {
+	if (ActiveGoBoard.IsValid())
+	{
+		const AHallHUD* HallHUD = Cast<AHallHUD>(GetHUD());
+		if (!HallHUD || !HallHUD->IsPointerOverRelicDeckHUD())
+		{
+			ActiveGoBoard->HandleLeftClick();
+		}
+		return;
+	}
 	if (ActiveScreen.IsValid() && WidgetInteractor)
 	{
 		WidgetInteractor->PressPointerKey(EKeys::LeftMouseButton);
@@ -745,6 +900,46 @@ void AHallPlayerController::OnLeftMouseReleased()
 	if (ActiveScreen.IsValid() && WidgetInteractor)
 	{
 		WidgetInteractor->ReleasePointerKey(EKeys::LeftMouseButton);
+	}
+}
+
+void AHallPlayerController::OnRightMousePressed()
+{
+	if (ActiveGoBoard.IsValid() && !ActiveGoBoard->IsHUDControlled())
+	{
+		ActiveGoBoard->HandleRightClick();
+	}
+}
+
+void AHallPlayerController::OnBoardSandboxFlip()
+{
+	if (ActiveGoBoard.IsValid() && !ActiveGoBoard->IsHUDControlled())
+	{
+		ActiveGoBoard->SandboxQuadrantFlip(-1);
+	}
+}
+
+void AHallPlayerController::OnBoardSandboxRotate()
+{
+	if (ActiveGoBoard.IsValid() && !ActiveGoBoard->IsHUDControlled())
+	{
+		ActiveGoBoard->SandboxQuadrantRotate(-1);
+	}
+}
+
+void AHallPlayerController::OnBoardSandboxClear()
+{
+	if (ActiveGoBoard.IsValid() && !ActiveGoBoard->IsHUDControlled())
+	{
+		ActiveGoBoard->SandboxClearBoard();
+	}
+}
+
+void AHallPlayerController::OnBoardSandboxPreset()
+{
+	if (ActiveGoBoard.IsValid() && !ActiveGoBoard->IsHUDControlled())
+	{
+		ActiveGoBoard->SandboxCyclePreset();
 	}
 }
 
@@ -774,4 +969,14 @@ void AHallPlayerController::OnLaunchRecyclePrototype()
 		Screen->AddToViewport(999);
 	}
 	UGameplayStatics::OpenLevel(this, FName(TEXT("/Game/Battle/Maps/Lvl_Recycle")));
+}
+
+void AHallPlayerController::OnOpenRelicDeckPrototype()
+{
+	// 科技考古无文字卡牌 HUD 原型入口 (大厅第一人称按 L，打开后仅由 Esc 或按钮关闭以免输入框误触)
+	if (!bFirstPersonActive || bShowMouseCursor || IsAnyHallPanelOpen()) { return; }
+	if (AHallHUD* HallHUD = Cast<AHallHUD>(GetHUD()))
+	{
+		HallHUD->OpenRelicDeckPanel();
+	}
 }

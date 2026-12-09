@@ -20,7 +20,7 @@ smoke_test_painterly.py
 用法：
     $env:PAINT_STYLE=0; $env:PAINT_SHOT="painterly_off"
     UnrealEditor.exe <uproject> -game -windowed -ResX=1600 -ResY=900 \
-        -ExecCmds="py D:/EbbingRainbow/Scripts/Painterly/smoke_test_painterly.py"
+        -ExecCmds="py Scripts/Painterly/smoke_test_painterly.py"
 """
 
 import os

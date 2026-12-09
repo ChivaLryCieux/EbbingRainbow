@@ -5,7 +5,7 @@
   M_Route_Rays      god rays: soft across width, noisy streaks along length, slow drift
   M_Route_Halo      node halo: glow + thin ring + rotating rays (current / available / final nodes)
 
-Run inside the editor:  python -m steeragents py D:/EbbingRainbow/Scripts/route_make_materials2.py
+Run inside the editor:  python -m steeragents py Scripts/route_make_materials2.py
 (or UnrealEditor-Cmd -run=pythonscript -script=...)
 """
 import unreal

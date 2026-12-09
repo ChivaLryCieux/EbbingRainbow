@@ -10,6 +10,7 @@
 #include "Hall/HallPhysicsPickup.h"
 #include "Hall/HallResourceMachine.h"
 #include "Hall/HallStockpileActor.h"
+#include "RelicDeck/RelicGoBoardActor.h"
 #include "DroneSystem/RecycleStashDisplayActor.h"
 #include "DroneSystem/RecycleStashSubsystem.h"
 #include "Hall/HallHUD.h"
@@ -71,6 +72,15 @@ APawn* AHallGameMode::SpawnDefaultPawnAtTransform_Implementation(AController* Ne
 
 void AHallGameMode::StartPlay()
 {
+	bHallLoopSmoke = FParse::Param(FCommandLine::Get(), TEXT("HallLoopSmoke"));
+	if (bHallLoopSmoke)
+	{
+		if (URecycleStashSubsystem* Stash = URecycleStashSubsystem::Get(this))
+		{
+			Stash->DebugSeedForSmoke();
+		}
+	}
+
 	Super::StartPlay();
 
 	UWorld* World = GetWorld();
@@ -112,14 +122,44 @@ void AHallGameMode::StartPlay()
 				UE_LOG(LogERHall, Log, TEXT("[Hall] diegetic stock screen fallback spawned at %s"), *Candidate.ToString());
 			}
 		}
+
+		// 若大厅未手动摆放 3D 9×9 棋盘校验台, 在出生点前右侧地面兜底生成一台带底座的实物棋盘
+		bool bHasGoBoard = false;
+		for (TActorIterator<ARelicGoBoardActor> It(World); It; ++It)
+		{
+			bHasGoBoard = true;
+			break;
+		}
+		if (!bHasGoBoard)
+		{
+			const FVector StartLoc = StartTransform.GetLocation();
+			FVector Candidate = StartLoc + Forward * 420.0f + Right * 220.0f;
+			FHitResult WallHit;
+			FCollisionQueryParams WallParams(SCENE_QUERY_STAT(HallGoBoardWall), false);
+			if (World->LineTraceSingleByChannel(WallHit, StartLoc + FVector(0.0f, 0.0f, 90.0f), Candidate + FVector(0.0f, 0.0f, 90.0f), ECC_WorldStatic, WallParams))
+			{
+				Candidate = WallHit.ImpactPoint - (Candidate - StartLoc).GetSafeNormal2D() * 90.0f;
+			}
+			FHitResult FloorHit;
+			FCollisionQueryParams FloorParams(SCENE_QUERY_STAT(HallGoBoardGround), false);
+			if (World->LineTraceSingleByChannel(FloorHit, Candidate + FVector(0.0f, 0.0f, 220.0f), Candidate - FVector(0.0f, 0.0f, 1200.0f), ECC_WorldStatic, FloorParams))
+			{
+				Candidate = FloorHit.ImpactPoint;
+			}
+			// 让棋盘南侧 (-X) 面向玩家出生点，方便从正面接近并入座
+			const FRotator FacingRot = (Candidate - StartLoc).GetSafeNormal2D().Rotation();
+			const FTransform SpawnTM(FacingRot, Candidate);
+			if (ARelicGoBoardActor* SpawnedBoard = World->SpawnActorDeferred<ARelicGoBoardActor>(
+				ARelicGoBoardActor::StaticClass(), SpawnTM, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
+			{
+				SpawnedBoard->bShowPedestalTable = true;
+				SpawnedBoard->FinishSpawning(SpawnTM);
+				UE_LOG(LogERHall, Log, TEXT("[Hall] 3D RelicGoBoard fallback spawned at %s"), *Candidate.ToString());
+			}
+		}
 	}
 
 	URecycleStashSubsystem* Stash = URecycleStashSubsystem::Get(this);
-	bHallLoopSmoke = FParse::Param(FCommandLine::Get(), TEXT("HallLoopSmoke"));
-	if (bHallLoopSmoke && Stash)
-	{
-		Stash->DebugSeedForSmoke();
-	}
 	if (!Stash || !World) { return; }
 
 	AHallStockpileActor* ExistingStockpile = nullptr;

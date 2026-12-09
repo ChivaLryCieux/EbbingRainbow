@@ -12,17 +12,17 @@ build_painterly_postprocess.py
 
 运行方式（三选一）：
   1) 编辑器 Output Log 的 Python 模式：
-         exec(open(r"D:/EbbingRainbow/Scripts/Painterly/build_painterly_postprocess.py").read())
+         exec(open("Scripts/Painterly/build_painterly_postprocess.py").read())
   2) 编辑器菜单 Tools > Execute Python Script... 选择本文件
   3) 命令行（无界面）：
-         UnrealEditor-Cmd.exe D:/EbbingRainbow/EbbingRainbow.uproject -run=pythonscript
-             -Script="D:/EbbingRainbow/Scripts/Painterly/build_painterly_postprocess.py"
+         UnrealEditor-Cmd.exe EbbingRainbow.uproject -run=pythonscript
+             -Script="Scripts/Painterly/build_painterly_postprocess.py"
              -unattended -nosplash -nop4
 
 前置条件：
   * 工程已编译（Source/EbbingRainbow/EbbingRainbow.cpp 里注册了 /Project 着色器目录）
   * 已启用 PythonScriptPlugin（见 EbbingRainbow.uproject）
-  * 着色器文件位于 D:/EbbingRainbow/Shaders/Painterly/
+  * 着色器文件位于 <PROJECT_ROOT>/Shaders/Painterly/
 """
 
 import unreal

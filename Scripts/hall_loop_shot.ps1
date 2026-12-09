@@ -1,4 +1,4 @@
-# Launch Lvl_Hall with -HallLoopSmoke and capture the three loop moments from the smoke log.
+﻿# Launch Lvl_Hall with -HallLoopSmoke and capture the three loop moments from the smoke log.
 param(
     [double]$FirstMomentDelaySec = 2.2,
     [double]$SecondMomentDelaySec = 0.35,
@@ -6,16 +6,18 @@ param(
     [int]$ResX = 1920,
     [int]$ResY = 1080
 )
+# 公共路径解析：任意机器 / 盘符 / 目录都可运行
+. "$PSScriptRoot\_paths.ps1"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public static class HallLoopDpi { [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); }'
 [HallLoopDpi]::SetProcessDPIAware() | Out-Null
-$outDir = "D:\EbbingRainbow\Saved\Screenshots"
-$logPath = "D:\EbbingRainbow\Saved\Logs\EbbingRainbow.log"
+$outDir = $Screenshots
+$logPath = $LogFile
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 if (Test-Path $logPath) { Remove-Item $logPath -Force }
-$args = @("D:\EbbingRainbow\EbbingRainbow.uproject", "/Game/Battle/Maps/Lvl_Hall",
+$args = @($UProject, "/Game/Battle/Maps/Lvl_Hall",
     "-game", "-windowed", "-ResX=$ResX", "-ResY=$ResY", "-ForceRes", "-WinX=0", "-WinY=0", "-unattended", "-HallLoopSmoke", "-log")
-$p = Start-Process "D:\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList $args -PassThru
+$p = Start-Process $EditorExe -ArgumentList $args -PassThru
 function Capture($path) {
     $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
     $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height

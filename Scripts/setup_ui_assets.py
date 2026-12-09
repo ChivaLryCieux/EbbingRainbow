@@ -2,8 +2,9 @@
 """
 全项目 UI 蓝图与主题资产一键构建/升级脚本。
 用法 (确保 UnrealEditor 已开启):
-    $env:PYTHONPATH = "D:/SteerAgents/client/src"
-    & "D:/UE_5.8/Engine/Binaries/ThirdParty/Python3/Win64/python.exe" Scripts/setup_ui_assets.py
+    python Scripts/setup_ui_assets.py
+    # 或使用引擎 Python:
+    # & "$env:UE_ROOT/Engine/Binaries/ThirdParty/Python3/Win64/python.exe" Scripts/setup_ui_assets.py
 
 构建/同步的资产清单:
   /Game/UI/DA_ERUITheme
@@ -19,6 +20,12 @@
 
 import json
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _project_paths import ensure_steeragents, proj_posix
+
+ensure_steeragents()
 
 from steeragents.console import exec_py
 from steeragents.toolsets import call, connect
@@ -133,7 +140,8 @@ def build_all():
         # 0. 目录与基础纹理 / 主题资产同步
         # ------------------------------------------------------------
         print("=== [0] Syncing Theme & Texture Assets ===")
-        py(m, """
+        tex_src_dir = proj_posix("Content", "UI", "Textures", "Source")
+        py(m, f"src_dir = {tex_src_dir!r}\n" + """
 import os, struct, zlib, unreal
 EAL = unreal.EditorAssetLibrary
 tools = unreal.AssetToolsHelpers.get_asset_tools()
@@ -144,7 +152,6 @@ for folder in ['/Game/UI/Hall', '/Game/UI/Route', '/Game/UI/Battle', '/Game/UI/T
 
 # 确保 T_UI_Ring 存在
 if not EAL.does_asset_exist('/Game/UI/Textures/T_UI_Ring'):
-    src_dir = 'D:/EbbingRainbow/Content/UI/Textures/Source'
     os.makedirs(src_dir, exist_ok=True)
     png_path = src_dir + '/T_UI_Ring.png'
     w, h = 9, 9

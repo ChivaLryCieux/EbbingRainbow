@@ -13,8 +13,8 @@ tile the WFC generator instances (walls / floors / ceilings / props / stairs)
 picks up the new look automatically - no C++ or blueprint change needed.
 
 Run headless (editor must be closed):
-  UnrealEditor-Cmd.exe EbbingRainbow.uproject ^
-      -ExecutePythonScript="D:\\EbbingRainbow\\Scripts\\wfc_apply_futuristic_materials.py" ^
+  "<UE_ROOT>/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" "<PROJECT_ROOT>/EbbingRainbow.uproject" ^
+      -ExecutePythonScript="<PROJECT_ROOT>/Scripts/wfc_apply_futuristic_materials.py" ^
       -unattended -nosplash -nullrhi -stdout
 
 Re-run it after replacing any PNG in Content/Futuristic: the texture assets are
@@ -26,7 +26,15 @@ import stat
 
 import unreal
 
-ROOT = r"D:\EbbingRainbow"
+
+def _project_root():
+    try:
+        return os.path.normpath(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()))
+    except Exception:
+        return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+ROOT = _project_root()
 MAT = "/Game/WFCKit/Materials"
 TEX = "/Game/Futuristic"
 REPORT = os.path.join(ROOT, "Scripts", "wfc_futuristic_report.json")

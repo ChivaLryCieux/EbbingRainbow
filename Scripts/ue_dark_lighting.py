@@ -4,6 +4,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _project_paths import proj_path
 from mcp_call import MCP
 from mcp_admin import text_of
 
@@ -62,7 +63,7 @@ setp(HDRI_SKY, {"Intensity": 0.2})
 res = call("EditorToolset.EditorAppToolset", "CaptureEditorImage", {})
 try:
     data = json.loads(text_of(res))["returnValue"]["data"]
-    out = r"D:\EbbingRainbow\Saved\Screenshots\arch_dark.png"
+    out = proj_path("Saved", "Screenshots", "arch_dark.png")
     open(out, "wb").write(base64.b64decode(data))
     print("WROTE", out)
 except Exception as exc:

@@ -155,13 +155,13 @@ ArenaHost->Generate(Request);
 - **发光条**：`MI_WFC_Emit_A / C / W` 走 `M_WFC_Emissive`（Unlit，`EmissiveColor × EmissiveStrength`），是纯色光带，不参与贴图替换。
 - **换纹理后重导 / 重绑**（编辑器需先关闭）：
 
-```bat
-"D:\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" D:\EbbingRainbow\EbbingRainbow.uproject ^
-  -ExecutePythonScript="D:\EbbingRainbow\Scripts\wfc_import_futuristic_textures.py" ^
+```powershell
+& "$env:UE_ROOT\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\EbbingRainbow.uproject" `
+  -ExecutePythonScript="$PWD\Scripts\wfc_import_futuristic_textures.py" `
   -unattended -nosplash -nullrhi -stdout
 
-"D:\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" D:\EbbingRainbow\EbbingRainbow.uproject ^
-  -ExecutePythonScript="D:\EbbingRainbow\Scripts\wfc_apply_futuristic_materials.py" ^
+& "$env:UE_ROOT\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\EbbingRainbow.uproject" `
+  -ExecutePythonScript="$PWD\Scripts\wfc_apply_futuristic_materials.py" `
   -unattended -nosplash -nullrhi -stdout
 ```
 

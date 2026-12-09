@@ -4,7 +4,7 @@ Idempotent: existing assets are deleted and rebuilt from scratch.
 
 Run headless:
     UnrealEditor-Cmd.exe EbbingRainbow.uproject ^
-        -ExecutePythonScript=D:/EbbingRainbow/Scripts/voxel_build_materials.py ^
+        -ExecutePythonScript=Scripts/voxel_build_materials.py ^
         -unattended -nop4
 """
 import unreal

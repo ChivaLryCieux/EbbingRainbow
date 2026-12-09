@@ -57,11 +57,12 @@ CrashReportClient/
 __pycache__/
 *.pyc
 
-# SteerAgents moved to standalone repo D:/SteerAgents
+# SteerAgents standalone repo (linked via Plugins/SteerAgents junction)
 SteerAgents/
 Plugins/SteerAgents
 
 # Local scratch, tool caches, raw art sources
+.workbuddy/
 nul
 .slidep/
 .ruff_cache/

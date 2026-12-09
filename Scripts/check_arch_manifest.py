@@ -1,7 +1,12 @@
 import json
 import os
+import sys
+from pathlib import Path
 
-kit = r"D:\EbbingRainbow\sci_fi_interior_20fbx\WFC_Kit"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _project_paths import proj_path
+
+kit = proj_path("sci_fi_interior_20fbx", "WFC_Kit")
 lvl = json.load(open(os.path.join(kit, "levels", "arch_seed7.json"), encoding="utf-8"))
 man = json.load(open(os.path.join(kit, "tilesets", "ue5_manifest.json"), encoding="utf-8"))
 tiles = {t.get("id") or t.get("name"): t for t in man.get("tiles", [])}

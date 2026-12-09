@@ -12,10 +12,11 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _project_paths import proj_path
 from mcp_call import MCP
 from mcp_admin import text_of
 
-KIT = r"D:\EbbingRainbow\sci_fi_interior_20fbx\WFC_Kit"
+KIT = proj_path("sci_fi_interior_20fbx", "WFC_Kit")
 FBX = os.path.join(KIT, "FBX")
 
 FAB = "/Game/Fab/Sci-fi_Interior_20"

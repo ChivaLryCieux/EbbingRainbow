@@ -9,7 +9,7 @@
     [2]=类型 (0=光弹 / 1=闪光)
     [3]=种子 (v1 未用)
 
-Run inside the editor:  python -m steeragents py D:/EbbingRainbow/Scripts/legion_make_bolt_material.py
+Run inside the editor:  python -m steeragents py Scripts/legion_make_bolt_material.py
 幂等: 重复运行会清空重建表达式图; 保存前清只读位并断言落盘。
 """
 import os

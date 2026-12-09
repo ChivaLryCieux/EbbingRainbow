@@ -9,18 +9,45 @@
 `Lvl_ConcreteArena`、回合制战斗与 WFC 竞技场的内容主要用于维护旧代码或复用技术，
 不代表当前主线玩法。画风目标仍是绝境北地/控制/Blackshard：静谧、庄严、有神性。
 
+## 路径约定（多机开发，别写死盘符）
+
+- 本文所有命令都在**工程根目录**（`EbbingRainbow.uproject` 所在目录）执行；工程放哪个磁盘、
+  哪个目录都行，路径带空格也可以（记得加引号）。
+- 命令统一用两个变量代替绝对路径，各机按本机情况填一次即可：
+
+```powershell
+cd <工程根目录>              # 后续命令都从这里跑
+$Proj = (Resolve-Path .).Path
+$UE   = $env:UE_ROOT        # UE 5.8 引擎根目录；没设过就按本机改，
+                            #   例：D:\UE_5.8 或 C:\Program Files\Epic Games\UE_5.8
+```
+
+- 新设备克隆后可先跑一键检查与配置脚本（自动探测 UE 5.8、写入用户级环境变量 `UE_ROOT` / `STEER_EDITOR_CMD` / `STEER_BUILD_BAT` / `STEERAGENTS_HOME`、联接 `Plugins/SteerAgents`、登记 `EditorSettings.ini`，并安装 `steeragents` 客户端）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File Scripts/setup_machine.ps1 -Apply -InstallPythonClient
+```
+
+- `steeragents.toml` 已去除本机引擎绝对路径，改为由 `STEER_EDITOR_CMD` / `STEER_BUILD_BAT` 环境变量注入（由 `setup_machine.ps1 -Apply` 写入用户环境变量），避免多机开发产生 diff 冲突。**`Plugins/SteerAgents` 的 junction 仍属于本机配置**。
+- `Scripts/*.ps1` 与 `Scripts/**/*.py` 均已通过 `Scripts/_paths.ps1` 和 `Scripts/_project_paths.py` 自动从脚本位置派生工程根、从 `UE_ROOT` / 启动器清单 / 注册表解析引擎根，不再写死盘符。**新写脚本请继续沿用这两个公共模块。**
+- 换机克隆后启动器/编辑器「我的项目」里看不到本工程是正常现象：那个列表只来自
+  `Documents\Unreal Projects` ＋ 引擎 `EditorSettings.ini` 的 `CreatedProjectPaths`（每项只向下扫一层）
+  ＋ 最近打开记录，而克隆不会带任何本机注册信息。手动打开一次就会留下记录；
+  想长期稳定，把工程**父目录**加进 `CreatedProjectPaths` 即可（与盘符无关）。
+
 ## 当前回收原型入口与验证
 
 - 大厅第一人称模式按 `R` 进入 `Lvl_Recycle`（临时原型入口）；任务内右键
   命令空闲无人机回收准星对准的物资，`M` 提前撤离结算。
+- **大厅 9×9 卡牌驱动围棋科技考古解谜原型（`Lvl_Hall` + `RelicDeck/` + `ARelicGoBoardActor` + `ARelicPillarActor` + `ERRelicGoBoardWidget` + `ERRelicDeckPanel`，2026-12）**：已实现正对对称俯视的 3D 纯棕色实木棋盘（新落子光束+扩散光环、盘内柱碎裂飞片特效）与棋盘左右可随意摆放的 3D Cube 命柱（1 柱 = 1 条命 / 1 HP，1-2 子提子碎 1 柱 / 3-4 子碎 2 柱 / 5+ 子碎 3 柱；碎裂时爆出 14 块飞片+冲击环+残骸，HUD 无命柱数字）。全部 12 张协议改为 **100% 确定性且与敌我存活命柱数量/总数/差值联动（禁止随机）**，点击即触发；卡牌外框描边随玩家分类实时联动（落子蓝/围杀红/干涉金），左栏展示本回合已用己/敌方牌并支持点击切换出牌前半透明 3D/2D 棋盘虚影复盘（点击结束回合后统一进弃牌堆并清除）。底部自左向右为大字能量、抽/弃牌堆、手牌与结束回合，右侧 3×4 代号与 2×2 分类记录面板。走近按 `E` 入座（`Esc` 先退虚影再起身）；保留 `L` 键纯 2D 面板模式。无头烟测参数 `-RelicDeckSmoke`（运行于 `/Game/Battle/Maps/Lvl_Hall`）。
 - `DroneSystem/` 是回收玩法的 C++ 代码边界：GameMode 负责任务生成/倒计时/结算，
   友方无人机负责取货与送货，敌方无人机负责袭击玩家和运输中的无人机，
   `RecycleStashSubsystem` 负责跨关卡库存，`HallStockpileActor` 负责大厅实体倾倒，`HallPhysicsPickup`/`HallResourceMachine` 负责大厅抓取与资源转化。
-- 逻辑烟测：
+- 逻辑烟测（`$UE` / `$Proj` 见上方「路径约定」，下同）：
 
 ```powershell
-& "D:\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" `
-    "D:\EbbingRainbow\EbbingRainbow.uproject" `
+& "$UE\Engine\Binaries\Win64\UnrealEditor.exe" `
+    "$Proj\EbbingRainbow.uproject" `
     "/Game/Battle/Maps/Lvl_Recycle" `
     -game -nullrhi -nosound -unattended -RecycleSmoke -log
 ```
@@ -30,8 +57,8 @@
 - 大厅资源循环烟测：
 
 ```powershell
-& "D:\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" `
-    "D:\EbbingRainbow\EbbingRainbow.uproject" `
+& "$UE\Engine\Binaries\Win64\UnrealEditor.exe" `
+    "$Proj\EbbingRainbow.uproject" `
     "/Game/Battle/Maps/Lvl_Hall" `
     -game -nullrhi -nosound -unattended -HallLoopSmoke -log
 ```
@@ -54,23 +81,26 @@
 
 ## 工程命令
 
+- **编辑器关闭约定（2026-12 用户明确授权）**：当确认编辑器内所有改动均已保存、不存在未保存的脏资产/关卡时（例如通过 SteerAgents 或窗口确认无未保存内容，或处于常规闲置状态），Agent **可自行关闭 `UnrealEditor` 进程**后再执行 C++ 全量构建，无需每次打断用户手动关闭。
+
 ```powershell
 # 编译 C++（编辑器需关闭；本工程习惯全量构建而非 Live Coding）
-& "D:\UE_5.8\Engine\Build\BatchFiles\Build.bat" EbbingRainbowEditor Win64 Development `
-    -Project="D:\EbbingRainbow\EbbingRainbow.uproject" -WaitMutex
+& "$UE\Engine\Build\BatchFiles\Build.bat" EbbingRainbowEditor Win64 Development `
+    -Project="$Proj\EbbingRainbow.uproject" -WaitMutex
 
 # 开编辑器（前置：WFC 材质脚本如需重跑先跑脚本再开编辑器）
-& "D:\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" D:\EbbingRainbow\EbbingRainbow.uproject
+& "$UE\Engine\Binaries\Win64\UnrealEditor.exe" "$Proj\EbbingRainbow.uproject"
 ```
 
 ## 操作运行中的编辑器（SteerAgents）
 
-SteerAgents 已拆出为**独立仓库 `D:\SteerAgents`**（UE 插件 + Python
-客户端，见 `D:\SteerAgents\Docs\DESIGN.md`；MIT）。本工程通过
-junction `Plugins/SteerAgents -> D:\SteerAgents` 挂入插件（已在
+SteerAgents 已拆出为**独立仓库**（UE 插件 + Python 客户端，见该仓库的 `Docs/DESIGN.md`；MIT）。
+仓库位置随机器不同（本机曾放在 `D:\SteerAgents`，也可以与工程同级），推荐用环境变量
+`STEERAGENTS_HOME` 指向它，路径就不用写进文档。本工程通过 junction
+`Plugins/SteerAgents → <SteerAgents 仓库>` 挂入插件（已在
 `.uproject` 启用），客户端经 `Scripts/` shim 的探测链解析
 （`STEERAGENTS_HOME` env → 兄弟目录 `client/src` → 已安装包）。
-工程配置在 `steeragents.toml`（editor_cmd / build_bat 已配好）。
+工程配置在 `steeragents.toml`（本机引擎路径通过 `STEER_EDITOR_CMD` / `STEER_BUILD_BAT` 用户环境变量注入，见 `Scripts/setup_machine.ps1`）。
 
 用之前确认编辑器开着（MCP server 在 `127.0.0.1:8000/mcp`）：
 
@@ -82,22 +112,19 @@ python -m steeragents exec-py "print(1)"  # 编辑器内跑 Python，拿回输�
 python -m steeragents doctor              # MCP/插件/Pillow 体检
 ```
 
-没装包就 `uv pip install -e D:\SteerAgents\client` 或设
-`$env:PYTHONPATH = "D:\SteerAgents\client\src"`。
+没装包就 `uv pip install -e "$env:STEERAGENTS_HOME\client"` 或设
+`$env:PYTHONPATH = "$env:STEERAGENTS_HOME\client\src"`（未设该环境变量时，换成仓库实际路径）。
 
 `Scripts/` 里的 `mcp_call.py / mcp_admin.py / ue_shot.py / ue_cmd.py /
 ue.py` 是转发到 SteerAgents 的 shim——**新代码直接用 `steeragents`，
 别再往 Scripts/ 加 `from mcp_call import ...`**。
 
-## 画面迭代闭环（最重要）
+## 画面验证约定（默认不自动截图，由用户亲自验证）
 
-改画面相关代码后必须走完这条环，不许凭感觉收尾：
-
-1. 编译 → 启动/重进当前目标关卡（回收原型优先用 `Lvl_Recycle` + `Scripts/recycle_shot.ps1`；旧战棋场景才用 `Lvl_ConcreteArena` / `Lvl_NatureArena` 或 `ER.AutoShot 1`）；
-2. 回收原型直接检查脚本输出的整屏截图；其他场景用 `python -m steeragents shot <名>.png` 拿俯视/战术机位；
-3. **看图说话**：对照参考画风评估构图、留白、焦点、雾；
-4. `sa.stats()` 亮度分带：近黑比例、条带均值是否拉开层次；
-5. 不达标就回到 1。
+- **默认铁律（2026-12 用户明确要求）**：**以后默认不需要运行自动截图或看图验证**；画面效果、物理手感与关卡观感均由用户亲自在编辑器/实机中验证。Agent 改完代码后完成 **C++ 编译** 与必要的 **无头逻辑烟测（如 `-RecycleSmoke` / `-HallLoopSmoke` / `-RelicDeckSmoke`）** 即可交付。
+- **仅在用户明确要求截图/查图时**，才使用下述既有工具或脚本（保留按需调用）：
+  - 回收原型：`Scripts/recycle_shot.ps1`；大厅：`Scripts/hall_loop_shot.ps1`；
+  - 运行中编辑器：`python -m steeragents shot <名>.png`（配合 `sa.stats()` 亮度分带）；旧战棋场景：`Lvl_ConcreteArena` / `Lvl_NatureArena` 或 `ER.AutoShot 1`。
 
 控制台调试命令：`ER.ArchLayout -1|0..6`（-1=种子自动选原型）、
 `ER.ArchDump 1`（ASCII 平面图进日志）、`ER.AutoShot 1`（竞技场就绪后

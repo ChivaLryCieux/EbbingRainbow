@@ -9,19 +9,21 @@ param(
     [string]$Extra = ""
 )
 $ErrorActionPreference = "Stop"
-$shots = "D:\EbbingRainbow\Saved\Screenshots\WindowsEditor"
+# 公共路径解析：任意机器 / 盘符 / 目录都可运行
+. "$PSScriptRoot\_paths.ps1"
+$shots = Join-Path $Screenshots "WindowsEditor"
 $before = @{}
 if (Test-Path $shots) { Get-ChildItem $shots -File | ForEach-Object { $before[$_.Name] = $true } }
 
 $args = @(
-    "D:\EbbingRainbow\EbbingRainbow.uproject",
+    $UProject,
     "/Game/Battle/Maps/Lvl_Legion",
     "-game", "-windowed", "-ResX=$ResX", "-ResY=$ResY", "-ForceRes", "-LegionShot", "-log"
 )
 if ($Legions -gt 0)  { $args += "-LegionLegions=$Legions" }
 if ($Soldiers -gt 0) { $args += "-LegionSoldiers=$Soldiers" }
 $args += ($Extra -split " " | Where-Object { $_ })
-$p = Start-Process "D:\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList $args -PassThru
+$p = Start-Process $EditorExe -ArgumentList $args -PassThru
 
 $deadline = (Get-Date).AddSeconds(240)
 $found = @()

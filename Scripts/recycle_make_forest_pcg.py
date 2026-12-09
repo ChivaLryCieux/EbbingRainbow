@@ -3,7 +3,7 @@
 
 Creates/overwrites /Game/Recycle/PCG/PCG_RecycleForest, spawns or reuses APCGVolume
 'RecycleForestPCG' covering the full landscape, generates on demand.
-Run inside the editor: python -m steeragents py D:/EbbingRainbow/Scripts/recycle_make_forest_pcg.py
+Run inside the editor: python -m steeragents py Scripts/recycle_make_forest_pcg.py
 """
 import unreal
 

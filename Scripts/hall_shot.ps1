@@ -2,14 +2,19 @@
 # 用法: powershell -File Scripts/hall_shot.ps1 [-WaitSec 45] [-Out Saved/Screenshots/HallShot.png]
 param(
     [int]$WaitSec = 45,
-    [string]$Out = "D:\EbbingRainbow\Saved\Screenshots\HallShot.png"
+    [string]$Out = ""
 )
+# 公共路径解析：任意机器 / 盘符 / 目录都可运行
+. "$PSScriptRoot\_paths.ps1"
+# -Out 留空或写相对路径时，按工程根解析（默认 Saved/Screenshots/HallShot.png）
+if (-not $Out) { $Out = Join-Path $Screenshots "HallShot.png" }
+elseif (-not [System.IO.Path]::IsPathRooted($Out)) { $Out = Join-Path $Proj $Out }
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public static class Dpi { [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); }'
 [Dpi]::SetProcessDPIAware() | Out-Null
-$args = @("D:\EbbingRainbow\EbbingRainbow.uproject", "/Game/Battle/Maps/Lvl_Hall",
+$args = @($UProject, "/Game/Battle/Maps/Lvl_Hall",
     "-game", "-windowed", "-ResX=1920", "-ResY=1080", "-ForceRes", "-WinX=0", "-WinY=0", "-log")
-$p = Start-Process "D:\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList $args -PassThru
+$p = Start-Process $EditorExe -ArgumentList $args -PassThru
 Start-Sleep $WaitSec
 $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height

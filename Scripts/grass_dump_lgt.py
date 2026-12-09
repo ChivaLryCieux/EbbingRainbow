@@ -2,8 +2,8 @@
 """只读: dump LGT_MWAM_Grass / Stones 的变体参数, 以及 Fishermans_Cabin Flower/Grass 网格的包围盒与材质。
 
 用法:
-  "D:\\UE_5.8\\Engine\\Binaries\\Win64\\UnrealEditor-Cmd.exe" D:\\EbbingRainbow\\EbbingRainbow.uproject ^
-      -ExecutePythonScript="D:\\EbbingRainbow\\Scripts\\grass_dump_lgt.py" -unattended -nosplash -stdout -FullStdOutLogOutput
+  & "$env:UE_ROOT/Engine/Binaries/Win64/UnrealEditor-Cmd.exe" "$PWD/EbbingRainbow.uproject" `
+      -ExecutePythonScript="$PWD/Scripts/grass_dump_lgt.py" -unattended -nosplash -stdout -FullStdOutLogOutput
 """
 
 import unreal

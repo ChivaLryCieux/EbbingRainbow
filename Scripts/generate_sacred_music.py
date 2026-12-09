@@ -15,16 +15,21 @@ Usage:
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable, List, Tuple
 
 import numpy as np
 from scipy import signal
 from scipy.io import wavfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _project_paths import proj_path
+
 SR = 48000
 SEED = 20261202
-OUT_DIR = os.path.join("D:\\", "EbbingRainbow", "Content", "Audio", "Music", "Source")
+OUT_DIR = proj_path("Content", "Audio", "Music", "Source")
 
 # D Dorian pitch table (A4 = 440 Hz)
 NOTE_MIDI = {

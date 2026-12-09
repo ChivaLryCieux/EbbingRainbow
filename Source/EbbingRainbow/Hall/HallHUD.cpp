@@ -9,8 +9,12 @@
 #include "UI/ERGalaCommandPanel.h"
 #include "UI/ERHallHUD.h"
 #include "UI/ERPersonnelPanel.h"
+#include "UI/ERRelicDeckPanel.h"
 #include "UI/ERStockMarketPanel.h"
 #include "UI/ERUITheme.h"
+#include "RelicDeck/RelicDeckMatch.h"
+#include "RelicDeck/RelicGoBoardActor.h"
+#include "RelicDeck/RelicPillarActor.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Misc/CommandLine.h"
@@ -155,6 +159,150 @@ void AHallHUD::BeginPlay()
 			}, 4.2f, false);
 		}
 	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("RelicDeckSmoke")))
+	{
+		FString SmokeSummary;
+		const bool bLogicOk = FRelicDeckMatch::RunSmokeSelfTest(SmokeSummary);
+		OpenRelicDeckPanel();
+		const bool bOpenOk = IsRelicDeckPanelOpen()
+			&& RelicDeckPanel != nullptr
+			&& RelicDeckPanel->GetMatch().GetHand().Num() == FRelicDeckMatch::StartingHandSize;
+		CloseRelicDeckPanel();
+		const bool bCloseOk = !IsRelicDeckPanelOpen();
+
+		if (UWorld* World = GetWorld())
+		{
+			FTimerHandle CheckTimer;
+			World->GetTimerManager().SetTimer(CheckTimer, [this, bLogicOk, bOpenOk, bCloseOk, SmokeSummary]()
+			{
+				bool bBoard3DOk = false;
+				bool bHudLinkOk = false;
+				bool bPillarsOk = false;
+				bool bGhostOk = false;
+				int32 BoardStonesAfterTest = -1;
+				int32 PillarCount = 0;
+				int32 ShatterShards = 0;
+				if (UWorld* W = GetWorld())
+				{
+					ARelicGoBoardActor* BoardActor = nullptr;
+					for (TActorIterator<ARelicGoBoardActor> It(W); It; ++It)
+					{
+						BoardActor = *It;
+						break;
+					}
+					if (BoardActor)
+					{
+						const bool bInitialLoaded = BoardActor->GetActiveStoneCount() > 0;
+						BoardActor->SandboxQuadrantFlip(0);
+						BoardActor->SandboxQuadrantRotate(0);
+
+						FRelicGoBoard TestBoard;
+						TestBoard.SetCell(4, 4, ERelicGoCell::EnemyPillar);
+						TestBoard.SetCell(3, 4, ERelicGoCell::White);
+						TestBoard.SetCell(5, 4, ERelicGoCell::White);
+						TestBoard.SetCell(4, 3, ERelicGoCell::White);
+						TestBoard.SetCell(4, 5, ERelicGoCell::White);
+						const FRelicGoBoardSnapshot GhostPreSnap = TestBoard.MakeSnapshot();
+						TestBoard.ResolveCaptures(ERelicGoTeam::Player);
+						const FRelicGoBoardSnapshot GhostPostSnap = TestBoard.MakeSnapshot();
+						BoardActor->SyncFromBoardSnapshot(GhostPostSnap, {}, true);
+						BoardStonesAfterTest = BoardActor->GetActiveStoneCount();
+						bBoard3DOk = bInitialLoaded && (BoardStonesAfterTest == 4);
+
+						BoardActor->SetGhostBoardPreview(&GhostPreSnap, &GhostPostSnap);
+						const bool bGhostEntered = BoardActor->IsGhostPreviewActive();
+						BoardActor->SetGhostBoardPreview(nullptr);
+						const bool bGhostExited = !BoardActor->IsGhostPreviewActive() && (BoardActor->GetActiveStoneCount() == 4);
+						bGhostOk = bGhostEntered && bGhostExited;
+
+						TArray<FRelicPillarState> IntactPP = {
+							{ 0, 1, 1, false, FIntPoint(-1, -1) },
+							{ 1, 1, 1, false, FIntPoint(-1, -1) },
+							{ 2, 1, 1, false, FIntPoint(-1, -1) }
+						};
+						TArray<FRelicPillarState> IntactEP = {
+							{ 0, 1, 1, false, FIntPoint(-1, -1) },
+							{ 1, 1, 1, false, FIntPoint(-1, -1) },
+							{ 2, 1, 1, false, FIntPoint(-1, -1) }
+						};
+						BoardActor->SyncPillarActors(IntactPP, IntactEP, false);
+
+						TArray<FRelicPillarState> TestPP = {
+							{ 0, 1, 1, false, FIntPoint(-1, -1) },
+							{ 1, 1, 1, false, FIntPoint(-1, -1) },
+							{ 2, 0, 1, false, FIntPoint(-1, -1) }
+						};
+						TArray<FRelicPillarState> TestEP = {
+							{ 0, 0, 1, false, FIntPoint(-1, -1) },
+							{ 1, 1, 1, false, FIntPoint(-1, -1) },
+							{ 2, 1, 1, true,  FIntPoint(4, 4) }
+						};
+						BoardActor->SyncPillarActors(TestPP, TestEP, true);
+
+						int32 PlayerCubeCount = 0;
+						int32 EnemyCubeCount = 0;
+						bool bHiddenOnBoardVerified = false;
+						bool bShatterBurstVerified = false;
+						for (TActorIterator<ARelicPillarActor> PIt(W); PIt; ++PIt)
+						{
+							if (const ARelicPillarActor* PActor = *PIt)
+							{
+								++PillarCount;
+								if (PActor->OwnerTeam == ERelicGoTeam::Player)
+								{
+									++PlayerCubeCount;
+								}
+								else if (PActor->OwnerTeam == ERelicGoTeam::Enemy)
+								{
+									++EnemyCubeCount;
+									if (PActor->PillarSlotIndex == 0 && PActor->IsShattered() && PActor->GetActiveShardCount() > 0)
+									{
+										ShatterShards = PActor->GetActiveShardCount();
+										bShatterBurstVerified = true;
+									}
+									if (PActor->PillarSlotIndex == 2 && PActor->IsHiddenForBoard())
+									{
+										bHiddenOnBoardVerified = true;
+									}
+								}
+							}
+						}
+						bPillarsOk = (BoardActor->GetBoundPillarCount() == 6)
+							&& (PlayerCubeCount == 3)
+							&& (EnemyCubeCount == 3)
+							&& bHiddenOnBoardVerified
+							&& bShatterBurstVerified;
+
+						OpenRelicDeckPanelFor3DBoard(BoardActor);
+						const bool bLinkedOpen = IsRelicDeckPanelOpen()
+							&& RelicDeckPanel != nullptr
+							&& RelicDeckPanel->Is3DBoardMode()
+							&& BoardActor->IsHUDControlled();
+						CloseRelicDeckPanel();
+						const bool bLinkedClose = !IsRelicDeckPanelOpen() && !BoardActor->IsHUDControlled();
+						bHudLinkOk = bLinkedOpen && bLinkedClose;
+					}
+				}
+
+				if (bLogicOk && bOpenOk && bCloseOk && bBoard3DOk && bHudLinkOk && bPillarsOk && bGhostOk)
+				{
+					UE_LOG(LogERHall, Log, TEXT("[RelicDeckSmoke] PASS %s uiOpen=%d uiClose=%d board3D=1 hudLink=1 stones=%d pillars=%d ghost=1 shatterShards=%d"),
+						*SmokeSummary, (int32)bOpenOk, (int32)bCloseOk, BoardStonesAfterTest, PillarCount, ShatterShards);
+				}
+				else
+				{
+					UE_LOG(LogERHall, Error, TEXT("[RelicDeckSmoke] FAIL logic=%d open=%d close=%d board3D=%d hudLink=%d pillarsOk=%d ghostOk=%d stones=%d pillars=%d shatterShards=%d summary=%s"),
+						(int32)bLogicOk, (int32)bOpenOk, (int32)bCloseOk, (int32)bBoard3DOk, (int32)bHudLinkOk, (int32)bPillarsOk, (int32)bGhostOk, BoardStonesAfterTest, PillarCount, ShatterShards, *SmokeSummary);
+				}
+			}, 0.05f, false);
+
+			FTimerHandle ExitTimer;
+			World->GetTimerManager().SetTimer(ExitTimer, []()
+			{
+				FPlatformMisc::RequestExit(false);
+			}, 0.30f, false);
+		}
+	}
 #endif
 }
 
@@ -275,6 +423,92 @@ void AHallHUD::HandleGalacticPanelClosed()
 {
 	ApplyPanelInputMode(false);
 	UE_LOG(LogERHall, Log, TEXT("[Hall] Galactic Command Panel closed."));
+}
+
+void AHallHUD::OpenRelicDeckPanel()
+{
+	APlayerController* PC = GetOwningPlayerController();
+	if (!PC) { return; }
+
+	if (!RelicDeckPanel)
+	{
+		RelicDeckPanel = CreateWidget<UERRelicDeckPanel>(PC, UERRelicDeckPanel::StaticClass());
+		if (!RelicDeckPanel)
+		{
+			UE_LOG(LogERHall, Error, TEXT("[Hall] Failed to create RelicDeckPanel."));
+			return;
+		}
+		RelicDeckPanel->OnPanelClosed.AddUniqueDynamic(this, &AHallHUD::HandleRelicDeckPanelClosed);
+		RelicDeckPanel->AddToViewport(28);
+	}
+
+	if (!RelicDeckPanel->IsPanelOpen())
+	{
+		bRelicDeckWas3DMode = false;
+		bCursorWasVisibleBeforePanel = PC->bShowMouseCursor;
+		ApplyPanelInputMode(true);
+		RelicDeckPanel->OpenPanel();
+		UE_LOG(LogERHall, Log, TEXT("[Hall] RelicDeck Panel opened."));
+	}
+}
+
+void AHallHUD::OpenRelicDeckPanelFor3DBoard(ARelicGoBoardActor* Board)
+{
+	APlayerController* PC = GetOwningPlayerController();
+	if (!PC || !Board) { return; }
+
+	if (!RelicDeckPanel)
+	{
+		RelicDeckPanel = CreateWidget<UERRelicDeckPanel>(PC, UERRelicDeckPanel::StaticClass());
+		if (!RelicDeckPanel)
+		{
+			UE_LOG(LogERHall, Error, TEXT("[Hall] Failed to create RelicDeckPanel for 3D board."));
+			return;
+		}
+		RelicDeckPanel->OnPanelClosed.AddUniqueDynamic(this, &AHallHUD::HandleRelicDeckPanelClosed);
+		RelicDeckPanel->AddToViewport(28);
+	}
+
+	bRelicDeckWas3DMode = true;
+	RelicDeckPanel->OpenPanelFor3DBoard(Board);
+	UE_LOG(LogERHall, Log, TEXT("[Hall] RelicDeck Panel opened in 3D board mode (%s)."), *Board->GetName());
+}
+
+void AHallHUD::CloseRelicDeckPanel()
+{
+	if (!RelicDeckPanel || !RelicDeckPanel->IsPanelOpen()) { return; }
+	RelicDeckPanel->ClosePanel();
+}
+
+bool AHallHUD::IsRelicDeckPanelOpen() const
+{
+	return RelicDeckPanel && RelicDeckPanel->IsPanelOpen();
+}
+
+bool AHallHUD::IsPointerOverRelicDeckHUD() const
+{
+	return RelicDeckPanel && RelicDeckPanel->IsPointerOverHUD();
+}
+
+void AHallHUD::HandleRelicDeckPanelClosed()
+{
+	const bool bWas3D = bRelicDeckWas3DMode;
+	bRelicDeckWas3DMode = false;
+	if (bWas3D)
+	{
+		if (AHallPlayerController* HallPC = Cast<AHallPlayerController>(GetOwningPlayerController()))
+		{
+			if (HallPC->IsInDiegeticGoBoard())
+			{
+				HallPC->ExitDiegeticGoBoard();
+			}
+		}
+	}
+	else
+	{
+		ApplyPanelInputMode(false);
+	}
+	UE_LOG(LogERHall, Log, TEXT("[Hall] RelicDeck Panel closed."));
 }
 
 void AHallHUD::ApplyPanelInputMode(bool bPanelOpen)

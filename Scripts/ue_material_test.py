@@ -4,6 +4,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _project_paths import proj_path
 from mcp_call import MCP
 from mcp_admin import text_of
 
@@ -52,7 +53,7 @@ r = m.call("call_tool", {
 txt = text_of(r)
 try:
     data = json.loads(txt)["returnValue"]["image"]["data"]
-    out = r"D:\EbbingRainbow\Saved\Screenshots\arch_material_test.png"
+    out = proj_path("Saved", "Screenshots", "arch_material_test.png")
     open(out, "wb").write(base64.b64decode(data))
     print("WROTE", out)
 except Exception as exc:

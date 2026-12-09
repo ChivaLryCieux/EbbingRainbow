@@ -10,6 +10,7 @@ class AHallConsoleActor;
 class AHallDiegeticScreenActor;
 class AHallPhysicsPickup;
 class AHallResourceMachine;
+class ARelicGoBoardActor;
 class UInputMappingContext;
 class UPhysicsHandleComponent;
 class UWidgetInteractionComponent;
@@ -52,6 +53,16 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Hall")
 	bool IsInDiegeticScreen() const { return ActiveScreen.IsValid(); }
 
+	/** 推镜进入 / 退出 3D 场景化 9×9 棋盘校验台 */
+	UFUNCTION(BlueprintCallable, Category = "Hall")
+	void EnterDiegeticGoBoard(ARelicGoBoardActor* Board);
+
+	UFUNCTION(BlueprintCallable, Category = "Hall")
+	void ExitDiegeticGoBoard();
+
+	UFUNCTION(BlueprintPure, Category = "Hall")
+	bool IsInDiegeticGoBoard() const { return ActiveGoBoard.IsValid(); }
+
 	bool DebugGrabPickup(AHallPhysicsPickup* Pickup);
 	float DebugThrowHeldPickup();
 	float DebugAcceptHeldIntoMachine(AHallResourceMachine* Machine);
@@ -68,9 +79,15 @@ private:
 	void OnKeyInteract();
 	void OnLeftMousePressed();
 	void OnLeftMouseReleased();
+	void OnRightMousePressed();
+	void OnBoardSandboxFlip();
+	void OnBoardSandboxRotate();
+	void OnBoardSandboxClear();
+	void OnBoardSandboxPreset();
 	void OnMouseWheelUp();
 	void OnMouseWheelDown();
 	void OnLaunchRecyclePrototype();
+	void OnOpenRelicDeckPrototype();
 
 	void ApplyTitleInputMode();
 	void ApplyFirstPersonInputMode();
@@ -101,6 +118,8 @@ private:
 	TWeakObjectPtr<AHallConsoleActor> FocusedConsole;
 	TWeakObjectPtr<AHallDiegeticScreenActor> FocusedScreen;
 	TWeakObjectPtr<AHallDiegeticScreenActor> ActiveScreen;
+	TWeakObjectPtr<ARelicGoBoardActor> FocusedGoBoard;
+	TWeakObjectPtr<ARelicGoBoardActor> ActiveGoBoard;
 	TWeakObjectPtr<AHallPhysicsPickup> FocusedPickup;
 	TWeakObjectPtr<AHallResourceMachine> FocusedMachine;
 	TWeakObjectPtr<AHallPhysicsPickup> HeldPickup;

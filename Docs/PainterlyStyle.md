@@ -89,8 +89,8 @@ Shade = 1 + Slope * Relief        // 均值恒为 0
 ### 3.1 编译 C++
 
 ```powershell
-& "D:\UE_5.8\Engine\Build\BatchFiles\Build.bat" EbbingRainbowEditor Win64 Development `
-    -Project="D:\EbbingRainbow\EbbingRainbow.uproject" -WaitMutex
+& "$env:UE_ROOT\Engine\Build\BatchFiles\Build.bat" EbbingRainbowEditor Win64 Development `
+    -Project="$PWD\EbbingRainbow.uproject" -WaitMutex
 ```
 
 （或在编辑器里直接点 Compile / 用 Live Coding。改动涉及新增 cpp，建议完整构建一次。）
@@ -102,7 +102,7 @@ Shade = 1 + Slope * Relief        // 均值恒为 0
 * **编辑器 Python 控制台**（Output Log 切到 Python）：
 
   ```python
-  exec(open(r"D:/EbbingRainbow/Scripts/Painterly/build_painterly_postprocess.py").read())
+  exec(open("Scripts/Painterly/build_painterly_postprocess.py").read())
   ```
 
 * **菜单** Tools → Execute Python Script… → 选该文件
@@ -110,10 +110,10 @@ Shade = 1 + Slope * Relief        // 均值恒为 0
 * **命令行**（不需要打开界面）：
 
   ```powershell
-  & "D:\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" `
-      "D:\EbbingRainbow\EbbingRainbow.uproject" `
+  & "$env:UE_ROOT\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" `
+      "$PWD\EbbingRainbow.uproject" `
       -run=pythonscript `
-      -Script="D:\EbbingRainbow\Scripts\Painterly\build_painterly_postprocess.py" `
+      -Script="$PWD\Scripts\Painterly\build_painterly_postprocess.py" `
       -unattended -nosplash -nop4
   ```
 
@@ -192,11 +192,11 @@ MaterialPath=/Game/Style/Painterly/MI_PP_Painterly
 
 ```powershell
 $env:PAINT_STYLE=0; $env:PAINT_SHOT="painterly_off"
-& "D:\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe" "D:\EbbingRainbow\EbbingRainbow.uproject" `
+& "$env:UE_ROOT\Engine\Binaries\Win64\UnrealEditor.exe" "$PWD\EbbingRainbow.uproject" `
     -game -windowed -ResX=1600 -ResY=900 `
-    -ExecCmds="py D:/EbbingRainbow/Scripts/Painterly/smoke_test_painterly.py" -log
+    -ExecCmds="py Scripts/Painterly/smoke_test_painterly.py" -log
 
-& python "D:\EbbingRainbow\Scripts\Painterly\analyse_painterly_shots.py"
+& python "Scripts/Painterly/analyse_painterly_shots.py"
 ```
 
 `analyse_painterly_shots.py` 会打印指标、两张 ASCII 缩略图，并输出

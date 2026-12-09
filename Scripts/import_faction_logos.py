@@ -1,17 +1,26 @@
 """势力 Logo 导入: Content/UI/Textures/Source/Factions/*.png -> /Game/UI/Textures/T_UI_Faction_* (+ T_UI_Icon_AI)
 
 用法 (确保 UnrealEditor 已开启):
-    $env:PYTHONPATH = "D:/SteerAgents/client/src"
-    & "D:/UE_5.8/Engine/Binaries/ThirdParty/Python3/Win64/python.exe" Scripts/import_faction_logos.py
+    python Scripts/import_faction_logos.py
+    # 或使用引擎 Python:
+    # & "$env:UE_ROOT/Engine/Binaries/ThirdParty/Python3/Win64/python.exe" Scripts/import_faction_logos.py
 
 源图为带透明通道的 PNG (~500px), 直接导入不缩放 —— UI 显示尺寸 18~34px, 保留余量给大尺寸用途。
 导入设置沿用项目 UI 纹理惯例: TEXTUREGROUP_UI + TC_DEFAULT + sRGB + NeverStream。
 """
 
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _project_paths import ensure_steeragents, proj_posix
+
+ensure_steeragents()
+
 from steeragents.console import exec_py
 from steeragents.toolsets import connect
 
-SRC_DIR = 'D:/EbbingRainbow/Content/UI/Textures/Source/Factions'
+SRC_DIR = proj_posix("Content", "UI", "Textures", "Source", "Factions")
 DEST = '/Game/UI/Textures'
 
 # (源文件, 导入资产名)

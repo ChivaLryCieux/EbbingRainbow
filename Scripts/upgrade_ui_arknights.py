@@ -3,8 +3,9 @@
 《虹不我与》明日方舟机能风 × 《控制：共振》巨细排印对比 全场景 UI 资产重构脚本。
 
 用法 (确保已编译最新 C++ 且 UnrealEditor 已运行):
-    $env:PYTHONPATH = "D:/SteerAgents/client/src"
-    & "D:/UE_5.8/Engine/Binaries/ThirdParty/Python3/Win64/python.exe" Scripts/upgrade_ui_arknights.py
+    python Scripts/upgrade_ui_arknights.py
+    # 或使用引擎 Python:
+    # & "$env:UE_ROOT/Engine/Binaries/ThirdParty/Python3/Win64/python.exe" Scripts/upgrade_ui_arknights.py
 
 执行内容:
   1. 导入本机 Linux Biolinum Bold (LinBiolinum_RB.ttf) -> /Game/UI/Fonts/FF_LinBiolinum_Bold
@@ -19,11 +20,18 @@ import json
 import os
 import shutil
 import stat
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _project_paths import ensure_steeragents, find_font_file, proj_path, proj_posix
+
+ensure_steeragents()
 
 from steeragents.console import exec_py
 from steeragents.toolsets import call, connect
 
-UI_CONTENT_DIR = r"D:\EbbingRainbow\Content\UI"
+UI_CONTENT_DIR = proj_path("Content", "UI")
 
 
 def clear_readonly_ui_assets():
@@ -54,8 +62,9 @@ CHAR_TEX = "/Game/UI/Textures/T_Character"
 MAT_HP = "/Game/UI/Materials/M_UI_PortraitHP"
 THEME = "/Game/UI/DA_ERUITheme"
 
-LIN_BIOLINUM_SYS = r"C:\Users\LRY\AppData\Local\Microsoft\Windows\Fonts\LinBiolinum_RB.ttf"
-LIN_BIOLINUM_REPO = r"D:\EbbingRainbow\Content\UI\Fonts\Source\LinBiolinum_RB.ttf"
+LIN_BIOLINUM_REPO = proj_path("Content", "UI", "Fonts", "Source", "LinBiolinum_RB.ttf")
+LIN_BIOLINUM_SYS = find_font_file("LinBiolinum_RB.ttf") or ""
+IMG_PATH = proj_posix("IMG.PNG")
 
 
 def asset_exists(m, pkg_path: str) -> bool:
@@ -490,11 +499,11 @@ zt.set_editor_property('visibility', SELF)
 def step_personnel(m):
     print("=== [3] Upgrading Personnel Dossier Blueprints ===")
     # 3.0 重导高清 2K 透明底原画 IMG.PNG -> T_UI_HeroPortrait_Placeholder (去 DXT 蓝边与纯黑方框接缝)
-    if os.path.isfile(r"D:\EbbingRainbow\IMG.PNG"):
-        py(m, r"""
+    if os.path.isfile(IMG_PATH):
+        py(m, f"img_path = {IMG_PATH!r}\n" + r"""
 tools = unreal.AssetToolsHelpers.get_asset_tools()
 task = unreal.AssetImportTask()
-task.set_editor_property('filename', r'D:\EbbingRainbow\IMG.PNG')
+task.set_editor_property('filename', img_path)
 task.set_editor_property('destination_path', '/Game/UI/Textures')
 task.set_editor_property('destination_name', 'T_UI_HeroPortrait_Placeholder')
 task.set_editor_property('automated', True)
