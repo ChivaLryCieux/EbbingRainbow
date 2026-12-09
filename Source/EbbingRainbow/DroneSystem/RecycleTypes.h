@@ -51,6 +51,8 @@ struct FRecycleJunkTypeInfo
 	float OxygenDays = 0.0f;
 	float PowerDays = 0.0f;
 	float MassKg = 1.0f;
+	float Fragility = 0.0f;
+	float ImpactThresholdSpeed = 260.0f;
 
 	float GetResourceDays(ERecycleResourceKind Kind) const
 	{
@@ -101,6 +103,18 @@ struct FRecycleMissionResult
 
 	UPROPERTY(BlueprintReadOnly, Category = "Recycle")
 	int32 SecondsUsed = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Recycle")
+	bool bExtractedCleanly = true;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Recycle")
+	bool bPlayerDowned = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Recycle")
+	int32 EnemiesDestroyed = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Recycle")
+	int32 DamagedItemsCount = 0;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Recycle")
 	TArray<FRecycleJunkStock> Items;

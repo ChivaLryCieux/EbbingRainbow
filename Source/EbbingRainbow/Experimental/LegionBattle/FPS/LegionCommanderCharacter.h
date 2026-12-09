@@ -284,6 +284,12 @@ public:
 	/** Returns true if the character is dead */
 	bool IsDead() const;
 
+	UFUNCTION(BlueprintPure, Category = "Health")
+	float GetCurrentHP() const { return CurrentHP; }
+
+	UFUNCTION(BlueprintPure, Category = "Health")
+	float GetMaxHP() const { return MaxHP; }
+
 	/** Sets the team ID for this character */
 	void SetTeam(uint8 Team);
 

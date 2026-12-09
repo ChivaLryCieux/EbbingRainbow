@@ -2,6 +2,7 @@
 
 #include "Stock/StockMarketSubsystem.h"
 
+#include "Core/ERLog.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
@@ -420,12 +421,14 @@ bool UStockMarketSubsystem::HandleMarketTick(float DeltaTime)
 
 	for (FERStockCompanyData& Company : Companies)
 	{
-		// 带均值回归的微幅实时撮合波动, 保证初始市值量级与排名稳定但数字持续鲜活跳动
+		// 压缩虹膜基金会日常噪声，使出击财报在 K 线上清晰可辨
 		const double Deviation = (Company.MeanRevertTarget - Company.CurrentPrice) / FMath::Max(0.01, Company.MeanRevertTarget);
-		const double MicroStepPct = Deviation * 0.045 + NextGaussianLike(LiveRng) * Company.BaseVolatility * 0.16;
+		const double NoiseScale = Company.bIsPlayerCompany ? 0.055 : 0.16;
+		const double PullGain = Company.bIsPlayerCompany ? 0.060 : 0.045;
+		const double MicroStepPct = Deviation * PullGain + NextGaussianLike(LiveRng) * Company.BaseVolatility * NoiseScale;
 		const double OldPrice = Company.CurrentPrice;
-		const double MinFloor = Company.MeanRevertTarget * 0.72;
-		const double MaxCeil = Company.MeanRevertTarget * 1.28;
+		const double MinFloor = Company.bIsPlayerCompany ? 0.25 : (Company.MeanRevertTarget * 0.72);
+		const double MaxCeil = Company.bIsPlayerCompany ? (Company.InitialPrice * 20.0) : (Company.MeanRevertTarget * 1.28);
 		Company.CurrentPrice = RoundTickPrice(FMath::Clamp(OldPrice * (1.0 + MicroStepPct), MinFloor, MaxCeil));
 
 		Company.DayHigh = FMath::Max(Company.DayHigh, Company.CurrentPrice);
@@ -475,4 +478,195 @@ bool UStockMarketSubsystem::HandleMarketTick(float DeltaTime)
 
 	OnMarketUpdated.Broadcast();
 	return true;
+}
+
+double UStockMarketSubsystem::GetActivePositionUnrealizedPnL() const
+{
+	if (ActivePosition.Type == EERStockPositionType::None) { return 0.0; }
+	const FERStockCompanyData* C = GetCompany(ActivePosition.CompanyIndex);
+	return C ? ActivePosition.GetUnrealizedPnL(C->CurrentPrice) : 0.0;
+}
+
+bool UStockMarketSubsystem::OpenPosition(EERStockPositionType Direction, int32 StakeAmount, float Leverage)
+{
+	if (Direction == EERStockPositionType::None || StakeAmount <= 0) { return false; }
+	if (ActivePosition.Type != EERStockPositionType::None) { return false; }
+	const int32 UseStake = FMath::Min(StakeAmount, PrivateFunds);
+	if (UseStake < 100) { return false; }
+
+	const FERStockCompanyData* C = GetCompany(GetPlayerCompanyIndex());
+	if (!C) { return false; }
+
+	PrivateFunds -= UseStake;
+	ActivePosition.Type = Direction;
+	ActivePosition.CompanyIndex = GetPlayerCompanyIndex();
+	ActivePosition.EntryPrice = C->CurrentPrice;
+	ActivePosition.StakeCoins = UseStake;
+	ActivePosition.Leverage = Leverage;
+
+	UE_LOG(LogERRecycle, Log, TEXT("[StockPosition] open dir=%s stake=%d entry=%.2f private=%d"),
+		Direction == EERStockPositionType::Long ? TEXT("Long") : TEXT("Short"),
+		UseStake, ActivePosition.EntryPrice, PrivateFunds);
+	OnMarketUpdated.Broadcast();
+	return true;
+}
+
+int32 UStockMarketSubsystem::ClosePosition()
+{
+	if (ActivePosition.Type == EERStockPositionType::None) { return 0; }
+	const FERStockCompanyData* C = GetCompany(ActivePosition.CompanyIndex);
+	const double CurPrice = C ? C->CurrentPrice : ActivePosition.EntryPrice;
+	const int32 PnL = FMath::RoundToInt(ActivePosition.GetUnrealizedPnL(CurPrice));
+	const int32 Payout = FMath::Max(0, ActivePosition.StakeCoins + PnL);
+	PrivateFunds += Payout;
+
+	UE_LOG(LogERRecycle, Log, TEXT("[StockPosition] close pnl=%+d payout=%d private=%d"), PnL, Payout, PrivateFunds);
+	ActivePosition = FERStockPosition();
+	OnMarketUpdated.Broadcast();
+	return PnL;
+}
+
+FERStockEarningsReport UStockMarketSubsystem::ApplyRecycleMissionReport(const FRecycleMissionResult& Result)
+{
+	FERStockEarningsReport Report;
+	Report.bValid = true;
+	Report.MissionIndex = ++EarningsMissionCounter;
+	Report.ExpectedRevenue = ExpectedMissionRevenue;
+	Report.ActualRevenue = Result.RecoveredValue;
+
+	const int32 PlayerIdx = GetPlayerCompanyIndex();
+	if (!Companies.IsValidIndex(PlayerIdx))
+	{
+		LastEarningsReport = Report;
+		return Report;
+	}
+
+	FERStockCompanyData& Iris = Companies[PlayerIdx];
+	Report.PriceBefore = Iris.CurrentPrice;
+
+	// 1) 核心预期差 + 事故冲击计算
+	const double RevenueDelta = static_cast<double>(Result.RecoveredValue - ExpectedMissionRevenue)
+		/ FMath::Max(100.0, static_cast<double>(ExpectedMissionRevenue));
+	double ImpactPct = FMath::Clamp(RevenueDelta * 0.16, -0.22, 0.28);
+
+	ImpactPct -= 0.035 * FMath::Min(Result.DamagedItemsCount, 4);
+	if (!Result.bExtractedCleanly) { ImpactPct -= 0.08; }
+	if (Result.bPlayerDowned)      { ImpactPct -= 0.10; }
+	ImpactPct += 0.025 * FMath::Min(Result.EnemiesDestroyed, 4);
+	ImpactPct = FMath::Clamp(ImpactPct, -0.35, 0.35);
+
+	const double OldPrice = Iris.CurrentPrice;
+	const double NewPrice = RoundTickPrice(FMath::Clamp(OldPrice * (1.0 + ImpactPct), 0.25, Iris.InitialPrice * 20.0));
+	Iris.CurrentPrice = NewPrice;
+	Iris.MeanRevertTarget = NewPrice;
+	Iris.DayHigh = FMath::Max(Iris.DayHigh, NewPrice);
+	Iris.DayLow = FMath::Min(Iris.DayLow, NewPrice);
+
+	const int32 BigHands = FMath::Max(120, FMath::RoundToInt(480.0 * (1.0 + FMath::Abs(ImpactPct) * 6.0)));
+	Iris.DayVolumeHands += BigHands;
+	Iris.DayTurnover += static_cast<double>(BigHands) * 100.0 * NewPrice;
+
+	// 在三档周期中注入放量财报 K 线，确保玩家能直观在图表上看到自己操盘的痕迹
+	for (EERStockTimeframe TF : { EERStockTimeframe::Min1, EERStockTimeframe::Min15, EERStockTimeframe::Daily })
+	{
+		TArray<FERStockCandle>& Series = Iris.GetCandlesMutable(TF);
+		if (TF == EERStockTimeframe::Min1)
+		{
+			MinuteCursor += 1;
+			FERStockCandle Bar;
+			Bar.Open = OldPrice;
+			Bar.Close = NewPrice;
+			Bar.High = FMath::Max(OldPrice, NewPrice) * 1.012;
+			Bar.Low = FMath::Max(0.20, FMath::Min(OldPrice, NewPrice) * 0.988);
+			Bar.Volume = BigHands;
+			Bar.TimeLabel = FString::Printf(TEXT("%02d:%02d"), (MinuteCursor / 60) % 24, MinuteCursor % 60);
+			Series.Add(MoveTemp(Bar));
+			if (Series.Num() > MaxCandleHistory) { Series.RemoveAt(0); }
+		}
+		else if (Series.Num() > 0)
+		{
+			FERStockCandle& LastBar = Series.Last();
+			LastBar.Close = NewPrice;
+			LastBar.High = FMath::Max(LastBar.High, NewPrice);
+			LastBar.Low = FMath::Min(LastBar.Low, NewPrice);
+			LastBar.Volume += BigHands;
+		}
+	}
+
+	RefreshOrderBook(Iris, LiveRng);
+	PushRecentTrade(Iris, NewPrice, BigHands, NewPrice >= OldPrice);
+
+	// 2) 证监会稽查怀疑度判定（惩罚空手秒退做空，奖励真实物理意外砸盘）
+	float AuditDelta = -12.0f;
+	bool bPenalty = false;
+	if (ActivePosition.Type == EERStockPositionType::Short)
+	{
+		const bool bLazyThrow = (Result.SecondsUsed < 35 && Result.DamagedItemsCount == 0
+			&& !Result.bPlayerDowned && Result.RecoveredValue < ExpectedMissionRevenue * 0.35);
+		if (bLazyThrow)
+		{
+			AuditDelta = 42.0f;
+		}
+		else if (ImpactPct < -0.05)
+		{
+			AuditDelta = 6.0f;
+		}
+		else
+		{
+			AuditDelta = -8.0f;
+		}
+	}
+	AuditSuspicion = FMath::Clamp(AuditSuspicion + AuditDelta, 0.0f, 100.0f);
+	if (AuditSuspicion >= 100.0f)
+	{
+		bPenalty = true;
+		PrivateFunds = FMath::RoundToInt(PrivateFunds * 0.5f);
+		AuditSuspicion = 35.0f;
+	}
+
+	// 3) 持仓自动兑现结算
+	int32 RealizedPnL = 0;
+	if (ActivePosition.Type != EERStockPositionType::None)
+	{
+		RealizedPnL = ClosePosition();
+	}
+
+	// 4) 更新下轮市场预期
+	ExpectedMissionRevenue = FMath::Clamp(
+		FMath::RoundToInt(FMath::Lerp(static_cast<float>(ExpectedMissionRevenue), static_cast<float>(Result.RecoveredValue), 0.45f) + 20.0f),
+		140, 680);
+
+	Report.PriceAfter = NewPrice;
+	Report.PriceImpactPct = ((NewPrice - OldPrice) / FMath::Max(0.01, OldPrice)) * 100.0;
+	Report.RealizedPnL = RealizedPnL;
+	Report.AuditDelta = AuditDelta;
+
+	if (bPenalty)
+	{
+		Report.Headline = TEXT("证监会突击罚没！恶意消极做空触发半数私房钱冻结");
+	}
+	else if (Result.bPlayerDowned)
+	{
+		Report.Headline = TEXT("总裁战场失联引发恐慌抛售，市场信心重挫");
+	}
+	else if (ImpactPct >= 0.08)
+	{
+		Report.Headline = TEXT("虹膜财报大超预期！多头放量抢筹拉升");
+	}
+	else if (ImpactPct <= -0.06)
+	{
+		Report.Headline = TEXT("严重运输事故与业绩不及预期，空头趁势砸盘");
+	}
+	else
+	{
+		Report.Headline = TEXT("本轮回收业绩基本符合预期，股价窄幅震荡");
+	}
+
+	LastEarningsReport = Report;
+	UE_LOG(LogERRecycle, Log, TEXT("[StockEarnings] expected=%d actual=%d impact=%+.1f%% price=%.2f->%.2f pnl=%+d private=%d audit=%.0f"),
+		Report.ExpectedRevenue, Report.ActualRevenue, Report.PriceImpactPct,
+		Report.PriceBefore, Report.PriceAfter, Report.RealizedPnL, PrivateFunds, AuditSuspicion);
+
+	OnMarketUpdated.Broadcast();
+	return Report;
 }

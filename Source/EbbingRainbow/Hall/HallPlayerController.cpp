@@ -4,6 +4,7 @@
 #include "Core/ERLog.h"
 #include "Campaign/GalacticCampaignSubsystem.h"
 #include "Core/ERDebug.h"
+#include "DroneSystem/RecycleStashSubsystem.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
 #include "EngineUtils.h"
@@ -963,6 +964,10 @@ void AHallPlayerController::OnLaunchRecyclePrototype()
 {
 	// 回收玩法原型入口: 先盖上静态加载屏, 进入关卡后由同一页面等待附近草皮稳定。
 	if (!bFirstPersonActive || bShowMouseCursor || IsAnyHallPanelOpen()) { return; }
+	if (URecycleStashSubsystem* Stash = URecycleStashSubsystem::Get(this))
+	{
+		Stash->ConsumeMissionUpkeep(0.8f, 0.8f);
+	}
 	if (ULegionDeployScreen* Screen = CreateWidget<ULegionDeployScreen>(this, ULegionDeployScreen::StaticClass()))
 	{
 		Screen->SetupRecycleTransit();

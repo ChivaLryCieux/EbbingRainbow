@@ -1,8 +1,82 @@
 # Ebbing Rainbow (虹不我与)
 
-> **《虹不我与：股价挽救计划》 · UE 5.8 科幻多业务经营 / 金融黑色幽默原型**  
-> **统一局内外主循环**：玩家扮演市值仅剩 **1 亿**的**虹膜基金会 (Iris Foundation)** 总裁，在以《控制》式庄严神性美学包装的宇宙中，自由选择多种业务（垃圾回收、军事指挥、战棋比赛等，类似《深空当铺》的多职业自由经营）来挽救——或做空——自家公司的股价。  
-> **当前可玩原型**：支持大厅（`Lvl_Hall`）走近 **`E`** 入座 3D 棋盘（或按 **`L`** 呼出纯 2D 面板）的**9×9 卡牌驱动围棋科技考古解谜**（`RelicDeck/` + `ERRelicGoBoardWidget` + `ERRelicDeckPanel`）、按 `Tab` 呼出的**实时股价竞价排行与交互式 K 线终端**（`Stock/` + `ERStockMarketPanel`）、第一人称**无人机搜打撤与大厅实体经营**（`Lvl_Recycle` + `DroneSystem/`），以及并行的**银河军事指挥**大兵团战术线（`Lvl_Legion`）。早期 3D WFC + 肉鸽回合制战棋原型已作为废案归档，详见 [Docs/Deprecated_WFC_Roguelike_Tactics.md](Docs/Deprecated_WFC_Roguelike_Tactics.md)。
+> **《虹不我与：股价挽救计划》 · UE 5.8 科幻多业务经营 / 金融黑色幽默原型**
+>
+> 玩家扮演市值仅剩 **1 亿**的**虹膜基金会 (Iris Foundation)** 总裁，在以《控制》式庄严神性美学包装的宇宙中，自由选择多种业务（垃圾回收、军事指挥、战棋比赛等，类似《深空当铺》的多职业自由经营）来挽救——或做空——自家公司的股价。
+
+**本文只记录不随玩法迭代而改变的元信息**：项目定位、世界观、技术栈、UI 美学规范、跨设备环境补齐、文档导航。各玩法的规则、参数、代码地图与待办事项均已拆分到 [`Docs/`](Docs/)。
+
+---
+
+## 📚 文档导航
+
+| 文档 | 内容 |
+|---|---|
+| [`AGENTS.md`](AGENTS.md) | **Agent 必读**：路径约定、构建命令、SteerAgents 用法、代码约定与已知坑、画面验证约定 |
+| [`Docs/Gameplay_StockMarket.md`](Docs/Gameplay_StockMarket.md) | 股价终端与统一主循环（`Tab` 行情终端、局内外循环设计） |
+| [`Docs/Gameplay_Recycle.md`](Docs/Gameplay_Recycle.md) | 无人机搜打撤模拟经营（`Lvl_Recycle` + `DroneSystem/`） |
+| [`Docs/Gameplay_Legion.md`](Docs/Gameplay_Legion.md) | 银河军事指挥（`Campaign/` + `Lvl_Legion` + `Experimental/LegionBattle/`） |
+| [`Docs/Gameplay_RelicDeck.md`](Docs/Gameplay_RelicDeck.md) | 大厅 9×9 卡牌驱动围棋科技考古解谜（`RelicDeck/`） |
+| [`Docs/Audio_SacredMusic.md`](Docs/Audio_SacredMusic.md) | 程序化神性配乐系统（`Audio/ERSacredMusicSubsystem`） |
+| [`Docs/Design_LegionVFXUpgrade.md`](Docs/Design_LegionVFXUpgrade.md) | 战场视觉特效与 UI 动效升级方案（**设计稿 · 待实施**） |
+| [`Docs/Roadmap.md`](Docs/Roadmap.md) | 未来规划：军团战役路线、C++ 优化路线、三星球扩容、跨玩法待办 |
+| [`Docs/Experimental_AITacticalCommand.md`](Docs/Experimental_AITacticalCommand.md) | AI 战术指令代理（毕业设计创新点，可一键剥离） |
+| [`Docs/LegionSourceArchitecture.md`](Docs/LegionSourceArchitecture.md) | 军团 C++ 架构说明与性能基准数据 |
+| [`Docs/PainterlyStyle.md`](Docs/PainterlyStyle.md) | Painterly 后处理风格说明 |
+| [`Docs/Deprecated_WFC_Roguelike_Tactics.md`](Docs/Deprecated_WFC_Roguelike_Tactics.md) | 已废案：3D WFC + 种子化 DAG 航线图 + 4v4 卡牌/AP 回合制战棋 |
+
+### 当前可玩原型一览
+
+| 原型 | 入口 | 状态 |
+|---|---|---|
+| 股价终端 | 大厅 / 回收图内按 `Tab`（支持 2× 做多/做空、私房钱双轨与局内业绩驱动 K 线） | 可玩 |
+| 无人机回收 | 大厅第一人称按 `R`（暗夜潜行搜打撤 / `F` 开关手电 / `C` 潜行躲探照灯 / 寻觅折跃传送门） | 主线可玩 |
+| 围棋解谜 | 大厅走近棋盘按 `E`（或按 `L` 呼出 2D 面板） | 可玩 |
+| 银河军事指挥 | 大厅走近控制台按 `E` | 可玩 |
+
+早期 3D WFC + 肉鸽回合制战棋原型已作为废案归档，详见 [Docs/Deprecated_WFC_Roguelike_Tactics.md](Docs/Deprecated_WFC_Roguelike_Tactics.md)。
+
+---
+
+## 🗓️ 未来七日更新计划（暗夜搜打撤主线）
+
+在已验证可玩的**「黑夜孤林搜打撤 × 关灯躲探照灯 × 寻觅巨构传送门 × 虹膜股市双轨元循环」**基础上，未来一周重点转向**内容堆料、局外成长闭环与冷峻沉浸抛光**，四大板块策划与每日排期如下：
+
+### 四大核心策划支柱
+
+1. **物资体系扩充（14 种 × 4 梯队，估值 `15–600`）**：
+   - 将 [RecycleTypes.cpp](Source/EbbingRainbow/DroneSystem/RecycleTypes.cpp) 迁至可扩展数据目录，新增 **极重 / 极脆 / 微光与低频辐射** 词条。
+   - **T1 废料 (`15–28`)**：锈蚀金属罐、受潮物资箱、旧渔具组件（沿用 `Fishermans_Cabin`）。
+   - **T2 工业 (`45–85`)**：密封化工桶、受损散热器、工业蓄电池（微弱绿/蓝指示灯，可补大厅电力）、失效炮台伺服（`SciFiturretasset` 拆件）。
+   - **T3 禁区精密 (`120–240`)**：精密齿轮遗珍、军用无人机核心、加密黑匣子、光学棱镜舱（`Fab/Sci-fi_Interior_20` 模块 + `AdvancedRealisticGlass` 玻璃罩，极脆高爆财报加成）。
+   - **T4 异象圣物 (`380–600`)**：虹膜校准石碑残片、凝滞折射核心、未知折跃样本（`WFCKit` 黑曜石体块 + `M_WFC_Emissive` 细光缝拼装，带微弱冷青光与低频共鸣，无需扫描亦可肉眼摸黑辨识）。
+2. **玩家局外成长系统（公款 × 私房钱双轨驱动）**：
+   - 新增 `URecycleUpgradeSubsystem`（`UGameInstanceSubsystem` 存盘）：公司公款升级正规军备，董事长做多/做空赚取的 `PrivateFunds` 解锁黑市潜行改装与内幕特权。
+   - **单兵暗夜装备**：战术手电改装（3 级：冷白标配 → 远射聚光 → 暗红潜行微光档）、寒夜潜行服（蹲伏移速 `310 → 440` + 护甲/降噪）、便携声波诱饵（投掷发光发声引开探照灯 10 秒）。
+   - **无人机编队与绞盘**：编队扩容（`2 → 3 → 4 → 5` 架，受大厅维生影响）、陀螺稳定绞盘（降低风摆碎货率）、黑市消音旋翼（降低拦截机索敌半径）。
+   - **脉冲测向与金融杠杆**：静默窄波束测向（缩短 `Q` 冷却 `10s → 6s`、缩小惊敌半径）、大厅加工机效率倍率、高倍仓位与「公关压审（降 `AuditSuspicion`）」。
+3. **场景关卡与废弃建筑 POI（无 UI 环境叙事）**：
+   - **旧林区观测木屋 / 气象站（2–3 处，近中圈）**：残破木屋 + 倾斜天线塔 + 间歇闪烁的冷白应急灯，天然屋檐遮挡便于卡断探照灯视线。
+   - **虹膜 07 号混凝土掩体（1–2 处，中圈高危区）**：`WFCKit` 粗野主义混凝土墙体 + `Fab/Sci-fi_Interior_20` 室内隔间 + 外围废弃炮台残骸（`SM_scifiturret`），高密度刷 T3 物资。
+   - **坠毁运输机 / 无人机残骸带（1 处，中远圈）**：岩石焦土沟壑 + 倾斜黑曜金属舱体 + 电火花点光，开阔无遮挡的高风险核心区。
+   - **黑曜石异象碑林（1 处，远圈禁区）**：5–7 根倾倒黑石巨柱环绕微光祭坛，每局稳定刷新 1 件 T4 异象圣物。
+   - **5 处折跃传送门候补石环遗迹 + 旧电缆木杆引导线**：每局随机激活 1 处传送门（其余 4 处为熄灭的死门遗迹），并以断裂旧电线杆串联地标，构成天然暗夜导向。
+4. **UI 与沉浸体验优化**：
+   - 局内探索期**动态渐隐 HUD**（静默巡航时按键提示与无人机坞降至 `35–45%` 透明）；准星聚焦物资拉出极细**微型档案浮标**（如 `04 // 加密黑匣子 · 极脆 · 估价 210`）。
+   - **心跳边缘呼吸暗角**（`DreadIntensity > 0.7` 或探照灯边缘扫描时触发，替代冗余文字弹窗）。
+   - **大厅统一「虹膜终端」**：将现有 `UERStockMarketPanel` 扩展为 **[ 装备改装 ] · [ 无人机编队 ] · [ 回收图鉴 ] · [ 虹膜股市 ]** 四合一全屏终端。
+
+### 七日执行排期
+
+| 日期 | 每日主题 | 核心交付物 | 验收标准 |
+| :--- | :--- | :--- | :--- |
+| **Day 1** | **物资数据化与 14 种物资扩充** | 可扩展物资目录（4 梯队 / 微光 / 辐射声 / 区域标签）、全部 14 种模型与价格曲线（`15–600`） | 林间可肉眼辨识微光 T3/T4 物资，重物与易碎件吊运手感差异明显 |
+| **Day 2** | **局外成长底层 + 4 条升级树** | `URecycleUpgradeSubsystem` 存盘与公款/私房钱双轨扣费，数值接入控制器、GameMode 与无人机 | 升级后局内手电档位、蹲伏速度、编队上限与绞盘抗风即时生效 |
+| **Day 3** | **大厅统一「虹膜终端」UI** | 基于 `ERStockMarketPanel` 视觉规范的四合一全屏终端及大厅 `E` 键接入入口 | 跑通「进图搜刮 → 卖货炒股 → 终端升级 → 深入禁区」完整元循环 |
+| **Day 4** | **场景 POI 灰盒与废弃建筑（上）** | 在 `Lvl_Recycle` 落地观测木屋、07 号混凝土掩体与坠毁残骸带，配微弱闪烁冷灯 | 实机夜游建筑剪影清晰，钻入掩体可稳定卡断敌机视线脱战 |
+| **Day 5** | **黑石碑林、5 处传送门遗迹与分区刷货** | 远圈黑曜石碑林 + 5 处石环遗迹（1 活 4 死）+ 旧电线杆引导线；`ScatterJunk` 按 POI 分区权重刷货 | 掩体与碑林稳定产出高阶货与 T4 圣物，每局寻门有明确路线节奏 |
+| **Day 6** | **局内 UI 极简抛光 + 潜行小工具** | 动态渐隐 HUD、准星微档案标签、心跳边缘暗角、手电暗红潜行档与声波诱饵 | 全程少文字自解释，靠光影、声音和标尺即可完成潜行搜刮撤离 |
+| **Day 7** | **经济数值调平、混音微调与回归测试** | 调平 3–5 局经济与股价波动曲线、微调 BGM/3D 嗡鸣混音、补充 `-RecycleSmoke` / `-HallLoopSmoke` 回归 | 连打多局体验节奏顺滑，全量构建与自动化烟测零报错通过 |
 
 ---
 
@@ -14,25 +88,25 @@
    git lfs pull
    ```
 2. **大厅 `Sci-fi Interior 20` 8K 贴图未入库（需从 Fab 补齐）**：
-   * `Lvl_Hall` 使用的房间壳体模型 `Content/Fab/Sci-fi_Interior_20/Sci_fi_interior_20.uasset` 及 12 个材质球已随仓库提交；
-   * 其配套的 45 张 8K 贴图（`*_BaseColor / *_Normal / *_Roughness / *_Metallic / *_Emissive.uasset`，总计约 **1.64 GB**，含 3 张 >100 MB 单文件）已通过 `.gitignore` 排除。
-   * 在新设备上请从 **Fab** 下载 **`Sci-fi Interior 20`**，将贴图放回 `Content/Fab/Sci-fi_Interior_20/` 即可恢复大厅完整质感（缺贴图不影响房间结构、碰撞与所有玩法运行）。
+   - `Lvl_Hall` 使用的房间壳体模型 `Content/Fab/Sci-fi_Interior_20/Sci_fi_interior_20.uasset` 及 12 个材质球已随仓库提交；
+   - 其配套的 45 张 8K 贴图（`*_BaseColor / *_Normal / *_Roughness / *_Metallic / *_Emissive.uasset`，总计约 **1.64 GB**，含 3 张 >100 MB 单文件）已通过 `.gitignore` 排除。
+   - 在新设备上请从 **Fab** 下载 **`Sci-fi Interior 20`**，将贴图放回 `Content/Fab/Sci-fi_Interior_20/` 即可恢复大厅完整质感（缺贴图不影响房间结构、碰撞与所有玩法运行）。
 3. **外部插件 `SteerAgents`**：
-   * `EbbingRainbow.uproject` 启用了独立仓库插件 `SteerAgents`（通过目录联接 `Plugins/SteerAgents -> <SteerAgents 仓库>` 挂载，未随本仓提交）。
-   * 新设备克隆后，可先克隆 `SteerAgents`（到工程根目录 `SteerAgents/` 或父目录同级），再运行一键交接脚本自动检查并完成环境变量、`Plugins/SteerAgents` 联接、`EditorSettings.ini` 与 Python 客户端配置：
+   - `EbbingRainbow.uproject` 启用了独立仓库插件 `SteerAgents`（通过目录联接 `Plugins/SteerAgents -> <SteerAgents 仓库>` 挂载，未随本仓提交）。
+   - 新设备克隆后，可先克隆 `SteerAgents`（到工程根目录 `SteerAgents/` 或父目录同级），再运行一键交接脚本自动检查并完成环境变量、`Plugins/SteerAgents` 联接、`EditorSettings.ini` 与 Python 客户端配置：
      ```powershell
      powershell -ExecutionPolicy Bypass -File Scripts/setup_machine.ps1 -Apply -InstallPythonClient
      ```
-   * 不需要编辑器自动化工具时，也可在 `EbbingRainbow.uproject` 中临时将其设为 `"Enabled": false`。
+   - 不需要编辑器自动化工具时，也可在 `EbbingRainbow.uproject` 中临时将其设为 `"Enabled": false`。
 4. **第三方插件 `SpinePlugin`**：源码与所需资产已随仓库提交于 `Plugins/SpinePlugin/`，新设备直接用 UE 5.8 编译即可。
+
+> 路径约定、构建命令、SteerAgents 操作方式与全部已知坑见 [`AGENTS.md`](AGENTS.md)。
 
 ---
 
-## 📈 局内外统一主循环：《虹不我与：股价挽救计划》（`Stock/` + `Tab` 行情终端）
+## 🌌 世界观与核心设计
 
-> 一句话钩子：**用最庄严神圣的冷峻神殿和圣咏，一本正经地救市、做空自家公司、故意把活儿演砸，甚至卷款跳槽改写游戏标题。**
-
-### 1. 世界观与核心设计方案
+**一句话钩子**：**用最庄严神圣的冷峻神殿和圣咏，一本正经地救市、做空自家公司、故意把活儿演砸，甚至卷款跳槽改写游戏标题。**
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
@@ -56,408 +130,21 @@
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
-* **自由兼容多业务玩法**：玩家以基金会总裁身份按偏好自由挑选工作——既可带无人机进异星山谷清道夫式打捞（`Lvl_Recycle`），也可接取三方阵营军事外包（`Lvl_Legion`），或后续切入抽象棋子战棋赛事；所有业务最终统一汇入**公司营收、市场舆论与实时股价**。
-* **做多与做空的反向玩法张力**：除了传统的“认真打赢拉升股价”，还支持**做空自家公司后故意打输**（如刻意让无人机吊运贵重核心坠毁、在战场上合理溃败）来收割下跌收益；未来配套双轨钱包（公司市值 vs 个人私房钱）、退市红线与稽查风险控制。
-* **跨阵营跳槽与 Meta 演出**：积累巨额个人资金后可直接携带资产跳槽至竞争企业，主标题与阵营身份同步变更，老东家则变成可被反手做空或打捞清算的对手。
+- **自由兼容多业务玩法**：玩家以基金会总裁身份按偏好自由挑选工作——既可带无人机进异星山谷清道夫式打捞（`Lvl_Recycle`），也可接取三方阵营军事外包（`Lvl_Legion`），或后续切入抽象棋子战棋赛事；所有业务最终统一汇入**公司营收、市场舆论与实时股价**。
+- **做多与做空的反向玩法张力**：除了传统的"认真打赢拉升股价"，还支持**做空自家公司后故意打输**（如刻意让无人机吊运贵重核心坠毁、在战场上合理溃败）来收割下跌收益；未来配套双轨钱包（公司市值 vs 个人私房钱）、退市红线与稽查风险控制。
+- **跨阵营跳槽与 Meta 演出**：积累巨额个人资金后可直接携带资产跳槽至竞争企业，主标题与阵营身份同步变更，老东家则变成可被反手做空或打捞清算的对手。
 
-### 2. 当前已实装功能（按 `Tab` 呼出）
+### 阵营与市场
 
-在 `Lvl_Hall`（标题菜单与第一人称漫游状态）以及 `Lvl_Recycle` 中按 **`Tab`** 即可随时呼出/关闭行情终端（详情页按 `Esc` 先返回总览，再按 `Esc` 关闭）：
-
-* **竞价市值排行总览**：
-  * 实时展示星区总市值、三家企业市值占比对比条及动态排名：
-    1. **银河共享单车集团**（初始市值 **`2.00 万亿`** · 自由领 Logo）
-    2. **帝国核武器美容公司**（初始市值 **`1.80 万亿`** · 帝国 Logo）
-    3. **虹膜基金会**（初始市值 **`1.00 亿`** · 虹膜 Logo）
-  * 每行实时跳动现价、涨跌幅、买一/卖一竞价盘口与买卖力量比例条，以及行内迷你实时走势图（`UERStockSparklineWidget`）。
-* **交互式个股 K 线与五档盘口详情**（点击总览中任意公司行进入）：
-  * 顶部支持三家公司快速切换，指标栏支持 **`1分` / `15分` / `日线`** 三档周期切换；
-  * **纯 C++ Slate GPU 矢量 K 线图 (`UERStockChartWidget`)**：红涨绿跌阴阳蜡烛与上下影线、`5日 / 10日 / 20日` 三色均线、可视区间 `最高 / 最低` 极值标注、现价虚线标签与 1:1 对齐成交量副图；支持**鼠标移动十字光标联动读数**与**滚轮缩放可视根数（24~84 根）**；
-  * **右侧实时盘口**：`卖五~卖一 / 买一~买五` 委托深度条与委比，以及最新 8 笔逐笔成交明细。
-
-### 3. 代码地图与自动化验证
-
-| 模块 | 主要文件 |
-|---|---|
-| 行情数据结构与市值格式化 | `Source/EbbingRainbow/Stock/StockMarketTypes.h` |
-| 实时股价模拟与多周期 K 线子系统 | `Source/EbbingRainbow/Stock/StockMarketSubsystem.*` |
-| Slate GPU K 线图与迷你走势控件 | `Source/EbbingRainbow/UI/ERStockChartWidget.*` |
-| 竞价排行总览与个股详情面板 | `Source/EbbingRainbow/UI/ERStockMarketPanel.*` |
-| `Tab / Esc` 键接入与输入焦点恢复 | `Hall/HallHUD.*`, `Hall/HallPlayerController.*`, `UI/ERHallHUD.cpp`, `DroneSystem/RecyclePlayerController.*` |
-
-离线自动截图验证（分别抓取总览页、银河共享单车 K 线、虹膜基金会 K 线到 `Saved/Screenshots/WindowsEditor/`）：
-
-```powershell
-# 在工程根目录执行（$UE = $env:UE_ROOT，或先执行 . Scripts/_paths.ps1）
-& "$UE\Engine\Binaries\Win64\UnrealEditor.exe" `
-    "$PWD\EbbingRainbow.uproject" `
-    "/Game/Battle/Maps/Lvl_Hall" `
-    -game -windowed -ResX=1920 -ResY=1080 -ForceRes -unattended -StockShot -log
-```
-
----
-
-## 🃏 实验原型：大厅密室 9×9 卡牌驱动围棋科技考古解谜（`Lvl_Hall` + `RelicDeck/` + `E` 入座 / `L` 呼出）
-
-> 一句话钩子：**坐在空间站大厅的纯木棋盘校验台前，面对毫无官方译名的 12 种确定性失落协议，借 9×9 围棋规则、实物爆裂命柱与出牌前全息虚影复盘反推底层机理，亲手分类、命名并击穿 3 具黑匣校验体。**
-
-* **入口与桌面化交互**：
-  * **3D 实木棋盘 + 可摆 Cube 命柱 + 极简 HUD 融合（`ARelicGoBoardActor` + `ARelicPillarActor` + `UERRelicDeckPanel`）**：在 `Lvl_Hall` 中可自由摆放纯棕色 9×9 实木棋盘与最多 `3+3` 根外围 3D Cube 命柱（未手摆时分别在地面兜底与棋盘左右自动补齐）。走近按 **`E`** 切换正对对称俯视镜头入座（不歪斜），新落子触发竖直降落光束、扩散能量环与瞬时点光；按 **`Esc`** 先退出复盘虚影再起身返回漫游。
-  * **纯 2D 备选面板**：大厅漫游下按 **`L`** 随时呼出/合上纯 2D「9×9 棋盘校验台」（打开后输入框内打字不会误关）。
-  * **底部与左右栏无赘字布局**：顶部仅留关卡进度、校验体名称与敌方下一张意图卡；**底部从左到右依次为大字能量、大字抽/弃牌堆、点击即触发的极简手牌（未标注前仅见代号、纯数字能耗与分类色条）及结束回合按钮**；**右侧**为宽敞的 **`3×4` 代号索引网格 + `2×2` 分类按钮 + 名称/多行备注框**，分类颜色（落子亮蔚蓝 / 围杀朱红 / 干涉琥珀金）实时同步为手牌、已用牌、意图卡与芯片的实线描边。
-  * **左栏本回合复盘 + 半透明虚影对比**：本回合双方打出的牌暂留棋盘**左侧栏**（点击**结束回合**后己方已用牌才入弃牌堆并清除左栏）；点击左栏任意一张牌即可在 3D（玻璃材质 `M_Voxel_Glass`）/ 2D 棋盘上切换出**使用该牌之前的半透明棋盘虚影**并用青框标出变更格位，再点、点棋盘或按 `Esc` 退出。
-* **核心棋盘与解谜机制（`FRelicGoBoard` + `FRelicDeckMatch`）**：
-  * **9×9 棋盘与 4 个 4×4 象限**：坐标 `A–I / 1–9`，中轴线 `E / 5` 独立于四象限外并标有天元与星位；严格执行「先提非行动方 0 气连通块，重算后再判行动方自提」铁律。悬停任意棋子/盘内柱高亮连通块与气眼，`1` 气濒危块与气眼脉冲预警；每次出牌与敌方回合生成分步演播队列（点棋盘或按 `空格` 可快进）。
-  * **1 根命柱 = 1 条命（1 HP）+ 3D 破碎爆裂**：取消 HUD 命柱数字，完全以 3D 实物表达——我方 `3` 根外围柱（各 `1/1 HP`），第 `1–3` 关校验体分别持有 `3` 根外围、`3` 外围+`1` 盘内（`E5`）、`3` 外围+`2` 盘内（`C5/G5`）。提走 `1–2 / 3–4 / 5+` 子分别直接击碎 `1 / 2 / 3` 根命柱（外围先碎再顺延盘内；盘内柱 0 气同样整根碎裂）；命柱碎裂瞬间爆出 3D 飞片、扩散冲击环与底座残骸。
-  * **12 种中性代号协议（100% 确定性 + 命柱联动，禁止随机）**：统一代号 `R-01 ~ R-12`（16 张牌库），所有卡牌点击即触发且**零随机效果**，全部与当前敌我存活命柱数量（`OwnP` / `OppP`）、总柱数（`OwnP + OppP`）及柱数差（`OwnP - OppP`）确定性联动；敌人严格复用完全同一套协议与回响规则。
-  * **猜想标注与单步实验回溯**：分类支持 **未归类 / 落子 / 围杀 / 干涉**，自定义名称与多行备注跨小局保留；每场提供 `1` 次「实验回溯」（完整还原棋盘、命柱、牌堆、已用复盘栏与 `Rng` 抽牌流，保留笔记），全破 3 具校验体后可自主「揭晓官方档案」。
-* **代码地图与自动化验证**：
-  * 代码位置：`Source/EbbingRainbow/RelicDeck/RelicCardTypes.h`、`Source/EbbingRainbow/RelicDeck/RelicGoBoard.*`、`Source/EbbingRainbow/RelicDeck/RelicDeckMatch.*`、`Source/EbbingRainbow/RelicDeck/RelicGoBoardActor.*`、`Source/EbbingRainbow/RelicDeck/RelicPillarActor.*`、`Source/EbbingRainbow/UI/ERRelicGoBoardWidget.*`、`Source/EbbingRainbow/UI/ERRelicDeckPanel.*`、`Source/EbbingRainbow/Hall/HallHUD.*`、`Source/EbbingRainbow/Hall/HallPlayerController.*`、`Source/EbbingRainbow/Hall/HallGameMode.cpp`。
-  * 无头逻辑烟测：`& "$UE\Engine\Binaries\Win64\UnrealEditor.exe" "$PWD\EbbingRainbow.uproject" "/Game/Battle/Maps/Lvl_Hall" -game -nullrhi -nosound -unattended -RelicDeckSmoke -log`（验证 `[RelicDeckSmoke] PASS ... uiOpen=1 uiClose=1 board3D=1 hudLink=1 stones=4 pillars=6 ghost=1 shatterShards=14`）。
-
----
-
-## 🛰️ 当前可玩原型：无人机搜打撤模拟经营（`Lvl_Recycle` + `DroneSystem/`）
-
-> 一句话钩子：**带一队不太可靠的虹膜回收无人机，去异星山谷里把值钱、沉重、可能还很危险的东西搬回家。**
-
-这不是传统“进图捡装备撤离”的 extraction shooter 复刻，而是利用项目现有的第一人称射击栈、自然大地形、无人机资产与大厅空间，搭出的一个更轻量、更适合短视频传播和长时间游玩的循环：
-
-```
-┌────────────────────────────────────────────────────────────────┐
-│ 空间站大厅 (Lvl_Hall)                                          │
-│ - 第一人称漫游 / 虹膜终端 / 战役存档                           │
-│ - 回收物会在大厅里实体堆放，形成“捡垃圾”的长期成就感           │
-└───────────────────────────────┬────────────────────────────────┘
-                                │ 第一人称模式按 R（原型临时入口）
-                                ▼
-┌────────────────────────────────────────────────────────────────┐
-│ 异星回收山谷 (Lvl_Recycle)                                     │
-│ - 复制自 Lvl_Legion 的自然大地形 + PCG 烘焙冷杉林（约 1.2 万棵）│
-│ - 玩家第一人称搜索物资，并指挥回收无人机搬运                   │
-│ - 当前先关闭敌方掠夺无人机，专注验证回收运输循环               │
-│ - 1 分钟倒计时，回收区范围内的物资才算成功带走                 │
-└───────────────────────────────┬────────────────────────────────┘
-                                │ 倒计时结束 / 按 M 提前撤离
-                                ▼
-┌────────────────────────────────────────────────────────────────┐
-│ 结算与返回大厅                                                 │
-│ - 入库件数 / 估价 / 遗失件数                                   │
-│ - 回收物写入跨关卡库存                                         │
-│ - 回到 Lvl_Hall 后生成一小堆实体回收物                         │
-└────────────────────────────────────────────────────────────────┘
-```
-
-### 1. 核心体验支柱
-
-* **搜（Search）**：玩家以第一人称进入开阔山地、坡谷与林地边缘，搜索散落的实体废料；物资不是抽象背包格子，而是场景里可看见、可瞄准、可被搬运的具体物件。
-* **打（Fight）**：当前版本先关闭敌方掠夺无人机，专注验证指挥、搬运、入库循环；敌机袭击与掉落战利品代码保留，后续作为风险层重新开启。
-* **撤（Extract）**：任务目标是在倒计时结束前尽量把更多物资送进回收区。时间压力 + 运输路径构成主要张力。
-* **物理运输（Transport）**：无人机高空接近物资，垂直下放吊钩并起吊；货物使用弹簧-阻尼物理悬挂，会随加速、急停和转弯产生惯性摆动，送达后再垂直下降释放。
-* **经营（Management）**：回收成果跨关卡累计并在大厅实体陈列。当前已经完成“库存与收藏陈列”的最小骨架；收购清单、动态价格、赃物/违禁品风险和经费闭环是下一步扩展方向。
-
-### 2. 当前操作方式
-
-| 操作 | 效果 |
-|---|---|
-| 大厅第一人称模式按 `R` | 显示加载屏并进入 `Lvl_Recycle`；附近草皮稳定后点击「接入虹膜」开始任务（临时入口，后续会并入终端 UI） |
-| `WASD / 鼠标 / Shift / 空格` | 第一人称移动、视角、疾跑、跳跃 |
-| `右键` | 命令空闲无人机回收准星对准的物资 |
-| `左键` | 使用第一人称武器射击 |
-| `M` | 提前结束回收窗口，结算并返回大厅 |
-
-### 3. 局内规则与默认参数
-
-`ARecycleGameMode` 当前默认生成：
-
-* **任务时长**：`60s`（1 分钟）；
-* **友方回收无人机**：`4` 架；
-* **自然散落物资**：`500` 件；
-* **敌方掠夺无人机**：`0` 架（敌机代码保留，当前默认关闭）；
-* **回收区半径**：`900cm`；
-* **物资散布范围**：约 `18m ~ 76m`。
-
-可回收物目前按类型、名称与基础价值区分：
-
-| 类型 | 示例价值 | 说明 |
+| 实体 | 初始市值 | 说明 |
 |---|---:|---|
-| 废旧金属罐 | 12 | 常见低价值废料 |
-| 受潮纸箱 | 10 | 常见低价值废料 |
-| 密封废料桶 | 24 | 中低价值容器 |
-| 旧渔具组件 | 18 | Fisherman's Cabin 资产复用 |
-| 损坏机械件 | 35 | 中价值机械废料，也可由敌方无人机掉落 |
-| 齿轮遗珍 | 80 | 稀有高价值收藏品 |
-| 无人机核心 | 120 | 击落敌方无人机后的高价值战利品 |
+| 银河共享单车集团 | 2.00 万亿 | 自由领 |
+| 帝国核武器美容公司 | 1.80 万亿 | 泰拉帝国 |
+| **虹膜基金会** | **1.00 亿** | 玩家所属 |
 
-回收无人机在 HUD 上显示为 `待命中 / 运输中`；送达回收区后会自动返航回到玩家身边。`失控` 状态保留给后续敌机干扰：被攻击时会掉落货物并短暂失控。
+三大阵营：泰拉帝国（`Empire`）、边缘自治领（`Dominion`）、自由叛军（`Rebels`），共同瓜分 6 个星区。基金会的口号是**「我们面向全银河提供军事指挥服务」**。
 
-### 3.1 PCG 烘焙冷杉林（`PCG_RecycleForest`）
-
-`Lvl_Recycle` 的植被通过 **PCG 编辑期烘焙** 生成，而非手刷或运行时生成：
-
-* 规则资产 `/Game/Recycle/PCG/PCG_RecycleForest` + 关卡内的 `RecycleForestPCG` 体积（Generate On Demand）；生成结果约 **1.2 万棵** `SM_Fir_Tree_01~08` HISM/Nanite 实例（含 17 棵 2.4~3.0 倍缩放、互相间隔 ≥60m 的地标巨树）直接序列化进 `Lvl_Recycle.umap`，**进游戏零生成开销**；
-* 分布规则：坡度 <30°；林线 = 地形自动材质雪线参数 `MW_SnowWorldPosition` −20m（雪线以下才成林）；低频 Perlin 噪声成簇 + 簇外 3% 孤树；PlayerStart 周围 30m 清空带（不影响回收区与开局视野）；缩放 1.1~1.8、偏航随机、俯仰/横滚 ±3°；
-* 树碰撞只挡 `Pawn`（树干自带单个 sphyl 胶囊），**不响应 WorldStatic/Visibility 通道**——物资散布与无人机贴地射线穿过树冠，物资不会落在树顶；
-* 实例描述符：投影开、风摆 WPO 60m 外失效、Nanite 不设剔除距离；此机位实测约 GPU +4ms（12.9 → 17.3ms），游戏线程不受影响；
-* 重建流水线（编辑器内）：`python -m steeragents py Scripts/recycle_make_forest_pcg.py`（建图+异步生成，全图 3~5 分钟）→ `Scripts/recycle_forest_finalize.py`（统计、修碰撞、存盘）；`recycle_shot.ps1` 支持 `-ExtraArgs '-ExecCmds="stat unit"'` 带帧耗时截图。手刷的地标树与 PCG 输出互不覆盖，但直接手删 PCG 实例会在下次重新生成时失效。
-
-### 4. 回收区与物资状态
-
-* 回收区使用无光效的中性 Cube 占位，不再使用光束、光圈或动态光源；
-* 大厅进入时先显示加载屏，附近草皮实例连续稳定后显示「接入虹膜」；点击后加载屏淡出，任务倒计时才开始并解锁第一人称输入；
-* 无人机把物资投放到回收区后立即标记为入库；
-* 散落物资不使用世界标记或光点指示，只在玩家靠近（650cm 内）且大致对准时显示 HUD 交互提示；
-* GameMode 周期性扫描物资是否进入范围；
-* 入库物资会在 HUD 中累计数量与估价；
-* 倒计时结束后，范围内的物资写入跨关卡库存，范围外物资记为遗失；
-* 若所有物资提前入库，任务会提前结算，不必强迫玩家干等倒计时。
-
-### 5. 大厅库存与实体“垃圾山”
-
-* `URecycleStashSubsystem` 是 `GameInstanceSubsystem`，负责跨关卡保存本次进程内的回收库存；
-* 库存按物资类型聚合：数量、总估价、最近一次任务结果；
-* `HallGameMode::StartPlay` 检测库存后，在大厅玩家出生点附近 fallback 生成 `AHallStockpileActor`；用户也可以自己在 `Lvl_Hall` 摆放该 Actor；
-* `AHallStockpileActor` 把库存逐项重新生成为可抓取的物理回收物；物品在大厅里被扔动后的摆放位置不会持久化，下次进大厅仍会按库存重新倒出来；
-* 独立 `-game` 会话会写入 `Saved/SaveGames/ER_RecycleStash.sav`；PIE、`-RecycleSmoke` 与 `-HallLoopSmoke` 自动化保持内存沙盘，不写本地存档。
-
-### 6. 大厅资源循环与物理拾取
-
-大厅新增三个可摆放 Actor：
-
-| Actor | 用途 |
-|---|---|
-| `AHallPhysicsPickup` | 可回收物的物理实体，可抓取、扔出、碰撞弹跳；质量来自类型表 |
-| `AHallStockpileActor`（物资囤积处） | 按库存把回收物逐件倒出；`DemoItemCount` 可在空库存时生成测试物 |
-| `AHallOxygenGenerator` / `AHallPowerGenerator` | 制氧仪 / 发电机，把回收物转化为氧气或电量天数 |
-
-第一人称 `E` 的优先级：手持物且对准机器时投入机器；否则手持物时扔出；否则对准拾取物时拿起；最后才触发控制台交互。资源 HUD 只在第一人称模式显示。氧气与电量当前**不随时间消耗**；银河币独立于银河战役 Credits，当前仅显示与预留。
-
-各物资资源值：
-
-| 类型 | 氧气/天 | 电量/天 | 质量/kg |
-|---|---:|---:|---:|
-| 废旧金属罐 | 0.3 | 0.5 | 1.5 |
-| 受潮纸箱 | 0.8 | 0.2 | 3 |
-| 密封废料桶 | 1.5 | 1.0 | 20 |
-| 旧渔具组件 | 0.6 | 0.4 | 4 |
-| 损坏机械件 | 0.3 | 1.5 | 8 |
-| 齿轮遗珍 | 0.5 | 2.0 | 5 |
-| 无人机核心 | 1.0 | 4.0 | 6 |
-
-自动化：`-HallLoopSmoke` 会播种 12 件内存库存、生成缺失的机器/囤积处、自动抓取两件分别投入制氧仪和发电机，再投掷第三件并记录碰撞；该模式不写 `ER_RecycleStash.sav`。
-
-### 7. 代码地图
-
-| 系统 | 主要文件 |
-|---|---|
-| 任务规则 / 生成 / 结算 | `Source/EbbingRainbow/DroneSystem/RecycleGameMode.*` |
-| 友方回收无人机 | `Source/EbbingRainbow/DroneSystem/RecycleDrone.*` |
-| 敌方掠夺无人机 | `Source/EbbingRainbow/DroneSystem/RecycleEnemyDrone.*` |
-| 可回收物资 Actor | `Source/EbbingRainbow/DroneSystem/RecycleJunkActor.*` |
-| 回收物类型与价值 | `Source/EbbingRainbow/DroneSystem/RecycleTypes.*` |
-| 回收区视觉与范围判定 | `Source/EbbingRainbow/DroneSystem/RecycleDepositZone.*` |
-| 任务内输入 | `Source/EbbingRainbow/DroneSystem/RecyclePlayerController.*` |
-| 任务 HUD | `Source/EbbingRainbow/DroneSystem/RecycleHUD.*` |
-| 跨关卡库存 | `Source/EbbingRainbow/DroneSystem/RecycleStashSubsystem.*` |
-| 大厅物资囤积 / 物理回收物 / 资源机器 | `Source/EbbingRainbow/Hall/HallStockpileActor.*`, `HallPhysicsPickup.*`, `HallResourceMachine.*` |
-| 大厅入口 / 库存生成接入 | `Source/EbbingRainbow/Hall/HallPlayerController.cpp`, `HallGameMode.cpp` |
-| 动态神性配乐系统 | `Source/EbbingRainbow/Audio/ERSacredMusicSubsystem.*` |
-
-### 8. 自动化验证
-
-普通编译仍使用项目标准命令：
-
-```powershell
-& "$UE\Engine\Build\BatchFiles\Build.bat" EbbingRainbowEditor Win64 Development `
-    -Project="$PWD\EbbingRainbow.uproject" -WaitMutex
-```
-
-回收玩法提供了一个减少物资数量、缩小散布范围、自动指挥无人机的烟测参数：
-
-```powershell
-& "$UE\Engine\Binaries\Win64\UnrealEditor.exe" `
-    "$PWD\EbbingRainbow.uproject" `
-    "/Game/Battle/Maps/Lvl_Recycle" `
-    -game -nullrhi -nosound -unattended -RecycleSmoke -log
-```
-
-已验证的日志链路包括：任务初始化、无人机接单、送货入库、结算写库存、返回大厅、生成大厅实体库存堆。画面截图可用：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File Scripts/recycle_shot.ps1
-```
-
-大厅资源循环的自动化烟测（播种 12 件内存库存、自动抓取/投入/投掷并记录碰撞，不写真实存档）：
-
-```powershell
-& "$UE\Engine\Binaries\Win64\UnrealEditor.exe" `
-    "$PWD\EbbingRainbow.uproject" `
-    "/Game/Battle/Maps/Lvl_Hall" `
-    -game -nullrhi -nosound -unattended -HallLoopSmoke -log
-```
-
-画面截图可用（按烟测日志事件抓三幕：倒出/手持投入提示/投入后 HUD 变化）：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File Scripts/hall_loop_shot.ps1
-```
-
-### 9. 当前边界与下一步优先级
-
-当前版本已经能完成最小闭环，但仍是原型，不应误认为完整经营模式：
-
-1. **库存持久化仍是原型单槽**：独立 `-game` 已写 `ER_RecycleStash.sav`，但尚未接入银河战役经济、多存档槽或经营管理界面；
-2. **入口是临时快捷键**：`R` 仅用于原型验证，后续应并入大厅终端的“回收合同/废品悬赏”页面；
-3. **收购清单尚未实现**：定时收购需求、特定垃圾涨价、阵营偏好与黑市风险是经营层的下一步核心；
-4. **货物物理反馈已有骨架**：物资已具备物理悬挂、惯性摆动、释放后碰撞与落地；仍缺滚落损伤、完整度估价和运输保护决策；
-5. **敌方行为仍简单且默认关闭**：敌机代码保留，已经会袭击运货无人机和玩家，但还没有真正“抢走货物逃跑”的完整行为链；
-6. **无人机指挥仍是单目标点选**：后续可以增加群体命令、优先搬运高价值目标、返航护送与玩家倒地救援。
-
-推荐的下一步不是扩大地图或堆更多杂物，而是优先完成这三件事：
-
-* **资源消耗与补给闭环**：氧气/电量目前只增不减，需要消耗规则与短缺后果，三资源才能成为真正的经营压力；
-* **定时收购清单 / 涨价需求 / 低风险合法渠道与高风险黑市渠道**（银河币的赚取与花费入口）；
-* **货物完整度与运输事故**：在现有物理悬挂基础上加入摔坏、滚落、被抢走、被敌机截获；
-
----
-
-## 🎵 程序化神性配乐系统（`Audio/ERSacredMusicSubsystem`）
-
-围绕**「绝境北地 / Control / Blackshard：静谧、庄严、有神性」**的整体基调，工程实装了一套**100% 商业合规**的原创程序化背景音乐与动态混音系统：
-
-### 1. 商业合规与原创合成管线
-* **零第三方版权与零 AI 生成**：不使用任何第三方录音、Sample Pack、外部 MIDI 或 AI 音频模型（无需 Steam AI 内容披露）。所有音频均由 `Scripts/generate_sacred_music.py`（固定种子 `SEED = 20261202`，`48 kHz / 16-bit PCM` 立体声）通过确定性数学声学 DSP 模型合成，溯源与版权说明见 [Content/Audio/Music/PROVENANCE.md](Content/Audio/Music/PROVENANCE.md)。
-* **统一调性与无缝混音**：10 条音轨全部统一在 **D Dorian** 调式下，内置立体声教堂卷积混响（`RT60 ≈ 4.5s / 6.5s`）；4 条循环层采用圆周卷积卷绕（Wrap-around）确保零爆音无缝循环，6 条点缀层以超长留白稀疏叠加。
-
-### 2. 音色三件套与 10 条音频层（`/Game/Audio/Music/`）
-
-| 资产名 | 类型 | 时长 | 音色与作用 |
-|---|---|---:|---|
-| `SW_Sacred_Drone_Base` | 无缝循环 | 48s | 16'/8'/4' 管风琴低音叠合冷色模拟合成器铺底 |
-| `SW_Sacred_Wind_North` | 无缝循环 | 36s | 北地雪线松林风声（三频段慢速共振调制） |
-| `SW_Sacred_Threat_Layer` | 无缝循环 | 24s | *Control* 式低音弦乐震音与紧张度脉动（无鼓点） |
-| `SW_Sacred_Extract_Pulse` | 无缝循环 | 16s | 撤离倒计时每 2s 一声远方圣所钟声 + 管风琴渐强 |
-| `SW_Sacred_Choir_Phrase_01..04` | 稀疏点缀 | 18–20s | 6 声部共振峰无词圣咏（Oo ↔ Oh/Ah 元音渐变）与独奏大提琴挽歌 |
-| `SW_Sacred_Harmonics_01..02` | 稀疏点缀 | 15s | 高空弓拉玻璃/金属泛音与远方小三度圣所钟声 |
-
-### 3. 运行时情景联动与调试命令
-* **核心实现**：`UERSacredMusicSubsystem`（`UTickableWorldSubsystem`）通过 `UERAssetCatalog` 加载上述 10 条 `USoundWave`，维护 4 条 2D 持续音轨并执行平滑 `FInterpTo` 音量插值与播停滞回；`Config/DefaultGame.ini` 已将 `/Game/Audio/Music` 列入 `DirectoriesToAlwaysCook`。
-* **自动情景适配**：
-  * **`Lvl_Hall`（大厅）**：保留管风琴与冷色铺底，关闭风声与紧张层，以 26–55s 大留白随机飘过圣咏与泛音；
-  * **`Lvl_Recycle`（回收山谷）**：开启松林风声与基底，开局约 `4.5s` 送出首段圣咏；物资入库触发泛音点缀（`12s` 冷却）；`35m` 内有敌方无人机逼近时平滑推起 `Threat_Layer` 并轻压圣咏人声；最后 `25s`（或 `45%` 时长）推起 `Extract_Pulse`；结算时淡出紧张层并鸣响收尾钟声；
-  * **`Lvl_Legion` / `Lvl_Route` / 竞技场**：自动切换静谧基底，自然地形关卡叠加轻量户外风声。
-* **重建、导入与控制台指令**：
-  * 重新合成 WAV：`uv run --no-project --with numpy --with scipy python Scripts/generate_sacred_music.py`
-  * 无头导入 `.uasset`：`& "$UE\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\EbbingRainbow.uproject" -ExecutePythonScript="$PWD\Scripts\import_sacred_music.py" -nop4 -unattended -nosplash`
-  * 运行时 CVar：`ER.Music.Volume`（默认 `0.75`）、`ER.Music.Mute`（`0/1`）
-  * 非 Shipping 调试命令：`ER.Music.Status`、`ER.Music.TriggerPhrase`、`ER.Music.TriggerHarmonic`、`ER.Music.SetThreat <0..1|-1>`、`ER.Music.SetExtract <0..1|-1>`
-
----
-
-## 🛸 并行主线：虹膜基金会银河军事指挥
-
-```
-                ┌──────────────────────────────────────────────────────┐
-                │   虹膜基金会总署大厅 (Lvl_Hall / WBP_HallHUD)         │
-                │   口号:「我们面向全银河提供军事指挥服务」             │
-                │   标题菜单: [ 继续游戏 ] [ 开始新游戏 ]              │
-                │             [ 读取存档 ] [ 设置 ]                    │
-                └───────────────────────┬──────────────────────────────┘
-                                        │ 显式载入/创建战役后进入第一人称
-                                        ▼
-                ┌──────────────────────────────────────────────────────┐
-                │   《深岩银河》式第一人称备战大厅                      │
-                │   - WASD/鼠标/跳跃/疾跑漫游, 无武器交互              │
-                │   - Esc 回标题; 战役状态保留在 GameInstance          │
-                │   - 玩家自行放置 HallConsoleActor 作为终端入口        │
-                └───────────────────────┬──────────────────────────────┘
-                                        │ 走近控制台, 按 E 接入
-                                        ▼
-     ┌─────────────────────────────────────────────────────────────────┐
-     │ 虹膜指挥终端 (UERGalaCommandPanel)                              │
-     │ [ 接取委托 ] [ 兵团整备 ] [ 银河局势 ] [ 终端设置 ]             │
-     │ - 横向三张合同卡片 / 出击部署                                   │
-     │ - 常备兵团补员、扩编与虹膜 AI 同步升级                          │
-     │ - 黑灰控制率饼图、6 星区归属与上一战报                          │
-     └────────────────────────────────┬────────────────────────────────┘
-                                      │ 接取委托并出击
-                                      ▼
-                    ┌──────────────────────────────────────┐
-                    │  大兵团战术战场 (Lvl_Legion)          │
-                    │  - PBR 抗锯齿等高线大地形             │
-                    │  - 2D 坡度寻路 + 黄金角散阵           │
-                    │  - 真实弹道逐兵命中/击杀              │
-                    │  - 等高线地图视角 + AI 战术指挥       │
-                    └──────────────────┬───────────────────┘
-                                       │ 胜利 / 撤离结算
-                                       ▼
-                         写回 UGalacticCampaignSubsystem
-                         (经费 / 战损 / 声望 / 银河控制率)
-                                       │
-                                       ▼
-                         返回 Lvl_Hall 并直接落地第一人称
-```
-
-### 1. 宏观战役、《深岩银河》式备战大厅与虹膜终端 (`Campaign/` + `Hall/` + `UI/ERGalaCommandPanel.*`)
-* **`UGalacticCampaignSubsystem`**（`GameInstanceSubsystem` 跨关卡持久化）：
-  * **三大阵营**：泰拉帝国（`Empire`）、边缘自治领（`Dominion`）、自由叛军（`Rebels`），维护各自银河控制率（归一化和 100%）、基金会声望与 6 个星区归属；
-  * **常备兵团编制 (`FManagedLegionData`)**：统一采用旅级中文番号（`第一旅`、`第二旅`、`第三旅`、`第四旅`…）与兵种占位 Logo，记录每支兵团兵种、战损剩余人数、`SyncLevel`（1~5 级虹膜 AI 同步加成）；战后需消耗经费补充伤亡兵员；
-  * **动态合同 (`FGalacticContract`)**：每周期生成覆盖三方势力的委托，含敌方多兵种、延迟空降增援波次及地形战术倾向 `ELegionTacticalProfile`（均衡野战 / 高地固守 / 仰攻夺高 / 峡谷伏击 / 开阔机动），刷新加密频道同步推进 `ContractRefreshNonce` 派生新地形种子；卡片同步显示任务地点、战术倾向与酬金；
-  * **原生战役存档 (`UGalacticCampaignSaveGame`)**：经费使用「银河币」，战役资金、兵团编制、声望/控制率、当前合同与最近战果在每次成功变更后自动写入 UE 原生 `.sav` 双槽轮换快照；桌面版位于项目 `Saved/SaveGames/ER_GalacticCampaign_{A,B}.sav`。这两个内部轮换槽同时作为标题菜单里的**战役检查点**展示：按世代最新优先排序，可显式回滚；开始新游戏会把上一战役最新档保留在兄弟槽中，选择较旧检查点会写成更高世代的新分支而不删除原最新档。损坏槽位自动回退可用备份并保留原文件；检测到更高版本客户端写出的存档时，继续/新游戏/手动读档都会拒绝覆盖。普通 PIE 为避免污染真实存档使用内存沙盘，不写磁盘。
-* **标题菜单 (`ERHallHUD`)**：
-  * 启动时只显示主标题碑（口号 **「我们面向全银河提供军事指挥服务」**）与四个入口：`继续游戏`、`开始新游戏`、`读取存档`、`设置`；没有可用存档时「继续游戏」禁用；
-  * 「继续游戏」读取最新有效检查点，「开始新游戏」创建新战役分支，「读取存档」列出 A/B 检查点的周期、经费、世代与写入时间；三者成功后都会进入第一人称；
-  * 「设置」打开终端设置页的 settings-only 模式，隐藏委托/整备/局势页签，防止从标题菜单绕过空间控制台直接进入游戏流程；
-  * 标题模式下使用 `HallCameraPawn` 的观景机位与轻微视差；进入第一人称时相机混合回玩家 pawn，Esc 则从第一人称返回标题菜单。
-* **第一人称备战大厅 (`HallGameMode` / `HallPlayerController` / `HallFirstPersonCharacter`)**：
-  * 大厅采用《深岩银河》式空间化备战循环：玩家不再从菜单直接点开战役面板，而是在大厅中以第一人称走动，亲自接近终端设备；
-  * `AHallFirstPersonCharacter` 复用 Legion 战场的 Enhanced Input、第一人称相机、WASD/鼠标/跳跃/疾跑栈，但清空武器并禁用开火/切枪；光标释放、标题菜单或任意面板打开时移动/视角/跳跃/疾跑都会暂停，关闭后准确恢复；
-  * `AHallConsoleActor` 是可由关卡设计师自由放置的终端入口，带交互球体与微弱屏幕光；玩家进入 `InteractionRadius` 并满足视线朝向条件后，底部显示 `E · 接入虹膜指挥终端`，按 `E` 才打开游戏流程面板。`InitialTab`、交互半径、近距离免朝向阈值与提示文案都可在实例上调整；
-  * 终端关闭后精确恢复打开前输入状态：第一人称继续漫游回到 game-only 输入，标题菜单打开的设置页则回到 UI 输入；面板透明区域不会误触底层菜单。
-* **虹膜指挥终端 (`UERGalaCommandPanel`)**：
-  * 终端内部导航为 `接取委托 / 兵团整备 / 银河局势 / 终端设置` 四页，关闭按钮为「断开连接」；
-  * **接取委托页**：从左至右横向三等分委托卡片（雇主→敌对→战区 / 简报 / 敌情与酬金 / 出击部署），卡片撑满页高；
-  * **银河局势页**：左列用黑灰环形饼图展示三方总体控制率，扇区面积按实际控制率绘制；右列图例保留精确控制率、声望和势力简报，下方显示星区归属与上一战况；
-  * **终端设置页**：提供 AI 战术指挥接入配置；战役存档读写失败时可在此重试。画面与音频设置暂未开放。
-
-### 2. 大兵团战场与《绝境北地》式操控 (`Experimental/LegionBattle/`)
-* **多兵种克制、旅级番号与占位 Logo (`LegionTypes.h` / `LegionUnit.*` / `GalacticCampaignTypes.h`)**：
-  * **当前版本四兵种统一为射手数值**（2026-12 真实弹道改造）：全部使用同一套步枪射程/射速/命中参数进行远程射击对抗，近战差异化参数暂时移除（兵种 Logo/番号标识保留，克制体系待后续围绕真实弹道重建）；
-  * 原四兵种定位：重盾卫队 (`SHD`) / 长戟方阵 (`PIK`) / 突击刃兵 (`VGD`) / 精确射手 (`MRK`)；
-  * **统一称谓与 Logo 占位**：我方按 `第一旅` / `第二旅` / `第三旅` / `第四旅`… 编号，敌方按 `敌第一旅`…（演武）或 `<阵营简称>第一旅`…（委托）编号；敌我统一复用技能图标作为部队 Logo 占位（我方 `T_Blue_*` / 敌方 `T_Red_*`），贯穿大厅整备、战场标牌、敌军通天旗与等高线地图。*(当前版本暂移除兵团主动技能系统与相关技能 UI，聚焦纯兵种克制与大兵团机动集火。)*
-* **自然散落编队与敌我统一动画**：
-  * 放弃方格矩阵与刚性 3D 框线，改用**黄金角向日葵采样 + 扰动 + 4 轮最小间距排斥松弛**形成自然散落战团；
-  * 旋转时兵团外框不整体甩动，改为每名士兵沿各自原地独立平滑转向 (`S.CurYaw`)；
-  * 敌我双方统一采用 `SKM_Manny_Simple` 骨骼网格体、FP 射击模板手枪动画（`MF_Pistol_Idle_ADS` 瞄准站姿 / `MF_Pistol_Jog_Fwd` 低携冲锋 / `MM_Death_*`）与 Ragdoll 物理击飞，右手 `hand_r` 骨骼恒等附加 `SM_Pistol` 手枪网格，通过动态材质 `"Paint Tint"` 区分阵营色。（注：`MM_Pistol_Fire` 等开火动画为 additive 叠加层，单节点实例无法播放，交战视觉由 ADS 瞄准站姿+弹道曳光承担。）
-* **士兵表现层技术选型铁律（2026-12 定案：表现力优先，规模服从表现）**：
-  * **禁用 HISM/ISM 作为战斗士兵表现**：静态网格实例在原理上无法播放骨骼动画、BlendSpace 与 Ragdoll，产出的是动作僵硬统一的僵尸兵团，已亲眼否决；普通 HISM 能做到的只有逐实例变换与少量材质 custom data，不是"生动士兵"。人数超过承载上限时必须在**策划层限制编制规模**，不得在技术层静默退化为实例化表现；
-  * **每兵一个 `USkeletalMeshComponent` 是唯一正式表现路径**：所有优化预算投入骨骼路径本身——屏幕外/远距离动画降频跳帧（URO 思路）、变换批量写入与脏标记、骨骼 LOD 裁剪、关闭多余组件 tick 与物理、远距离隐藏手枪网格；
-  * **规模上限由实测帧预算导出，不是设计目标**：以固定种子逐档（50/100/200/300/400 骨骼兵）测量帧耗时得出 60fps 上限，再反推编制表；参照物本身即为证据——《绝境北地》全场仅几十到一百余人、生动感来自动画质量×反馈密度，《骑马与砍杀》用纯骨骼网格+距离 LOD/跳帧支撑数百人，两者均未使用任何实例化替身技术；
-  * **ISKM（`UInstancedSkinnedMeshComponent`，UE 5.8 原生）是唯一保留的规模升级研究通道**：逐实例动画 track 支持独立动作/相位/速率/BlendSpace 输入，是唯一能同时满足"大规模+真骨骼变形"的方向；但 5.8 刚落地、无 AnimBP、官方自述稳定性未知，只做**限时独立原型**（验收：逐兵独立相位、阵营染色、挂枪 socket、逐实例命中、死亡动画、CPU/GPU 帧耗时），不通过则永久接受骨骼路径人数上限，绝不迁就；
-  * **VAT（顶点动画纹理）明确否决**：近景 artifacts、无动作混合过渡、无精确 socket、无 Ragdoll，与"每兵经得起看"根本冲突；唯一保留用途是永不进入战斗的远景氛围装饰（行军剪影等），属美术点缀而非战斗单位；
-  * **玩法策划必须与技术/表现相协调**：编制规模、同屏人数、战役节奏以实测表现力为硬约束——先以 16 人小队"生动度原型"定死质量标准（走跑过渡混合、受击顿挫、死亡多样性、动作相位错开不齐步走），再按帧预算反推最大编制；表现力做不到的规模，宁可不做；
-  * **优化验收顺序**：先修骨骼回归 → 写性能标尺场景测上限 → 按上限定编制设计 → 动画生动度原型 → ISKM 限时原型（可选）。
-* **轻量化地形寻路与黑白等高线小地图 (`LegionTerrainGrid.*` / `LegionHUD.*`)**：
-  * `FLegionTerrainGrid` 开局以当前战区中心 `DeployCenter` 采样地形生成 `2D` 坡度网格（`250 cm` 栅格，局部战区默认 `320m × 320m` / `128×128` 格），Grid A* + 视线拉直自动绕开 `>38°` 陡崖，并提供高低差伤害加成；
-  * 运行时由高度场双线性合成黑白等高线图（`256` 小地图 / `1536` 全图 / `3072` 放大细节三档纹理，烘焙多线程并按分辨率放粗线宽；林地区域带斜纹暗影），始终保持正北（`+Y`）朝上；点击小地图或按 `M` 进入**等高线地图视角**（见下「3C」）。
-* **3C：FP 模板第一人称指挥官 + 等高线地图双视角 (`FPS/LegionCommanderCharacter.*` / `LegionPlayerController.*`)**：
-  * **战场视角（默认）**：玩家是一名第一人称指挥官（UE FP 模板射击栈 `ALegionCommanderCharacter`：手臂+手枪，`Variant_Shooter` 蓝图栈经 `TP_FirstPerson` 重定向挂载；Enhanced Input 驱动 WASD/视角/开火），WASD 移动、鼠标转向、`Shift` 疾跑、`空格` 跳跃；**左键纯射击**（仅地图开着/光标呼出时不打，打中自己人无效）、**右键全权指挥**（点我方兵团选中/再点取消，`Ctrl` 增减选；点地面机动，按住拖出阵型朝向，`F` 令兵团列队跟随）；按住 `Alt` 临时呼出光标点 HUD 或小地图；
-  * **敌军通天 Logo 标杆与抬头集火防误触**：敌方不再在头顶贴地显示低空番号牌，而是自地面竖起连续朱红通天标杆直插天空（`6000 cm`），顶端高悬兵种占位 Logo 与番号血条；敌方地面拣选盒 `PickBox` 忽略 `ECC_Visibility`，水平视线右键下达地面机动时不会误触敌人，下达集火需**抬头瞄准空中 Logo 再右键**；
-  * **真实弹道模拟 (`LegionGameMode::SimulateBullets`)**：士兵交战不再是即时结算的概率伤害——每名士兵按独立冷却 (`FireTimer` 带相位抖动) 自动瞄准索敌开火，子弹以实体弹道（`5200 cm/s`）逐发飞行，扫描命中逐兵扣血、地形遮挡吞弹，**射不中就不掉血**（《绝境北地》式真实实时模拟）；HUD 以青色（我方）/橙红（敌方）曳光绘制弹迹；
-  * **精准逐兵子弹击杀**：每名士兵拥有独立 `HP` 与 `WorldDynamic` 胶囊命中代理（r36/h92），子弹命中时通过 `ALegionUnit::ApplySoldierProjectileHit` 精确匹配被击中的士兵实例（不再在军团内随机或按序号死亡）；击杀瞬间立即禁用该兵命中代理，并沿弹道方向施加布娃娃击飞冲量；
-  * **战场 3D 直挂 HUD 与三要素兵团栏 (`LegionHUDWidget` / `ALegionHUD`)**：弃用白底卡片，采用与战终结算一致的《控制：共振》式**无底卡纯白粗体 + 黑色错位立体阴影**排印——左上 `44 pt`「端点星」配虹彩竖条，左侧兵团栏以「`3px` 阵营色竖条（带黑影）+ 部队 Logo + 旅级番号与兵员数量」三要素轻量悬浮（选中态亮起暖金竖条与文字并轻微右移），左下敌我兵力以阵营色竖标 + 纯白错位阴影文字呈现「我方 N 旅 · X 兵 / 敌方 N 旅 · X 兵」，右上「接入 AI」切换钮启用 `SetResonantHudStyle(true)`，战场内我方头顶旗标、敌方高空通天标牌、准星集火提示均通过 `ALegionHUD::DrawResonantText` 渲染为无底盒阴影纯字；
-  * **等高线地图视角重构与防碰撞排版**：按住 `Alt` 点左上小地图或按 `M` 进入，战场**自动暂停**并自动隐藏左侧兵团栏与右上角势力 Logo（防止与「返回战场」重叠）；右上角「返回战场」改为虹彩竖条 + 纯白错位阴影文字按钮，下方挂载「接入 AI」入口；地图上敌我番号采用暗曜石半透底板 + 阵营色条 + 大尺寸 Logo（`38px` / 选中 `42px`）+ 纯白阴影文字，并采用三阶段防碰撞求解器（簇状径向扇形预展 + 28 轮 AABB 排斥与 UI 禁区避让 + 零重叠螺旋兜底 + 边缘引线），避免密集交战时标牌重叠；
-  * **命令反馈**：机动命令画出沿寻路路径的虚线、终点靶标圈与到达朝向箭头，集火命令画指向目标的箭头线与红色准星圈，战场第一人称与地图视角均有对应投影；
-  * **自检与离线截图**：控制台 `ERMapSelfTest`（地图缩放/选团/集火/机动/返回）、`ERSkyBannerSelfTest`（平视防误触/抬头通天 Logo 拣选集火），命令行 `-SkyShot` / `-MapShot` 及 `Scripts/legion_shot.ps1` 支持离线自动验收。
-* **林地 (`LegionForest.*`)**：种子化散布 `Fishermans_Cabin` 的 `SM_Fir_Tree_01~08`（Nanite、无碰撞），噪声成林、避开陡坡与按交战朝向旋转的部署带（`FLegionOrientedBand`）；树冠写入寻路网格——密林格封锁寻路、疏林格给远程掩体（齐射 ×0.88 / ×0.75）；种子取当前战场种子，`-ForestSeed=N` 覆盖、`-NoForest` 关闭，种完自动校验三条车道仍连通。
-* **开放世界局部随机战区与条件抽选 (`LegionGameMode` · `FLegionSpawnZone`)**：
-  * 在 `Lvl_Legion`（`1008m × 1008m` 首颗行星）内置经离线扫描验证的 **8 个空间分离候选战区**（`东北缓谷` / `西翼盆地` / `北境台地` / `东南廊道` / `中央鞍部` / `东麓制高点` / `西北仰攻坡` / `西南深谷`，各带 `WalkableRatio`、`ReliefSpanCm`、`PlayerHighGroundDeltaCm` 与 `BattleAxisYawDeg`）；
-  * 接取委托时依据 `TacticalProfile`、星区 `ConflictIntensity` 与 `DangerRating` 评分筛选 Top-3 候选池再按 `TerrainSeed` 确定性抽选；独立演武每次进场（或按 `R` 重开）随机换点；双方战线、延迟空降点、指挥官朝向、林地清空带与 `-LegionShot` 航拍机位围绕 `(DeployCenter, BattleAxisYawDeg)` 整体旋转；支持 `-LegionZone=0..7`、`-LegionSeed=N`、`-LegionProfile=0..4` 命令行覆盖。
-* **动态气象与光影系统 (`LegionWeather.*`)**：
-  * 内置 **6 套气象预设**（`清冽晨曦` / `烈阳正午` / `残阳暮色` / `山岚浓雾` / `阴云骤雨` / `战火硝烟`），按星区、冲突烈度与危险星级加权抽取（`-LegionWeather=0..5` 可强制指定）；
-  * 运行时将关卡 `DirectionalLight` / `SkyLight` 切换为 `Movable` 并重新捕获天光（`RecaptureSky`），太阳方位围绕战线侧光旋转以雕琢山脊明暗；同步调控 `ExponentialHeightFog`、`PostProcessVolume` 饱和度与泛光、`ALandscapeProxy` 动态材质参数（若启用），并在暴雨/硝烟下由 `ALegionHUD` 绘制轻量屏幕雨丝或飘散余烬。
-* **PBR 受光地形材质 (`Scripts/legion_make_terrain_material.py` → `M_LegionTopo`)**：
-  * 切换为 `MSM_DEFAULT_LIT` 接收低角度主光立体明暗与士兵投射阴影，并使用 `fwidth()` 屏幕导数绘制恒定像素宽度的抗锯齿等高线与 25m 参考网格。
+> ✅ **当前实现状态**：`Lvl_Recycle` 无人机搜打撤的**暗夜潜行寻门循环**与**虹膜股市双轨驱动**已接入（回收业绩、损耗与战果通过 `ApplyRecycleMissionReport` 实时驱动 K 线走势、财报快讯与 `PrivateFunds` 做多/做空盈亏；结算后手动点击「返回大厅」并支持大厅维生消耗联动）；军团战场等其他业务接入保留为后续扩展。详见 [Docs/Gameplay_StockMarket.md](Docs/Gameplay_StockMarket.md) 与 [Docs/Gameplay_Recycle.md](Docs/Gameplay_Recycle.md)。
 
 ---
 
@@ -476,7 +163,7 @@ powershell -ExecutionPolicy Bypass -File Scripts/hall_loop_shot.ps1
 - **工程统一入口**：UMG 文本调用 `ERUI::ApplyResonantText`（按字号自动匹配阴影偏移量），轻量按钮调用 `UERActionButton::SetResonantHudStyle(true, bLeftAlign)`，Canvas 世界标牌调用 `ALegionHUD::DrawResonantText`。
 
 **② 全屏功能终端与面板 — 「白底墨字彩条」与暗曜石底幕**：
-进入全屏/模态功能界面（虹膜指挥终端 `UERGalaCommandPanel`、全屏人员档案 `UERPersonnelPanel`、旧战斗面板）时，按钮与信息栏目保留高反差**「白底墨字彩条」**：反白石膏底 + 极墨黑粗体字 + 左侧 3–4px 《虹不我与》光谱条（或阵营/状态单色点睛条）+ 45° 切角 + 四角对准刻度（对应 `ERUI::MakeBoneCard` / `ERUI::StyleBoneFrame` / 默认 `UERActionButton`）；黑白等高线战略地图上的部队标牌采用极简暗曜石半透底板 + 纯白阴影字以适配高对比等高线底图。骨白底上的状态墨色须加深（危险 `(0.62, 0.04, 0.02)`、琥珀 `(0.58, 0.31, 0.0)`、冷蓝 `(0.02, 0.30, 0.62)`）。
+进入全屏/模态功能界面（虹膜指挥终端 `UERGalaCommandPanel`、全屏人员档案 `UERPersonnelPanel`、旧战斗面板）时，按钮与信息栏目保留高反差**「白底墨字彩条」**：反白石膏底 + 极墨黑粗体字 + 左侧 3–4px 《虹不我与》光谱条（或阵营/状态单色点睛条）+ 45° 切角 + 四角对准刻度（对应 `ERUI::MakeBoneCard` / `ERUI::StyleBoneFrame` / 默认 `UERActionButton`）；黑白等高线战略地图上的部队标牌采用极简暗曜石半透底板 + 纯白阴影字以适配高对比等高线底图。骨白底上的状态墨色须加深（危险 `(0.62, 0.04, 0.02)`、琥珀 `(0.58, 0.31, 0.0)`、冷蓝 `(0.02, 0.30, 0.62)`)。
 
 **③ 禁止中英文同时出现**：同一控件（按钮、栏目、标题、副标、提示、番号牌）内**只允许中文**，不得再配英文副标、英文遥测码或「中文 // ENGLISH」式双语；大厅及战场直挂 HUD 已全部清理四角英文标尺与副标，仅允许保留阿拉伯数字、键盘键位标识（`E`、`M`、`Alt`、`Shift`、`WASD` 等）与第三方产品专名（如 `DEEPSEEK`）。
 - 兵种/势力代号一律用中文简称（`ERGalacticMeta::GetClassCode` → 重盾/长戟/刃兵/射手），番号用旅级中文序数（`第一旅`、`第二旅`、`敌第一旅`、`自治领第一旅`）；货币单位写「银河币」。
@@ -542,325 +229,21 @@ powershell -ExecutionPolicy Bypass -File Scripts/hall_loop_shot.ps1
 python Scripts/upgrade_ui_arknights.py
 ```
 
----
+### 7. 战场标记的补充硬规则
 
-## 战场视觉特效与 UI 动效升级方案（设计稿 · 待实施）
-
-> **状态**：仅为设计方案，尚未落地任何代码或资产，供后续实施者（人或模型）照此执行。动手前先读本节末尾的「8. 交接须知」。
-> 现状结论来自对 `Experimental/LegionBattle/`、`Legion/` 源码与 `Saved/Screenshots/WindowsEditor/Legion*.png` 的走查；引擎能力已对照本机 `D:\UE_5.8`（5.8.4）的源码与插件目录确认存在，但**均未在本工程内跑通**，标注「待验证」的条目必须先做原型再铺开。文中的尺寸、时长、阈值都是设计初值，以实拍调整为准。
-
-### 0. 结论先行
-
-1. **子弹是重点，按「光弹」做，本体用 Shader。** 士兵子弹弹速只有 52 m/s，肉眼可追踪、可躲避，天然是科幻光弹而不是曳光弹。弹体与拖尾是同一张由 C++ 模拟数据逐帧驱动的实例化面片；模拟是唯一真相，特效只做显示，打偏和被躲开才会如实呈现（详见 4.2）。
-2. **战术标记（圆圈、路线、集火连线、通天柱）同样用 Shader，不用 Niagara，不需要外部资产。** 它们是随状态持续存在的几何图形，不是事件触发的粒子。
-3. **敌军标记要改的首先是设计而不是画法**：删除敌军地面圈；通天柱只留细线、去掉高空铭牌；标记只在指挥态出现，并且只标我方已接敌的敌军（详见 4.1）。正式铺开前先用开关拍三版对比图，由用户定夺。
-4. **Niagara 只负责事件型、数量多、寿命短的反馈**：枪口焰、命中尘土、空降冲击、世界空间雨与余烬。Niagara 系统资产需要人在编辑器里制作，资产到位前用纯 Shader 的闪光面片兜底。
-5. **UI 动效的缺口在覆盖面而不在工具**：`ERUIMotion` 已经够用，但主线的军团 HUD、接驳屏、银河终端基本没接入；世界标牌仍是 `AHUD::Canvas` 加引擎调试字体。先迁移，再谈新效果。
-6. **第一人称是核心约束**：人眼高度约 1.7 m 看 30 m 外的地面圈，圈会被透视压成几像素高的扁线（见 `LegionSkyHorizon00004.png`）。地面标记必须配竖直方向的可读分量（光幕、弧线、立柱）。
-
-### 1. 现状诊断
-
-| 元素 | 现状实现 | 问题 |
-| :--- | :--- | :--- |
-| 士兵子弹 | `ALegionGameMode::Bullets`（`FLegionBullet` 纯数据）：5200 cm/s 匀速直线、无重力、寿命 1.6 s；散布锥半角 1.25°，射手移动加 1.05°、目标移动加 1.35°；每帧地形射线加士兵胶囊点测；HUD 画成 1.6 px Canvas 线 | 没有深度、辉光、枪口与命中反馈；命中或寿命耗尽时 `RemoveAtSwap` 瞬间消失；打偏的子弹没有任何落点表现 |
-| 近失弹 | 不存在。`Suppression` 只在命中（0.65 / 0.75）、邻兵阵亡（0.55）、兵团受威胁（三成士兵各 0.35）时累加 | 子弹擦身而过没有任何后果，士兵不会缩头或闪避 |
-| 玩家手枪弹 | 另一条路径：`AShooterProjectile` Actor，3000 cm/s，`bShouldBounce = true`，蓝图 `BP_ShooterProjectile_Bullet` 用 `SM_FoamBullet` 网格 | 外观、弹速、反弹行为都与士兵子弹不一致 |
-| 敌军标记的显示条件 | `DrawHUD` 对所有未全灭敌军无条件画地面圈与通天柱；小地图红点同理 | 玩家全知，山后的敌人永远可见，高地、伏击、浓雾失去意义 |
-| 敌军瞄准入口 | `PickLegion` 只认 `PickEnemySkyBanner`（高空铭牌的屏幕矩形），地面射线拾取敌军被刻意屏蔽以防误触机动 | 必须抬头离开战场才能下集火命令；通天柱不能直接删 |
-| 敌我地面圆圈 | `DrawUnitBadge`：16 段 `DrawProjectedLine` 折线，1.0–1.8 px | 多边形棱角可见；不贴合地形；没有深度，画在士兵、山体、手枪之上；掠射角下几乎不可读 |
-| 路线 / 终点环 / 朝向箭头 / 集火连线 | `DrawOrderOverlays`：离地 55 cm 的直线段加 20 段环 | 同上；集火线从人群中间穿过；静态，看不出方向 |
-| 近平面裁剪 | `DrawProjectedLine` 只在端点 `Z <= 0` 时整段丢弃 | 端点贴近相机时投影坐标发散，出现横贯全屏的长线（见 `LegionCloseupB00000.png`）；只有 `DrawClippedWorldLine` 做了裁剪 |
-| 敌军通天柱 | `DrawEnemySkyBanner`：5 条 Canvas 线叠出辉光，60 m 高处挂白底铭牌（图标、番号、兵力条、刻度、括弧） | 恒定像素宽，不吃雾和 Bloom；多张相同铭牌排在天上；端点星红褐地表上朱红柱对比不足 |
-| 气象颗粒 | 屏幕空间 72 条斜线 / 44 个方块 | 不随转头产生视差 |
-| 世界标牌文字 | `GEngine->GetSmallFont()` | 没走 `F_ERUI_Composite`，与全工程排印规范脱节 |
-| UI 动效 | 军团 HUD、接驳屏、银河终端未使用 `ERUIMotion`（接驳屏按钮是 0.3 s 线性淡入）；UI 材质只有 `M_UI_PortraitHP` | 大厅与旧战斗 HUD 的弹簧、错峰体系没有延伸到主线界面 |
-| Niagara | `Build.cs` 已依赖，军团战场没有使用；工程内仅 `NS_Particle_Beam` 一个系统 | — |
-| 索敌 | 敌我兵团 AI 都按纯距离索敌（`AlertSenseDist`、侦察 `SpotRange = 4800`、`FindNearestEnemy`），没有视线判定；我方接敌后经 `BroadcastTeamContact` 通报，兵团有 12 s 威胁记忆 | 接敌通报可直接复用为玩家情报来源；但只限制玩家情报会造成敌我不对称（见 8） |
-
-### 2. 艺术方向：把《控制：共振》翻译成本作规则
-
-Remedy 公开谈过的几条原则（[PlayStation Blog 美术访谈](https://blog.playstation.com/2026/09/29/how-control-resonants-art-design-and-tech-shaped-its-bosses-paranaturally-twisted-manhattan-and-more/)、[Game Developer：不用「黄油漆」做引导](https://www.gamedeveloper.com/design/control-resonant-director-lays-out-case-for-avoiding-excessive-yellow-paint-)），加上前作已确立的排印语言，对应到本作如下。下文的具体时长、线宽等数值是本方案的设计取值，不是从该作测量得来。
-
-| 原则 | 本作落点 |
-| :--- | :--- |
-| 先有可信的日常基线，再叠加异常 | 战场本身保持写实（Lumen、雾、起伏地形、骨骼兵），不做风格化。所有战术标记属于「虹膜接驳视界」，是只有指挥官看得见的一层几何叠加。标记越纯粹、越几何，与写实底图的反差越大 |
-| 不用醒目引导替玩家做决定 | 标记只陈述事实（谁在哪、命令是什么、目标是谁），不闪烁催促，不铺满屏幕；射击态下不画敌军标记与命令反馈 |
-| 多层投影与尺度错位 | 通天柱、集火弧线、巨字标题卡都是「极细的线配极大的字、极高的柱」 |
-| 黑白红、巨细排印、涂黑条、硬切 | 沿用上文色彩铁律；动效以遮罩揭示和硬切为主，不用透明度慢渐变 |
-
-新增四条硬规则：
+以下四条由 [Docs/Design_LegionVFXUpgrade.md](Docs/Design_LegionVFXUpgrade.md) 第 2 节确立，适用于所有世界空间标记：
 
 - **同屏只允许一个呼吸元素**（航线图「只有当前节点发光」铁律的推广）：其余标记静止，只在状态变化的瞬间动一次。
 - **标记只有三档线宽**：细线 1.5 px、标准 2.5 px、强调 4 px，均为屏幕空间恒定宽度，由 `fwidth()` 保证，远近一致。
 - **颜色语义固定**：冷青 = 我方，朱红 = 敌方，暖金 = 当前选中或焦点，骨白 = 中性命令（机动路线）。不为好看新增颜色。
 - **标记表示「我方知道什么」，不表示「敌人在哪」**：敌军标记必须有情报来源（我方接敌、玩家目视、对方开火暴露），没有来源就不画。
 
-### 3. 技术选型总表
-
-| 视觉元素 | 载体 | 形状来源 | 不选其他方案的原因 |
-| :--- | :--- | :--- | :--- |
-| 光弹弹体与拖尾 | 单个 `UInstancedStaticMeshComponent`，每帧由 `Bullets` 数组批量更新；**绕飞行轴的面向相机 roll 在 C++ 写变换时算好**（反正每帧都要重写全部实例，零额外成本），材质不做任何朝向数学 | 材质内：白热芯加阵营色辉光，沿长度渐隐，纯 UV 塑形 | Niagara 粒子自行积分会与模拟脱节（发射时不知道会不会命中）；匀速直线的尾迹可以解析算出，不需要 Ribbon；每发一个 Actor 撑不住几百发；ISM 的材质 WPO 在实例变换之前求值、拿不到逐实例旋转，材质内做朝向是绕路 |
-| 枪口焰、命中、击杀、空降冲击 | Niagara（资产到位前用闪光面片兜底） | 粒子 | 事件型、短命、数量多，正是 Niagara 的本职 |
-| 敌军通天线 | 绕竖轴面向相机的面片（roll 同样在 C++ 算） | 材质内芯线加指数辉光加高度渐隐 | Canvas 线没有深度、不吃雾；圆柱网格在远处亚像素闪烁 |
-| 我方选中圈、目标靶环、空降预警、戒备扇面、战区边界 | **贴地网格环带**（与光幕同一套 `UProceduralMeshComponent` 路径，顶点采样 `FLegionTerrainGrid` 高度），**不用贴花** | 材质内 SDF 环带 | 贴花有三宗罪：①烘进 base pass 后任何后处理都无法豁免，与 4.4「世界去饱和、标记保色」根本冲突，自定义模板遮罩也写不了；②xray 式遮挡表达（SceneDepth/PixelDepth 比较）只对半透明网格成立，贴花从原理上做不到；③草叶会遮住贴在地表的贴花。网格环带一套技术通吃，还顺带解决陡坡拉伸 |
-| 圈的竖直分量（光幕） | `UProceduralMeshComponent` 环带，顶点采样 `FLegionTerrainGrid` 高度 | 材质内竖向渐隐加 `DepthFade` | 刚性圆柱在坡地上会一侧埋入、一侧悬空 |
-| 机动路线、朝向箭头 | 同一套贴地带状网格（沿 `GetRemainingPath` 铺设） | 材质内沿长度方向流动的虚线 | Niagara Ribbon 需每帧灌路径点，状态型图形用它是绕路；`USplineMeshComponent` 在路径点之间不贴地 |
-| 集火连线 | 面向相机的抛物线带状网格，顶点高 8–20 m | 朝目标流动的短划 | 贴地直线会穿过人群，第一人称下被压扁；从头顶越过才看得清指向 |
-| 雨、余烬 | 跟随相机的 Niagara GPU 粒子盒 | 粒子，可用场景深度碰撞 | 屏幕空间线条没有视差 |
-| 世界标牌、准星、框选 | 一个 Slate leaf（`SLegionWorldLabelLayer`）统一绘制 | `MakeLines` / `MakeCustomVerts` 加复合字体 | Canvas 线不抗锯齿，字体不合规；每个标牌一个 `UWidgetComponent` 开销大且难以统一避让 |
-
-说明：禁用 HISM/ISM 的铁律针对的是**战斗士兵表现**，光弹面片不在其列。
-
-### 4. 分项设计
-
-#### 4.1 战术标记：从「敌人在哪」改为「我方知道什么」
-
-**设计结论**
-
-- **敌军地面圈：删除。** 第一人称下被压成扁线，信息与立柱重复，还精确暴露了敌军阵型范围。
-- **敌军通天柱：只留一根细线，去掉高空铭牌**（图标、番号、兵力条、刻度、括弧、「集火目标」标签全部去掉）。番号与兵力只在准星对准某根线时显示在准星旁，`DrawCrosshair` 里已有这条提示。被我方选中兵团集火的目标，线由细线升为标准线宽，不加其他装饰。
-- **我方地面圈：只在选中时出现**，由主环、朝前方向的楔形缺口、沿环竖起 40–60 cm 并向上渐隐的光幕组成。未选中的我方兵团只保留头顶小标牌。
-- **命令反馈（路线、终点环、集火弧线）：只在指挥态出现。** 有选中兵团时只画选中兵团的命令；仅按住 `Alt` 而无选中时，全部兵团的命令以 40% 不透明度显示。
-
-**显示状态表**
-
-| 状态 | 判定 | 世界里显示什么 |
-| :--- | :--- | :--- |
-| 射击态 | 无选中兵团且未按 `Alt` | 不画任何敌军标记与命令反馈，只靠光弹、友军瞄准朝向、小地图 |
-| 指挥态 | `GetSelectedLegions().Num() > 0` 或光标已呼出 | 情报为「接触中」「失联」的敌军显示通天线；选中的我方兵团显示圈与命令 |
-| 地图态 | `IsStrategicMapOpen()` | 与小地图使用同一份情报状态 |
-
-**情报模型**（每支敌军兵团相对玩家阵营的状态，建议存在 `ALegionGameMode`，记录最后一次情报时间与最后已知位置）
-
-| 状态 | 条件 | 表现 |
-| :--- | :--- | :--- |
-| 接触中 | 距上次情报不超过 3 s | 通天线为实线，跟随实时位置；小地图实心红点 |
-| 失联 | 3–15 s | 通天线冻结在最后已知位置，改为虚线并线性淡出；小地图空心红点 |
-| 未知 | 超过 15 s 或从未接敌 | 不画 |
-
-情报来源，任一成立即刷新时间与位置：
-
-1. `BroadcastTeamContact` 的上报方为玩家阵营（现成入口，已有 2.5 s 节流，所以「接触中」阈值取 3 s）；
-2. 玩家本人目视：敌军兵团在 150 m 内，且从相机到兵团中心上方 150 cm 的 `ECC_WorldStatic` 射线无遮挡，每 0.25 s 检查一次；
-3. 对方开火暴露：敌方子弹命中或擦过我方士兵时，刷新该子弹 `Source` 兵团的情报。
-
-兜底，防止找不到残敌导致战斗拖沓：存活敌军兵团不超过 1 支时强制视为接触中；全场连续 45 s 没有任何接触时，强制刷新一次全部敌军情报。增援空降预警不受情报限制。
-
-**小地图与等高线地图必须读同一份情报状态**，否则按 `M` 就能绕过门控。（此前讨论中曾写「地图态显示完整情报」，此处修正。）
-
-**瞄准入口改造**
-
-- `PickLegion` 第一步由「命中高空铭牌矩形」改为「准星或光标到通天线屏幕投影线段的距离不超过 28 px」，只对当前正在显示的线生效，多根同时命中时取离相机最近的。这样对准线的任意高度都能下集火命令，不用抬头。
-- 射击态下线不显示，右键也就不会误选敌军。指挥态下右键点在线附近的窄带内算集火，其余地面仍算机动。
-- `GetEnemySkyBannerBottomY` 随铭牌一起废弃，准星提示条改为固定在准星下方。
-- `ERSkyBannerSelfTest` 的断言要同步改写：对准远离通天线的敌军士兵不触发集火；对准通天线任意高度右键成功下达集火；射击态下右键不触发集火。
-
-**第一步：三方案对比开关**（先于任何新渲染路径）
-
-在现有 Canvas 画法上加调试开关 `ER.Legion.MarkMode`（`#if !UE_BUILD_SHIPPING`）：`0` 现状；`1` 删敌军圈与铭牌、只留细线、仅指挥态显示；`2` 在 `1` 的基础上加情报门控。**裁决方式是 PIE 实机试玩而不是截图对比**——情报门控改变的是动态体验（找不找得到敌人、会不会感觉致盲），静态截图传达不了；让用户每个模式实机玩五分钟后定夺，**定夺前不要开始渲染路径迁移**。截图仅作为辅助参考。
-
-**渲染路径迁移**（方案定下之后）
-
-- 新增 `ULegionTacticalMarkSubsystem`（`UWorldSubsystem`，建议放 `Source/EbbingRainbow/Legion/Marks/`），持有全部标记组件，只读 `ALegionUnit` 的公开状态与情报状态。`ALegionHUD` 不再画任何世界空间线条，`ALegionUnit` 里已隐藏的 `OrderLine` / `MoveMarker` 占位立方体一并删除。
-- 新增 `Scripts/legion_make_mark_materials.py`，沿用 `route_make_materials2.py` 的写法（幂等、先清只读位、对保存结果做断言），产出 `M_Legion_MarkRing`（网格环带）、`M_Legion_MarkRibbon`（带状）、`M_Legion_MarkBeam`（通天线）。全部 Unlit 半透明，颜色只取 `DA_ERUITheme` 的阵营色——**半透明通道同时是 4.4 去饱和豁免的前提**（后处理材质注入 "Before Translucency" 时只有半透明体能逃过去饱和，这是放弃贴花的根本原因）。
-- 状态变化只动一次：选中时主环半径由 1.12 倍收束到 1 倍（160 ms，`ExpoOut`）；下达命令时终点环由 0.6 倍展开到 1 倍。之后静止。
-- 遮挡表达：标记网格材质关闭深度测试，在材质内比较 `SceneDepth` 与 `PixelDepth`，被地形挡住的部分降到 25% 不透明度并改为短划线（**此技术只对半透明网格成立，贴花做不到**）。
-- 独立修复，可立即做：`DrawProjectedLine` 复用 `DrawClippedWorldLine` 的近平面裁剪，消除横贯全屏的长线。
-
-待验证项：
-
-- 工程启用了 Substrate（`r.Substrate=True`），半透明 Unlit 材质在 Substrate 下的表现需实测；
-- 草最密的战区里贴地环带仍会被草叶部分遮挡，光幕是主要补偿，需实拍确认可读性；
-- 细的半透明线在 TSR 下可能拖影，需对比开启 Responsive AA 前后的截图。
-
-#### 4.2 光弹（子弹，本方案重点）
-
-**原则：模拟是唯一真相，特效只是显示层。** 显示层只读 `Bullets` 与事件数组，不回写模拟，不调用 `UnitRng`。这样打偏的子弹如实飞过目标、落在身后的山坡上，被躲开的子弹如实落空。
-
-**美术定位**：52 m/s 的弹速比真实枪弹慢一个数量级，一帧只走不到 1 m，肉眼可追踪。按科幻「光弹」做：一段 1.6 m 左右的发光体，头亮尾淡，白热芯外裹阵营色辉光，靠场景 Bloom 发光。
-
-**模拟侧改动**（`LegionTypes.h` 的 `FLegionBullet` 与 `ALegionGameMode::SimulateBullets`）
-
-1. **已飞行距离**：`FLegionBullet` 增加 `Traveled`，每帧累加实际位移。光弹可见长度取「设定长度」与 `Traveled` 的较小值，避免刚出膛时尾巴戳到枪口后面。
-2. **命中后的收尾**：子弹命中时不再只是 `RemoveAtSwap`，同时往一个仅供显示的数组（建议 `BulletGhosts`：弹头位置、方向、剩余尾长、阵营）压入一条记录。弹头冻结在命中点，尾长按弹速逐帧缩短到 0 后移除。物理准确的收缩时长约 31 ms（1.6 m / 52 m/s，60 fps 下只有 2 帧），肉眼几乎不可感知——初版按物理正确做，实拍若觉得命中收尾「消失得太干净」，再把收缩速度放慢到 100 ms 量级，属审美参数而非模拟参数。
-3. **寿命耗尽的淡出**：最后 0.2 s 把透明度按 `Life / 0.2` 传给显示层，不产生收尾记录。
-4. **事件输出**：`SimulateBullets` 与 `SpawnBullet` 往一个每帧清空的事件数组追加记录（类型、位置、法线或方向、阵营），类型为枪口、命中地形、命中士兵、近失。地形命中取 `TerrainHit.ImpactPoint` 与 `ImpactNormal`，士兵命中取命中采样点与 `B.Vel` 方向。模拟不直接依赖 Niagara。
-5. **近失弹**（玩法改动，单独提交）：士兵胶囊扫描时，子弹未命中但从某名敌方士兵 120 cm 内掠过，则给该士兵 `Suppression` 加 0.25，每发子弹对每名士兵至多一次，并输出近失事件。压制值达到 0.65 会触发现有的侧向滑步（`LegionUnitSimulation.cpp` 里 `Suppression >= 0.65f` 的分支），缩头与闪避由现有单兵状态机自然产生。这会改变战斗行为与同种子结果，需用 `ERLegionAISelfTest` 与 `[BulletHitSelfTest]` 回归，并把加值做成可调参数。
-6. **玩家近失**：敌方子弹从相机 150 cm 内掠过时输出事件，供准星轻微抖动与日后的破空音使用。只做反馈，不改伤害规则。
-
-**显示层**（建议新增 `Source/EbbingRainbow/Legion/FX/LegionBulletFX.*`，由 `ALegionGameMode` 在 `SimulateBullets` 之后每帧调用）
-
-- 一个 `UInstancedStaticMeshComponent`，网格用 `/Engine/BasicShapes/Plane`，关闭碰撞、阴影、导航影响与距离场。实例数等于 `Bullets` 加 `BulletGhosts` 的数量，用 `BatchUpdateInstancesTransforms` 一次写入，逐实例自定义数据的写入不单独标脏，每帧只标脏一次。
-- 实例变换：局部 X 轴对准飞行方向，X 向缩放为可见长度，位置取弹头向后半个长度处。
-- 逐实例自定义数据：阵营（0 我方 / 1 敌方）、透明度、随机种子。
-- `HUD` 里现有的两段子弹与齐射 Canvas 绘制（`DrawHUD` 的 `1.` 与 `1b.`）删除；`FLegionTracerBeam` 齐射线并入同一组件，用透明度做 0.28 s 淡出。
-
-**材质 `M_Legion_Bolt`**（由 `Scripts/legion_make_bolt_material.py` 生成，写法同其他材质脚本）
-
-- Unlit、半透明、叠加混合、双面、不写深度。
-- 朝向：**不在材质内做任何朝向数学**。ISM 的 WPO 在实例变换之前求值、拿不到逐实例旋转，材质内做朝向要 Custom 节点读实例数据，是绕路。正确做法：C++ 每帧重写实例变换时，绕飞行轴 roll 使面片法线尽量对准相机（飞行方向固定，只有一个自由度要解，反正变换每帧都要重写，零额外成本），材质纯 UV 塑形。`BasicShapes/Plane` 的 UV 约定是 u 沿局部 X、v 沿局部 Y。
-- 横向（v）：白热芯用窄高斯，亮度约 40；外层辉光用指数衰减并乘阵营色，亮度约 8。芯宽约 3 cm，辉光总宽约 12 cm。
-- 纵向（u）：头部最亮，向尾部按幂函数渐隐；头端用 `smoothstep` 收圆，不要平头。
-- 最小像素宽：按 `PixelDepth` 放大宽度，保证屏幕上不窄于 1.5 px，远处不闪烁。
-- 逐实例随机做约 ±8% 的亮度抖动；与地形相交处用 `DepthFade` 柔化。
-- 颜色：我方冷青、敌方朱红，遵守颜色语义；芯线接近白色，所以在红褐地表上依然可读。
-
-**事件反馈**
-
-| 事件 | 表现 | 说明 |
-| :--- | :--- | :--- |
-| 枪口 | 1–2 帧的小闪光片加极短的亮点 | 不做烟 |
-| 命中地形 | 一小撮沿法线方向的尘土加几粒火星 | 打偏的子弹在目标身后溅起尘土，是物理感的主要来源 |
-| 命中士兵 | 命中点一个小爆闪 | 击飞与死亡已由布娃娃承担 |
-| 近失 | 无粒子 | 只驱动压制与准星抖动 |
-
-- **Niagara 资产需要人在编辑器里制作**（`Content/VFX/Legion/NS_Legion_Muzzle`、`NS_Legion_ImpactTerrain`、`NS_Legion_ImpactSoldier`），脚本无法可靠生成。沿用 `UBattleVFXSubsystem` 的先例：资产用软引用配置，留空时走程序化兜底。兜底做法是往同一个实例组件里加寿命 0.08 s 的径向闪光面片，保证零资产也能完整联调。
-- 事件量大时用 Niagara Data Channel 汇总到每类一个常驻系统；第一版可以先用带对象池的 `SpawnSystemAtLocation`，并限制每帧生成数量。
-- 距离裁剪：距相机 60 m 外的枪口、80 m 外的命中不生成反馈。
-
-**照明（可选，默认关闭）**：6–8 个无阴影点光源组成对象池，只分配给离相机 40 m 内最近的光弹，光弹掠过时照亮地面和士兵。黄昏场景里效果会很强，但 Lumen 下的开销未知，实测达标后再默认开启。
-
-**玩家手枪弹**（默认方案，待用户确认）：保留 `AShooterProjectile` 的 Actor 路径与命中规则，只统一外观——隐藏 `SM_FoamBullet`，每帧把自己的位置与方向登记进同一个光弹实例组件。光弹不应反弹，`bShouldBounce` 是否关闭、3000 cm/s 的弹速是否向 5200 对齐，属于手感决策，由用户定。
-
-**验收**
-
-- 每发模拟子弹当帧对应一个可见光弹，位置与模拟一致；
-- 打偏的子弹在落点有可见反馈；
-- 命中后没有穿过目标继续飞的残影，也没有瞬间消失；
-- `-LegionCloseup` 三连拍中能清楚分辨敌我光弹颜色与飞行方向；
-- 性能见第 6 节。
-
-待验证项：高速移动的半透明面片在 TSR 下可能拖影；几百个实例每帧更新的实际开销；点光源池在 Lumen 下的开销。
-
-#### 4.3 其余战斗特效
-
-- **克制**：不做大面积半透明烟雾；所有反馈都是小面片与短寿命粒子。
-- **空降预警**：地面用贴花靶环加倒计时弧（弧长等于剩余时间比例），落地瞬间一圈贴地冲击环加尘土，取代现在的屏幕菱形加文字。预警不受情报门控限制。
-- **雨与余烬**：跟随相机的 Niagara GPU 粒子盒，取代 `DrawHUD` 开头的屏幕空间斜线与方块。
-- **序列帧来源**：先用 Niagara 插件自带的 `Noise/`、`DefaultAssets/` 内容；需要烟尘序列帧时用 Niagara Fluids 模拟后经 Baker 烘成 Texture2D。
-
-#### 4.4 虹膜视界（指挥态后处理）
-
-按住 `Alt` 呼出光标或有兵团被选中时，世界去饱和并略提对比，战术标记保持原色。这直接落实「九成面积黑白灰、彩色只做点睛」的色彩铁律，也解决端点星红褐地表上朱红标记对比不足的问题。**去饱和强度是本项目最高风险的审美决策**：指挥态是 RTS 玩家的大部分时间，15% 接近单色，可能让游戏长期显得无色。原型必须拍 15% / 40% / 60% 三档对比（做成 CVar 实时可调），由用户实机定夺，不得把 15% 当初值默认。
-
-- 实现：一张后处理材质（Python 生成，做法同 Painterly），注入点选 "Before Translucency"，混合权重 180 ms `ExpoOut` 进出。**关键机制：注入点在半透明之前时，所有半透明体（光弹、通天线、网格标记）天然豁免去饱和；而贴花在 base pass 就烘进场景色、永远逃不掉——这是 4.1 放弃贴花、统一网格路线的根本原因。** 自定义模板遮罩不是可行退路（贴花写不了 stencil），若 "Before Translucency" 注入点在 5.8 实测不成立，整个 4.4 需要重新评估而不是硬上。
-- 顺序要求：本节后处理材质只是一张材质加混合权重逻辑，原型成本极低，但它**决定第 4 步标记迁移的载体选型**，必须提前到标记迁移之前拍板（见第 7 节）。
-- 进出等高线地图（`M`）时，同一材质把世界高度重建成等高线（复用 `M_LegionTopo` 的 `fwidth` 等值线函数），350 ms 内由实景过渡到地图，替代现在的硬切。
-- 选中兵团的士兵描边只在选中后的 0.4 s 内出现一次（自定义深度会让骨骼网格多画一遍，不能常驻）。
-- 光弹与战术标记同理，都不应被去饱和；枪口与命中粒子可以跟随世界一起去饱和。
-
-#### 4.5 UI 动效
-
-**分工**：可被打断的交互响应（悬停、按压、选中、数值变化）继续用 `ERUIMotion` 弹簧；需要美术手调的多轨演出（标题卡、结算入场）用 UMG 的 `UWidgetAnimation`，其材质参数轨道可直接驱动 UI 材质；整块面板的特殊效果用 UI 材质或 `URetainerBox`。
-
-动效词汇表（全工程统一，不另起炉灶）：
-
-| 类别 | 时长 | 曲线 | 用途 |
-| :--- | :--- | :--- | :--- |
-| 即时响应 | 60–90 ms | `Snappy` 弹簧 | 悬停、按压、选中条加粗 |
-| 状态切换 | 140–220 ms | `ExpoOut` | 面板揭示、锁定括弧收拢、标记环收束 |
-| 庄严落位 | 380–600 ms | `QuintOut` / `Monumental` | 标题卡、结算巨字、地图切换 |
-| 错峰间隔 | 30–45 ms | — | 列表行、旅卡逐张入场 |
-| 呼吸 | 4 s 周期 | `SolemnPulse` | 全屏唯一焦点 |
-
-具体效果与所用引擎工具：
-
-| 效果 | 做法 | 工具 |
-| :--- | :--- | :--- |
-| 世界标牌迁移 | `DrawUnitBadge` 的我方标牌（敌军高空铭牌按 4.1 删除）改由 `SLegionWorldLabelLayer` 绘制，位置用 `FERVec2Spring` 跟随，出现时走 `FERRevealTrack` | Slate leaf |
-| 旅卡伤亡 | 兵员数字滚动到新值；兵力条弹簧收缩并留朱红尾迹（`Silky` 已有）；全灭时一条墨黑条自左向右涂过番号 | 弹簧加 UI 材质 `M_UI_Redact` |
-| 面板揭示 | 用遮罩自一侧推开，不用透明度渐变 | UI 材质 `M_UI_Wipe`（阈值比较加 `fwidth` 抗锯齿） |
-| 进场标题卡 | 接驳屏结束后，战区名以 148 pt 巨字横贯画面，停留约 1.2 s 后被一条横条擦除 | `UWidgetAnimation` |
-| 反相巨字（可选） | 巨字区域输出背后画面的反相色 | `UPostBufferUpdate` 加采样 Slate 后缓冲的 UI 材质；引擎默认只启用 `SlatePostRT_0`，**待验证** |
-| 集火锁定 | 准星对准通天线时，准星四段由外向内收拢并变为朱红，140 ms；右键下令瞬间通天线加粗一次 | 弹簧 |
-| 增援警报 | 顶部一条细横带推入，脉冲三次后收缩为常驻标签 | `FERRevealTrack` |
-| 战终结算 | 「胜利 / 败北」巨字硬切出现，各行错峰揭示 | `UWidgetAnimation` 加 `M_UI_Wipe` |
-| 战略图虚线 | `DrawDashed` 的虚线相位随时间朝目标方向流动；配色与战场标记一致 | Slate `MakeLines` |
-| 终端握手干扰（仅 AI 终端连接或断开时） | 整块面板短暂错位与扫描线，200 ms | `URetainerBox` 加效果材质 |
-
-不做的事：`UBackgroundBlur` 毛玻璃与哑光黑曜石、石膏白的平面质感冲突，只允许用于暂停或地图底幕；不在 UI 里放粒子。
-
-### 5. 引擎自带工具取舍（5.8.4 本机核实）
-
-| 工具 | 结论 | 说明 |
-| :--- | :--- | :--- |
-| 材质 Custom 节点、贴花、`UProceduralMeshComponent`、逐实例自定义数据 | 采用 | 战术层主力，均为稳定功能，`ProceduralMeshComponent` 已在 `Build.cs` |
-| Niagara 与 Niagara Data Channel | 采用 | 事件型粒子；`Niagara` 已在 `Build.cs` |
-| Niagara Fluids 与 Baker | 按需 | 只在编辑器内用来烘烟尘序列帧，不进运行时 |
-| UI 材质、`UWidgetAnimation`、`URetainerBox` | 采用 | UI 动效主力 |
-| Slate 后缓冲（`UPostBufferUpdate`、`USlatePostBufferBlur`） | 原型后决定 | 只为反相巨字一个效果，成本与收益需实测 |
-| TextureGraph 插件 | 备选 | 5.8 中已非实验性，默认未启用；需要噪声或遮罩贴图时可在引擎内生成，免去外部工具 |
-| CommonUI、ModelViewViewModel | 不引入 | 现有界面由 C++ 构建，输入路由与数据绑定已自洽，引入只会增加一层 |
-| Niagara UI Renderer | 不采用 | 5.8 中标注为实验性，且与「不放零星粒子」的铁律相悖 |
-| Post Process Material Chain Graph、Material Designer、UIFramework、SlateIM | 不采用 | 第一个是实验性且用不上；后三者分别面向虚拟制片、服务器驱动界面与调试工具 |
-
-### 6. 性能预算与验收
-
-下文「军团 C++ 优化路线」已记录 GPU 约 26 ms，是与骨骼兵平行的瓶颈，所以新增视觉必须是细线与小面片，严禁大面积半透明叠加。目标值（1080p、192 兵每方、俯瞰最坏机位，均为待实测的设计目标）：
-
-- 光弹显示层（实例更新加收尾记录）：游戏线程不超过 0.15 ms；`[LegionPerf]` 里现有的 `bullets` 模拟项（改造前约 0.22 ms）增幅不超过 0.05 ms；
-- 战术标记层：游戏线程不超过 0.1 ms，GPU 不超过 0.3 ms；
-- 事件粒子：游戏线程不超过 0.5 ms，GPU 不超过 1.0 ms；
-- `-LegionPerf` 帧耗时均值相对改造前回退不超过 0.5 ms。
-
-验收沿用「画面迭代闭环」：每一步跑 `Scripts/legion_shot.ps1` 五机位与 `-LegionCloseup` 三连拍，与改造前同种子截图并排对比。建议新增 `-MarkShot`：选中一个兵团、下达机动与集火各一条命令后，在平视、俯视、掠射三个机位截图，专门检查标记在第一人称下是否可读。
-
-### 7. 实施顺序
-
-1. **独立修复**：`DrawProjectedLine` 近平面裁剪。
-2. **标记三方案对比开关**（4.1）：实现后交用户 **PIE 实机试玩**定夺，定夺前不进入第 5 步。
-3. **光弹**（4.2，与第 2 步互不依赖，可并行）：
-   1. `Traveled`、收尾记录、寿命淡出、事件数组；
-   2. 实例组件（C++ roll 朝向）与 `M_Legion_Bolt`，删除 HUD 里的子弹 Canvas 绘制；
-   3. 程序化闪光兜底（枪口、命中地形、命中士兵）；
-   4. 近失弹压制（单独提交，带自检回归；初值先小规模模拟观测再定，不拍脑袋）；
-   5. Niagara 资产到位后替换兜底；
-   6. 点光源池（可选，实测后决定）。
-4. **虹膜视界原型**（4.4 的前半）：只做去饱和后处理材质加混合权重，验证 "Before Translucency" 注入点下光弹确实保色、拍 15/40/60 三档对比交用户定夺。**这一步决定第 5 步标记载体选型，必须提前**；等高线过渡与士兵描边仍在原位置。
-5. **标记渲染路径迁移**：按定夺结果实现 `ULegionTacticalMarkSubsystem`、情报模型、瞄准入口改造；小地图与等高线地图接入情报状态；AI 终端态势 JSON 按情报状态过滤（修复信息泄漏）；世界标牌迁到 Slate。
-6. **其余战斗特效**（4.3）。
-7. **虹膜视界后半**（等高线过渡、选中描边）与 **UI 动效覆盖**（4.5）：军团 HUD、接驳屏、银河终端接入 `ERUIMotion`；`M_UI_Wipe` / `M_UI_Redact`；标题卡与结算演出。
-
-每一步结束都要过第 6 节的截图对比与 `-LegionPerf`，不达标不进入下一步。
-
-### 8. 交接须知
-
-**先读**：仓库根目录 `AGENTS.md`（构建命令、SteerAgents 用法、画面迭代闭环、已知坑）与 `Docs/LegionSourceArchitecture.md`。
-
-**必须遵守的既有约束**
-
-- 生成与战斗必须种子可复现；显示层不得调用 `UnitRng`，也不得用 `FMath::Rand` 影响模拟。
-- 编译走全量构建且需关闭编辑器，不用 Live Coding。
-- 改画面相关代码后必须走完截图闭环，看图评估，不许凭感觉收尾。
-- 材质一律用 Python 脚本生成，脚本要幂等、先清 `.uasset` 只读位、对保存结果做断言；靠字符串路径加载的材质目录要加入 `DirectoriesToAlwaysCook`。
-- `#include` 用模块相对路径；调试命令与开关加 `#if !UE_BUILD_SHIPPING` 或 `ECVF_Cheat`。
-- PIE 中可能触达的调用显式传 WorldContext，不依赖 `GEngine->GetCurrentPlayWorld()`。
-- 禁用 HISM/ISM 只针对士兵表现；士兵仍然每兵一个 `USkeletalMeshComponent`。
-- 界面文字只用中文，配色只取 `DA_ERUITheme`，按钮与栏目遵守「白底墨字彩条」。
-
-**需要人来做或来定的事**
-
-| 事项 | 默认处理 |
-| :--- | :--- |
-| 敌军标记三方案选哪个 | 实现开关后交用户 PIE 实机试玩定夺（截图仅辅助），定夺前不做渲染路径迁移 |
-| Niagara 系统资产 | 人工在编辑器制作；到位前用程序化闪光兜底 |
-| 玩家手枪弹是否并入 `Bullets`、是否取消反弹、弹速是否对齐 | 默认只统一外观，其余不动 |
-| 近失弹压制加值（0.25）与触发距离（120 cm） | 做成可调参数；初值先小规模模拟观测齐射近失频率再定——密集阵型在 30–80 m 交战距离上每次齐射都可能产生大量近失，压制积累过快会让侧向滑步成为主导视觉噪音并拉长 TTK |
-| 点光源池 | 默认关闭 |
-
-**已知但本方案不解决的问题**
-
-- 敌我兵团 AI 都按纯距离索敌、没有视线判定。情报门控只限制玩家看到的标记，敌方 AI 仍可能「隔山知道」我方位置，体感上不对称。是否给 AI 索敌加视线判定需要单独立项。
-- ~~AI 战术终端（`UBattleAICommandService`）注入的态势 JSON 包含全部敌军的实时坐标，会绕过情报门控。~~ 修复很小（按情报状态过滤 JSON），已并入第 7 节第 5 步，不再列为悬置问题。
-
-**没有验证过的内容**：本节所有引擎功能只确认了在 5.8.4 中存在，没有在本工程里跑通；所有尺寸、时长、阈值、性能预算都是设计初值；各小节末尾的「待验证项」必须在对应步骤的原型阶段先清掉。
-
 ---
 
 ## 🛠️ 技术选型与技术栈
 
 | 模块 | 技术方案 | 优势说明 |
-| :--- | :--- | :--- |
+|---|---|---|
 | **游戏引擎** | Unreal Engine 5.8 | 现代渲染管线、Lumen 动态全局光照、Substrate 材质系统 |
 | **回收玩法** | Actor 状态机 + GameInstanceSubsystem | 无人机拾取/运输/交付状态清晰，回收库存可跨关卡携带 |
 | **军团地形** | Landscape 局部战区切片 + 2D 坡度网格 | 兼顾自然地形表现、可通行性分析与战术寻路 |
@@ -868,106 +251,24 @@ Remedy 公开谈过的几条原则（[PlayStation Blog 美术访谈](https://blo
 | **物理与动画** | Chaos Physics + Motion Warping | 真实死亡布娃娃物理模拟、平滑移动轨迹与动画打击同步 |
 | **寻路与 AI** | Navigation System (RecastNavMesh) | 战术网格多线程寻路，动态障碍物规避 |
 
----
+### Source 目录布局
 
-## 🧪 实验性模块：AI 战术指令代理（毕业设计创新点）
+`Core/`（ERLog 日志分类、ERDebug 统一开关、ERAssetCatalog 资产目录、ERCollisionChannels）、`Battle/`、`Campaign/`、`DroneSystem/`、`Hall/`、`Legion/`、`RelicDeck/`、`Stock/`、`Audio/`、`UI/`、`Rendering/`、`Run/`、`WFC/`、`Spine/`、`Legacy/`、`Experimental/LegionBattle/`。
 
-> **定位声明**：本模块**仅为毕业设计阶段的实验性技术探索与创新点展示，并非《虹不我与》正式版的核心玩法流程**。
-
-* **高度独立与一键剥离**：
-  * 核心代码全部隔离在 `Source/EbbingRainbow/Experimental/AITacticalCommand/`（`UBattleAICommandService`、`UERAICommandPanel`），不改动 `WBP_BattleHUD` 资产与核心战斗结算规则；
-  * 通过 `Source/EbbingRainbow/EbbingRainbow.Build.cs` 中的 `bEnableExperimentalAI`（控制 `ER_WITH_AI_COMMAND` 编译宏及 `HTTP`/`Json` 模块依赖）统一管理。**正式发布时只需将其设为 `false`**（或删除 `Experimental/AITacticalCommand/` 目录），即可彻底剥离该功能。
-* **实现机制（当前挂载：军团战场等高线地图）**：
-  * **大兵团战场等高线地图视角 (`Lvl_Legion`)**：进入地图视角后，**左上角挂载「接入 AI」按钮**与左侧停靠式 PRTS 终端（不影响地图视野与右上「返回战场」按钮，且悬停/输入时自动屏蔽地图缩放与快捷键）；玩家可输入如「全部部队优先合力进攻对方第一旅」「第二旅和第四旅往北高地迂回」等中文自然语言指令；服务自动注入全部敌我旅的实时 JSON 态势（番号/编号 `P1..Pn` 与 `E1..En`/兵种/存活人数/坐标/高程/当前命令）并暴露军团 Function Calling 工具（`order_attack`、`order_all_assault`、`order_move`、`order_move_relative`、`order_halt`、`order_follow_commander`、`select_allies`、`get_legion_battle_state`），支持宽松中文旅名模糊解析并在暂停的地图上即时画出所有下达的集火与机动命令线；
-  * **统一协议与密钥安全**：兼容 OpenAI `/v1/chat/completions` 与 Anthropic `/v1/messages` 格式及多轮上下文管理；API 配置与 Key 仅保存在本地未跟踪目录 `Saved/ER_AIConfig.json`，不会进入 Git 仓库。
+`#include` 一律用模块相对路径（如 `"Battle/Core/BattleManager.h"`），Build.cs 只挂模块根。详见 [`AGENTS.md`](AGENTS.md)「代码约定与已知坑」。
 
 ---
 
-## 🎮 操作指南
+## 🎨 美术方向验收（当前画面问题清单）
 
-### 军团大地图战场 (`Lvl_Legion`)
-**战场视角（第一人称，默认）**
-* **移动 / 视角**：`WASD` 移动、鼠标转向、`Shift` 疾跑、`空格` 跳跃；按住 `Alt` 临时呼出光标（点小地图、底部旅级卡片、按钮）；
-* **左键**：纯射击（手枪），精准命中并击杀被射中的敌方士兵（按弹道方向触发布娃娃击飞）；
-* **右键（全权指挥）**：点我方兵团选中（再点已唯一选中的兵团取消；`Ctrl` 增减选）、点地面机动（按住拖动 >350cm 可拉出阵型驻守朝向）；集火敌军时需**抬头瞄准敌方通天 Logo 右键**（避免地面机动误触）；`1 ~ 8` 快选；
-* **军团指令**：`X` 停驻、`G` 全军突击、`F` 选中兵团（无选中则全军）跟随/取消跟随、`R` 重新部署、`ESC` 取消选中/关地图；
-
-**等高线地图视角**（按住 `Alt` 点小地图或按 `M`；战场自动暂停，底部兵团卡自动隐藏）
-* **缩放 / 平移**：滚轮以鼠标为中心缩放，左键拖拽或中键拖拽平移；
-* **指挥**：左键点我方大 Logo 番号卡选中（`Ctrl`/`Shift` 增减），再点敌方番号集火，点空地（或右键）机动；
-* **AI 自然语言指挥**：点击左上角「接入 AI」打开战术终端，配置密钥后可直接输入中文命令操控全军；
-* **退出**：右上角「返回战场」按钮 / `M` / `ESC`；
-* **自动化截图与自检**：`powershell -ExecutionPolicy Bypass -File Scripts/legion_shot.ps1`（五机位截图 + `ERMapSelfTest`）；控制台 `ERSkyBannerSelfTest`、命令行 `-SkyShot` / `-MapShot` 可验证通天 Logo、地图防碰撞与 AI 面板。
-
-### 大厅关卡 (`Lvl_Hall`)
-* **鼠标左键 / `Esc`**：第一人称漫游下按 `Esc` 释放光标，点击左部 **`01 兵团整备`** / **`02 银河委托`** / **`03 银河局势`** / **`04 设置`** 进入终端面板对应页签，`返回大厅` 退回；
-* **命令行截图参数**：`-HallShot`（大厅主界面）、`-GalaShot`（默认截图银河委托页）。用 `-GalaShot -GalaTab=2 -LegionSeed=2026` 截取银河局势页；此组合使用内存战役，不读写正式存档。
-* **编辑器机位调整**：在大纲中选中 `HallCameraPawn`，按 **`Ctrl + Shift + P`**（驾驶视角）漫游调整至满意角度，或按 **`Ctrl + Shift + F`**（对齐到视口）。
+- 不要盒子感：外圈向界外的墙正在改成低女儿墙/破碎边，做"漂浮沙盘"。
+- 细节要有主次：地面瓦片按空间成区而不是逐格随机；发光条/道具密度受控（当前的 22% floor_light、34% prop 太吵）。
+- 光照要有单一主光 + 体积雾 + 留白（深渊/云海），拒绝均匀粉紫环境光。
+- 相关设计意图随时更新本节。
 
 ---
 
-## 🗺️ 未来规划 (Roadmap)
+## 📄 许可与合规
 
-### 大兵团银河战役（当前主线 · 近期进展与规划）
-
-- [x] **首颗行星局部随机战区出生与局势条件抽选**：已在 `Lvl_Legion` 落地 8 个空间分离候选战区、任意交战轴向旋转（`FLegionOrientedBand` + `GetBattleBasis`），并接入委托 `TacticalProfile` + 星区 `ConflictIntensity` + `DangerRating` 评分筛选。
-- [x] **动态天气与气象光照系统（首版）**：已落地 `FLegionWeatherSystem` 6 套预设、星区/烈度加权抽选、侧光太阳动态调谐、`ExponentialHeightFog` 雾效及 `ALegionHUD` 雨丝/余烬层。
-- [ ] **局部战区边界视觉提示**：沿 `DeployCenter ± 160m` 四周补充克制的地面边界标识或 HUD 越界警示（目前角色与兵团坐标钳制已生效）。
-- [ ] **战场视觉特效与 UI 动效升级**：子弹改为由模拟数据驱动的光弹（Shader 绘制，命中与枪口接 Niagara）；敌军标记改为「只标我方已知的敌军、只在指挥态显示」；战术标记由 Canvas 线条改为贴花、贴地带状网格与轴向面片；主线界面补齐动效。完整方案与交接须知见上文「战场视觉特效与 UI 动效升级方案」。
-- [ ] **三星球开放世界扩容与编辑器离线扫描器 (`ULegionArenaZoneCatalog`)**：制作另外两颗 `2km~4km`（`2017×2017` ~ `4033×4033`）Gaea 开放世界母图并将扫描打标固化为 `#if WITH_EDITOR` 资产生成工具。
-- [ ] **复用 3D WFC 生成战区战术建筑 & 气象 Niagara 升级**：在平缓节点接入小尺度 `AWFC3DArenaHost` 掩体工事，并将 HUD 降水/余烬升级为世界空间 Niagara 粒子。
-
-#### 军团 C++ 优化路线
-
-以不改变战斗行为为前提。当前已完成地形寻路、部署与调试代码拆分；以下为后续计划，架构边界和采样方法见 [军团 C++ 架构说明](Docs/LegionSourceArchitecture.md)。
-
-> **2026-12 方向修正**：按上文「士兵表现层技术选型铁律」，HISM 已禁用于战斗士兵表现，原第 1 条（HISM 变换更新优化）随之废止——骨骼路径成为唯一优化对象。已完成的 HISM 不变量 hoisting 保留在代码中不再演进，后续视骨骼路径实测决定是否删除整条实例化路径。
-
-1. ~~优先优化实例化士兵（HISM）的变换更新~~（已废止，见上方方向修正）。
-2. **拆分单兵模拟与表现写入**（已完成）：骨骼组件写入与 `DriveSoldierAnimation` 已移入 `WriteSkeletalSoldierRepresentation` 统一表现阶段。
-3. **骨骼兵性能标尺已建成**（`-LegionPerf` + `-LegionForceSkeletal`，方法与基准见 [军团 C++ 架构说明](Docs/LegionSourceArchitecture.md)）：固定种子、全军突击、俯瞰最坏机位采样 10s 帧耗时并输出手工计时归因。
-4. **游戏代码层优化已完成**（2026-12 二轮，行为经自检+近景截图回归验证）：
-   - 命中模型纯数学化——逐兵物理命中胶囊永久废除（375 兵空烧 ~3.5ms/帧物理场景同步），玩家投射物/爆炸与士兵子弹统一走数学胶囊扫描（`ScanProjectileSoldierHit` / `ApplyExplosionToEnemySoldiers`），命中精度经 `[BulletHitSelfTest]` 验证不变；
-   - 贴地静止收敛跳过（`ConformToTerrain`，~1.1ms）、士兵骨骼组件 `OnlyTickPoseWhenRendered`（视野外骨骼机器归零，第一人称实战收益大）、移动士兵变换写入按相机距离降频（50m+/120m+ 分带）、驻立士兵写入跳过、远距手枪隐藏。
-   - **实测结论（192 兵/方俯瞰最坏）**：帧 35.8→29.1ms，game 线程 30.9→27.9ms，其中军团游戏代码仅 ~1.8ms（microAI 0.21 + skelRep 0.50 + bullets 0.22 + 团务）——**剩余 game 成本 ~93% 是引擎逐骨骼组件机器（骨骼矩阵收尾/上传/组件 tick 分发），游戏代码侧已无油水**。
-5. **后续方向按此数据决策**：①再扩规模只有 ISKM 原型一条路（每兵一组件的引擎固定税不可逾越）；②GPU/渲染已上升为平行瓶颈（GPU ~26ms、空场景植被基线 ~17ms）——士兵阴影距离剔除、骨骼 LOD 减骨、植被/地形渲染预算属资产与设置层课题；③若既不扩规模也不做 ISKM，~150 总兵编制在第一人称实战可保 60fps（俯瞰最坏机位不代表真实游玩视角）。
-6. **更大规模交火证明有收益后，再考虑空间索引**：原 384 兵样本中友军射界检查与弹道模拟分别约 **0.09** 和 **0.08 ms/帧**，优先级低；若引入索引，保留原有候选和命中顺序。
-7. **单独测量进场耗时**：评估延后部署期的 `3072×3072` 战略图细节纹理烘焙，生成前用现有低一档纹理兜底。冷启动的资产注册表扫描与地图烘焙分别计时，不把启动等待计入战斗帧耗时。
-
-**验收**：用相同种子、兵力和交战场景做前后对照，再开渲染检查移动、交火和死亡表现。无渲染数据只用于定位 CPU 开销，不代表实际渲染帧率或已取得的提速。
-
-#### 🌍 场景技术路径：开放世界随机局部战区出生（3 星球 / 3 开放世界）
-
-> **核心设计原则**：不在运行时强行程序化重塑 `ALandscape`（UE 5.8 原生 `Landscape` 高度图与碰撞在打包后只读，运行时自建网格又难以媲美 `MWLandscapeAutoMaterial` 与原生草丛质感），而是打造 **「少量高完成度开放世界母图 × 参数化局部战区切片 × 银河局势条件抽选」** —— 既保住远景群山、自动植被混合与 `ULegionDeployScreen::PrioritizeGrassCreation` 的流送性能，又让每次接取委托都像降落在全新战场。
-
-1. **三星球 / 三开放世界母图规划（1 关卡 = 1 星球地貌生态）**
-   - 用 Gaea 制作 3 张大尺度原生 `ALandscape` 世界（实测现有 `1km×1km` 约可容纳 8 个半重叠战区，后续星球建议直接采用 `2017×2017` ~ `4033×4033` 即 `2km~4km`，单场截取 `320m × 320m` 局部战区，四周天然环绕连绵远景群山）：
-     - **星球一 · 温带高山草甸/针叶林**（当前 `Lvl_Legion` / `IslandExample` 风格，已跑通 8 点位局部随机）；
-     - **星球二 · 寒带雪峰/苍白裂隙**（复用 `MTL_MWAM_Landscape_MountainRangeExample`）；
-     - **星球三 · 荒漠矿带/戈壁台地**（复用 `MTL_MWAM_Landscape_DesertExample`）。
-   - `UGalacticCampaignSubsystem::AcceptAndDeployContract` 按合同的 `TargetSectorId` / 星球生态路由 `OpenLevel` 至对应开放世界，6 大星区可共享并按各自氛围配置区分昼夜与雾效。
-
-2. **战区生成点预生成（编辑器离线扫描与战术打标）**
-   - 避免运行时盲随机坐标把部队刷在悬崖或死路中，通过离线扫描遍历开放世界，对所有候选 `(DeployCenter, BattleAxisYaw)`（8 方位）按与 `FLegionTerrainGrid` 一致的规则采样评估，后续固化为 `#if WITH_EDITOR` 工具生成 `ULegionArenaZoneCatalog` 资产：
-     - **硬性准入校验**：我方/敌方部署带与延迟空降带的坡度合乎可通行阈值，且三条纵向战线车道经坡度/连通校验，自动淘汰绝壁/孤岛死点；
-     - **量化战术特征标签**：自动计算每个候选战区的 `WalkableRatio`（开阔度）、`ReliefSpanCm`（垂直高差）、`PlayerHighGroundDeltaCm`（攻防单向高地差）等指标。
-
-3. **银河局势与委托参数条件抽选（已实现首版）**
-   - `ALegionGameMode::StartPlay()` 依据当前 `FGalacticContract` 与星区 `FGalacticSector` 动态评分筛选：
-     - **委托战术倾向 (`ELegionTacticalProfile`)**：高地固守 / 仰攻夺高 / 峡谷伏击 / 开阔机动 / 均衡野战分别加权对应高差与开阔度区间；
-     - **星区冲突烈度 (`ConflictIntensity`) / 危险星级 (`DangerRating`)**：高烈度/高星级优先拉高崎岖高差战区权重；
-     - **确定性抽选**：取评分 **Top-3 候选池** 后由 `FRandomStream(Contract.TerrainSeed)` 抽取最终 `(DeployCenter, BattleAxisYawDeg)`，兼顾战术意图与种子可复现。
-
-4. **战线轴向参数化与局部边界兼容（已实现首版）**
-   - 已解除 `ALegionGameMode` 中 `DeployCenter` 取整张地形中心、战线固定 `-Y/+Y` 与相机固定 `InitialYawDeg = 90°` 的限制：用 `BattleAxisYawDeg` 构造局部 `(Forward, Right)` 基底布置我方/敌方战线、延迟空降点、指挥官朝向、`ALegionForest` 的 `FLegionOrientedBand` 清空区及三车道连通性校验。
-   - **战略图映射零改造**：`FLegionTerrainGrid`、`WorldToMinimapUV`、`BuildMinimapPixels` 及 AI 战术终端保持“正北（+Y）朝上”不变，只随 `DeployCenter` 移动采样窗口；后续沿战区边缘补充可视化战术边界指示。
-
-5. **动态天气与气象光照系统（已实现首版，待补全 Niagara 粒子）**
-   - 按星球生态、星区 `ConflictIntensity`、`DangerRating` 与 `TerrainSeed` 加权抽取 6 套气象预设（`清冽晨曦`、`烈阳正午`、`残阳暮色`、`山岚浓雾`、`阴云骤雨`、`战火硝烟`）：
-     - **光照与雾效**：程序化调节 `DirectionalLight`（围绕战线侧光旋转以雕琢山脊阴影）、`SkyLight`（`RecaptureSky`）、`ExponentialHeightFog`（雾密度、高度衰减与散射色）与 `PostProcessVolume`；
-     - **降水与地表响应**：当前通过 `ALegionHUD` 绘制轻量雨丝/余烬与 `ALandscapeProxy::SetLandscapeMaterialScalarParameterValue` 联动（后续升级为相机跟随 Niagara 粒子并接入射程/视野规则）。
-
-6. **复用 3D WFC 生成战区战术建筑与林地掩体（天然物理遮挡与寻路融合）**
-   - **WFC 建筑模块复用**：复用项目既有的 3D WFC 框架（`AWFC3DArenaHost` / `WFC3DSolver` / `WFCKit` 与 `Futuristic` 材质套件），在非部署区的平缓高台或交通节点处以小规模 `Scale`（如 `3×3`~`6×6` 格）按 `TerrainSeed` 随机坍缩生成**前哨碉堡、矿区精炼塔、中继站遗迹、残垣工事**（底部加设贴合地形坡度的基座裙边防浮空），风格与规模受星区类型和工业化程度控制；
-   - **自然植被与掩体**：同步叠加 **`ALegionForest` 种子化林地**（已实现）与 **巨石掩体群（`SM_MWAM_StoneA~D` HISM）**；
-   - **玩法管线零割裂**：只要在 `FLegionTerrainGrid::Build()` 之前生成 `ECC_WorldStatic` 的 WFC 建筑碰撞，2D 坡度/障碍寻路网格、等高线战略图以及 `ALegionGameMode::SimulateBullets` 的弹道射线遮挡都会**自动识别这些建筑墙体作为真实掩体与绕行障碍**。
+- 配乐与声景为 100% 原创程序化 DSP 合成（包含 `/Game/Audio/Music/` 神性配乐与 `/Game/Audio/Recycle/` 22 条暗夜潜行 BGM 及 3D 工业/自然声景），零第三方版权、零 AI 生成，无需 Steam AI 内容披露，溯源见 [Content/Audio/Music/PROVENANCE.md](Content/Audio/Music/PROVENANCE.md)。
+- 大厅房间壳体 `Sci-fi Interior 20` 来自 Fab，8K 贴图未入库，需自行下载。

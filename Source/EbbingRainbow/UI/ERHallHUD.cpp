@@ -8,6 +8,7 @@
 #include "Hall/HallHUD.h"
 #include "Hall/HallPlayerController.h"
 #include "DroneSystem/RecycleStashSubsystem.h"
+#include "Stock/StockMarketSubsystem.h"
 #include "UI/ERActionButton.h"
 #include "UI/ERHallButton.h"
 #include "UI/ERUIStatics.h"
@@ -887,18 +888,38 @@ void UERHallHUD::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	{
 		if (URecycleStashSubsystem* Stash = URecycleStashSubsystem::Get(this))
 		{
-			const FString OxygenText = FString::Printf(TEXT("氧气  %.1f 天"), Stash->GetResourceDays(ERecycleResourceKind::Oxygen));
-			const FString PowerText = FString::Printf(TEXT("电量  %.1f 天"), Stash->GetResourceDays(ERecycleResourceKind::Power));
-			const FString CoinsText = FString::Printf(TEXT("银河币  %d 元"), Stash->GetCoins());
-			if (OxygenResourceText && OxygenText != CachedOxygenResource)
+			const UERUITheme* T = ERUI::Theme();
+			const float O2 = Stash->GetResourceDays(ERecycleResourceKind::Oxygen);
+			const float PW = Stash->GetResourceDays(ERecycleResourceKind::Power);
+			const FString OxygenText = FString::Printf(TEXT("氧气  %.1f 天"), O2);
+			const FString PowerText = FString::Printf(TEXT("电量  %.1f 天"), PW);
+
+			FString CoinsText = FString::Printf(TEXT("公账  %d"), Stash->GetCoins());
+			if (const UStockMarketSubsystem* Market = UStockMarketSubsystem::Get(this))
 			{
-				OxygenResourceText->SetText(FText::FromString(OxygenText));
-				CachedOxygenResource = OxygenText;
+				CoinsText += FString::Printf(TEXT(" · 私房钱 %d"), Market->GetPrivateFunds());
+				const FERStockPosition& Pos = Market->GetActivePosition();
+				if (Pos.Type == EERStockPositionType::Long) { CoinsText += TEXT(" [做多]"); }
+				else if (Pos.Type == EERStockPositionType::Short) { CoinsText += TEXT(" [做空]"); }
 			}
-			if (PowerResourceText && PowerText != CachedPowerResource)
+
+			if (OxygenResourceText)
 			{
-				PowerResourceText->SetText(FText::FromString(PowerText));
-				CachedPowerResource = PowerText;
+				if (OxygenText != CachedOxygenResource)
+				{
+					OxygenResourceText->SetText(FText::FromString(OxygenText));
+					CachedOxygenResource = OxygenText;
+				}
+				OxygenResourceText->SetColorAndOpacity(O2 < 1.0f ? T->DangerColor : FLinearColor(0.98f, 0.98f, 0.96f, 0.96f));
+			}
+			if (PowerResourceText)
+			{
+				if (PowerText != CachedPowerResource)
+				{
+					PowerResourceText->SetText(FText::FromString(PowerText));
+					CachedPowerResource = PowerText;
+				}
+				PowerResourceText->SetColorAndOpacity(PW < 1.0f ? T->DangerColor : FLinearColor(0.98f, 0.98f, 0.96f, 0.96f));
 			}
 			if (CoinsResourceText && CoinsText != CachedCoinsResource)
 			{

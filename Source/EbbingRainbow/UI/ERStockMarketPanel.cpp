@@ -492,7 +492,60 @@ UWidget* UERStockMarketPanel::BuildOverviewPage()
 
 		SumCol->AddChildToVerticalBox(TopRow);
 		SummaryCard->SetContent(SumCol);
-		Box->AddChildToVerticalBox(SummaryCard)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 18.0f));
+		Box->AddChildToVerticalBox(SummaryCard)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
+	}
+
+	// 1.5 总裁暗箱操盘与财报预期栏 (私房钱 / 做多 / 做空 / 平仓 / 稽查度)
+	{
+		UBorder* TradeCard = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+		TradeCard->SetBrush(ERUI::RoundedBrush(0.0f, FLinearColor(0.014f, 0.016f, 0.024f, 0.94f), 1.0f, FLinearColor(0.96f, 0.56f, 0.04f, 0.28f)));
+		TradeCard->SetPadding(FMargin(22.0f, 14.0f));
+
+		UVerticalBox* TradeCol = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
+		UHorizontalBox* TopLine = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+
+		UVerticalBox* InfoCol = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
+		PresidentStatsText = ERUI::MakeText(this, INVTEXT("私房钱 1000  ·  下轮市场预期估值 220  ·  稽查风险 0%"),
+			EERTypeScale::Body, StockBoneCol, false);
+		ERUI::ApplyResonantText(PresidentStatsText, 15, true, 40, StockBoneCol, FVector2D(1.0f, 1.5f), 0.84f);
+		InfoCol->AddChildToVerticalBox(PresidentStatsText)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 4.0f));
+
+		PresidentPositionText = ERUI::MakeText(this, INVTEXT("当前持仓：空仓（出击前可建仓做多或秘密做空虹膜基金会）"),
+			EERTypeScale::Caption, StockDimCol, false);
+		ERUI::ApplyResonantText(PresidentPositionText, 13, false, 30, StockDimCol, FVector2D(1.0f, 1.5f), 0.80f);
+		InfoCol->AddChildToVerticalBox(PresidentPositionText);
+
+		UHorizontalBoxSlot* InfoSlot = TopLine->AddChildToHorizontalBox(InfoCol);
+		InfoSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		InfoSlot->SetVerticalAlignment(VAlign_Center);
+
+		// 右侧操盘按钮组
+		UHorizontalBox* BtnRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+		OpenLongButton = UERActionButton::Make(this, INVTEXT("做多虹膜 (500)"), 14, false, false);
+		OpenLongButton->SetMinSize(136.0f, 36.0f);
+		OpenLongButton->SetNativeClick([this]() { OnOpenLongClicked(); });
+		BtnRow->AddChildToHorizontalBox(OpenLongButton)->SetPadding(FMargin(0.0f, 0.0f, 8.0f, 0.0f));
+
+		OpenShortButton = UERActionButton::Make(this, INVTEXT("秘密做空 (500)"), 14, false, false);
+		OpenShortButton->SetMinSize(136.0f, 36.0f);
+		OpenShortButton->SetNativeClick([this]() { OnOpenShortClicked(); });
+		BtnRow->AddChildToHorizontalBox(OpenShortButton)->SetPadding(FMargin(0.0f, 0.0f, 8.0f, 0.0f));
+
+		ClosePositionButton = UERActionButton::Make(this, INVTEXT("立即平仓"), 14, false, true);
+		ClosePositionButton->SetMinSize(108.0f, 36.0f);
+		ClosePositionButton->SetNativeClick([this]() { OnClosePositionClicked(); });
+		BtnRow->AddChildToHorizontalBox(ClosePositionButton);
+
+		TopLine->AddChildToHorizontalBox(BtnRow)->SetVerticalAlignment(VAlign_Center);
+		TradeCol->AddChildToVerticalBox(TopLine);
+
+		LastHeadlineText = ERUI::MakeText(this, INVTEXT("财报快讯：尚无本周期回收业绩记录"),
+			EERTypeScale::Caption, StockGoldCol, false);
+		ERUI::ApplyResonantText(LastHeadlineText, 12, false, 30, StockGoldCol, FVector2D(1.0f, 1.5f), 0.78f);
+		TradeCol->AddChildToVerticalBox(LastHeadlineText)->SetPadding(FMargin(0.0f, 8.0f, 0.0f, 0.0f));
+
+		TradeCard->SetContent(TradeCol);
+		Box->AddChildToVerticalBox(TradeCard)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 14.0f));
 	}
 
 	// 2. 竞价排行榜表头
@@ -1045,6 +1098,30 @@ void UERStockMarketPanel::RefreshData()
 	}
 }
 
+void UERStockMarketPanel::OnOpenLongClicked()
+{
+	if (UStockMarketSubsystem* Market = UStockMarketSubsystem::Get(this))
+	{
+		Market->OpenPosition(EERStockPositionType::Long, 500, 2.0f);
+	}
+}
+
+void UERStockMarketPanel::OnOpenShortClicked()
+{
+	if (UStockMarketSubsystem* Market = UStockMarketSubsystem::Get(this))
+	{
+		Market->OpenPosition(EERStockPositionType::Short, 500, 2.0f);
+	}
+}
+
+void UERStockMarketPanel::OnClosePositionClicked()
+{
+	if (UStockMarketSubsystem* Market = UStockMarketSubsystem::Get(this))
+	{
+		Market->ClosePosition();
+	}
+}
+
 void UERStockMarketPanel::RefreshOverview(const UStockMarketSubsystem* Market)
 {
 	if (!Market) { return; }
@@ -1055,6 +1132,49 @@ void UERStockMarketPanel::RefreshOverview(const UStockMarketSubsystem* Market)
 	if (OverviewTotalCapText)
 	{
 		OverviewTotalCapText->SetText(FText::FromString(FERStockCompanyData::FormatMarketCap(TotalCap)));
+	}
+
+	// 刷新总裁操盘与财报栏
+	{
+		const FERStockPosition& Pos = Market->GetActivePosition();
+		const bool bHasPos = (Pos.Type != EERStockPositionType::None);
+		if (PresidentStatsText)
+		{
+			PresidentStatsText->SetText(FText::FromString(FString::Printf(
+				TEXT("私房钱 %d  ·  下轮市场预期估值 %d  ·  稽查风险 %.0f%%"),
+				Market->GetPrivateFunds(), Market->GetExpectedMissionRevenue(), Market->GetAuditSuspicion())));
+		}
+		if (PresidentPositionText)
+		{
+			if (bHasPos)
+			{
+				const int32 Unrealized = FMath::RoundToInt(Market->GetActivePositionUnrealizedPnL());
+				const TCHAR* DirStr = (Pos.Type == EERStockPositionType::Long) ? TEXT("做多") : TEXT("秘密做空");
+				PresidentPositionText->SetText(FText::FromString(FString::Printf(
+					TEXT("当前持仓：%s 虹膜基金会（本金 %d · %.0f倍杠杆 · 开仓价 %.2f · 浮盈 %+d）"),
+					DirStr, Pos.StakeCoins, Pos.Leverage, Pos.EntryPrice, Unrealized)));
+				PresidentPositionText->SetColorAndOpacity(Unrealized >= 0 ? StockUpCol : StockDownCol);
+			}
+			else
+			{
+				PresidentPositionText->SetText(INVTEXT("当前持仓：空仓（出击前可建仓做多或秘密做空虹膜基金会）"));
+				PresidentPositionText->SetColorAndOpacity(StockDimCol);
+			}
+		}
+		if (LastHeadlineText)
+		{
+			const FERStockEarningsReport& Rep = Market->GetLastEarningsReport();
+			if (Rep.bValid)
+			{
+				LastHeadlineText->SetText(FText::FromString(FString::Printf(
+					TEXT("第 %d 轮财报：%s（实际 %d / 预期 %d · 股价 %.2f → %.2f %+.1f%%）"),
+					Rep.MissionIndex, *Rep.Headline, Rep.ActualRevenue, Rep.ExpectedRevenue,
+					Rep.PriceBefore, Rep.PriceAfter, Rep.PriceImpactPct)));
+			}
+		}
+		if (OpenLongButton)      { OpenLongButton->SetIsEnabled(!bHasPos && Market->GetPrivateFunds() >= 100); }
+		if (OpenShortButton)     { OpenShortButton->SetIsEnabled(!bHasPos && Market->GetPrivateFunds() >= 100); }
+		if (ClosePositionButton) { ClosePositionButton->SetIsEnabled(bHasPos); }
 	}
 
 	if (Companies.Num() >= 3 && ShareBarSlots.Num() >= 3)

@@ -100,12 +100,12 @@ void UERSacredMusicSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		break;
 
 	case EERSacredMusicScene::Recycle:
-		TargetDroneVol = 0.60f;
-		TargetWindVol = 0.36f;
+		TargetDroneVol = 0.14f;
+		TargetWindVol = 0.0f;
 		TargetThreatVol = 0.0f;
 		TargetExtractVol = 0.0f;
-		ScheduleNextChoirPhrase(22.0f, 36.0f);
-		ScheduleNextHarmonic(26.0f, 44.0f);
+		ScheduleNextChoirPhrase(28.0f, 48.0f);
+		ScheduleNextHarmonic(30.0f, 50.0f);
 		break;
 
 	case EERSacredMusicScene::Legion:
@@ -306,7 +306,7 @@ void UERSacredMusicSubsystem::Tick(float DeltaTime)
 	{
 		if (bAudioAvailable && !bMuted && MasterVol > 0.01f && !bRecycleClosurePlayed)
 		{
-			const float BasePhraseVol = (CurrentScene == EERSacredMusicScene::Hall) ? 0.42f : 0.50f;
+			const float BasePhraseVol = (CurrentScene == EERSacredMusicScene::Hall) ? 0.42f : ((CurrentScene == EERSacredMusicScene::Recycle) ? 0.36f : 0.50f);
 			// 高威胁下稍微避让圣咏人声，给威胁震音留出空间
 			const float ThreatDuck = 1.0f - 0.40f * FMath::Clamp(ThreatIntensity, 0.0f, 1.0f);
 			if (ChoirPhraseAssets.Num() > 0)
@@ -327,7 +327,7 @@ void UERSacredMusicSubsystem::Tick(float DeltaTime)
 		}
 		else if (CurrentScene == EERSacredMusicScene::Recycle)
 		{
-			ScheduleNextChoirPhrase(20.0f, 36.0f);
+			ScheduleNextChoirPhrase(28.0f, 48.0f);
 		}
 		else
 		{
@@ -378,8 +378,8 @@ void UERSacredMusicSubsystem::UpdateRecycleState(UWorld& World, float DeltaTime)
 
 	if (GM->IsMissionFinished())
 	{
-		TargetDroneVol = 0.44f;
-		TargetWindVol = 0.22f;
+		TargetDroneVol = 0.12f;
+		TargetWindVol = 0.0f;
 		ThreatIntensity = FMath::FInterpTo(ThreatIntensity, 0.0f, DeltaTime, 1.8f);
 		ExtractIntensity = FMath::FInterpTo(ExtractIntensity, 0.0f, DeltaTime, 1.8f);
 		TargetThreatVol = ThreatIntensity * 0.62f;
@@ -404,18 +404,18 @@ void UERSacredMusicSubsystem::UpdateRecycleState(UWorld& World, float DeltaTime)
 	const bool bMissionActive = (GM->GetTimeRemaining() < GM->GetMissionDuration() - KINDA_SMALL_NUMBER);
 	if (!bMissionActive)
 	{
-		TargetDroneVol = 0.54f;
-		TargetWindVol = 0.30f;
+		TargetDroneVol = 0.12f;
+		TargetWindVol = 0.0f;
 		TargetThreatVol = 0.0f;
 		TargetExtractVol = 0.0f;
 		return;
 	}
 
-	// 任务开场约 4.5s 后送出首段神性圣咏
+	// 任务开场约 8s 后送出首段神性圣咏，避免盖过冷寂 BGM 开篇
 	if (!bRecycleInitialPhraseScheduled)
 	{
 		bRecycleInitialPhraseScheduled = true;
-		ChoirTimer = FMath::Min(ChoirTimer, 4.5f);
+		ChoirTimer = FMath::Min(ChoirTimer, 8.0f);
 		LastObservedSecuredCount = GM->GetSecuredJunkCount();
 	}
 
@@ -500,10 +500,10 @@ void UERSacredMusicSubsystem::UpdateRecycleState(UWorld& World, float DeltaTime)
 	}
 	ExtractIntensity = FMath::FInterpTo(ExtractIntensity, TargetExtract, DeltaTime, 1.2f);
 
-	TargetDroneVol = FMath::Lerp(0.60f, 0.68f, ExtractIntensity);
-	TargetWindVol = 0.36f;
-	TargetThreatVol = ThreatIntensity * 0.62f;
-	TargetExtractVol = ExtractIntensity * 0.72f;
+	TargetDroneVol = FMath::Lerp(0.14f, 0.22f, ExtractIntensity);
+	TargetWindVol = 0.0f;
+	TargetThreatVol = ThreatIntensity * 0.32f;
+	TargetExtractVol = ExtractIntensity * 0.65f;
 }
 
 void UERSacredMusicSubsystem::UpdateLayerComponent(

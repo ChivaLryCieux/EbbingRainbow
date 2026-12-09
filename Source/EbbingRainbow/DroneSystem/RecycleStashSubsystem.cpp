@@ -38,6 +38,7 @@ void URecycleStashSubsystem::AddRecoveredItems(const FRecycleMissionResult& Resu
 	if (!Result.bValid) { return; }
 
 	++CompletedMissions;
+	Coins += FMath::Max(0, Result.RecoveredValue);
 	for (const FRecycleJunkStock& Item : Result.Items)
 	{
 		if (Item.Count <= 0) { continue; }
@@ -103,6 +104,15 @@ void URecycleStashSubsystem::AddResourceDays(ERecycleResourceKind Kind, float Da
 {
 	if (Kind == ERecycleResourceKind::Oxygen) { OxygenDays += Days; }
 	else { PowerDays += Days; }
+	SaveStash();
+}
+
+void URecycleStashSubsystem::ConsumeMissionUpkeep(float OxygenCost, float PowerCost)
+{
+	OxygenDays = FMath::Max(0.0f, OxygenDays - OxygenCost);
+	PowerDays = FMath::Max(0.0f, PowerDays - PowerCost);
+	UE_LOG(LogERRecycle, Log, TEXT("[RecycleStash] upkeep -%.1f O2 -%.1f Power -> O2=%.1f Power=%.1f"),
+		OxygenCost, PowerCost, OxygenDays, PowerDays);
 	SaveStash();
 }
 

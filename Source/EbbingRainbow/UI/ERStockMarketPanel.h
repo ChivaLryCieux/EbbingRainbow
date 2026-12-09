@@ -133,6 +133,9 @@ private:
 	UFUNCTION() void OnTimeframeMin1Clicked() { SetTimeframe(EERStockTimeframe::Min1); }
 	UFUNCTION() void OnTimeframeMin15Clicked() { SetTimeframe(EERStockTimeframe::Min15); }
 	UFUNCTION() void OnTimeframeDailyClicked() { SetTimeframe(EERStockTimeframe::Daily); }
+	UFUNCTION() void OnOpenLongClicked();
+	UFUNCTION() void OnOpenShortClicked();
+	UFUNCTION() void OnClosePositionClicked();
 
 	UPROPERTY(Transient) TObjectPtr<UImage> ScrimImage;
 	TObjectPtr<UCanvasPanelSlot> MainColSlot;
@@ -151,6 +154,12 @@ private:
 	// 总览汇总与三行竞价卡
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> OverviewTotalCapText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> ShareLegendText;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> PresidentStatsText;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> PresidentPositionText;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> LastHeadlineText;
+	UPROPERTY(Transient) TObjectPtr<UERActionButton> OpenLongButton;
+	UPROPERTY(Transient) TObjectPtr<UERActionButton> OpenShortButton;
+	UPROPERTY(Transient) TObjectPtr<UERActionButton> ClosePositionButton;
 	TArray<TObjectPtr<UHorizontalBoxSlot>> ShareBarSlots;
 	TArray<FOverviewRowWidgets> OverviewRows;
 

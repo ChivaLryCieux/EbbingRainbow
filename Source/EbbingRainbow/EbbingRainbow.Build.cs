@@ -32,6 +32,7 @@ public class EbbingRainbow : ModuleRules
 			// 技能系统 2.0: 标签容器 (技能/状态/反应表的语义标识)
 			"GameplayTags",
 			"PhysicsCore",
+			"CableComponent",
 			"SpinePlugin"
 		});
 

@@ -229,3 +229,83 @@ struct EBBINGRAINBOW_API FERStockCompanyData
 		return FString::Printf(TEXT("%.0f手"), AbsHands);
 	}
 };
+
+/** 总裁个人多空仓位方向 */
+UENUM(BlueprintType)
+enum class EERStockPositionType : uint8
+{
+	None  UMETA(DisplayName = "空仓"),
+	Long  UMETA(DisplayName = "做多"),
+	Short UMETA(DisplayName = "做空")
+};
+
+/** 总裁私房钱多空持仓 */
+USTRUCT(BlueprintType)
+struct EBBINGRAINBOW_API FERStockPosition
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Stock")
+	EERStockPositionType Type = EERStockPositionType::None;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Stock")
+	int32 CompanyIndex = 2;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Stock")
+	double EntryPrice = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Stock")
+	int32 StakeCoins = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Stock")
+	float Leverage = 2.0f;
+
+	double GetUnrealizedPnL(double CurrentPrice) const
+	{
+		if (Type == EERStockPositionType::None || EntryPrice <= 1e-6 || StakeCoins <= 0)
+		{
+			return 0.0;
+		}
+		const double PctChange = (CurrentPrice - EntryPrice) / EntryPrice;
+		const double Dir = (Type == EERStockPositionType::Long) ? 1.0 : -1.0;
+		const double RawPnL = static_cast<double>(StakeCoins) * static_cast<double>(Leverage) * PctChange * Dir;
+		return FMath::Max(-static_cast<double>(StakeCoins), RawPnL);
+	}
+};
+
+/** 局内出击结算对虹膜基金会股价的财报冲击 */
+USTRUCT(BlueprintType)
+struct EBBINGRAINBOW_API FERStockEarningsReport
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Stock")
+	bool bValid = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Stock")
+	int32 MissionIndex = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Stock")
+	int32 ExpectedRevenue = 220;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Stock")
+	int32 ActualRevenue = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Stock")
+	double PriceBefore = 5.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Stock")
+	double PriceAfter = 5.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Stock")
+	double PriceImpactPct = 0.0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Stock")
+	int32 RealizedPnL = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Stock")
+	float AuditDelta = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Stock")
+	FString Headline;
+};

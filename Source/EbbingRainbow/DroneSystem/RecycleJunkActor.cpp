@@ -3,6 +3,8 @@
 #include "DroneSystem/RecycleJunkActor.h"
 
 #include "Core/ERAssetCatalog.h"
+#include "Core/ERLog.h"
+#include "DroneSystem/RecycleSoundscapeSubsystem.h"
 #include "Components/BoxComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -24,6 +26,7 @@ ARecycleJunkActor::ARecycleJunkActor()
 	PhysicsBody->SetUseCCD(true);
 	PhysicsBody->SetLinearDamping(0.12f);
 	PhysicsBody->SetAngularDamping(0.22f);
+	PhysicsBody->OnComponentHit.AddDynamic(this, &ARecycleJunkActor::HandlePhysicsHit);
 
 	PickupSphere = CreateDefaultSubobject<USphereComponent>(TEXT("PickupSphere"));
 	PickupSphere->SetupAttachment(PhysicsBody);
@@ -100,6 +103,7 @@ void ARecycleJunkActor::PlaceOnGround(const FVector& GroundLocation)
 void ARecycleJunkActor::EnablePhysics()
 {
 	PhysicsBody->SetSimulatePhysics(true);
+	PhysicsBody->SetNotifyRigidBodyCollision(true);
 	PhysicsBody->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	PhysicsBody->SetCollisionObjectType(ECC_PhysicsBody);
 	PhysicsBody->SetCollisionResponseToAllChannels(ECR_Block);
@@ -111,8 +115,14 @@ void ARecycleJunkActor::EnablePhysics()
 void ARecycleJunkActor::BeginCarry(AActor* Carrier)
 {
 	bCarried = true;
+	bHasBeenLiftedOnce = true;
 	CarryingActor = Carrier;
 	EnablePhysics();
+	if (PhysicsBody)
+	{
+		PhysicsBody->SetLinearDamping(0.22f);
+		PhysicsBody->SetAngularDamping(0.85f);
+	}
 }
 
 void ARecycleJunkActor::EndCarry()
@@ -121,6 +131,8 @@ void ARecycleJunkActor::EndCarry()
 	CarryingActor = nullptr;
 	if (PhysicsBody)
 	{
+		PhysicsBody->SetLinearDamping(0.35f);
+		PhysicsBody->SetAngularDamping(0.55f);
 		PhysicsBody->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
 		PhysicsBody->SetSimulatePhysics(true);
 	}
@@ -144,8 +156,51 @@ void ARecycleJunkActor::ForceDrop()
 	EndCarry();
 }
 
+int32 ARecycleJunkActor::GetEstimatedValue() const
+{
+	if (bShattered)
+	{
+		return FMath::Max(1, FMath::RoundToInt(TypeInfo.BaseValue * 0.10f));
+	}
+	return FMath::Max(1, FMath::RoundToInt(TypeInfo.BaseValue * FMath::Lerp(0.25f, 1.0f, Integrity)));
+}
+
 FVector ARecycleJunkActor::GetGrabPoint() const
 {
 	if (!PhysicsBody) { return GetActorLocation(); }
-	return PhysicsBody->GetComponentTransform().TransformPosition(FVector(0.0f, 0.0f, BodyHalfHeight * 0.85f));
+	return PhysicsBody->GetComponentTransform().TransformPosition(GetGrabLocalOffset());
+}
+
+void ARecycleJunkActor::HandlePhysicsHit(UPrimitiveComponent* HitComp, AActor* OtherActor, UPrimitiveComponent* OtherComp,
+	FVector NormalImpulse, const FHitResult& Hit)
+{
+	if (!bHasBeenLiftedOnce || bShattered || !GetWorld()) { return; }
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (Now - LastImpactDamageTime < 0.18f) { return; }
+
+	const float Mass = FMath::Max(0.5f, PhysicsBody ? PhysicsBody->GetMass() : TypeInfo.MassKg);
+	const float ImpactDeltaV = NormalImpulse.Size() / Mass;
+	if (ImpactDeltaV > 120.0f)
+	{
+		if (URecycleSoundscapeSubsystem* Soundscape = URecycleSoundscapeSubsystem::Get(this))
+		{
+			Soundscape->PlayCargoImpact(Hit.ImpactPoint, FMath::Clamp((ImpactDeltaV - 120.0f) / 600.0f, 0.15f, 1.0f), Mass);
+		}
+	}
+	if (ImpactDeltaV <= TypeInfo.ImpactThresholdSpeed) { return; }
+
+	const float Excess = (ImpactDeltaV - TypeInfo.ImpactThresholdSpeed) / 600.0f;
+	const float Damage = FMath::Clamp(Excess * (0.20f + TypeInfo.Fragility * 0.80f), 0.0f, 0.85f);
+	if (Damage <= 0.0f) { return; }
+
+	LastImpactDamageTime = Now;
+	Integrity = FMath::Clamp(Integrity - Damage, 0.0f, 1.0f);
+	if (Integrity <= 0.05f)
+	{
+		Integrity = 0.0f;
+		bShattered = true;
+	}
+
+	UE_LOG(LogERRecycle, Log, TEXT("[Recycle] junk impact name=%s dv=%.1f dmg=%.2f integrity=%.2f shattered=%d"),
+		*TypeInfo.DisplayName, ImpactDeltaV, Damage, Integrity, bShattered ? 1 : 0);
 }

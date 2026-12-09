@@ -26,8 +26,13 @@ public:
 
 	ERecycleJunkType GetJunkType() const { return JunkType; }
 	const FRecycleJunkTypeInfo& GetTypeInfo() const { return TypeInfo; }
-	int32 GetEstimatedValue() const { return TypeInfo.BaseValue; }
+	int32 GetEstimatedValue() const;
 	FString GetDisplayName() const { return TypeInfo.DisplayName; }
+	float GetIntegrity() const { return Integrity; }
+	bool IsFragile() const { return TypeInfo.Fragility >= 0.6f; }
+	bool IsShattered() const { return bShattered; }
+	float GetMassKg() const { return TypeInfo.MassKg; }
+	FVector GetGrabLocalOffset() const { return FVector(0.0f, 0.0f, BodyHalfHeight * 0.85f); }
 
 	bool IsCarried() const { return bCarried; }
 	bool IsSecured() const { return bSecured; }
@@ -60,10 +65,18 @@ protected:
 private:
 	void EnablePhysics();
 
+	UFUNCTION()
+	void HandlePhysicsHit(UPrimitiveComponent* HitComp, AActor* OtherActor, UPrimitiveComponent* OtherComp,
+		FVector NormalImpulse, const FHitResult& Hit);
+
 	ERecycleJunkType JunkType = ERecycleJunkType::ScrapTin;
 	FRecycleJunkTypeInfo TypeInfo;
 	bool bCarried = false;
 	bool bSecured = false;
+	bool bShattered = false;
+	bool bHasBeenLiftedOnce = false;
+	float Integrity = 1.0f;
+	float LastImpactDamageTime = -10.0f;
 	float BodyHalfHeight = 55.0f;
 
 	TWeakObjectPtr<AActor> CarryingActor;

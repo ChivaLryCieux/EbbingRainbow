@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
+#include "DroneSystem/RecycleTypes.h"
 #include "Stock/StockMarketTypes.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "StockMarketSubsystem.generated.h"
@@ -29,6 +30,19 @@ public:
 	const FERStockCompanyData* GetCompany(int32 CompanyIndex) const;
 	TArray<int32> GetRankedCompanyIndices() const;
 	double GetTotalMarketCap() const;
+
+	// ---- 双轨金融与财报联动 ----
+	int32 GetPlayerCompanyIndex() const { return 2; }
+	int32 GetPrivateFunds() const { return PrivateFunds; }
+	int32 GetExpectedMissionRevenue() const { return ExpectedMissionRevenue; }
+	float GetAuditSuspicion() const { return AuditSuspicion; }
+	const FERStockPosition& GetActivePosition() const { return ActivePosition; }
+	const FERStockEarningsReport& GetLastEarningsReport() const { return LastEarningsReport; }
+	double GetActivePositionUnrealizedPnL() const;
+
+	bool OpenPosition(EERStockPositionType Direction, int32 StakeAmount = 500, float Leverage = 2.0f);
+	int32 ClosePosition();
+	FERStockEarningsReport ApplyRecycleMissionReport(const FRecycleMissionResult& Result);
 
 	FSimpleMulticastDelegate OnMarketUpdated;
 
@@ -57,4 +71,11 @@ private:
 	double CandleRollAccumulator = 0.0;
 	int32 SimulatedClockSeconds = 14 * 3600 + 32 * 60 + 18;
 	int32 MinuteCursor = 14 * 60 + 32;
+
+	int32 PrivateFunds = 1000;
+	int32 ExpectedMissionRevenue = 220;
+	float AuditSuspicion = 0.0f;
+	int32 EarningsMissionCounter = 0;
+	FERStockPosition ActivePosition;
+	FERStockEarningsReport LastEarningsReport;
 };

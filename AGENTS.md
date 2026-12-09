@@ -4,8 +4,10 @@
 `Lvl_Recycle`，在限定时间内搜索、搬运并保护散落物资；倒计时结束或提前撤离后，
 回收区范围内的物资写入跨关卡库存，并在大厅 `Lvl_Hall` 中实体堆放。并行保留
 `Lvl_Legion` 银河军事指挥 / 大兵团即时战术实验。早期 3D WFC + 种子化 DAG 航线图 +
-4v4 卡牌/AP 回合制战棋已作为废案归档，详见 `README.md` 与
-`Docs/Deprecated_WFC_Roguelike_Tactics.md`；本文后续涉及 `Lvl_Route`、
+4v4 卡牌/AP 回合制战棋已作为废案归档，详见
+`Docs/Deprecated_WFC_Roguelike_Tactics.md`；各玩法的规则、参数与代码地图已从 `README.md`
+拆分到 `Docs/Gameplay_*.md`（`README.md` 只保留世界观、UI 美学规范、技术栈等不变元信息，
+文档导航见其「📚 文档导航」一节）；本文后续涉及 `Lvl_Route`、
 `Lvl_ConcreteArena`、回合制战斗与 WFC 竞技场的内容主要用于维护旧代码或复用技术，
 不代表当前主线玩法。画风目标仍是绝境北地/控制/Blackshard：静谧、庄严、有神性。
 
