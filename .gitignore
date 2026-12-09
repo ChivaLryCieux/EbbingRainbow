@@ -73,7 +73,8 @@ Character.png
 # Raw import sources inside Content/ (already imported as .uasset)
 Content/Audio/Music/Source/
 Content/UI/Fonts/Source/
-Content/UI/Textures/Source/
+Content/UI/Textures/Source/*
+!Content/UI/Textures/Source/IMG.PNG
 Content/FBX_Export/*.fbx
 
 # Dead / demo / unused large packs & backup maps (kept locally, excluded from Git)

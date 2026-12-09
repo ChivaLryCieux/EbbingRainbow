@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Experimental/LegionBattle/LegionUnit.h"
+#include "Legion/Units/LegionUnit.h"
 
 #include "Core/ERAssetCatalog.h"
 #include "Core/ERCollisionChannels.h"
 #include "Core/ERLog.h"
-#include "Experimental/LegionBattle/LegionGameMode.h"
+#include "Legion/Core/LegionGameMode.h"
 #include "Legion/Terrain/LegionTerrainGrid.h"
 
 #include "Animation/AnimSingleNodeInstance.h"

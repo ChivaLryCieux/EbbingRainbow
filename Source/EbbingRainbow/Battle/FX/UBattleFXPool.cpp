@@ -2,7 +2,7 @@
 
 #include "Battle/FX/UBattleFXPool.h"
 #include "Battle/FX/BattleFloatingText.h"
-#include "UI/ERUITheme.h"
+#include "UI/Common/ERUITheme.h"
 #include "Engine/World.h"
 
 UBattleFXPool* UBattleFXPool::Get(const UWorld* World)

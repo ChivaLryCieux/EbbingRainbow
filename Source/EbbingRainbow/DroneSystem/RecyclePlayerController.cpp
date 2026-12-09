@@ -13,7 +13,7 @@
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
-#include "Experimental/LegionBattle/FPS/LegionCommanderCharacter.h"
+#include "Legion/FPS/LegionCommanderCharacter.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "InputMappingContext.h"
 

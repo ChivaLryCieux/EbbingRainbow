@@ -2,7 +2,7 @@
 
 #include "Battle/FX/BattleFloatingText.h"
 #include "Battle/FX/UBattleFXPool.h"
-#include "UI/ERFloatingText.h"
+#include "UI/Common/ERFloatingText.h"
 #include "Components/TextRenderComponent.h"
 #include "Components/WidgetComponent.h"
 #include "GameFramework/PlayerController.h"

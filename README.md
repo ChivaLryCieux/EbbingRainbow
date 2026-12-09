@@ -15,7 +15,7 @@
 | [`AGENTS.md`](AGENTS.md) | **Agent 必读**：路径约定、构建命令、SteerAgents 用法、代码约定与已知坑、画面验证约定 |
 | [`Docs/Gameplay_StockMarket.md`](Docs/Gameplay_StockMarket.md) | 股价终端与统一主循环（`Tab` 行情终端、局内外循环设计） |
 | [`Docs/Gameplay_Recycle.md`](Docs/Gameplay_Recycle.md) | 无人机搜打撤模拟经营（`Lvl_Recycle` + `DroneSystem/`） |
-| [`Docs/Gameplay_Legion.md`](Docs/Gameplay_Legion.md) | 银河军事指挥（`Campaign/` + `Lvl_Legion` + `Experimental/LegionBattle/`） |
+| [`Docs/Gameplay_Legion.md`](Docs/Gameplay_Legion.md) | 银河军事指挥（`Campaign/` + `Lvl_Legion` + `Legion/`） |
 | [`Docs/Gameplay_RelicDeck.md`](Docs/Gameplay_RelicDeck.md) | 大厅 9×9 卡牌驱动围棋科技考古解谜（`RelicDeck/`） |
 | [`Docs/Audio_SacredMusic.md`](Docs/Audio_SacredMusic.md) | 程序化神性配乐系统（`Audio/ERSacredMusicSubsystem`） |
 | [`Docs/Design_LegionVFXUpgrade.md`](Docs/Design_LegionVFXUpgrade.md) | 战场视觉特效与 UI 动效升级方案（**设计稿 · 待实施**） |
@@ -95,7 +95,7 @@
    - `EbbingRainbow.uproject` 启用了独立仓库插件 `SteerAgents`（通过目录联接 `Plugins/SteerAgents -> <SteerAgents 仓库>` 挂载，未随本仓提交）。
    - 新设备克隆后，可先克隆 `SteerAgents`（到工程根目录 `SteerAgents/` 或父目录同级），再运行一键交接脚本自动检查并完成环境变量、`Plugins/SteerAgents` 联接、`EditorSettings.ini` 与 Python 客户端配置：
      ```powershell
-     powershell -ExecutionPolicy Bypass -File Scripts/setup_machine.ps1 -Apply -InstallPythonClient
+     powershell -ExecutionPolicy Bypass -File Scripts/Common/setup_machine.ps1 -Apply -InstallPythonClient
      ```
    - 不需要编辑器自动化工具时，也可在 `EbbingRainbow.uproject` 中临时将其设为 `"Enabled": false`。
 4. **第三方插件 `SpinePlugin`**：源码与所需资产已随仓库提交于 `Plugins/SpinePlugin/`，新设备直接用 UE 5.8 编译即可。
@@ -218,15 +218,15 @@
 
 1. **空间站大厅 (`WBP_HallHUD` / `WBP_HallButton`)**：全面采用《控制：共振》式无底卡纯白阴影排印——左上 `124 pt` 巨型粗体「虹不我与」（配 `(5, 7)` 黑色错位阴影）与 `13 pt` / `15 pt` 基金会标语形成 6:1 尺度反差；左下同垂直基线对齐的四枚 `21 pt` 无框按钮（「继续游戏 / 开始新游戏 / 读取存档 / 设置」），悬停仅亮起左侧 `3×18 px` 带阴影竖标并轻微右移；读取存档抽屉以 `1 px` 建筑竖线隔开，观景提示、存档提示与第一人称终端提示（`E · 接入虹膜指挥终端`）均去除了底盒与旧四角英文标尺，将大片日光建筑圣殿完整留白。
 2. **军团战场 3D HUD (`ULegionHUDWidget` / `ALegionHUD` / `UERAICommandPanel`)**：左上 `44 pt`「端点星」配虹彩竖条；左侧兵团列表与左下敌我兵力以 `3 px` 阵营色竖标 + 纯白错位阴影文字呈现，选中兵团亮起暖金竖标并右移；右上势力 Logo 下方常驻无底卡「接入 AI · 就绪」切换钮；战场内我方头顶旗标、敌方高空通天标牌、准星集火提示均改用 `ALegionHUD::DrawResonantText` 绘制纯白阴影文字与贴底细血条，战终定格为 `180 pt` 极简纯白「胜利 / 失联」。
-3. **全屏人员档案 (`WBP_PersonnelPanel` / `WBP_PersonnelMemberRow` / `WBP_PersonnelStatCell`)**：100% 全屏黑曜石底幕 + 顶部通栏 3px 虹彩窄条；**左半屏（0%–56%）全高立绘舞台**采用 `TC_EDITOR_ICON` 无压缩 2K 透明底原画（`IMG.PNG`），通过微负边距吃掉透明留白使人物与机甲顶天立地铺满左半屏且与背景零接缝；左下悬浮横向 4 干员切页坞（选中项反白高对比）；右半屏为 `92 pt` 姓名 + `148 pt` 淡水印 + `30 pt` 属性数字 + 四学派抗性色标与技能芯片。
+3. **全屏人员档案 (`WBP_PersonnelPanel` / `WBP_PersonnelMemberRow` / `WBP_PersonnelStatCell`)**：100% 全屏黑曜石底幕 + 顶部通栏 3px 虹彩窄条；**左半屏（0%–56%）全高立绘舞台**采用 `TC_EDITOR_ICON` 无压缩 2K 透明底原画（`Content/UI/Textures/Source/IMG.PNG`），通过微负边距吃掉透明留白使人物与机甲顶天立地铺满左半屏且与背景零接缝；左下悬浮横向 4 干员切页坞（选中项反白高对比）；右半屏为 `92 pt` 姓名 + `148 pt` 淡水印 + `30 pt` 属性数字 + 四学派抗性色标与技能芯片。
 
 ### 6. UI 资产自动化重建脚本
 
-全套字体、主题资产、2K 原画与 18 个 WBP 蓝图均由幂等脚本 [Scripts/upgrade_ui_arknights.py](Scripts/upgrade_ui_arknights.py) 一键生成与校验（自动清除 `Content/UI/` 只读位并对 `EAL.save_asset` 返回值做强断言，防止静默保存失败）：
+全套字体、主题资产、2K 原画与 19 个 WBP 蓝图（含 `BP_BattleFloatingText`）均由幂等脚本 [Scripts/UI/upgrade_ui_arknights.py](Scripts/UI/upgrade_ui_arknights.py) 一键生成与校验（自动清除 `Content/UI/` 只读位并对 `EAL.save_asset` 返回值做强断言，防止静默保存失败）：
 
 ```powershell
 # 确保已编译最新 C++ 且 UnrealEditor 处于运行状态（SteerAgents MCP 就绪）
-python Scripts/upgrade_ui_arknights.py
+python Scripts/UI/upgrade_ui_arknights.py
 ```
 
 ### 7. 战场标记的补充硬规则
@@ -253,7 +253,7 @@ python Scripts/upgrade_ui_arknights.py
 
 ### Source 目录布局
 
-`Core/`（ERLog 日志分类、ERDebug 统一开关、ERAssetCatalog 资产目录、ERCollisionChannels）、`Battle/`、`Campaign/`、`DroneSystem/`、`Hall/`、`Legion/`、`RelicDeck/`、`Stock/`、`Audio/`、`UI/`、`Rendering/`、`Run/`、`WFC/`、`Spine/`、`Legacy/`、`Experimental/LegionBattle/`。
+`Core/`（ERLog 日志分类、ERDebug 统一开关、ERAssetCatalog 资产目录、ERCollisionChannels）、`Environment/`（LegionWeather）、`Battle/`、`Campaign/`、`DroneSystem/`、`Hall/`、`Legion/`（`Core/`、`Units/`、`Terrain/`、`FX/`、`Deployment/`、`Debug/`、`UI/`、`FPS/`）、`RelicDeck/`、`Stock/`、`Audio/`、`UI/`（按域分目录：`Common/`、`Hall/`、`Stock/`、`RelicDeck/`、`Campaign/`、`Recycle/`、`Battle/`、`Route/`、`Primitives/`、`Motion/`）、`Rendering/`、`Run/`、`WFC/`、`Spine/`、`Legacy/`、`Experimental/AITacticalCommand/`。
 
 `#include` 一律用模块相对路径（如 `"Battle/Core/BattleManager.h"`），Build.cs 只挂模块根。详见 [`AGENTS.md`](AGENTS.md)「代码约定与已知坑」。
 

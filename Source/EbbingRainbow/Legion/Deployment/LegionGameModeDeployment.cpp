@@ -1,12 +1,12 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Experimental/LegionBattle/LegionGameMode.h"
+#include "Legion/Core/LegionGameMode.h"
 
 #include "Campaign/GalacticCampaignSubsystem.h"
 #include "Core/ERAssetCatalog.h"
 #include "Core/ERLog.h"
-#include "Experimental/LegionBattle/LegionForest.h"
-#include "Experimental/LegionBattle/LegionUnit.h"
+#include "Legion/Core/LegionForest.h"
+#include "Legion/Units/LegionUnit.h"
 
 #include "Animation/AnimationAsset.h"
 #include "Animation/BlendSpace.h"

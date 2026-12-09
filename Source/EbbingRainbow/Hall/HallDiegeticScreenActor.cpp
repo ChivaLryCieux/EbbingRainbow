@@ -16,7 +16,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Stock/StockMarketSubsystem.h"
-#include "UI/ERStockMarketPanel.h"
+#include "UI/Stock/ERStockMarketPanel.h"
 #include "UObject/ConstructorHelpers.h"
 
 AHallDiegeticScreenActor::AHallDiegeticScreenActor()

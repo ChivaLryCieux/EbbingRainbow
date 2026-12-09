@@ -27,11 +27,11 @@ $UE   = $env:UE_ROOT        # UE 5.8 引擎根目录；没设过就按本机改�
 - 新设备克隆后可先跑一键检查与配置脚本（自动探测 UE 5.8、写入用户级环境变量 `UE_ROOT` / `STEER_EDITOR_CMD` / `STEER_BUILD_BAT` / `STEERAGENTS_HOME`、联接 `Plugins/SteerAgents`、登记 `EditorSettings.ini`，并安装 `steeragents` 客户端）：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File Scripts/setup_machine.ps1 -Apply -InstallPythonClient
+powershell -ExecutionPolicy Bypass -File Scripts/Common/setup_machine.ps1 -Apply -InstallPythonClient
 ```
 
 - `steeragents.toml` 已去除本机引擎绝对路径，改为由 `STEER_EDITOR_CMD` / `STEER_BUILD_BAT` 环境变量注入（由 `setup_machine.ps1 -Apply` 写入用户环境变量），避免多机开发产生 diff 冲突。**`Plugins/SteerAgents` 的 junction 仍属于本机配置**。
-- `Scripts/*.ps1` 与 `Scripts/**/*.py` 均已通过 `Scripts/_paths.ps1` 和 `Scripts/_project_paths.py` 自动从脚本位置派生工程根、从 `UE_ROOT` / 启动器清单 / 注册表解析引擎根，不再写死盘符。**新写脚本请继续沿用这两个公共模块。**
+- `Scripts/**/*.ps1` 与 `Scripts/**/*.py` 均已通过 `Scripts/Common/_paths.ps1` 和 `Scripts/Common/_project_paths.py` 自动从脚本位置派生工程根、从 `UE_ROOT` / 启动器清单 / 注册表解析引擎根，不再写死盘符。**新写脚本请继续沿用这两个公共模块。**
 - 换机克隆后启动器/编辑器「我的项目」里看不到本工程是正常现象：那个列表只来自
   `Documents\Unreal Projects` ＋ 引擎 `EditorSettings.ini` 的 `CreatedProjectPaths`（每项只向下扫一层）
   ＋ 最近打开记录，而克隆不会带任何本机注册信息。手动打开一次就会留下记录；
@@ -54,7 +54,7 @@ powershell -ExecutionPolicy Bypass -File Scripts/setup_machine.ps1 -Apply -Insta
     -game -nullrhi -nosound -unattended -RecycleSmoke -log
 ```
 
-- 画面验证：`powershell -ExecutionPolicy Bypass -File Scripts/recycle_shot.ps1`，
+- 画面验证：`powershell -ExecutionPolicy Bypass -File Scripts/Recycle/recycle_shot.ps1`，
   输出 `Saved/Screenshots/RecycleMissionA.png` / `RecycleMissionB.png`。
 - 大厅资源循环烟测：
 
@@ -65,13 +65,13 @@ powershell -ExecutionPolicy Bypass -File Scripts/setup_machine.ps1 -Apply -Insta
     -game -nullrhi -nosound -unattended -HallLoopSmoke -log
 ```
 
-- 大厅资源循环画面验证：`powershell -ExecutionPolicy Bypass -File Scripts/hall_loop_shot.ps1`，
+- 大厅资源循环画面验证：`powershell -ExecutionPolicy Bypass -File Scripts/Recycle/hall_loop_shot.ps1`，
   输出 `Saved/Screenshots/HallLoopA.png` / `HallLoopB.png` / `HallLoopC.png`。
 
 - **回收图林地 = PCG 编辑期烘焙**（2026-12）：`PCG_RecycleForest`（`/Game/Recycle/PCG`）+ 关卡里的
   `RecycleForestPCG` 体积，Generate On Demand，生成结果（约 1.2 万棵 Fir ISM）直接存进 `Lvl_Recycle.umap`，运行时零生成开销。
-  重建两步（编辑器开着，地图须先清只读位）：`python -m steeragents py Scripts/recycle_make_forest_pcg.py`
-  （建图+触发异步生成，全图 3–5 分钟）→ 生成完再跑 `Scripts/recycle_forest_finalize.py`（统计、修正碰撞、存盘）。
+  重建两步（编辑器开着，地图须先清只读位）：`python -m steeragents py Scripts/Recycle/recycle_make_forest_pcg.py`
+  （建图+触发异步生成，全图 3–5 分钟）→ 生成完再跑 `Scripts/Recycle/recycle_forest_finalize.py`（统计、修正碰撞、存盘）。
   规则：坡度 <30°、林线 = `MW_SnowWorldPosition`−20m、Perlin 成簇 + 3% 孤树、出生点 30m 清空、缩放 1.1–1.8，
   另有 12–20 棵 2.4–3.0 倍地标巨树。树碰撞只挡 Pawn（树干单个 sphyl 胶囊），**不挡 WorldStatic/Visibility 通道**——
   物资散布与无人机贴地射线穿过树冠。`recycle_shot.ps1 -ExtraArgs '-ExecCmds="stat unit"'` 可带帧耗时截图。
@@ -102,7 +102,7 @@ SteerAgents 已拆出为**独立仓库**（UE 插件 + Python 客户端，见该
 `Plugins/SteerAgents → <SteerAgents 仓库>` 挂入插件（已在
 `.uproject` 启用），客户端经 `Scripts/` shim 的探测链解析
 （`STEERAGENTS_HOME` env → 兄弟目录 `client/src` → 已安装包）。
-工程配置在 `steeragents.toml`（本机引擎路径通过 `STEER_EDITOR_CMD` / `STEER_BUILD_BAT` 用户环境变量注入，见 `Scripts/setup_machine.ps1`）。
+工程配置在 `steeragents.toml`（本机引擎路径通过 `STEER_EDITOR_CMD` / `STEER_BUILD_BAT` 用户环境变量注入，见 `Scripts/Common/setup_machine.ps1`）。
 
 用之前确认编辑器开着（MCP server 在 `127.0.0.1:8000/mcp`）：
 
@@ -117,15 +117,13 @@ python -m steeragents doctor              # MCP/插件/Pillow 体检
 没装包就 `uv pip install -e "$env:STEERAGENTS_HOME\client"` 或设
 `$env:PYTHONPATH = "$env:STEERAGENTS_HOME\client\src"`（未设该环境变量时，换成仓库实际路径）。
 
-`Scripts/` 里的 `mcp_call.py / mcp_admin.py / ue_shot.py / ue_cmd.py /
-ue.py` 是转发到 SteerAgents 的 shim——**新代码直接用 `steeragents`，
-别再往 Scripts/ 加 `from mcp_call import ...`**。
+> 编辑器自动化直接使用 `python -m steeragents`（旧 `mcp_call.py` / `ue_*.py` 转发壳已清理）。
 
 ## 画面验证约定（默认不自动截图，由用户亲自验证）
 
 - **默认铁律（2026-12 用户明确要求）**：**以后默认不需要运行自动截图或看图验证**；画面效果、物理手感与关卡观感均由用户亲自在编辑器/实机中验证。Agent 改完代码后完成 **C++ 编译** 与必要的 **无头逻辑烟测（如 `-RecycleSmoke` / `-HallLoopSmoke` / `-RelicDeckSmoke`）** 即可交付。
 - **仅在用户明确要求截图/查图时**，才使用下述既有工具或脚本（保留按需调用）：
-  - 回收原型：`Scripts/recycle_shot.ps1`；大厅：`Scripts/hall_loop_shot.ps1`；
+  - 回收原型：`Scripts/Recycle/recycle_shot.ps1`；大厅：`Scripts/Recycle/hall_loop_shot.ps1`；
   - 运行中编辑器：`python -m steeragents shot <名>.png`（配合 `sa.stats()` 亮度分带）；旧战棋场景：`Lvl_ConcreteArena` / `Lvl_NatureArena` 或 `ER.AutoShot 1`。
 
 控制台调试命令：`ER.ArchLayout -1|0..6`（-1=种子自动选原型）、
@@ -144,7 +142,7 @@ ue.py` 是转发到 SteerAgents 的 shim——**新代码直接用 `steeragents`
 默认关——生成器不生成灯也不调雾，关卡自摆光照归用户手调）。
 
 军团战场（Lvl_Legion）：`-DeployShot`（出击接驳屏三态连拍：加载中/就绪/进入战场，
-脚本 `Scripts/legion_deploy_shot.ps1`）、`-NoDeployScreen`（跳过接驳屏直接开战；
+脚本 `Scripts/Legion/legion_deploy_shot.ps1`）、`-NoDeployScreen`（跳过接驳屏直接开战；
 `-LegionShot/-SkyShot/-MapShot` 自动化隐含跳过）。
 **PIE 世界上下文陷阱（2026-11 踩过）**：`GEngine->GetCurrentPlayWorld()` 依赖线程上下文
 `GPlayInEditorID`，只在 PIE 世界的 tick/输入处理栈内才返回 PIE 世界；在核心 ticker
@@ -167,10 +165,10 @@ ue.py` 是转发到 SteerAgents 的 shim——**新代码直接用 `steeragents`
   3D 对齐**读 Slate 实际布局**（`ARouteHUD::GetMapLayout`），不要自己用公式推
   （Overlay 非对称 padding 会差十几像素），视口/布局变化自动重建；节点状态变化
   （安全节点前进）HUD 里再调 `BuildScene` 刷新。
-  材质是程序化资产：`Scripts/route_make_materials.py`(Glow) + `route_make_materials2.py`(Nebula/Rainbow/Rays/Halo/Monolith，Python 搭材质图，`Power` 节点引脚叫 `Exp`、Noise 第一引脚叫 `World Position`，Power 底数为负会被钳 0) → `/Game/Run/Materials`（已在 `DirectoriesToAlwaysCook`）。**设计铁律（用户明确要求）：全场只有玩家当前所在节点发光，其余节点/连线一律不发光；不放零星粒子（试过 Niagara 星尘/火星，观感廉价，已删）；连线只用细实线；同层节点最小纵向间距见 `RouteLayout.h::MinLayerGap`。**BasicShapes/Plane 的 UV：u 沿局部 X、v 沿局部 Y。
+  材质是程序化资产：`Scripts/Archive/route_make_materials.py`(Glow) + `Scripts/Archive/route_make_materials2.py`(Nebula/Rainbow/Rays/Halo/Monolith，Python 搭材质图，`Power` 节点引脚叫 `Exp`、Noise 第一引脚叫 `World Position`，Power 底数为负会被钳 0) → `/Game/Run/Materials`（已在 `DirectoriesToAlwaysCook`）。**设计铁律（用户明确要求）：全场只有玩家当前所在节点发光，其余节点/连线一律不发光；不放零星粒子（试过 Niagara 星尘/火星，观感廉价，已删）；连线只用细实线；同层节点最小纵向间距见 `RouteLayout.h::MinLayerGap`。**BasicShapes/Plane 的 UV：u 沿局部 X、v 沿局部 Y。
   Slate 层（节点印记 `SRouteNodeSigil`、连线辉光+流光、层级标尺、图例）全是自绘，
   大范围辉光交给 3D 的 `M_Route_Halo`（Slate 叠圆会出台阶边）。
-  截图迭代：`powershell -ExecutionPolicy Bypass -File Scripts/route_shot.ps1 [-Seed N]`
+  截图迭代：`powershell -ExecutionPolicy Bypass -File Scripts/Archive/route_shot.ps1 [-Seed N]`
   （起 `-game` 进 Lvl_Route，等 `-RouteShot` 截图后关进程）。
   关卡没有自带无界 PostProcessVolume 时，builder 才会生成固定曝光+bloom+暗角的体积。
 - **一场景一关卡**（战斗场景）：`Lvl_ConcreteArena` = 混凝土浮岛
@@ -253,13 +251,15 @@ ue.py` 是转发到 SteerAgents 的 shim——**新代码直接用 `steeragents`
   ERDebug 统一开关、ERAssetCatalog 资产目录、ERCollisionChannels）、
   `Battle/`（Core=GameMode/Manager/UBattleContext/UBattleDebugSubsystem、
   Units、Skills、Terrain、AI=UBattleAIDirector、Player、Arena、UI、FX=飘字池）、
-  `Run/`（航线图+RunSubsystem）、`Hall/`、`WFC/`（Host/Solver/StyleTable/
+  `Run/`（航线图+RunSubsystem）、`Hall/`、`Environment/`（LegionWeather）、`WFC/`（Host/Solver/StyleTable/
   Shared=ERArenaAtmosphere/Voxel/Nature）、`Rendering/`、`Legacy/`（Atrium+语法、
-  Styles=旧 5 风格生成器、Motorcycle、ThirdPerson 模板、DayNight）、
-  `Experimental/LegionBattle/`（军团战场主线；`FPS/`=UE FP 模板移植的
+  Motorcycle、ThirdPerson 模板）、
+  `Legion/`（军团战场主线：`Core/`、`Units/`、`Terrain/`、`FX/`、`Deployment/`、`Debug/`、`UI/`；`FPS/`=UE FP 模板移植的
   第一人称射击栈：LegionCommanderCharacter 合并 FPCharacter+ShooterCharacter，
   武器/子弹/拾取物保留模板类名，BP 资产经 DefaultEngine.ini 的
-  TP_FirstPerson→EbbingRainbow 重定向挂载）。
+  TP_FirstPerson→EbbingRainbow 重定向挂载）、
+  `Experimental/AITacticalCommand/`（可一键剥离的 AI 战术指令代理）、
+  `UI/`（按域分目录：`Common/`、`Hall/`、`Stock/`、`RelicDeck/`、`Campaign/`、`Recycle/`、`Battle/`、`Route/`、`Primitives/`、`Motion/`）。
   include 一律模块相对路径（`"Battle/Core/BattleManager.h"`），
   Build.cs 只挂模块根。旧实现的平铺文件名不再可用，引用前先看新位置。
 - 战斗世界状态查 `UBattleContext`（单位注册表+Rng+Manager），**禁止再用
@@ -268,10 +268,10 @@ ue.py` 是转发到 SteerAgents 的 shim——**新代码直接用 `steeragents`
   单位胶囊对该通道 Ignore、地形默认 Block，不要手写忽略列表。
 - 调试自动化（AutoShot/AutoWin）在 `UBattleDebugSubsystem`，
   别往 GameMode 塞；调试命令/CVar 加 `#if !UE_BUILD_SHIPPING` 或 `ECVF_Cheat`。
-- **Python 搭材质图时 `MaterialExpressionComponentMask` 的 r/g/b/a 位域属性在 python 下设置不生效**（输出仍是 float2，编译报 "Arithmetic between types float3 and float2"）；提取 UV 分量用 DotProduct(uv, (1,0)/(0,1)) 替代，参考 `Scripts/legion_make_bolt_material.py`。`MaterialExpressionBreakOutFloat2Components` 未导出到 python。
+- **Python 搭材质图时 `MaterialExpressionComponentMask` 的 r/g/b/a 位域属性在 python 下设置不生效**（输出仍是 float2，编译报 "Arithmetic between types float3 and float2"）；提取 UV 分量用 DotProduct(uv, (1,0)/(0,1)) 替代，参考 `Scripts/Legion/legion_make_bolt_material.py`。`MaterialExpressionBreakOutFloat2Components` 未导出到 python。
 - `.uasset` 可能是**只读**（WFCKit/Materials、Content/Input 等均踩过），保存会静默失败；
-  脚本先清只读位（参考 `wfc_apply_futuristic_materials.py`）。
-- `WFCKitTileTable.h` 由 `Scripts/gen_tile_table.py` 生成，勿手改。
+  脚本先清只读位（参考 `Scripts/Archive/wfc_apply_futuristic_materials.py`）。
+- `WFCKitTileTable.h` 由 `Scripts/Archive/gen_tile_table.py` 生成，勿手改。
 - 瓦片 SM 材质槽固定指向 `MI_WFC_*`；换皮只改 MI，别动生成器/碰撞。
 - Painterly 后处理材质靠字符串引用，目录已在
   `DirectoriesToAlwaysCook`；挪目录要同步 `DefaultGame.ini`。
@@ -295,10 +295,9 @@ ue.py` 是转发到 SteerAgents 的 shim——**新代码直接用 `steeragents`
   `Project Settings -> Game -> ER UI`（`UERUISettings` / `DefaultGame.ini`）：
   - 大厅 `Content/UI/Hall/`：`WBP_HallHUD` + `WBP_HallButton`（`AHallHUD` 挂载）；人员管理面板
     `WBP_PersonnelPanel` / `WBP_PersonnelMemberRow` / `WBP_PersonnelStatCell`（`AHallHUD::OpenPersonnelPanel`
-    按需创建，入口在 `Project Settings -> Game -> ER UI -> PersonnelPanelWidgetClass`；生成脚本
-    `Scripts/setup_personnel_panel.py`。四人档案数值唯一真相源仍是
-    `ABattleGameMode::GetDefaultPlayerRoster()`，表现层在 `Hall/HallRoster.h`。立绘占位统一用根目录
-    `IMG.PNG` → `/Game/UI/Textures/T_UI_HeroPortrait_Placeholder`，`UERPersonnelPanel::PlaceholderPortrait`
+    按需创建，入口在 `Project Settings -> Game -> ER UI -> PersonnelPanelWidgetClass`）。四人档案数值唯一真相源仍是
+    `ABattleGameMode::GetDefaultPlayerRoster()`，表现层在 `Hall/HallRoster.h`。立绘占位统一用
+    `Content/UI/Textures/Source/IMG.PNG` → `/Game/UI/Textures/T_UI_HeroPortrait_Placeholder`，`UERPersonnelPanel::PlaceholderPortrait`
     是兜底软引用，专属立绘按 `FHallHeroProfile::Portrait` 覆盖）；
   - 航线图 `Content/UI/Route/`：`WBP_RouteHUD` + `WBP_RouteNode` + `WBP_RouteLegendItem`
     （矢量印记/贝塞尔连线/层级标尺封装为 Palette `"ER UI|Route"` 下的 `UWidget` 原子控件
@@ -308,7 +307,7 @@ ue.py` 是转发到 SteerAgents 的 shim——**新代码直接用 `steeragents`
     `WBP_SkillCard`、`WBP_SkillTooltip`、`WBP_HeroPlate`、`WBP_PipBar`、`WBP_ActionButton`、
     `WBP_BattleResult`、`WBP_BattleResultRow`、`WBP_FloatingText` + `BP_BattleFloatingText`（跳字池）；
   - 主题与公共资产：`Content/UI/DA_ERUITheme`、`F_ERUI_Composite`、`T_UI_{White,Scrim,Ring}`；
-  - 自动化构建/修复脚本：`Scripts/setup_ui_assets.py`（注意会重置新建子蓝图的默认树，手调后勿盲跑覆盖）。
+  - 自动化构建/修复脚本：`Scripts/UI/upgrade_ui_arknights.py`（注意会重置新建子蓝图的默认树，手调后勿盲跑覆盖）。
   - UMG 已知死坑：C++ 兜底建树放 `RebuildWidget()`；构建期图片定尺寸写 `FSlateBrush::ImageSize`
     （UE5.8 Python 侧为 `unreal.DeprecateSlateVector2D`）；运行时不覆盖 Designer 手调的
     `ChipBox` 宽高与 `RenderTransform` 基准偏移；裸 `UFontFace` 不能直接赋给 `FontObject`，统一用

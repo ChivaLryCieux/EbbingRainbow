@@ -4,12 +4,12 @@
 
 #include "Blueprint/UserWidget.h"
 #include "Core/ERLog.h"
-#include "DroneSystem/ERRecycleHUDWidget.h"
+#include "UI/Recycle/ERRecycleHUDWidget.h"
 #include "DroneSystem/RecycleGameMode.h"
 #include "DroneSystem/RecyclePlayerController.h"
-#include "Experimental/LegionBattle/LegionDeployScreen.h"
+#include "Legion/UI/LegionDeployScreen.h"
 #include "GameFramework/PlayerController.h"
-#include "UI/ERStockMarketPanel.h"
+#include "UI/Stock/ERStockMarketPanel.h"
 
 ARecycleHUD::ARecycleHUD()
 {

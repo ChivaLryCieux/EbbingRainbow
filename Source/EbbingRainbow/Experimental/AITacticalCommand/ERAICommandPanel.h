@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UI/ERInteractiveWidget.h"
+#include "UI/Common/ERInteractiveWidget.h"
 #include "UI/Motion/ERUIMotion.h"
 #include "Experimental/AITacticalCommand/UBattleAICommandService.h"
 #include "ERAICommandPanel.generated.h"

@@ -8,14 +8,13 @@
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
 #include "EngineUtils.h"
-#include "Experimental/LegionBattle/LegionDeployScreen.h"
+#include "Legion/UI/LegionDeployScreen.h"
 #include "Components/WidgetInteractionComponent.h"
 #include "Hall/HallCameraPawn.h"
 #include "Hall/HallConsoleActor.h"
 #include "Hall/HallDiegeticScreenActor.h"
 #include "Hall/HallPhysicsPickup.h"
 #include "Hall/HallResourceMachine.h"
-#include "Hall/HallFPPawn.h"
 #include "Hall/HallFirstPersonCharacter.h"
 #include "Hall/HallHUD.h"
 #include "Hall/HallStockpileActor.h"
@@ -24,8 +23,8 @@
 #include "RelicDeck/RelicGoBoardActor.h"
 #include "Components/BoxComponent.h"
 #include "Kismet/GameplayStatics.h"
-#include "UI/ERHallHUD.h"
-#include "UI/ERStockMarketPanel.h"
+#include "UI/Hall/ERHallHUD.h"
+#include "UI/Stock/ERStockMarketPanel.h"
 
 AHallPlayerController::AHallPlayerController()
 {
@@ -95,7 +94,7 @@ void AHallPlayerController::OnPossess(APawn* InPawn)
 	Super::OnPossess(InPawn);
 	DropHeldPickupGently();
 
-	if (Cast<AHallFirstPersonCharacter>(InPawn) || Cast<AHallFPPawn>(InPawn))
+	if (Cast<AHallFirstPersonCharacter>(InPawn))
 	{
 		if (bFirstPersonActive)
 		{

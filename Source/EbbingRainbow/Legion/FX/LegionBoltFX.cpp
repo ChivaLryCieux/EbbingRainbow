@@ -3,7 +3,7 @@
 #include "Legion/FX/LegionBoltFX.h"
 
 #include "Core/ERLog.h"
-#include "Experimental/LegionBattle/LegionGameMode.h"
+#include "Legion/Core/LegionGameMode.h"
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/InstancedStaticMeshComponent.h"

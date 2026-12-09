@@ -1,15 +1,15 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Experimental/LegionBattle/LegionGameMode.h"
+#include "Legion/Core/LegionGameMode.h"
 
 #include "Core/ERLog.h"
 #include "Experimental/AITacticalCommand/ERAICommandPanel.h"
 #include "Experimental/AITacticalCommand/UBattleAICommandService.h"
-#include "Experimental/LegionBattle/FPS/LegionCommanderCharacter.h"
-#include "Experimental/LegionBattle/LegionHUD.h"
-#include "Experimental/LegionBattle/LegionHUDWidget.h"
-#include "Experimental/LegionBattle/LegionPlayerController.h"
-#include "Experimental/LegionBattle/LegionUnit.h"
+#include "Legion/FPS/LegionCommanderCharacter.h"
+#include "Legion/UI/LegionHUD.h"
+#include "Legion/UI/LegionHUDWidget.h"
+#include "Legion/Core/LegionPlayerController.h"
+#include "Legion/Units/LegionUnit.h"
 #include "Legion/Units/LegionSoldierHitScan.h"
 
 #if !UE_BUILD_SHIPPING

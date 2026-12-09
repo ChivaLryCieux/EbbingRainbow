@@ -11,7 +11,6 @@
 #include "Hall/HallResourceMachine.h"
 #include "Hall/HallStockpileActor.h"
 #include "RelicDeck/RelicGoBoardActor.h"
-#include "DroneSystem/RecycleStashDisplayActor.h"
 #include "DroneSystem/RecycleStashSubsystem.h"
 #include "Hall/HallHUD.h"
 #include "EngineUtils.h"

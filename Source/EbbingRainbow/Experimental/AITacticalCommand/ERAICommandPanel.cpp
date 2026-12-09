@@ -2,8 +2,8 @@
 
 #include "Experimental/AITacticalCommand/ERAICommandPanel.h"
 #include "Blueprint/WidgetTree.h"
-#include "UI/ERActionButton.h"
-#include "UI/ERUIStatics.h"
+#include "UI/Common/ERActionButton.h"
+#include "UI/Common/ERUIStatics.h"
 #include "UI/Primitives/ERTechPrimitives.h"
 
 #include "Components/Border.h"

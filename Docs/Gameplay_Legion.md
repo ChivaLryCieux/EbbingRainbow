@@ -1,4 +1,4 @@
-# 🛸 虹膜基金会银河军事指挥（`Campaign/` + `Lvl_Legion` + `Experimental/LegionBattle/`）
+# 🛸 虹膜基金会银河军事指挥（`Campaign/` + `Lvl_Legion` + `Legion/`）
 
 > 归属《虹不我与》主循环。通用规范（UI 美学、路径约定、构建命令）见根目录 `README.md` 与 `AGENTS.md`。
 
@@ -69,7 +69,7 @@
   - **银河局势页**：左列用黑灰环形饼图展示三方总体控制率，扇区面积按实际控制率绘制；右列图例保留精确控制率、声望和势力简报，下方显示星区归属与上一战况；
   - **终端设置页**：提供 AI 战术指挥接入配置；战役存档读写失败时可在此重试。画面与音频设置暂未开放。
 
-## 2. 大兵团战场与《绝境北地》式操控（`Experimental/LegionBattle/`）
+## 2. 大兵团战场与《绝境北地》式操控（`Legion/`）
 
 - **多兵种克制、旅级番号与占位 Logo (`LegionTypes.h` / `LegionUnit.*` / `GalacticCampaignTypes.h`)**：
   - **当前版本四兵种统一为射手数值**（2026-12 真实弹道改造）：全部使用同一套步枪射程/射速/命中参数进行远程射击对抗，近战差异化参数暂时移除（兵种 Logo/番号标识保留，克制体系待后续围绕真实弹道重建）；
@@ -98,7 +98,7 @@
   - **战场 3D 直挂 HUD 与三要素兵团栏 (`LegionHUDWidget` / `ALegionHUD`)**：弃用白底卡片，采用与战终结算一致的《控制：共振》式**无底卡纯白粗体 + 黑色错位立体阴影**排印——左上 `44 pt`「端点星」配虹彩竖条，左侧兵团栏以「`3px` 阵营色竖条（带黑影）+ 部队 Logo + 旅级番号与兵员数量」三要素轻量悬浮（选中态亮起暖金竖条与文字并轻微右移），左下敌我兵力以阵营色竖标 + 纯白错位阴影文字呈现「我方 N 旅 · X 兵 / 敌方 N 旅 · X 兵」，右上「接入 AI」切换钮启用 `SetResonantHudStyle(true)`，战场内我方头顶旗标、敌方高空通天标牌、准星集火提示均通过 `ALegionHUD::DrawResonantText` 渲染为无底盒阴影纯字；
   - **等高线地图视角重构与防碰撞排版**：按住 `Alt` 点左上小地图或按 `M` 进入，战场**自动暂停**并自动隐藏左侧兵团栏与右上角势力 Logo（防止与「返回战场」重叠）；右上角「返回战场」改为虹彩竖条 + 纯白错位阴影文字按钮，下方挂载「接入 AI」入口；地图上敌我番号采用暗曜石半透底板 + 阵营色条 + 大尺寸 Logo（`38px` / 选中 `42px`）+ 纯白阴影文字，并采用三阶段防碰撞求解器（簇状径向扇形预展 + 28 轮 AABB 排斥与 UI 禁区避让 + 零重叠螺旋兜底 + 边缘引线），避免密集交战时标牌重叠；
   - **命令反馈**：机动命令画出沿寻路路径的虚线、终点靶标圈与到达朝向箭头，集火命令画指向目标的箭头线与红色准星圈，战场第一人称与地图视角均有对应投影；
-  - **自检与离线截图**：控制台 `ERMapSelfTest`（地图缩放/选团/集火/机动/返回）、`ERSkyBannerSelfTest`（平视防误触/抬头通天 Logo 拣选集火），命令行 `-SkyShot` / `-MapShot` 及 `Scripts/legion_shot.ps1` 支持离线自动验收。
+  - **自检与离线截图**：控制台 `ERMapSelfTest`（地图缩放/选团/集火/机动/返回）、`ERSkyBannerSelfTest`（平视防误触/抬头通天 Logo 拣选集火），命令行 `-SkyShot` / `-MapShot` 及 `Scripts/Legion/legion_shot.ps1` 支持离线自动验收。
 - **林地 (`LegionForest.*`)**：种子化散布 `Fishermans_Cabin` 的 `SM_Fir_Tree_01~08`（Nanite、无碰撞），噪声成林、避开陡坡与按交战朝向旋转的部署带（`FLegionOrientedBand`）；树冠写入寻路网格——密林格封锁寻路、疏林格给远程掩体（齐射 ×0.88 / ×0.75）；种子取当前战场种子，`-ForestSeed=N` 覆盖、`-NoForest` 关闭，种完自动校验三条车道仍连通。
 - **开放世界局部随机战区与条件抽选 (`LegionGameMode` · `FLegionSpawnZone`)**：
   - 在 `Lvl_Legion`（`1008m × 1008m` 首颗行星）内置经离线扫描验证的 **8 个空间分离候选战区**（`东北缓谷` / `西翼盆地` / `北境台地` / `东南廊道` / `中央鞍部` / `东麓制高点` / `西北仰攻坡` / `西南深谷`，各带 `WalkableRatio`、`ReliefSpanCm`、`PlayerHighGroundDeltaCm` 与 `BattleAxisYawDeg`）；
@@ -106,7 +106,7 @@
 - **动态气象与光影系统 (`LegionWeather.*`)**：
   - 内置 **6 套气象预设**（`清冽晨曦` / `烈阳正午` / `残阳暮色` / `山岚浓雾` / `阴云骤雨` / `战火硝烟`），按星区、冲突烈度与危险星级加权抽取（`-LegionWeather=0..5` 可强制指定）；
   - 运行时将关卡 `DirectionalLight` / `SkyLight` 切换为 `Movable` 并重新捕获天光（`RecaptureSky`），太阳方位围绕战线侧光旋转以雕琢山脊明暗；同步调控 `ExponentialHeightFog`、`PostProcessVolume` 饱和度与泛光、`ALandscapeProxy` 动态材质参数（若启用），并在暴雨/硝烟下由 `ALegionHUD` 绘制轻量屏幕雨丝或飘散余烬。
-- **PBR 受光地形材质 (`Scripts/legion_make_terrain_material.py` → `M_LegionTopo`)**：
+- **PBR 受光地形材质 (`Scripts/Legion/legion_make_terrain_material.py` → `M_LegionTopo`)**：
   - 切换为 `MSM_DEFAULT_LIT` 接收低角度主光立体明暗与士兵投射阴影，并使用 `fwidth()` 屏幕导数绘制恒定像素宽度的抗锯齿等高线与 25m 参考网格。
 
 ## 3. 操作指南
@@ -122,7 +122,7 @@
 - **指挥**：左键点我方大 Logo 番号卡选中（`Ctrl`/`Shift` 增减），再点敌方番号集火，点空地（或右键）机动；
 - **AI 自然语言指挥**：点击左上角「接入 AI」打开战术终端，配置密钥后可直接输入中文命令操控全军；
 - **退出**：右上角「返回战场」按钮 / `M` / `ESC`；
-- **自动化截图与自检**：`powershell -ExecutionPolicy Bypass -File Scripts/legion_shot.ps1`（五机位截图 + `ERMapSelfTest`）；控制台 `ERSkyBannerSelfTest`、命令行 `-SkyShot` / `-MapShot` 可验证通天 Logo、地图防碰撞与 AI 面板。
+- **自动化截图与自检**：`powershell -ExecutionPolicy Bypass -File Scripts/Legion/legion_shot.ps1`（五机位截图 + `ERMapSelfTest`）；控制台 `ERSkyBannerSelfTest`、命令行 `-SkyShot` / `-MapShot` 可验证通天 Logo、地图防碰撞与 AI 面板。
 
 ### 大厅关卡 (`Lvl_Hall`)
 - **鼠标左键 / `Esc`**：第一人称漫游下按 `Esc` 释放光标，点击左部 **`01 兵团整备`** / **`02 银河委托`** / **`03 银河局势`** / **`04 设置`** 进入终端面板对应页签，`返回大厅` 退回；

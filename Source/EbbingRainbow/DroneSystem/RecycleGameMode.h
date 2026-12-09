@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
 #include "DroneSystem/RecycleTypes.h"
-#include "Experimental/LegionBattle/LegionWeather.h"
+#include "Environment/LegionWeather.h"
 #include "RecycleGameMode.generated.h"
 
 class ARecycleDepositZone;

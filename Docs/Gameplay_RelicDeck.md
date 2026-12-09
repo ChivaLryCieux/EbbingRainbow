@@ -29,8 +29,8 @@
 | 对局流程、牌堆、命柱结算 | `Source/EbbingRainbow/RelicDeck/RelicDeckMatch.*` |
 | 3D 棋盘 Actor | `Source/EbbingRainbow/RelicDeck/RelicGoBoardActor.*` |
 | 3D 命柱 Actor 与碎裂特效 | `Source/EbbingRainbow/RelicDeck/RelicPillarActor.*` |
-| 2D 棋盘控件 | `Source/EbbingRainbow/UI/ERRelicGoBoardWidget.*` |
-| 面板与输入接入 | `Source/EbbingRainbow/UI/ERRelicDeckPanel.*`, `Hall/HallHUD.*`, `Hall/HallPlayerController.*`, `Hall/HallGameMode.cpp` |
+| 2D 棋盘控件 | `Source/EbbingRainbow/UI/RelicDeck/ERRelicGoBoardWidget.*` |
+| 面板与输入接入 | `Source/EbbingRainbow/UI/RelicDeck/ERRelicDeckPanel.*`, `Hall/HallHUD.*`, `Hall/HallPlayerController.*`, `Hall/HallGameMode.cpp` |
 
 无头逻辑烟测（验证 `[RelicDeckSmoke] PASS ... uiOpen=1 uiClose=1 board3D=1 hudLink=1 stones=4 pillars=6 ghost=1 shatterShards=14`）：
 

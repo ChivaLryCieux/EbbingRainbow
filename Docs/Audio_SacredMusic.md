@@ -6,7 +6,7 @@
 
 ## 1. 商业合规与原创合成管线
 
-- **零第三方版权与零 AI 生成**：不使用任何第三方录音、Sample Pack、外部 MIDI 或 AI 音频模型（无需 Steam AI 内容披露）。所有音频均由 `Scripts/generate_sacred_music.py`（固定种子 `SEED = 20261202`，`48 kHz / 16-bit PCM` 立体声）通过确定性数学声学 DSP 模型合成，溯源与版权说明见 [Content/Audio/Music/PROVENANCE.md](../Content/Audio/Music/PROVENANCE.md)。
+- **零第三方版权与零 AI 生成**：不使用任何第三方录音、Sample Pack、外部 MIDI 或 AI 音频模型（无需 Steam AI 内容披露）。所有音频均由 `Scripts/Audio/generate_sacred_music.py`（固定种子 `SEED = 20261202`，`48 kHz / 16-bit PCM` 立体声）通过确定性数学声学 DSP 模型合成，溯源与版权说明见 [Content/Audio/Music/PROVENANCE.md](../Content/Audio/Music/PROVENANCE.md)。
 - **统一调性与无缝混音**：10 条音轨全部统一在 **D Dorian** 调式下，内置立体声教堂卷积混响（`RT60 ≈ 4.5s / 6.5s`）；4 条循环层采用圆周卷积卷绕（Wrap-around）确保零爆音无缝循环，6 条点缀层以超长留白稀疏叠加。
 
 ## 2. 音色三件套与 10 条音频层（`/Game/Audio/Music/`）
@@ -30,7 +30,7 @@
 
 ### 重建、导入与控制台指令
 
-- 重新合成 WAV：`uv run --no-project --with numpy --with scipy python Scripts/generate_sacred_music.py`
+- 重新合成 WAV：`uv run --no-project --with numpy --with scipy python Scripts/Audio/generate_sacred_music.py`
 - 无头导入 `.uasset`：`& "$UE\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\EbbingRainbow.uproject" -ExecutePythonScript="$PWD\Scripts\import_sacred_music.py" -nop4 -unattended -nosplash`
 - 运行时 CVar：`ER.Music.Volume`（默认 `0.75`）、`ER.Music.Mute`（`0/1`）
 - 非 Shipping 调试命令：`ER.Music.Status`、`ER.Music.TriggerPhrase`、`ER.Music.TriggerHarmonic`、`ER.Music.SetThreat <0..1|-1>`、`ER.Music.SetExtract <0..1|-1>`

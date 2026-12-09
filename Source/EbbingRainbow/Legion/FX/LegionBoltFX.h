@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
-#include "Experimental/LegionBattle/LegionTypes.h"
+#include "Legion/Core/LegionTypes.h"
 #include "LegionBoltFX.generated.h"
 
 class ALegionGameMode;

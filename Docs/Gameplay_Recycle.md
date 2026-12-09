@@ -85,7 +85,7 @@
 - 分布规则：坡度 <30°；林线 = 地形自动材质雪线参数 `MW_SnowWorldPosition` −20m（雪线以下才成林）；低频 Perlin 噪声成簇 + 簇外 3% 孤树；PlayerStart 周围 30m 清空带（不影响回收区与开局视野）；缩放 1.1~1.8、偏航随机、俯仰/横滚 ±3°；
 - 树碰撞只挡 `Pawn`（树干自带单个 sphyl 胶囊），**不响应 WorldStatic/Visibility 通道**——物资散布与无人机贴地射线穿过树冠，物资不会落在树顶；
 - 实例描述符：投影开、风摆 WPO 60m 外失效、Nanite 不设剔除距离；此机位实测约 GPU +4ms（12.9 → 17.3ms），游戏线程不受影响；
-- 重建流水线（编辑器内）：`python -m steeragents py Scripts/recycle_make_forest_pcg.py`（建图+异步生成，全图 3~5 分钟）→ `Scripts/recycle_forest_finalize.py`（统计、修碰撞、存盘）；`recycle_shot.ps1` 支持 `-ExtraArgs '-ExecCmds="stat unit"'` 带帧耗时截图。手刷的地标树与 PCG 输出互不覆盖，但直接手删 PCG 实例会在下次重新生成时失效。
+- 重建流水线（编辑器内）：`python -m steeragents py Scripts/Recycle/recycle_make_forest_pcg.py`（建图+异步生成，全图 3~5 分钟）→ `Scripts/Recycle/recycle_forest_finalize.py`（统计、修碰撞、存盘）；`Scripts/Recycle/recycle_shot.ps1` 支持 `-ExtraArgs '-ExecCmds="stat unit"'` 带帧耗时截图。手刷的地标树与 PCG 输出互不覆盖，但直接手删 PCG 实例会在下次重新生成时失效。
 
 ## 4. 回收区与物资状态
 
@@ -146,7 +146,7 @@
 | 任务 HUD | `Source/EbbingRainbow/DroneSystem/RecycleHUD.*` |
 | 跨关卡库存 | `Source/EbbingRainbow/DroneSystem/RecycleStashSubsystem.*` |
 | 统一风场与 16 条 3D 声景 | `Source/EbbingRainbow/DroneSystem/RecycleSoundscapeSubsystem.*` |
-| 自解释机能 HUD 控件 | `Source/EbbingRainbow/DroneSystem/ERRecycleHUDWidget.*` |
+| 自解释机能 HUD 控件 | `Source/EbbingRainbow/UI/Recycle/ERRecycleHUDWidget*` |
 | 大厅物资囤积 / 物理回收物 / 资源机器 | `Source/EbbingRainbow/Hall/HallStockpileActor.*`, `HallPhysicsPickup.*`, `HallResourceMachine.*` |
 | 大厅入口 / 库存生成接入 | `Source/EbbingRainbow/Hall/HallPlayerController.cpp`, `HallGameMode.cpp` |
 
@@ -171,7 +171,7 @@
 已验证的日志链路包括：任务初始化、无人机接单、送货入库、结算写库存、返回大厅、生成大厅实体库存堆。画面截图可用：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File Scripts/recycle_shot.ps1
+powershell -ExecutionPolicy Bypass -File Scripts/Recycle/recycle_shot.ps1
 ```
 
 大厅资源循环的自动化烟测（播种 12 件内存库存、自动抓取/投入/投掷并记录碰撞，不写真实存档）：
@@ -186,7 +186,7 @@ powershell -ExecutionPolicy Bypass -File Scripts/recycle_shot.ps1
 画面截图可用（按烟测日志事件抓三幕：倒出/手持投入提示/投入后 HUD 变化）：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File Scripts/hall_loop_shot.ps1
+powershell -ExecutionPolicy Bypass -File Scripts/Recycle/hall_loop_shot.ps1
 ```
 
 ## 9. 当前边界与下一步优先级

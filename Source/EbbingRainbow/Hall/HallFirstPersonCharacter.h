@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Experimental/LegionBattle/FPS/LegionCommanderCharacter.h"
+#include "Legion/FPS/LegionCommanderCharacter.h"
 #include "HallFirstPersonCharacter.generated.h"
 
 /**

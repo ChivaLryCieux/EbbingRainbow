@@ -2,8 +2,8 @@
 
 #include "Run/RouteHUD.h"
 #include "Core/ERLog.h"
-#include "UI/ERRouteHUD.h"
-#include "UI/ERUITheme.h"
+#include "UI/Route/ERRouteHUD.h"
+#include "UI/Common/ERUITheme.h"
 
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"

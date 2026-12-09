@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UI/Primitives/ERTechPrimitives.h"
-#include "UI/ERUIStatics.h"
+#include "UI/Common/ERUIStatics.h"
 #include "UI/Motion/ERUIMotion.h"
 
 #include "Engine/Font.h"

@@ -55,14 +55,14 @@
 |---|---|
 | 行情数据结构与市值格式化 | `Source/EbbingRainbow/Stock/StockMarketTypes.h` |
 | 实时股价模拟与多周期 K 线子系统 | `Source/EbbingRainbow/Stock/StockMarketSubsystem.*` |
-| Slate GPU K 线图与迷你走势控件 | `Source/EbbingRainbow/UI/ERStockChartWidget.*` |
-| 竞价排行总览与个股详情面板 | `Source/EbbingRainbow/UI/ERStockMarketPanel.*` |
-| `Tab / Esc` 键接入与输入焦点恢复 | `Hall/HallHUD.*`, `Hall/HallPlayerController.*`, `UI/ERHallHUD.cpp`, `DroneSystem/RecyclePlayerController.*` |
+| Slate GPU K 线图与迷你走势控件 | `Source/EbbingRainbow/UI/Stock/ERStockChartWidget.*` |
+| 竞价排行总览与个股详情面板 | `Source/EbbingRainbow/UI/Stock/ERStockMarketPanel*` |
+| `Tab / Esc` 键接入与输入焦点恢复 | `Hall/HallHUD.*`, `Hall/HallPlayerController.*`, `UI/Hall/ERHallHUD.cpp`, `DroneSystem/RecyclePlayerController.*` |
 
 离线自动截图验证（分别抓取总览页、银河共享单车 K 线、虹膜基金会 K 线到 `Saved/Screenshots/WindowsEditor/`）：
 
 ```powershell
-# 在工程根目录执行（$UE = $env:UE_ROOT，或先执行 . Scripts/_paths.ps1）
+# 在工程根目录执行（$UE = $env:UE_ROOT，或先执行 . Scripts/Common/_paths.ps1）
 & "$UE\Engine\Binaries\Win64\UnrealEditor.exe" `
     "$PWD\EbbingRainbow.uproject" `
     "/Game/Battle/Maps/Lvl_Hall" `

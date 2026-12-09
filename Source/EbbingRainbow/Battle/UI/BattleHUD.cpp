@@ -2,13 +2,13 @@
 
 #include "Battle/UI/BattleHUD.h"
 #include "Core/ERLog.h"
-#include "UI/ERBattleHUD.h"
-#include "UI/ERUITheme.h"
+#include "UI/Battle/ERBattleHUD.h"
+#include "UI/Common/ERUITheme.h"
 #include "Battle/Core/BattleGameMode.h"
 #include "Battle/Core/BattleManager.h"
 #include "Battle/Units/BattleUnit.h"
 #include "Battle/Player/BattlePlayerController.h"
-#include "UI/ERHallHUD.h"
+#include "UI/Hall/ERHallHUD.h"
 #include "Engine/Canvas.h"
 
 ABattleHUD::ABattleHUD()
