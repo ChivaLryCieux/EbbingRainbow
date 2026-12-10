@@ -141,7 +141,7 @@ void ARecycleGameMode::InitializeMission()
 	bool bShortageActive = false;
 	if (bSmokeTest)
 	{
-		JunkCount = 8;
+		JunkCount = ERecycleJunkCatalog::ExpectedTypeCount;
 		EnemyDroneCount = 0;
 		ScatterMinRadius = 1600.0f;
 		ScatterMaxRadius = 4200.0f;
@@ -211,32 +211,15 @@ void ARecycleGameMode::SpawnDrones(const FVector& PlayerPos)
 
 ERecycleJunkType ARecycleGameMode::PickNaturalJunkType(FRandomStream& Rng, float Dist01) const
 {
-	const float Roll = Rng.FRand();
-	if (Dist01 > 0.55f)
-	{
-		// 外围深林高风险区：高价值机械件、遗珍与核心占比显著提升
-		if (Roll < 0.08f) return ERecycleJunkType::ScrapTin;
-		if (Roll < 0.14f) return ERecycleJunkType::CardboardBox;
-		if (Roll < 0.30f) return ERecycleJunkType::Barrel;
-		if (Roll < 0.42f) return ERecycleJunkType::FishingGear;
-		if (Roll < 0.66f) return ERecycleJunkType::MachinePart;
-		if (Roll < 0.90f) return ERecycleJunkType::ClockworkRelic;
-		return ERecycleJunkType::DroneCore;
-	}
-
-	if (Roll < 0.26f) return ERecycleJunkType::ScrapTin;
-	if (Roll < 0.48f) return ERecycleJunkType::CardboardBox;
-	if (Roll < 0.66f) return ERecycleJunkType::Barrel;
-	if (Roll < 0.82f) return ERecycleJunkType::FishingGear;
-	if (Roll < 0.94f) return ERecycleJunkType::MachinePart;
-	return ERecycleJunkType::ClockworkRelic;
+	return ERecycleJunkCatalog::PickNaturalType(Rng, Dist01);
 }
 
 void ARecycleGameMode::ScatterJunk(const FVector& Center)
 {
 	JunkItems.Reset();
-	int32 Attempts = JunkCount * 10;
+	int32 Attempts = JunkCount * 20;
 	const float RadiusSpan = FMath::Max(100.0f, ScatterMaxRadius - ScatterMinRadius);
+	const TArray<ERecycleJunkType> CatalogTypes = ERecycleJunkCatalog::GetAllTypes();
 	while (JunkItems.Num() < JunkCount && Attempts-- > 0)
 	{
 		const float Angle = MissionRng.FRandRange(0.0f, 2.0f * PI);
@@ -247,11 +230,44 @@ void ARecycleGameMode::ScatterJunk(const FVector& Center)
 		// 交付区附近不放, 保证玩家至少要指挥无人机跑一段路。
 		if (DepositZone && FVector::DistSquared2D(Ground, DepositZone->GetActorLocation()) < (DepositRadius + 350.0f) * (DepositRadius + 350.0f)) { continue; }
 		const float Dist01 = FMath::Clamp((Radius - ScatterMinRadius) / RadiusSpan, 0.0f, 1.0f);
-		if (ARecycleJunkActor* Junk = ARecycleJunkActor::SpawnJunk(GetWorld(), PickNaturalJunkType(MissionRng, Dist01), Ground, MissionRng.FRandRange(0.0f, 360.0f)))
+		// 无头回归按目录顺序强制每型一件，不拿随机样本冒充 14 类覆盖。
+		const ERecycleJunkType Type = bSmokeTest && CatalogTypes.IsValidIndex(JunkItems.Num())
+			? CatalogTypes[JunkItems.Num()]
+			: PickNaturalJunkType(MissionRng, Dist01);
+		if (ARecycleJunkActor* Junk = ARecycleJunkActor::SpawnJunk(GetWorld(), Type, Ground, MissionRng.FRandRange(0.0f, 360.0f)))
 		{
 			JunkItems.Add(Junk);
 		}
 	}
+
+	if (!bSmokeTest) { return; }
+	FString CatalogError;
+	if (!ERecycleJunkCatalog::ValidateCatalog(CatalogError))
+	{
+		UE_LOG(LogERRecycle, Error, TEXT("[RecycleCatalog] FAIL %s"), *CatalogError);
+		return;
+	}
+
+	TSet<ERecycleJunkType> SpawnedTypes;
+	int32 LoadedMeshCount = 0;
+	int32 RadiantCount = 0;
+	for (const ARecycleJunkActor* Junk : JunkItems)
+	{
+		if (!Junk) { continue; }
+		SpawnedTypes.Add(Junk->GetJunkType());
+		LoadedMeshCount += Junk->UsesCatalogMesh() ? 1 : 0;
+		if (Junk->GetTypeInfo().Tier >= ERecycleJunkTier::T3Precision)
+		{
+			const FRecycleJunkTypeInfo& Info = Junk->GetTypeInfo();
+			RadiantCount += (Info.GlowStrength > 0.0f && Info.RadiationVolume > 0.0f) ? 1 : 0;
+		}
+	}
+	const bool bAllTypesSpawned = SpawnedTypes.Num() == CatalogTypes.Num();
+	const bool bCatalogPassed = bAllTypesSpawned && LoadedMeshCount == JunkItems.Num() && RadiantCount == 7;
+	UE_LOG(LogERRecycle, Log,
+		TEXT("[RecycleCatalog] %s types=%d mesh=%d/%d tierCounts=3/4/4/3 valueRange=15..600 radiantT3T4=%d/7"),
+		bCatalogPassed ? TEXT("PASS") : TEXT("FAIL"), SpawnedTypes.Num(), LoadedMeshCount, JunkItems.Num(), RadiantCount);
+	if (!bCatalogPassed) { UE_LOG(LogERRecycle, Error, TEXT("[RecycleCatalog] mission catalog validation failed")); }
 }
 
 ARecycleEnemyDrone* ARecycleGameMode::SpawnSingleEnemyAtPerimeter(const FVector& Center, float MinR, float MaxR,
@@ -631,7 +647,7 @@ void ARecycleGameMode::NotifyEnemyDroneDestroyed(ARecycleEnemyDrone* EnemyDrone,
 		JunkItems.Add(Junk);
 		SetCommandFeedback(Type == ERecycleJunkType::DroneCore
 			? TEXT("掠夺机击毁：高价值无人机核心已坠地")
-			: TEXT("掠夺机击毁：掉落损坏机械件"));
+			: TEXT("掠夺机击毁：掉落受损散热器"));
 	}
 }
 

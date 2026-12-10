@@ -42,6 +42,11 @@ void URecycleStashSubsystem::AddRecoveredItems(const FRecycleMissionResult& Resu
 	for (const FRecycleJunkStock& Item : Result.Items)
 	{
 		if (Item.Count <= 0) { continue; }
+		if (!ERecycleJunkCatalog::IsValidType(Item.Type))
+		{
+			UE_LOG(LogERRecycle, Error, TEXT("[RecycleStash] rejected invalid recovered type=%d"), static_cast<int32>(Item.Type));
+			continue;
+		}
 		FRecycleJunkStock& Stock = Stocks.FindOrAdd(Item.Type);
 		Stock.Type = Item.Type;
 		Stock.Count += Item.Count;
@@ -121,8 +126,10 @@ bool URecycleStashSubsystem::ConsumeStashItem(ERecycleJunkType Type)
 	FRecycleJunkStock* Stock = Stocks.Find(Type);
 	if (!Stock || Stock->Count <= 0) { return false; }
 
+	// 旧库存保存的是实际完好运损混合后的累计估值，不按当前目录价重估或漂移。
+	const int32 AverageItemValue = FMath::Max(0, FMath::RoundToInt(static_cast<double>(Stock->TotalValue) / Stock->Count));
 	--Stock->Count;
-	Stock->TotalValue = FMath::Max(0, Stock->TotalValue - ERecycleJunkCatalog::GetInfo(Type).BaseValue);
+	Stock->TotalValue = FMath::Max(0, Stock->TotalValue - AverageItemValue);
 	if (Stock->Count <= 0)
 	{
 		Stocks.Remove(Type);
@@ -132,9 +139,15 @@ bool URecycleStashSubsystem::ConsumeStashItem(ERecycleJunkType Type)
 
 float URecycleStashSubsystem::InsertItemForResource(ERecycleJunkType Type, ERecycleResourceKind Kind, bool bFromStash)
 {
+	if (!ERecycleJunkCatalog::IsValidType(Type))
+	{
+		UE_LOG(LogERRecycle, Warning, TEXT("[HallResource] rejected invalid item type=%d"), static_cast<int32>(Type));
+		return 0.0f;
+	}
 	if (bFromStash && !ConsumeStashItem(Type))
 	{
-		UE_LOG(LogERRecycle, Warning, TEXT("[HallResource] insert requested stash item but stock missing: %s"), *ERecycleJunkCatalog::GetInfo(Type).DisplayName);
+		UE_LOG(LogERRecycle, Warning, TEXT("[HallResource] rejected stash item with missing stock: %s"), *ERecycleJunkCatalog::GetInfo(Type).DisplayName);
+		return 0.0f;
 	}
 
 	const float Days = ERecycleJunkCatalog::GetInfo(Type).GetResourceDays(Kind);
@@ -153,21 +166,14 @@ void URecycleStashSubsystem::DebugSeedForSmoke()
 {
 	if (!bVolatile || GetTotalCount() > 0) { return; }
 
-	auto Seed = [this](ERecycleJunkType Type, int32 Count)
+	for (const ERecycleJunkType Type : ERecycleJunkCatalog::GetAllTypes())
 	{
 		FRecycleJunkStock& Stock = Stocks.FindOrAdd(Type);
 		Stock.Type = Type;
-		Stock.Count = Count;
-		Stock.TotalValue = ERecycleJunkCatalog::GetInfo(Type).BaseValue * Count;
-	};
-	Seed(ERecycleJunkType::ScrapTin, 2);
-	Seed(ERecycleJunkType::CardboardBox, 2);
-	Seed(ERecycleJunkType::Barrel, 2);
-	Seed(ERecycleJunkType::FishingGear, 2);
-	Seed(ERecycleJunkType::MachinePart, 1);
-	Seed(ERecycleJunkType::ClockworkRelic, 1);
-	Seed(ERecycleJunkType::DroneCore, 2);
-	UE_LOG(LogERRecycle, Log, TEXT("[HallLoopSmoke] seeded stash items=%d"), GetTotalCount());
+		Stock.Count = 1;
+		Stock.TotalValue = ERecycleJunkCatalog::GetInfo(Type).BaseValue;
+	}
+	UE_LOG(LogERRecycle, Log, TEXT("[HallLoopSmoke] seeded all catalog types, stash items=%d"), GetTotalCount());
 }
 
 bool URecycleStashSubsystem::SaveStash()
@@ -207,6 +213,12 @@ void URecycleStashSubsystem::LoadStash()
 	for (const FRecycleJunkStock& Item : Snapshot->Items)
 	{
 		if (Item.Count <= 0) { continue; }
+		if (!ERecycleJunkCatalog::IsValidType(Item.Type))
+		{
+			UE_LOG(LogERRecycle, Warning, TEXT("[RecycleStash] quarantined unknown saved type=%d count=%d"),
+				static_cast<int32>(Item.Type), Item.Count);
+			continue;
+		}
 		FRecycleJunkStock& Stock = Stocks.FindOrAdd(Item.Type);
 		Stock = Item;
 	}

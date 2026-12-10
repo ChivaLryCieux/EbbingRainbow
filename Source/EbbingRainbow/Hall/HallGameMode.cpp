@@ -300,10 +300,18 @@ void AHallGameMode::UpdateHallLoopSmoke(float DeltaSeconds)
 		if (!Machine || !PC || !Stash || !PC->GetHeldPickup()) { return false; }
 		const float BeforeDays = Stash->GetResourceDays(Kind);
 		const int32 BeforeStash = Stash->GetTotalCount();
+		const AHallPhysicsPickup* Held = PC->GetHeldPickup();
+		const float ExpectedAdded = ERecycleJunkCatalog::GetInfo(Held->GetJunkType()).GetResourceDays(Kind);
+		const int32 ExpectedStockDelta = Held->IsFromStash() ? 1 : 0;
 		const float Added = PC->DebugAcceptHeldIntoMachine(Machine);
-		UE_LOG(LogERHall, Log, TEXT("[HallLoopSmoke] insert %s added=%.1f before=%.1f after=%.1f stash_before=%d stash_after=%d"),
-			Kind == ERecycleResourceKind::Oxygen ? TEXT("oxygen") : TEXT("power"),
-			Added, BeforeDays, Stash->GetResourceDays(Kind), BeforeStash, Stash->GetTotalCount());
+		const bool bPassed = FMath::IsNearlyEqual(Added, ExpectedAdded, 0.001f)
+			&& FMath::IsNearlyEqual(Stash->GetResourceDays(Kind), BeforeDays + ExpectedAdded, 0.02f)
+			&& Stash->GetTotalCount() == BeforeStash - ExpectedStockDelta;
+		UE_LOG(LogERHall, Log,
+			TEXT("[HallLoopSmoke] %s insert %s added=%.2f expected=%.2f stash=%d->%d"),
+			bPassed ? TEXT("PASS") : TEXT("FAIL"), Kind == ERecycleResourceKind::Oxygen ? TEXT("oxygen") : TEXT("power"),
+			Added, ExpectedAdded, BeforeStash, Stash->GetTotalCount());
+		if (!bPassed) { UE_LOG(LogERHall, Error, TEXT("[HallLoopSmoke] machine catalog validation failed")); }
 		return true;
 	};
 
@@ -333,9 +341,13 @@ void AHallGameMode::UpdateHallLoopSmoke(float DeltaSeconds)
 			{
 				int32 Count = 0;
 				int32 AsleepOrSlow = 0;
+				TSet<ERecycleJunkType> SpawnedTypes;
+				int32 LoadedMeshCount = 0;
 				for (TActorIterator<AHallPhysicsPickup> It(World); It; ++It)
 				{
 					++Count;
+					SpawnedTypes.Add(It->GetJunkType());
+					LoadedMeshCount += It->UsesCatalogMesh() ? 1 : 0;
 					UBoxComponent* Box = It->GetPhysicsBox();
 					if (Box && (!Box->IsAnyRigidBodyAwake() || Box->GetPhysicsLinearVelocity().Size() < 5.0f))
 					{
@@ -343,6 +355,11 @@ void AHallGameMode::UpdateHallLoopSmoke(float DeltaSeconds)
 					}
 				}
 				UE_LOG(LogERHall, Log, TEXT("[HallLoopSmoke] pickups=%d asleep_or_slow=%d"), Count, AsleepOrSlow);
+				const bool bCatalogPassed = SpawnedTypes.Num() == ERecycleJunkCatalog::ExpectedTypeCount && LoadedMeshCount == Count;
+				UE_LOG(LogERHall, Log,
+					TEXT("[RecycleCatalog] hall %s types=%d/14 mesh=%d/%d"),
+					bCatalogPassed ? TEXT("PASS") : TEXT("FAIL"), SpawnedTypes.Num(), LoadedMeshCount, Count);
+				if (!bCatalogPassed) { UE_LOG(LogERHall, Error, TEXT("[RecycleCatalog] hall catalog validation failed")); }
 				HallLoopSmokePhase = 2;
 				HallLoopSmokeTimer = 0.0f;
 			}

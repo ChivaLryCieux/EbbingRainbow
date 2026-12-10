@@ -31,6 +31,7 @@ public:
 	FText GetDisplayName() const;
 
 	bool IsFromStash() const { return bFromStash; }
+	bool UsesCatalogMesh() const { return bUsesCatalogMesh; }
 	bool IsHeld() const { return bHeld; }
 	void SetHeld(bool bInHeld);
 
@@ -63,6 +64,7 @@ private:
 	void InitializeVisuals();
 
 	bool bFromStash = false;
+	bool bUsesCatalogMesh = false;
 	bool bHeld = false;
 	int32 HitEventCount = 0;
 };

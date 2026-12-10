@@ -319,7 +319,7 @@ void ARecycleDrone::Tick(float DeltaSeconds)
 	float WeightFactor = 0.0f;
 	if (ARecycleJunkActor* Junk = CargoJunk.Get())
 	{
-		WeightFactor = FMath::Clamp(Junk->GetMassKg() / 20.0f, 0.0f, 1.0f);
+		WeightFactor = Junk->GetWinchLoadFactor();
 	}
 	const float CargoSagZ = CargoJunk.IsValid() ? (-14.0f * WeightFactor * FMath::Clamp(CurrentTension, 0.0f, 1.2f)) : 0.0f;
 	DroneMesh->SetRelativeLocation(FVector(0.0f, 0.0f, FMath::Sin(HoverPhase) * 7.0f + CargoSagZ));
@@ -448,7 +448,7 @@ void ARecycleDrone::UpdateState(float DeltaSeconds)
 			return;
 		}
 
-		const float WeightFactor = FMath::Clamp(Junk->GetMassKg() / 20.0f, 0.0f, 1.0f);
+		const float WeightFactor = Junk->GetWinchLoadFactor();
 		const float ReelAlpha = FMath::Clamp((CurrentWinchLength - TransportCableLength) / 45.0f, 0.25f, 1.0f);
 		const float ReelSpeed = FMath::Lerp(WinchReelSpeedLight, WinchReelSpeedHeavy, WeightFactor) * ReelAlpha;
 		if (CurrentWinchLength > TransportCableLength)
@@ -497,7 +497,7 @@ void ARecycleDrone::UpdateState(float DeltaSeconds)
 			}
 		}
 		const FVector Target = ComputeFollowTarget();
-		const float WeightFactor = FMath::Clamp(Junk->GetMassKg() / 20.0f, 0.0f, 1.0f);
+		const float WeightFactor = Junk->GetWinchLoadFactor();
 		const float BaseSpeed = FMath::Lerp(LightCargoSpeed, HeavyCargoSpeed, WeightFactor);
 		const float MinClearance = FMath::Max(TransportCruiseAltitude * 0.55f, CurrentWinchLength + Junk->GetBodyHalfHeight() + 140.0f);
 		MoveTowards(Target, DeltaSeconds, BaseSpeed * 0.92f, MinClearance, 2.5f);
@@ -513,7 +513,7 @@ void ARecycleDrone::UpdateState(float DeltaSeconds)
 			return;
 		}
 		const FVector Target = ComputeDepositApproachPoint();
-		const float WeightFactor = FMath::Clamp(Junk->GetMassKg() / 20.0f, 0.0f, 1.0f);
+		const float WeightFactor = Junk->GetWinchLoadFactor();
 		const float BaseSpeed = FMath::Lerp(LightCargoSpeed, HeavyCargoSpeed, WeightFactor);
 		const float StabilitySpeedScale = 1.0f - FMath::Clamp((CurrentSwingAngle - 30.0f) / 90.0f, 0.0f, 0.35f);
 		const float CustomResponse = FMath::Lerp(2.4f, 1.35f, WeightFactor);
@@ -547,7 +547,7 @@ void ARecycleDrone::UpdateState(float DeltaSeconds)
 
 		const float DropHoverZ = DepositDropPoint.Z + Junk->GetBodyHalfHeight() + TransportCableLength + 45.0f;
 		const FVector HoverTarget(DepositDropPoint.X, DepositDropPoint.Y, DropHoverZ);
-		const float WeightFactor = FMath::Clamp(Junk->GetMassKg() / 20.0f, 0.0f, 1.0f);
+		const float WeightFactor = Junk->GetWinchLoadFactor();
 		const float BaseSpeed = FMath::Lerp(LightCargoSpeed, HeavyCargoSpeed, WeightFactor);
 
 		if (!bTouchdownSlackStarted && FVector::DistSquared2D(GetActorLocation(), HoverTarget) > 40.0f * 40.0f)

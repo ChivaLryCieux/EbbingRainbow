@@ -7,7 +7,11 @@
 #include "DroneSystem/RecycleTypes.h"
 #include "RecycleJunkActor.generated.h"
 
+class UAudioComponent;
 class UBoxComponent;
+class UMaterialInstanceDynamic;
+class UPointLightComponent;
+class USoundAttenuation;
 class USphereComponent;
 class UStaticMeshComponent;
 
@@ -27,6 +31,8 @@ public:
 	ERecycleJunkType GetJunkType() const { return JunkType; }
 	const FRecycleJunkTypeInfo& GetTypeInfo() const { return TypeInfo; }
 	int32 GetEstimatedValue() const;
+	float GetWinchLoadFactor() const { return TypeInfo.GetWinchLoadFactor(); }
+	bool UsesCatalogMesh() const { return bUsesCatalogMesh; }
 	FString GetDisplayName() const { return TypeInfo.DisplayName; }
 	float GetIntegrity() const { return Integrity; }
 	bool IsFragile() const { return TypeInfo.Fragility >= 0.6f; }
@@ -62,8 +68,18 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> Mesh;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> SignalMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UPointLightComponent> SignalLight;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UAudioComponent> RadiationAudioComp;
+
 private:
 	void EnablePhysics();
+	void InitializeSignalEffects();
 
 	UFUNCTION()
 	void HandlePhysicsHit(UPrimitiveComponent* HitComp, AActor* OtherActor, UPrimitiveComponent* OtherComp,
@@ -74,10 +90,17 @@ private:
 	bool bCarried = false;
 	bool bSecured = false;
 	bool bShattered = false;
+	bool bUsesCatalogMesh = false;
 	bool bHasBeenLiftedOnce = false;
 	float Integrity = 1.0f;
 	float LastImpactDamageTime = -10.0f;
 	float BodyHalfHeight = 55.0f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> SignalMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USoundAttenuation> RadiationAttenuation;
 
 	TWeakObjectPtr<AActor> CarryingActor;
 };

@@ -101,13 +101,16 @@ FText AHallResourceMachine::GetInteractionPrompt(const AHallPhysicsPickup* Held)
 
 float AHallResourceMachine::AcceptItem(AHallPhysicsPickup* Item)
 {
-	if (!Item) { return 0.0f; }
-
-	float Days = 0.0f;
-	if (URecycleStashSubsystem* Stash = URecycleStashSubsystem::Get(this))
+	if (!Item || !ERecycleJunkCatalog::IsValidType(Item->GetJunkType())) { return 0.0f; }
+	URecycleStashSubsystem* Stash = URecycleStashSubsystem::Get(this);
+	if (!Stash) { return 0.0f; }
+	if (Item->IsFromStash() && Stash->GetCount(Item->GetJunkType()) <= 0)
 	{
-		Days = Stash->InsertItemForResource(Item->GetJunkType(), ResourceKind, Item->IsFromStash());
+		// 可能已被另一台机器消耗：拒绝交易并保留实体，不能销毁后仍发资源。
+		return 0.0f;
 	}
+
+	const float Days = Stash->InsertItemForResource(Item->GetJunkType(), ResourceKind, Item->IsFromStash());
 	Item->Destroy();
 
 	FlashTimeRemaining = 0.4f;

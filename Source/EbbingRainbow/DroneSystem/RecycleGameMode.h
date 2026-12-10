@@ -33,7 +33,7 @@ enum class ERecycleStealthState : uint8
 /**
  * Lvl_Recycle 搜打撤主循环：
  *  - 阶段 1 (Scavenging): 稀疏分级物资 + 主动声波扫描(Q, 暴露位置) + 巡逻/拦截机械敌机 + 风暴倒计时
- *  - 阶段 2 (ExtractionHold): 在撤离信标处按 E 激活信标，触发警报并坚守 25s 敌机围攻
+ *  - 阶段 2 (ExtractionHold): 在撤离信标处按 E 激活信标，触发警报并坚守 10s 敌机围攻
  *  - 阶段 3 (Finished): 按安全撤离 / 紧急失联撤离结算写回跨关卡库存并返回大厅
  */
 UCLASS()

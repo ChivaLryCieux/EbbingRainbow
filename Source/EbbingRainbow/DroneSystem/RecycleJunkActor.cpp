@@ -5,9 +5,15 @@
 #include "Core/ERAssetCatalog.h"
 #include "Core/ERLog.h"
 #include "DroneSystem/RecycleSoundscapeSubsystem.h"
+#include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundWave.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
@@ -39,6 +45,23 @@ ARecycleJunkActor::ARecycleJunkActor()
 	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
 	Mesh->SetupAttachment(PhysicsBody);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	SignalMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SignalMesh"));
+	SignalMesh->SetupAttachment(PhysicsBody);
+	SignalMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SignalMesh->SetCastShadow(false);
+	SignalMesh->SetVisibility(false);
+
+	SignalLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("SignalLight"));
+	SignalLight->SetupAttachment(PhysicsBody);
+	SignalLight->SetCastShadows(false);
+	SignalLight->SetVolumetricScatteringIntensity(0.1f);
+	SignalLight->SetVisibility(false);
+
+	RadiationAudioComp = CreateDefaultSubobject<UAudioComponent>(TEXT("RadiationAudioComp"));
+	RadiationAudioComp->SetupAttachment(PhysicsBody);
+	RadiationAudioComp->bAutoActivate = false;
+	RadiationAudioComp->bAllowSpatialization = true;
 }
 
 void ARecycleJunkActor::InitializeJunk(ERecycleJunkType InType)
@@ -52,23 +75,47 @@ void ARecycleJunkActor::InitializeJunk(ERecycleJunkType InType)
 	{
 		StaticMesh = Catalog->LoadAsset<UStaticMesh>(*TypeInfo.MeshPath);
 	}
+	bUsesCatalogMesh = StaticMesh != nullptr;
 	if (!StaticMesh)
 	{
+		UE_LOG(LogERRecycle, Error, TEXT("[RecycleCatalog] mesh fallback type=%d path=%s"),
+			static_cast<int32>(InType), *TypeInfo.MeshPath);
 		StaticMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	}
 	if (!StaticMesh) { return; }
 
 	Mesh->SetStaticMesh(StaticMesh);
-	Mesh->SetRelativeScale3D(FVector(TypeInfo.MeshScale));
+	const FVector EffectiveScale = TypeInfo.GetEffectiveMeshScale();
+	Mesh->SetRelativeScale3D(EffectiveScale);
+	if (!TypeInfo.MaterialPath.IsEmpty())
+	{
+		UMaterialInterface* Material = nullptr;
+		if (UERAssetCatalog* Catalog = UERAssetCatalog::Get(this))
+		{
+			Material = Catalog->LoadAsset<UMaterialInterface>(*TypeInfo.MaterialPath);
+		}
+		if (Material)
+		{
+			for (int32 Slot = 0; Slot < Mesh->GetNumMaterials(); ++Slot)
+			{
+				Mesh->SetMaterial(Slot, Material);
+			}
+		}
+		else
+		{
+			UE_LOG(LogERRecycle, Warning, TEXT("[RecycleCatalog] material fallback type=%d path=%s"),
+				static_cast<int32>(InType), *TypeInfo.MaterialPath);
+		}
+	}
 
 	const FBox Box = StaticMesh->GetBoundingBox();
-	FVector Extent = Box.GetExtent() * TypeInfo.MeshScale;
+	FVector Extent = Box.GetExtent() * EffectiveScale;
 	Extent.X = FMath::Max(6.0f, Extent.X);
 	Extent.Y = FMath::Max(6.0f, Extent.Y);
 	Extent.Z = FMath::Max(6.0f, Extent.Z);
 	BodyHalfHeight = Extent.Z;
 	PhysicsBody->SetBoxExtent(Extent);
-	Mesh->SetRelativeLocation(-Box.GetCenter() * TypeInfo.MeshScale);
+	Mesh->SetRelativeLocation(-Box.GetCenter() * EffectiveScale);
 	PhysicsBody->SetMassOverrideInKg(NAME_None, FMath::Max(0.1f, TypeInfo.MassKg), true);
 
 	if (UWorld* World = GetWorld(); World && World->IsGameWorld())
@@ -79,6 +126,67 @@ void ARecycleJunkActor::InitializeJunk(ERecycleJunkType InType)
 		RuntimeMaterial->FrictionCombineMode = EFrictionCombineMode::Max;
 		RuntimeMaterial->bOverrideRestitutionCombineMode = true;
 		PhysicsBody->SetPhysMaterialOverride(RuntimeMaterial);
+	}
+	InitializeSignalEffects();
+}
+
+void ARecycleJunkActor::InitializeSignalEffects()
+{
+	if (!SignalMesh || !SignalLight || !RadiationAudioComp) { return; }
+	SignalMesh->SetVisibility(false);
+	SignalLight->SetVisibility(false);
+	RadiationAudioComp->Stop();
+
+	if (TypeInfo.GlowStrength > 0.0f)
+	{
+		UStaticMesh* StripMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		SignalMesh->SetStaticMesh(StripMesh);
+		const float SignalZ = BodyHalfHeight + 1.5f;
+		SignalMesh->SetRelativeLocation(FVector(0.0f, 0.0f, SignalZ));
+		SignalMesh->SetRelativeScale3D(FVector(0.18f, 0.012f, 0.008f) * TypeInfo.GlowScale);
+		SignalLight->SetRelativeLocation(FVector(0.0f, 0.0f, SignalZ + 5.0f));
+
+		UMaterialInterface* EmitBase = nullptr;
+		if (UERAssetCatalog* Catalog = UERAssetCatalog::Get(this))
+		{
+			EmitBase = Catalog->LoadAsset<UMaterialInterface>(TEXT("/Game/WFCKit/Materials/M_WFC_Emissive.M_WFC_Emissive"));
+		}
+		if (EmitBase)
+		{
+			SignalMaterial = UMaterialInstanceDynamic::Create(EmitBase, this);
+			SignalMaterial->SetVectorParameterValue(TEXT("EmissiveColor"), TypeInfo.GlowColor);
+			SignalMaterial->SetScalarParameterValue(TEXT("EmissiveStrength"), TypeInfo.GlowStrength);
+			SignalMesh->SetMaterial(0, SignalMaterial);
+		}
+		else
+		{
+			UE_LOG(LogERRecycle, Warning, TEXT("[RecycleCatalog] emissive fallback type=%d"), static_cast<int32>(JunkType));
+		}
+		SignalLight->SetLightColor(TypeInfo.GlowColor);
+		SignalLight->SetIntensity(4.0f + TypeInfo.GlowStrength * 5.0f);
+		SignalLight->SetAttenuationRadius(TypeInfo.PickupRadius * 2.5f);
+		SignalLight->SetSourceRadius(4.0f);
+		SignalMesh->SetVisibility(true);
+		SignalLight->SetVisibility(true);
+	}
+
+	if (TypeInfo.RadiationVolume <= 0.0f || !GetWorld() || !GetWorld()->IsGameWorld()) { return; }
+	if (URecycleSoundscapeSubsystem* Soundscape = URecycleSoundscapeSubsystem::Get(this))
+	{
+		if (Soundscape->IsAudioAvailable() && Soundscape->GetPortalHumSound())
+		{
+			RadiationAttenuation = NewObject<USoundAttenuation>(this);
+			RadiationAttenuation->Attenuation.bAttenuate = true;
+			RadiationAttenuation->Attenuation.bSpatialize = true;
+			RadiationAttenuation->Attenuation.DistanceAlgorithm = EAttenuationDistanceModel::Logarithmic;
+			RadiationAttenuation->Attenuation.AttenuationShapeExtents = FVector(TypeInfo.PickupRadius * 0.6f, 0.0f, 0.0f);
+			RadiationAttenuation->Attenuation.FalloffDistance = 950.0f + static_cast<int32>(TypeInfo.Tier) * 150.0f;
+			RadiationAudioComp->SetSound(Soundscape->GetPortalHumSound());
+			RadiationAudioComp->AttenuationSettings = RadiationAttenuation;
+			RadiationAudioComp->SetVolumeMultiplier(TypeInfo.RadiationVolume);
+			RadiationAudioComp->SetPitchMultiplier(TypeInfo.RadiationPitch);
+			RadiationAudioComp->Play();
+		}
 	}
 }
 
@@ -158,11 +266,7 @@ void ARecycleJunkActor::ForceDrop()
 
 int32 ARecycleJunkActor::GetEstimatedValue() const
 {
-	if (bShattered)
-	{
-		return FMath::Max(1, FMath::RoundToInt(TypeInfo.BaseValue * 0.10f));
-	}
-	return FMath::Max(1, FMath::RoundToInt(TypeInfo.BaseValue * FMath::Lerp(0.25f, 1.0f, Integrity)));
+	return TypeInfo.GetValueAtIntegrity(Integrity, bShattered);
 }
 
 FVector ARecycleJunkActor::GetGrabPoint() const

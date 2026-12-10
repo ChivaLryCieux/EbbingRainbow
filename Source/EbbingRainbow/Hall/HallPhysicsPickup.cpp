@@ -3,9 +3,11 @@
 #include "Hall/HallPhysicsPickup.h"
 
 #include "Core/ERAssetCatalog.h"
+#include "Core/ERLog.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Materials/MaterialInterface.h"
 #include "Engine/World.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 
@@ -92,21 +94,45 @@ void AHallPhysicsPickup::InitializeVisuals()
 			StaticMesh = Catalog->LoadAsset<UStaticMesh>(*TypeInfo.MeshPath);
 		}
 	}
+	bUsesCatalogMesh = StaticMesh != nullptr;
 	if (!StaticMesh)
 	{
+		UE_LOG(LogERRecycle, Error, TEXT("[RecycleCatalog] hall mesh fallback type=%d path=%s"),
+			static_cast<int32>(JunkType), *TypeInfo.MeshPath);
 		StaticMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	}
 	if (!StaticMesh) { return; }
 
 	Mesh->SetStaticMesh(StaticMesh);
-	Mesh->SetRelativeScale3D(FVector(TypeInfo.MeshScale));
+	const FVector EffectiveScale = TypeInfo.GetEffectiveMeshScale();
+	Mesh->SetRelativeScale3D(EffectiveScale);
+	if (!TypeInfo.MaterialPath.IsEmpty())
+	{
+		UMaterialInterface* Material = nullptr;
+		if (UERAssetCatalog* Catalog = UERAssetCatalog::Get(this))
+		{
+			Material = Catalog->LoadAsset<UMaterialInterface>(*TypeInfo.MaterialPath);
+		}
+		if (Material)
+		{
+			for (int32 Slot = 0; Slot < Mesh->GetNumMaterials(); ++Slot)
+			{
+				Mesh->SetMaterial(Slot, Material);
+			}
+		}
+		else
+		{
+			UE_LOG(LogERRecycle, Warning, TEXT("[RecycleCatalog] hall material fallback type=%d path=%s"),
+				static_cast<int32>(JunkType), *TypeInfo.MaterialPath);
+		}
+	}
 
 	const FBox Bounds = StaticMesh->GetBoundingBox();
-	FVector Extent = Bounds.GetExtent() * TypeInfo.MeshScale;
+	FVector Extent = Bounds.GetExtent() * EffectiveScale;
 	Extent.X = FMath::Max(6.0f, Extent.X);
 	Extent.Y = FMath::Max(6.0f, Extent.Y);
 	Extent.Z = FMath::Max(6.0f, Extent.Z);
 	PhysicsBox->SetBoxExtent(Extent);
-	Mesh->SetRelativeLocation(-Bounds.GetCenter() * TypeInfo.MeshScale);
+	Mesh->SetRelativeLocation(-Bounds.GetCenter() * EffectiveScale);
 	PhysicsBox->SetMassOverrideInKg(NAME_None, FMath::Max(0.1f, TypeInfo.MassKg), true);
 }

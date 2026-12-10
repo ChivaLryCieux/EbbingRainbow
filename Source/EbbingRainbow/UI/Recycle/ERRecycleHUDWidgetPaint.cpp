@@ -259,7 +259,7 @@ int32 UERRecycleHUDWidget::DrawCompass(const FGeometry& Geo, FSlateWindowElement
 		for (const TWeakObjectPtr<ARecycleJunkActor>& WeakJunk : GM->GetScannedJunkItems())
 		{
 			const ARecycleJunkActor* Junk = WeakJunk.Get();
-			if (!Junk || !Junk->IsAvailableForPickup() || Junk->GetTypeInfo().BaseValue < 80) { continue; }
+			if (!Junk || !Junk->IsAvailableForPickup() || Junk->GetTypeInfo().Tier < ERecycleJunkTier::T3Precision) { continue; }
 			const float RelYaw = FRotator::NormalizeAxis((Junk->GetActorLocation() - ViewLoc).Rotation().Yaw - CamYaw);
 			if (FMath::Abs(RelYaw) > HalfFovDeg) { continue; }
 			const float JX = CX + (RelYaw / HalfFovDeg) * HalfW;
@@ -393,8 +393,8 @@ int32 UERRecycleHUDWidget::DrawReticle(const FGeometry& Geo, FSlateWindowElement
 	else if (Junk)
 	{
 		if (Junk->IsShattered())                     { ReticleCol = T->DangerColor; }
-		else if (Junk->GetTypeInfo().BaseValue >= 80){ ReticleCol = T->Accent; }
-		else if (Junk->GetTypeInfo().BaseValue >= 24){ ReticleCol = T->AllyMark; }
+		else if (Junk->GetTypeInfo().Tier >= ERecycleJunkTier::T3Precision){ ReticleCol = T->Accent; }
+		else if (Junk->GetTypeInfo().Tier == ERecycleJunkTier::T2Industrial){ ReticleCol = T->AllyMark; }
 	}
 	if (PulseAlpha > 0.05f)
 	{
@@ -712,8 +712,8 @@ int32 UERRecycleHUDWidget::DrawWorldMarkers(const FGeometry& Geo, FSlateWindowEl
 			FVector2D Pt;
 			if (!ProjectToLocal(Junk->GetActorLocation() + FVector(0.0f, 0.0f, 45.0f), Pt)) { continue; }
 
-			const int32 Val = Junk->GetTypeInfo().BaseValue;
-			if (Val >= 80)
+			const ERecycleJunkTier Tier = Junk->GetTypeInfo().Tier;
+			if (Tier >= ERecycleJunkTier::T3Precision)
 			{
 				DrawDiamond(OutDrawElements, LayerId, Geo, Pt, 7.0f, T->Accent, 1.6f);
 				const FString Tag = FString::Printf(TEXT("%s %d"), *Junk->GetDisplayName(), Junk->GetEstimatedValue());
@@ -721,7 +721,7 @@ int32 UERRecycleHUDWidget::DrawWorldMarkers(const FGeometry& Geo, FSlateWindowEl
 				DrawShadowTextVec(OutDrawElements, LayerId + 1, Geo, Tag, TagFont,
 					FVector2D(Pt.X - TS.X * 0.5f, Pt.Y + 10.0f), T->Accent);
 			}
-			else if (Val >= 24)
+			else if (Tier == ERecycleJunkTier::T2Industrial)
 			{
 				DrawDiamond(OutDrawElements, LayerId, Geo, Pt, 5.0f, T->AllyMark, 1.4f);
 			}

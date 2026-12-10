@@ -330,7 +330,7 @@ void ARecycleDrone::UpdateAudio(float DeltaSeconds)
 
 	const float SpeedRatio = FMath::Clamp(Velocity.Size() / FMath::Max(1.0f, CruiseSpeed), 0.0f, 1.0f);
 	const float ClimbRatio = FMath::Clamp(Velocity.Z / FMath::Max(1.0f, VerticalSpeed), -0.5f, 1.0f);
-	const float WeightFactor = CargoJunk.IsValid() ? FMath::Clamp(CargoJunk->GetMassKg() / 20.0f, 0.0f, 1.0f) : 0.0f;
+	const float WeightFactor = CargoJunk.IsValid() ? CargoJunk->GetWinchLoadFactor() : 0.0f;
 
 	if (RotorAudioComp && RotorAudioComp->IsPlaying())
 	{
