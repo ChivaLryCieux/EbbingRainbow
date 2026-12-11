@@ -3,6 +3,7 @@
 #include "DroneSystem/RecycleStashSubsystem.h"
 
 #include "Core/ERLog.h"
+#include "DroneSystem/RecycleUpgradeSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/Parse.h"
@@ -150,16 +151,43 @@ float URecycleStashSubsystem::InsertItemForResource(ERecycleJunkType Type, ERecy
 		return 0.0f;
 	}
 
-	const float Days = ERecycleJunkCatalog::GetInfo(Type).GetResourceDays(Kind);
+	const URecycleUpgradeSubsystem* Upgrades = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<URecycleUpgradeSubsystem>()
+		: URecycleUpgradeSubsystem::Get(this);
+	const float Efficiency = Upgrades ? Upgrades->GetHallMachineEfficiencyMultiplier() : 1.0f;
+	const float Days = ERecycleJunkCatalog::GetInfo(Type).GetResourceDays(Kind) * Efficiency;
 	if (Kind == ERecycleResourceKind::Oxygen) { OxygenDays += Days; }
 	else { PowerDays += Days; }
 	SaveStash();
 
-	UE_LOG(LogERRecycle, Log, TEXT("[HallResource] insert %s -> %s +%.1f days total=%.1f stash=%d"),
+	UE_LOG(LogERRecycle, Log, TEXT("[HallResource] insert %s -> %s +%.2f days (eff=%.2fx) total=%.1f stash=%d"),
 		*ERecycleJunkCatalog::GetInfo(Type).DisplayName,
 		Kind == ERecycleResourceKind::Oxygen ? TEXT("氧气") : TEXT("电量"),
-		Days, GetResourceDays(Kind), GetTotalCount());
+		Days, Efficiency, GetResourceDays(Kind), GetTotalCount());
 	return Days;
+}
+
+void URecycleStashSubsystem::AddCoins(int32 Delta)
+{
+	if (Delta == 0) { return; }
+	Coins = FMath::Max(0, Coins + Delta);
+	SaveStash();
+}
+
+bool URecycleStashSubsystem::TrySpendCoins(int32 Cost)
+{
+	if (Cost < 0 || Coins < Cost)
+	{
+		return false;
+	}
+	if (Cost == 0)
+	{
+		return true;
+	}
+	Coins -= Cost;
+	UE_LOG(LogERRecycle, Log, TEXT("[RecycleStash] spent coins=%d remaining=%d"), Cost, Coins);
+	SaveStash();
+	return true;
 }
 
 void URecycleStashSubsystem::DebugSeedForSmoke()

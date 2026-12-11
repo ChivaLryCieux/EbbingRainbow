@@ -306,11 +306,11 @@ void ARecycleDrone::Tick(float DeltaSeconds)
 	UpdateCargoPhysics(DeltaSeconds);
 	UpdateAudio(DeltaSeconds);
 
-	// 潜行关灯时同步压低友方无人机示廓灯与挂钩灯，保持暗夜隐蔽感
+	// 非暴露状态(关灯/暗红档)时同步压低友方无人机示廓灯与挂钩灯，保持暗夜隐蔽感
 	bool bStealthDark = false;
 	if (const ARecyclePlayerController* RPC = UGameplayStatics::GetPlayerController(this, 0) ? Cast<ARecyclePlayerController>(UGameplayStatics::GetPlayerController(this, 0)) : nullptr)
 	{
-		bStealthDark = !RPC->IsFlashlightOn();
+		bStealthDark = !RPC->IsFlashlightExposing();
 	}
 	if (DroneLight) { DroneLight->SetIntensity(bStealthDark ? 110.0f : 650.0f); }
 	if (HookLight && HookLight->IsVisible()) { HookLight->SetIntensity(bStealthDark ? 60.0f : 320.0f); }

@@ -240,7 +240,7 @@ void ARecycleGameMode::UpdatePortalDiscoveryAndDread(float DeltaSeconds)
 	{
 		PlayerStealthState = ERecycleStealthState::SearchlightExposed;
 	}
-	else if (PC && PC->IsFlashlightOn())
+	else if (PC && PC->IsFlashlightExposing())
 	{
 		PlayerStealthState = ERecycleStealthState::FlashlightExposed;
 	}

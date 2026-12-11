@@ -6,6 +6,7 @@
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "DroneSystem/RecycleStashSubsystem.h"
+#include "DroneSystem/RecycleUpgradeSubsystem.h"
 #include "Hall/HallPhysicsPickup.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -91,7 +92,9 @@ FText AHallResourceMachine::GetInteractionPrompt(const AHallPhysicsPickup* Held)
 		return FText::Format(INVTEXT("{MachineName} · 拿起回收物后按 E 投入"), EmptyArgs);
 	}
 
-	const float Days = ERecycleJunkCatalog::GetInfo(Held->GetJunkType()).GetResourceDays(ResourceKind);
+	const URecycleUpgradeSubsystem* Upgrades = URecycleUpgradeSubsystem::Get(this);
+	const float Efficiency = Upgrades ? Upgrades->GetHallMachineEfficiencyMultiplier() : 1.0f;
+	const float Days = ERecycleJunkCatalog::GetInfo(Held->GetJunkType()).GetResourceDays(ResourceKind) * Efficiency;
 	FFormatNamedArguments Args;
 	Args.Add(TEXT("Item"), Held->GetDisplayName());
 	Args.Add(TEXT("Days"), FText::FromString(FString::Printf(TEXT("%.1f"), Days)));

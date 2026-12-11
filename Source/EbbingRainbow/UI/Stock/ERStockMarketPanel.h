@@ -11,6 +11,7 @@ class UBorder;
 class UButton;
 class UCanvasPanelSlot;
 class UERActionButton;
+class UERPrismBar;
 class UERStockChartWidget;
 class UERStockSparklineWidget;
 class UHorizontalBoxSlot;
@@ -55,6 +56,19 @@ public:
 	/** 3D 场景化嵌入模式: 不透明纯深墨底幕、紧凑边距、关闭时保持屏幕常亮并只广播退出焦点 */
 	UFUNCTION(BlueprintCallable, Category = "ERUI|Stock")
 	void SetEmbeddedScreenMode(bool bInEmbedded);
+
+	/**
+	 * 被「虹膜终端」托管模式: 隐藏自身顶栏 / 关闭按钮 / 顶部虹彩条与底幕, 不再自行处理按键与关闭广播,
+	 * 由宿主面板负责页签切换、返回与关闭。默认关闭, 不影响既有 Tab 终端与 3D 屏幕用法。
+	 */
+	UFUNCTION(BlueprintCallable, Category = "ERUI|Stock")
+	void SetHostedInTerminal(bool bInHosted);
+
+	UFUNCTION(BlueprintPure, Category = "ERUI|Stock")
+	bool IsHostedInTerminal() const { return bHostedInTerminal; }
+
+	/** 托管模式下由宿主控制行情绑定与显隐 (不广播 OnPanelClosed, 不抢键盘焦点) */
+	void SetHostedActive(bool bActive);
 
 	UPROPERTY(BlueprintAssignable, Category = "ERUI|Stock")
 	FOnStockMarketPanelClosed OnPanelClosed;
@@ -185,12 +199,18 @@ private:
 	TArray<FTradeRowWidgets> TradeRows;
 
 	void ApplyEmbeddedScreenStyle();
+	void ApplyHostedStyle();
+
+	UPROPERTY(Transient) TObjectPtr<UWidget> HeaderRowWidget;
+	UPROPERTY(Transient) TObjectPtr<UWidget> HeaderRuleWidget;
+	UPROPERTY(Transient) TObjectPtr<UERPrismBar> TopPrismBar;
 
 	FDelegateHandle MarketUpdateHandle;
 	bool bBuilt = false;
 	bool bIsOpen = false;
 	bool bShowingDetail = false;
 	bool bEmbeddedScreenMode = false;
+	bool bHostedInTerminal = false;
 	int32 SelectedCompanyIndex = 0;
 	EERStockTimeframe ActiveTimeframe = EERStockTimeframe::Min1;
 };

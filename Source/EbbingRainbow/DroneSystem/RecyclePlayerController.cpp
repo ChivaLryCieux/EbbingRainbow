@@ -7,6 +7,7 @@
 #include "DroneSystem/RecycleJunkActor.h"
 #include "DroneSystem/RecycleEnemyDrone.h"
 #include "DroneSystem/RecycleSoundscapeSubsystem.h"
+#include "DroneSystem/RecycleUpgradeSubsystem.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Core/ERLog.h"
@@ -34,6 +35,23 @@ void ARecyclePlayerController::BeginPlay()
 {
 	Super::BeginPlay();
 	SetDeploymentInputLocked(true);
+	if (URecycleUpgradeSubsystem* Upgrades = URecycleUpgradeSubsystem::Get(this))
+	{
+		UpgradesChangedHandle = Upgrades->OnUpgradesChanged.AddUObject(this, &ARecyclePlayerController::HandleUpgradesChanged);
+	}
+}
+
+void ARecyclePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UpgradesChangedHandle.IsValid())
+	{
+		if (URecycleUpgradeSubsystem* Upgrades = URecycleUpgradeSubsystem::Get(this))
+		{
+			Upgrades->OnUpgradesChanged.Remove(UpgradesChangedHandle);
+		}
+		UpgradesChangedHandle.Reset();
+	}
+	Super::EndPlay(EndPlayReason);
 }
 
 void ARecyclePlayerController::SetDeploymentInputLocked(bool bLocked)
@@ -278,7 +296,9 @@ void ARecyclePlayerController::UpdateCameraFeel(float DeltaTime)
 		}
 		else
 		{
-			Move->MaxWalkSpeed = bStealthCrouched ? 310.0f : 780.0f;
+			const URecycleUpgradeSubsystem* Upgrades = URecycleUpgradeSubsystem::Get(this);
+			const float CrouchSpeed = Upgrades ? Upgrades->GetCrouchMoveSpeed() : 310.0f;
+			Move->MaxWalkSpeed = bStealthCrouched ? CrouchSpeed : 780.0f;
 		}
 	}
 	const bool bOnGround = !Move || !Move->IsFalling();
@@ -376,35 +396,125 @@ void ARecyclePlayerController::EnsureTacticalFlashlight()
 
 	Light->SetMobility(EComponentMobility::Movable);
 	Light->SetIntensityUnits(ELightUnits::Candelas);
-	Light->SetIntensity(1250.0f);
-	Light->SetLightColor(FLinearColor(0.90f, 0.95f, 1.0f, 1.0f));
-	Light->SetAttenuationRadius(4800.0f);
-	Light->SetInnerConeAngle(12.0f);
-	Light->SetOuterConeAngle(28.0f);
 	Light->SetSourceRadius(4.0f);
 	Light->SetCastShadows(true);
-	Light->SetVolumetricScatteringIntensity(1.6f);
-	Light->SetVisibility(bFlashlightOn);
 	Light->SetupAttachment(Cam);
 	Light->SetRelativeLocation(FVector(28.0f, 14.0f, -8.0f));
 	Light->SetRelativeRotation(FRotator::ZeroRotator);
 	Light->RegisterComponent();
 	Commander->AddInstanceComponent(Light);
 	TacticalFlashlight = Light;
+	ApplyFlashlightVisuals();
+}
+
+bool ARecyclePlayerController::IsFlashlightExposing() const
+{
+	return FlashlightMode == ERecycleFlashlightMode::ColdWhite
+		|| FlashlightMode == ERecycleFlashlightMode::LongBeam;
+}
+
+float ARecyclePlayerController::GetFlashlightSpotRadius() const
+{
+	switch (FlashlightMode)
+	{
+	case ERecycleFlashlightMode::ColdWhite: return 3500.0f;
+	case ERecycleFlashlightMode::LongBeam:  return 4100.0f;
+	default:                                return 0.0f;
+	}
+}
+
+FString ARecyclePlayerController::GetFlashlightModeLabel() const
+{
+	switch (FlashlightMode)
+	{
+	case ERecycleFlashlightMode::ColdWhite: return TEXT("冷白");
+	case ERecycleFlashlightMode::LongBeam:  return TEXT("聚光");
+	case ERecycleFlashlightMode::DarkRed:   return TEXT("暗红");
+	default:                                return TEXT("关");
+	}
+}
+
+void ARecyclePlayerController::ApplyFlashlightVisuals()
+{
+	if (!IsValid(TacticalFlashlight)) { return; }
+
+	switch (FlashlightMode)
+	{
+	case ERecycleFlashlightMode::ColdWhite:
+		TacticalFlashlight->SetIntensity(1250.0f);
+		TacticalFlashlight->SetLightColor(FLinearColor(0.90f, 0.95f, 1.0f, 1.0f));
+		TacticalFlashlight->SetAttenuationRadius(4800.0f);
+		TacticalFlashlight->SetInnerConeAngle(12.0f);
+		TacticalFlashlight->SetOuterConeAngle(28.0f);
+		TacticalFlashlight->SetVolumetricScatteringIntensity(1.6f);
+		TacticalFlashlight->SetVisibility(true);
+		break;
+
+	case ERecycleFlashlightMode::LongBeam:
+		TacticalFlashlight->SetIntensity(2400.0f);
+		TacticalFlashlight->SetLightColor(FLinearColor(0.95f, 0.98f, 1.0f, 1.0f));
+		TacticalFlashlight->SetAttenuationRadius(8200.0f);
+		TacticalFlashlight->SetInnerConeAngle(7.0f);
+		TacticalFlashlight->SetOuterConeAngle(17.0f);
+		TacticalFlashlight->SetVolumetricScatteringIntensity(2.2f);
+		TacticalFlashlight->SetVisibility(true);
+		break;
+
+	case ERecycleFlashlightMode::DarkRed:
+		TacticalFlashlight->SetIntensity(340.0f);
+		TacticalFlashlight->SetLightColor(FLinearColor(0.95f, 0.12f, 0.08f, 1.0f));
+		TacticalFlashlight->SetAttenuationRadius(2600.0f);
+		TacticalFlashlight->SetInnerConeAngle(18.0f);
+		TacticalFlashlight->SetOuterConeAngle(36.0f);
+		TacticalFlashlight->SetVolumetricScatteringIntensity(0.55f);
+		TacticalFlashlight->SetVisibility(true);
+		break;
+
+	default:
+		TacticalFlashlight->SetVisibility(false);
+		break;
+	}
+}
+
+void ARecyclePlayerController::HandleUpgradesChanged()
+{
+	const URecycleUpgradeSubsystem* Upgrades = URecycleUpgradeSubsystem::Get(this);
+	const int32 Lv = Upgrades ? Upgrades->GetFlashlightLevel() : 0;
+	if ((FlashlightMode == ERecycleFlashlightMode::LongBeam && Lv < 1)
+		|| (FlashlightMode == ERecycleFlashlightMode::DarkRed && Lv < 2))
+	{
+		FlashlightMode = ERecycleFlashlightMode::ColdWhite;
+	}
+	ApplyFlashlightVisuals();
 }
 
 void ARecyclePlayerController::OnToggleFlashlight()
 {
 	if (bDeploymentInputLocked || bStockOverlayOpen || bMissionFinishedInput) { return; }
 	EnsureTacticalFlashlight();
-	bFlashlightOn = !bFlashlightOn;
-	if (IsValid(TacticalFlashlight))
+
+	const URecycleUpgradeSubsystem* Upgrades = URecycleUpgradeSubsystem::Get(this);
+	const int32 Lv = Upgrades ? Upgrades->GetFlashlightLevel() : 0;
+	switch (FlashlightMode)
 	{
-		TacticalFlashlight->SetVisibility(bFlashlightOn);
+	case ERecycleFlashlightMode::Off:
+		FlashlightMode = ERecycleFlashlightMode::ColdWhite;
+		break;
+	case ERecycleFlashlightMode::ColdWhite:
+		FlashlightMode = (Lv >= 1) ? ERecycleFlashlightMode::LongBeam : ERecycleFlashlightMode::Off;
+		break;
+	case ERecycleFlashlightMode::LongBeam:
+		FlashlightMode = (Lv >= 2) ? ERecycleFlashlightMode::DarkRed : ERecycleFlashlightMode::Off;
+		break;
+	default:
+		FlashlightMode = ERecycleFlashlightMode::Off;
+		break;
 	}
+
+	ApplyFlashlightVisuals();
 	if (URecycleSoundscapeSubsystem* Soundscape = URecycleSoundscapeSubsystem::Get(this))
 	{
-		Soundscape->PlayFlashlightToggle(bFlashlightOn);
+		Soundscape->PlayFlashlightToggle(IsFlashlightOn());
 	}
 }
 

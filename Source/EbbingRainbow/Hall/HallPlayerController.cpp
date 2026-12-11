@@ -783,13 +783,9 @@ void AHallPlayerController::OnKeyEscape()
 	}
 	if (ActiveScreen.IsValid())
 	{
-		if (UERStockMarketPanel* StockPanel = ActiveScreen->GetStockPanel())
+		if (ActiveScreen->TryHandleBackAction())
 		{
-			if (StockPanel->IsShowingDetail())
-			{
-				StockPanel->ShowOverview();
-				return;
-			}
+			return;
 		}
 		ExitDiegeticScreen();
 		return;
@@ -963,6 +959,11 @@ void AHallPlayerController::OnLaunchRecyclePrototype()
 {
 	// 回收玩法原型入口: 先盖上静态加载屏, 进入关卡后由同一页面等待附近草皮稳定。
 	if (!bFirstPersonActive || bShowMouseCursor || IsAnyHallPanelOpen()) { return; }
+	RequestLaunchRecycle();
+}
+
+void AHallPlayerController::RequestLaunchRecycle()
+{
 	if (URecycleStashSubsystem* Stash = URecycleStashSubsystem::Get(this))
 	{
 		Stash->ConsumeMissionUpkeep(0.8f, 0.8f);

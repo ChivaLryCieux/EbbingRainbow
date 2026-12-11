@@ -3,9 +3,11 @@
 #include "Stock/StockMarketSubsystem.h"
 
 #include "Core/ERLog.h"
+#include "DroneSystem/RecycleUpgradeSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/Parse.h"
 
 namespace
 {
@@ -55,6 +57,17 @@ void UStockMarketSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	LiveRng.Initialize(StockMarketSeed + 7919);
 	TickAccumulator = -1.5;
 	InitializeCompanies();
+
+	const UGameInstance* GameInstance = GetGameInstance();
+	const FWorldContext* Context = GameInstance ? GameInstance->GetWorldContext() : nullptr;
+	const bool bGameWorld = Context && Context->WorldType == EWorldType::Game;
+	bVolatile = !bGameWorld || IsRunningDedicatedServer() || IsRunningCommandlet() || GIsAutomationTesting
+		|| FParse::Param(FCommandLine::Get(), TEXT("RecycleSmoke"))
+		|| FParse::Param(FCommandLine::Get(), TEXT("HallLoopSmoke"));
+	if (!bVolatile)
+	{
+		LoadMarketState();
+	}
 
 	TWeakObjectPtr<UStockMarketSubsystem> WeakSelf(this);
 	TickerHandle = FTSTicker::GetCoreTicker().AddTicker(
@@ -491,8 +504,15 @@ bool UStockMarketSubsystem::OpenPosition(EERStockPositionType Direction, int32 S
 {
 	if (Direction == EERStockPositionType::None || StakeAmount <= 0) { return false; }
 	if (ActivePosition.Type != EERStockPositionType::None) { return false; }
-	const int32 UseStake = FMath::Min(StakeAmount, PrivateFunds);
+	// 本金与杠杆上限以局外成长子系统为准: UI 传参之外在子系统内再夹一道, 任何调用方都不得绕过上限
+	const URecycleUpgradeSubsystem* Upgrades = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<URecycleUpgradeSubsystem>()
+		: nullptr;
+	const int32 StakeCap = Upgrades ? Upgrades->GetStockPositionStakeCap() : 500;
+	const float MaxLeverage = Upgrades ? Upgrades->GetStockLeverage() : 2.0f;
+	const int32 UseStake = FMath::Min3(StakeAmount, StakeCap, PrivateFunds);
 	if (UseStake < 100) { return false; }
+	const float EffectiveLeverage = Leverage > 0.0f ? FMath::Min(Leverage, MaxLeverage) : MaxLeverage;
 
 	const FERStockCompanyData* C = GetCompany(GetPlayerCompanyIndex());
 	if (!C) { return false; }
@@ -502,11 +522,12 @@ bool UStockMarketSubsystem::OpenPosition(EERStockPositionType Direction, int32 S
 	ActivePosition.CompanyIndex = GetPlayerCompanyIndex();
 	ActivePosition.EntryPrice = C->CurrentPrice;
 	ActivePosition.StakeCoins = UseStake;
-	ActivePosition.Leverage = Leverage;
+	ActivePosition.Leverage = EffectiveLeverage;
 
 	UE_LOG(LogERRecycle, Log, TEXT("[StockPosition] open dir=%s stake=%d entry=%.2f private=%d"),
 		Direction == EERStockPositionType::Long ? TEXT("Long") : TEXT("Short"),
 		UseStake, ActivePosition.EntryPrice, PrivateFunds);
+	SaveMarketState();
 	OnMarketUpdated.Broadcast();
 	return true;
 }
@@ -522,6 +543,7 @@ int32 UStockMarketSubsystem::ClosePosition()
 
 	UE_LOG(LogERRecycle, Log, TEXT("[StockPosition] close pnl=%+d payout=%d private=%d"), PnL, Payout, PrivateFunds);
 	ActivePosition = FERStockPosition();
+	SaveMarketState();
 	OnMarketUpdated.Broadcast();
 	return PnL;
 }
@@ -667,6 +689,85 @@ FERStockEarningsReport UStockMarketSubsystem::ApplyRecycleMissionReport(const FR
 		Report.ExpectedRevenue, Report.ActualRevenue, Report.PriceImpactPct,
 		Report.PriceBefore, Report.PriceAfter, Report.RealizedPnL, PrivateFunds, AuditSuspicion);
 
+	SaveMarketState();
 	OnMarketUpdated.Broadcast();
 	return Report;
+}
+
+bool UStockMarketSubsystem::TrySpendPrivateFunds(int32 Cost)
+{
+	if (Cost < 0 || PrivateFunds < Cost)
+	{
+		return false;
+	}
+	if (Cost == 0)
+	{
+		return true;
+	}
+	PrivateFunds -= Cost;
+	UE_LOG(LogERRecycle, Log, TEXT("[StockMarket] spent private=%d remaining=%d"), Cost, PrivateFunds);
+	SaveMarketState();
+	OnMarketUpdated.Broadcast();
+	return true;
+}
+
+void UStockMarketSubsystem::AddPrivateFunds(int32 Delta)
+{
+	if (Delta == 0) { return; }
+	PrivateFunds = FMath::Max(0, PrivateFunds + Delta);
+	SaveMarketState();
+	OnMarketUpdated.Broadcast();
+}
+
+bool UStockMarketSubsystem::ReduceAuditSuspicion(float Delta)
+{
+	if (Delta <= 0.0f || AuditSuspicion <= 0.01f)
+	{
+		return false;
+	}
+	AuditSuspicion = FMath::Clamp(AuditSuspicion - Delta, 0.0f, 100.0f);
+	UE_LOG(LogERRecycle, Log, TEXT("[StockMarket] audit suspicion reduced by %.1f -> %.1f"), Delta, AuditSuspicion);
+	SaveMarketState();
+	OnMarketUpdated.Broadcast();
+	return true;
+}
+
+bool UStockMarketSubsystem::SaveMarketState()
+{
+	if (bVolatile) { return false; }
+
+	UStockMarketSaveGame* Snapshot = NewObject<UStockMarketSaveGame>(this);
+	if (!Snapshot) { return false; }
+	Snapshot->PrivateFunds = PrivateFunds;
+	Snapshot->AuditSuspicion = AuditSuspicion;
+	Snapshot->ExpectedMissionRevenue = ExpectedMissionRevenue;
+	Snapshot->EarningsMissionCounter = EarningsMissionCounter;
+	Snapshot->SavedAtUnixTime = FDateTime::UtcNow().ToUnixTimestamp();
+
+	const bool bOk = UGameplayStatics::SaveGameToSlot(Snapshot, GetSlotName(), 0);
+	if (!bOk)
+	{
+		UE_LOG(LogERRecycle, Warning, TEXT("[StockMarket] save failed: %s"), *GetSlotName());
+	}
+	return bOk;
+}
+
+void UStockMarketSubsystem::LoadMarketState()
+{
+	if (!UGameplayStatics::DoesSaveGameExist(GetSlotName(), 0)) { return; }
+
+	USaveGame* Loaded = UGameplayStatics::LoadGameFromSlot(GetSlotName(), 0);
+	const UStockMarketSaveGame* Snapshot = Cast<UStockMarketSaveGame>(Loaded);
+	if (!Snapshot)
+	{
+		UE_LOG(LogERRecycle, Warning, TEXT("[StockMarket] save exists but has unexpected class: %s"), *GetSlotName());
+		return;
+	}
+
+	PrivateFunds = FMath::Max(0, Snapshot->PrivateFunds);
+	AuditSuspicion = FMath::Clamp(Snapshot->AuditSuspicion, 0.0f, 100.0f);
+	ExpectedMissionRevenue = FMath::Clamp(Snapshot->ExpectedMissionRevenue, 140, 680);
+	EarningsMissionCounter = FMath::Max(0, Snapshot->EarningsMissionCounter);
+	UE_LOG(LogERRecycle, Log, TEXT("[StockMarket] loaded private=%d audit=%.0f expected=%d"),
+		PrivateFunds, AuditSuspicion, ExpectedMissionRevenue);
 }

@@ -13,6 +13,7 @@ class URectLightComponent;
 class USceneComponent;
 class UStaticMeshComponent;
 class UERStockMarketPanel;
+class UUserWidget;
 class UWidgetComponent;
 
 /**
@@ -42,6 +43,15 @@ public:
 	bool IsFocused() const { return bFocused; }
 	FText GetInteractionPrompt() const { return InteractionPrompt; }
 	UERStockMarketPanel* GetStockPanel() const { return StockPanel; }
+	UUserWidget* GetHostedPanel() const { return HostedPanel; }
+	AHallPlayerController* GetFocusedController() const { return FocusedController.Get(); }
+
+	/**
+	 * Esc / 返回键统一入口: 面板内部还有可回退层级 (如股市公司详情) 时先回退并返回 true,
+	 * 否则返回 false 由玩家控制器退出推镜。
+	 */
+	bool TryHandleBackAction();
+
 	UWidgetComponent* GetScreenWidgetComponent() const { return ScreenWidgetComp; }
 
 	/** 屏幕物理宽度 (cm), 高度按 DrawSize 自动 16:9 推导 */
@@ -135,7 +145,18 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UERStockMarketPanel> StockPanel;
 
+	/** 当前托管的面板 (股市终端或虹膜终端) */
+	UPROPERTY(Transient)
+	TObjectPtr<UUserWidget> HostedPanel;
+
 	TWeakObjectPtr<AHallPlayerController> FocusedController;
 	FDelegateHandle MarketUpdateHandle;
 	bool bFocused = false;
+
+protected:
+	/**
+	 * 托管面板工厂: 默认创建股市面板; 子类 (如 AHallIrisTerminalActor) 可返回其它面板。
+	 * 返回的控件必须已完成自身模式设置与打开。
+	 */
+	virtual UUserWidget* CreateHostedPanel(APlayerController* PC);
 };

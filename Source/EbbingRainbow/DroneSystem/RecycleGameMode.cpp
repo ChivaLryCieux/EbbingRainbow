@@ -15,6 +15,7 @@
 #include "DroneSystem/RecyclePlayerController.h"
 #include "DroneSystem/RecycleSoundscapeSubsystem.h"
 #include "DroneSystem/RecycleStashSubsystem.h"
+#include "DroneSystem/RecycleUpgradeSubsystem.h"
 #include "Stock/StockMarketSubsystem.h"
 #include "Legion/FPS/LegionCommanderCharacter.h"
 #include "Engine/DirectionalLight.h"
@@ -47,7 +48,24 @@ ARecycleGameMode::ARecycleGameMode()
 void ARecycleGameMode::StartPlay()
 {
 	Super::StartPlay();
+	if (URecycleUpgradeSubsystem* Upgrades = URecycleUpgradeSubsystem::Get(this))
+	{
+		UpgradesChangedHandle = Upgrades->OnUpgradesChanged.AddUObject(this, &ARecycleGameMode::HandleUpgradesChanged);
+	}
 	GetWorldTimerManager().SetTimer(InitTimer, this, &ARecycleGameMode::InitializeMission, 0.75f, false);
+}
+
+void ARecycleGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UpgradesChangedHandle.IsValid())
+	{
+		if (URecycleUpgradeSubsystem* Upgrades = URecycleUpgradeSubsystem::Get(this))
+		{
+			Upgrades->OnUpgradesChanged.Remove(UpgradesChangedHandle);
+		}
+		UpgradesChangedHandle.Reset();
+	}
+	Super::EndPlay(EndPlayReason);
 }
 
 void ARecycleGameMode::BeginMission()
@@ -138,9 +156,18 @@ void ARecycleGameMode::InitializeMission()
 		DepositZone->InitializeZone(DepositRadius);
 	}
 
+	const URecycleUpgradeSubsystem* Upgrades = URecycleUpgradeSubsystem::Get(this);
+	if (Upgrades)
+	{
+		ScanCooldownDuration = Upgrades->GetScanCooldownDuration();
+		ScanRadius = Upgrades->GetScanRadius();
+		ScanAlertRadius = Upgrades->GetScanAlertRadius();
+	}
+
 	bool bShortageActive = false;
 	if (bSmokeTest)
 	{
+		DroneCount = 4;
 		JunkCount = ERecycleJunkCatalog::ExpectedTypeCount;
 		EnemyDroneCount = 0;
 		ScatterMinRadius = 1600.0f;
@@ -149,12 +176,16 @@ void ARecycleGameMode::InitializeMission()
 		TimeRemaining = MissionDuration;
 		UE_LOG(LogERRecycle, Log, TEXT("[RecycleSmoke] enabled"));
 	}
-	else if (const URecycleStashSubsystem* Stash = URecycleStashSubsystem::Get(this))
+	else
 	{
-		if (Stash->HasResourceShortage())
+		DroneCount = Upgrades ? Upgrades->GetDroneFleetCap() : 2;
+		if (const URecycleStashSubsystem* Stash = URecycleStashSubsystem::Get(this))
 		{
-			bShortageActive = true;
-			DroneCount = FMath::Min(DroneCount, 2);
+			if (Stash->HasResourceShortage())
+			{
+				bShortageActive = true;
+				DroneCount = FMath::Clamp(DroneCount - 1, 1, 2);
+			}
 		}
 	}
 
@@ -182,7 +213,7 @@ void ARecycleGameMode::InitializeMission()
 
 	bMissionInitialized = true;
 	SetCommandFeedback(bShortageActive
-		? TEXT("维生/电力短缺：仅 2 架无人机可出勤 · 寻觅深林折跃门并回收补给")
+		? FString::Printf(TEXT("维生/电力短缺：仅 %d 架无人机可出勤 · 寻觅深林折跃门并回收补给"), DroneCount)
 		: TEXT("搜寻深林折跃传送门 · 关手电(F)潜行(C)躲避探照灯，按 Q 脉冲测向"));
 	UE_LOG(LogERRecycle, Log, TEXT("[Recycle] mission init seed=%d junk=%d drones=%d enemies=%d"),
 		Seed, JunkItems.Num(), Drones.Num(), EnemyDrones.Num());
@@ -440,19 +471,24 @@ bool ARecycleGameMode::TriggerScanPulse()
 		return false;
 	}
 
+	const URecycleUpgradeSubsystem* Upgrades = URecycleUpgradeSubsystem::Get(this);
+	const float EffectiveCooldown = Upgrades ? Upgrades->GetScanCooldownDuration() : ScanCooldownDuration;
+	const float EffectiveScanRadius = Upgrades ? Upgrades->GetScanRadius() : ScanRadius;
+	const float EffectiveAlertRadius = Upgrades ? Upgrades->GetScanAlertRadius() : ScanAlertRadius;
+
 	const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
 	const FVector Origin = Player ? Player->GetActorLocation() : GetDepositCenter();
 	const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
 	LastScanTime = Now;
 	ScanActiveRemaining = ScanActiveDuration;
-	ScanCooldownRemaining = ScanCooldownDuration;
+	ScanCooldownRemaining = EffectiveCooldown;
 	if (!bPortalDiscovered)
 	{
 		PortalPingRemaining = ScanActiveDuration;
 	}
 
 	ScannedJunkItems.Reset();
-	const float ScanRSq = ScanRadius * ScanRadius;
+	const float ScanRSq = EffectiveScanRadius * EffectiveScanRadius;
 	for (ARecycleJunkActor* Junk : JunkItems)
 	{
 		if (!Junk || Junk->IsSecured() || Junk->IsCarried()) { continue; }
@@ -463,7 +499,7 @@ bool ARecycleGameMode::TriggerScanPulse()
 	}
 
 	int32 AlertedCount = 0;
-	const float AlertRSq = ScanAlertRadius * ScanAlertRadius;
+	const float AlertRSq = EffectiveAlertRadius * EffectiveAlertRadius;
 	for (ARecycleEnemyDrone* Enemy : EnemyDrones)
 	{
 		if (IsValid(Enemy) && FVector::DistSquared(Enemy->GetActorLocation(), Origin) <= AlertRSq)
@@ -837,5 +873,45 @@ void ARecycleGameMode::SetCommandFeedback(const FString& Text)
 	CommandFeedback = Text;
 	CommandFeedbackUntilTime = GetWorld() ? GetWorld()->GetTimeSeconds() + 3.5f : 0.0f;
 	UE_LOG(LogERRecycle, Verbose, TEXT("[Recycle] %s"), *Text);
+}
+
+void ARecycleGameMode::HandleUpgradesChanged()
+{
+	const URecycleUpgradeSubsystem* Upgrades = URecycleUpgradeSubsystem::Get(this);
+	if (!Upgrades) { return; }
+
+	ScanCooldownDuration = Upgrades->GetScanCooldownDuration();
+	ScanRadius = Upgrades->GetScanRadius();
+	ScanAlertRadius = Upgrades->GetScanAlertRadius();
+
+	if (!bMissionInitialized || bMissionFinished || bSmokeTest || !GetWorld()) { return; }
+
+	int32 TargetCount = Upgrades->GetDroneFleetCap();
+	if (const URecycleStashSubsystem* Stash = URecycleStashSubsystem::Get(this))
+	{
+		if (Stash->HasResourceShortage())
+		{
+			TargetCount = FMath::Clamp(TargetCount - 1, 1, 2);
+		}
+	}
+	DroneCount = TargetCount;
+
+	if (Drones.Num() < TargetCount)
+	{
+		const APawn* Player = UGameplayStatics::GetPlayerPawn(this, 0);
+		const FVector BasePos = Player ? Player->GetActorLocation() : GetDepositCenter();
+		for (int32 i = Drones.Num(); i < TargetCount; ++i)
+		{
+			const float Angle = (120.0f + i * 70.0f) * PI / 180.0f;
+			const FVector Pos = BasePos + FVector(FMath::Cos(Angle) * 260.0f, FMath::Sin(Angle) * 260.0f, 230.0f + i * 35.0f);
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			if (ARecycleDrone* Drone = GetWorld()->SpawnActor<ARecycleDrone>(ARecycleDrone::StaticClass(), Pos, FRotator::ZeroRotator, Params))
+			{
+				Drone->SetFollowSlot(i);
+				Drones.Add(Drone);
+			}
+		}
+	}
 }
 

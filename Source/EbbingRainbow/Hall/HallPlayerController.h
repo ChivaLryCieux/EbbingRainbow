@@ -63,6 +63,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Hall")
 	bool IsInDiegeticGoBoard() const { return ActiveGoBoard.IsValid(); }
 
+	/**
+	 * 执行回收出击流程 (扣 0.8 天氧/电 + 加载接驳屏 + 跳转 Lvl_Recycle)。
+	 * 供快捷键 R 与虹膜终端顶栏「出击回收」按钮共用; 调用方负责先退出终端推镜。
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Hall")
+	void RequestLaunchRecycle();
+
 	bool DebugGrabPickup(AHallPhysicsPickup* Pickup);
 	float DebugThrowHeldPickup();
 	float DebugAcceptHeldIntoMachine(AHallResourceMachine* Machine);

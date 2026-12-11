@@ -18,6 +18,7 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "DroneSystem/RecycleUpgradeSubsystem.h"
 #include "Engine/Texture2D.h"
 #include "Stock/StockMarketSubsystem.h"
 #include "UI/Common/ERActionButton.h"
@@ -66,7 +67,8 @@ void UERStockMarketPanel::NativeDestruct()
 
 FReply UERStockMarketPanel::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
-	if (bEmbeddedScreenMode)
+	// 被虹膜终端托管时按键统一由宿主 / 玩家控制器处理
+	if (bEmbeddedScreenMode || bHostedInTerminal)
 	{
 		return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
 	}
@@ -133,6 +135,13 @@ void UERStockMarketPanel::OpenPanel()
 
 void UERStockMarketPanel::ClosePanel()
 {
+	if (bHostedInTerminal)
+	{
+		// 托管模式下关闭由宿主负责, 这里只停掉行情绑定
+		BindMarketDelegate(false);
+		bIsOpen = false;
+		return;
+	}
 	if (bEmbeddedScreenMode)
 	{
 		OnPanelClosed.Broadcast();
@@ -151,8 +160,78 @@ void UERStockMarketPanel::SetEmbeddedScreenMode(bool bInEmbedded)
 	ApplyEmbeddedScreenStyle();
 }
 
+void UERStockMarketPanel::SetHostedInTerminal(bool bInHosted)
+{
+	bHostedInTerminal = bInHosted;
+	ApplyHostedStyle();
+}
+
+void UERStockMarketPanel::SetHostedActive(bool bActive)
+{
+	if (!bHostedInTerminal) { return; }
+
+	if (bActive)
+	{
+		bIsOpen = true;
+		SetVisibility(ESlateVisibility::Visible);
+		BindMarketDelegate(true);
+		RefreshData();
+	}
+	else
+	{
+		bIsOpen = false;
+		BindMarketDelegate(false);
+		SetVisibility(ESlateVisibility::Collapsed);
+	}
+}
+
+void UERStockMarketPanel::ApplyHostedStyle()
+{
+	if (!bHostedInTerminal)
+	{
+		ApplyEmbeddedScreenStyle();
+		return;
+	}
+
+	// 宿主提供底幕与顶栏: 自身只保留内容区
+	if (ScrimImage)
+	{
+		ScrimImage->SetColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f));
+	}
+	if (TopPrismBar)
+	{
+		TopPrismBar->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (HeaderRowWidget)
+	{
+		HeaderRowWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (HeaderRuleWidget)
+	{
+		HeaderRuleWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (CloseButton)
+	{
+		CloseButton->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (BackToOverviewButton)
+	{
+		BackToOverviewButton->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (MainColSlot)
+	{
+		MainColSlot->SetOffsets(FMargin(0.0f));
+	}
+}
+
 void UERStockMarketPanel::ApplyEmbeddedScreenStyle()
 {
+	if (bHostedInTerminal)
+	{
+		ApplyHostedStyle();
+		return;
+	}
+
 	if (ScrimImage)
 	{
 		ScrimImage->SetColorAndOpacity(bEmbeddedScreenMode
@@ -294,6 +373,7 @@ void UERStockMarketPanel::BuildLayout()
 	UERPrismBar* TopPrism = WidgetTree->ConstructWidget<UERPrismBar>(UERPrismBar::StaticClass(), TEXT("StockTopPrism"));
 	TopPrism->bVertical = false;
 	TopPrism->BarSize = FVector2D(1920.0f, 2.0f);
+	TopPrismBar = TopPrism;
 	{
 		UCanvasPanelSlot* S = Root->AddChildToCanvas(TopPrism);
 		S->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 0.0f));
@@ -310,6 +390,7 @@ void UERStockMarketPanel::BuildLayout()
 	// ---- 顶栏 ----
 	{
 		UHorizontalBox* HeaderRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+		HeaderRowWidget = HeaderRow;
 
 		USizeBox* HeaderLogoSizer = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
 		HeaderLogoSizer->SetWidthOverride(54.0f);
@@ -391,7 +472,9 @@ void UERStockMarketPanel::BuildLayout()
 		MainCol->AddChildToVerticalBox(HeaderRow)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
 	}
 
-	MainCol->AddChildToVerticalBox(MakeHairline(0.22f))->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 14.0f));
+	UImage* HeaderRule = MakeHairline(0.22f);
+	HeaderRuleWidget = HeaderRule;
+	MainCol->AddChildToVerticalBox(HeaderRule)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 14.0f));
 
 	// ---- 双页面容器 ----
 	UOverlay* PageHost = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("PageHost"));
@@ -436,7 +519,10 @@ void UERStockMarketPanel::OnOpenLongClicked()
 {
 	if (UStockMarketSubsystem* Market = UStockMarketSubsystem::Get(this))
 	{
-		Market->OpenPosition(EERStockPositionType::Long, 500, 2.0f);
+		const URecycleUpgradeSubsystem* Upgrades = URecycleUpgradeSubsystem::Get(this);
+		const int32 StakeCap = Upgrades ? Upgrades->GetStockPositionStakeCap() : 500;
+		const float Leverage = Upgrades ? Upgrades->GetStockLeverage() : 2.0f;
+		Market->OpenPosition(EERStockPositionType::Long, StakeCap, Leverage);
 	}
 }
 
@@ -444,7 +530,10 @@ void UERStockMarketPanel::OnOpenShortClicked()
 {
 	if (UStockMarketSubsystem* Market = UStockMarketSubsystem::Get(this))
 	{
-		Market->OpenPosition(EERStockPositionType::Short, 500, 2.0f);
+		const URecycleUpgradeSubsystem* Upgrades = URecycleUpgradeSubsystem::Get(this);
+		const int32 StakeCap = Upgrades ? Upgrades->GetStockPositionStakeCap() : 500;
+		const float Leverage = Upgrades ? Upgrades->GetStockLeverage() : 2.0f;
+		Market->OpenPosition(EERStockPositionType::Short, StakeCap, Leverage);
 	}
 }
 

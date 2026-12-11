@@ -276,7 +276,7 @@ void UERRecycleHUDWidget::RefreshTexts(float DeltaTime)
 	if (KeyHintText)
 	{
 		const float ScanCD = GM->GetScanCooldownRemaining();
-		const FString FlashHint = (PC && PC->IsFlashlightOn()) ? TEXT("F 手电(开)") : TEXT("F 手电(关)");
+		const FString FlashHint = FString::Printf(TEXT("F 手电(%s)"), PC ? *PC->GetFlashlightModeLabel() : TEXT("关"));
 		const FString ScanHint = (ScanCD > 0.2f)
 			? FString::Printf(TEXT("Q 冷却 %ds"), FMath::CeilToInt(ScanCD))
 			: TEXT("Q 声波扫描");

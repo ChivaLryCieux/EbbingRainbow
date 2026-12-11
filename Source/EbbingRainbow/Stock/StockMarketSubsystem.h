@@ -5,9 +5,33 @@
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
 #include "DroneSystem/RecycleTypes.h"
+#include "GameFramework/SaveGame.h"
 #include "Stock/StockMarketTypes.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "StockMarketSubsystem.generated.h"
+
+/** 虹膜股市双轨资金与财报预期轻量存档（独立于银河战役检查点）。 */
+UCLASS()
+class EBBINGRAINBOW_API UStockMarketSaveGame : public USaveGame
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	int32 PrivateFunds = 1000;
+
+	UPROPERTY()
+	float AuditSuspicion = 0.0f;
+
+	UPROPERTY()
+	int32 ExpectedMissionRevenue = 220;
+
+	UPROPERTY()
+	int32 EarningsMissionCounter = 0;
+
+	UPROPERTY()
+	int64 SavedAtUnixTime = 0;
+};
 
 /**
  * 银河证券实时行情与市值竞价子系统:
@@ -44,6 +68,19 @@ public:
 	int32 ClosePosition();
 	FERStockEarningsReport ApplyRecycleMissionReport(const FRecycleMissionResult& Result);
 
+	bool TrySpendPrivateFunds(int32 Cost);
+	void AddPrivateFunds(int32 Delta);
+	bool ReduceAuditSuspicion(float Delta);
+
+#if WITH_DEV_AUTOMATION_TESTS
+	void SetAuditSuspicionForTest(float InSuspicion) { AuditSuspicion = FMath::Clamp(InSuspicion, 0.0f, 100.0f); }
+#endif
+
+	UFUNCTION(BlueprintCallable, Category = "Stock")
+	bool SaveMarketState();
+
+	bool IsVolatile() const { return bVolatile; }
+
 	FSimpleMulticastDelegate OnMarketUpdated;
 
 private:
@@ -62,6 +99,8 @@ private:
 	void SeedInitialTrades(FERStockCompanyData& Company, FRandomStream& Rng) const;
 	void PushRecentTrade(FERStockCompanyData& Company, double Price, int32 Hands, bool bIsBuy) const;
 	FString FormatClockTime(int32 TotalSeconds) const;
+	void LoadMarketState();
+	static FString GetSlotName() { return TEXT("ER_StockMarket"); }
 
 	TArray<FERStockCompanyData> Companies;
 	FRandomStream LiveRng;
@@ -76,6 +115,7 @@ private:
 	int32 ExpectedMissionRevenue = 220;
 	float AuditSuspicion = 0.0f;
 	int32 EarningsMissionCounter = 0;
+	bool bVolatile = true;
 	FERStockPosition ActivePosition;
 	FERStockEarningsReport LastEarningsReport;
 };

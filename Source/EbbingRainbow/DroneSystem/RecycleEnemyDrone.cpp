@@ -7,6 +7,7 @@
 #include "DroneSystem/RecycleGameMode.h"
 #include "DroneSystem/RecyclePlayerController.h"
 #include "DroneSystem/RecycleSoundscapeSubsystem.h"
+#include "DroneSystem/RecycleUpgradeSubsystem.h"
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
@@ -258,33 +259,37 @@ bool ARecycleEnemyDrone::EvaluatePlayerSpotted(const APawn* Player, bool& bOutIn
 	if (!HasLineOfSightTo(Player)) { return false; }
 
 	const ARecyclePlayerController* PC = Cast<ARecyclePlayerController>(Player->GetController());
-	const bool bFlashlightOn = PC ? PC->IsFlashlightOn() : true;
+	const bool bFlashlightExposing = PC ? PC->IsFlashlightExposing() : true;
 	const bool bCrouched = PC ? PC->IsStealthCrouched() : false;
 	const bool bSprinting = (Player->GetVelocity().Size2D() > 620.0f);
+	const URecycleUpgradeSubsystem* Upgrades = URecycleUpgradeSubsystem::Get(this);
+	const float StealthMult = Upgrades ? Upgrades->GetStealthDetectionMultiplier() : 1.0f;
 
-	// 刚成功甩掉追击并保持关灯脱离光束时，给予短暂脱离宽限避免立刻复锁
-	if (PostEscapeGraceTimer > 0.0f && !bFlashlightOn && !bOutInSearchlight)
+	// 刚成功甩掉追击并保持非暴露状态脱离光束时，给予短暂脱离宽限避免立刻复锁
+	if (PostEscapeGraceTimer > 0.0f && !bFlashlightExposing && !bOutInSearchlight)
 	{
 		return false;
 	}
 
-	float SpotRadius = 1450.0f;
+	float SpotRadius = 1450.0f * StealthMult;
 	if (bOutInSearchlight)
 	{
-		SpotRadius = (!bFlashlightOn && bCrouched) ? 2100.0f : 4200.0f;
+		SpotRadius = (!bFlashlightExposing && bCrouched) ? (2100.0f * StealthMult) : 4200.0f;
 	}
-	else if (bFlashlightOn)
+	else if (bFlashlightExposing)
 	{
-		SpotRadius = 3500.0f;
+		SpotRadius = PC ? PC->GetFlashlightSpotRadius() : 3500.0f;
 	}
 	else if (bCrouched)
 	{
-		SpotRadius = 800.0f;
+		SpotRadius = 800.0f * StealthMult;
 	}
 	else if (bSprinting)
 	{
-		SpotRadius = 1950.0f;
+		SpotRadius = 1950.0f * StealthMult;
 	}
+
+	// 暗红档属非暴露状态, 与关灯同等探测半径(不再额外加成)
 
 	if (bExtractionAlert)
 	{
@@ -298,7 +303,10 @@ AActor* ARecycleEnemyDrone::SelectTarget()
 	UWorld* World = GetWorld();
 	if (!World) { return nullptr; }
 
-	const float CargoDetectRadius = (Role == ERecycleEnemyRole::Interceptor) ? 4800.0f : (bExtractionAlert ? 4600.0f : 3600.0f);
+	const URecycleUpgradeSubsystem* Upgrades = URecycleUpgradeSubsystem::Get(this);
+	const float NoiseMult = Upgrades ? Upgrades->GetDroneNoiseDetectMultiplier() : 1.0f;
+	const float BaseCargoRadius = (Role == ERecycleEnemyRole::Interceptor) ? 4800.0f : (bExtractionAlert ? 4600.0f : 3600.0f);
+	const float CargoDetectRadius = BaseCargoRadius * NoiseMult;
 
 	// 拦截型优先追打正在运货的友方无人机，侦察型结合探照灯/手电/潜行暴露半径判定玩家
 	ARecycleDrone* BestDrone = nullptr;
@@ -558,7 +566,7 @@ void ARecycleEnemyDrone::UpdateMovementAndCombat(float DeltaSeconds)
 		bPlayerInSearchlight = bPlayerInBeamNow;
 
 		const ARecyclePlayerController* PC = Cast<ARecyclePlayerController>(PlayerPawn->GetController());
-		bFlashlightOn = PC ? PC->IsFlashlightOn() : true;
+		bFlashlightOn = PC ? PC->IsFlashlightExposing() : true;
 		const bool bSprinting = (PlayerPawn->GetVelocity().Size2D() > 620.0f);
 		const bool bHasPlayerLOS = HasLineOfSightTo(PlayerPawn);
 
@@ -657,7 +665,10 @@ void ARecycleEnemyDrone::UpdateMovementAndCombat(float DeltaSeconds)
 	}
 	else if (APawn* PlayerPawn = Cast<APawn>(Target))
 	{
-		UGameplayStatics::ApplyDamage(PlayerPawn, 26.0f, nullptr, this, UDamageType::StaticClass());
+		const URecycleUpgradeSubsystem* Upgrades = URecycleUpgradeSubsystem::Get(this);
+		const float ArmorDR = Upgrades ? Upgrades->GetArmorDamageReduction() : 0.0f;
+		const float FinalDamage = 26.0f * FMath::Clamp(1.0f - ArmorDR, 0.1f, 1.0f);
+		UGameplayStatics::ApplyDamage(PlayerPawn, FinalDamage, nullptr, this, UDamageType::StaticClass());
 	}
 }
 

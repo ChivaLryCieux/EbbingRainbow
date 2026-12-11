@@ -45,6 +45,7 @@ public:
 	ARecycleGameMode();
 
 	virtual void StartPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaSeconds) override;
 
 	bool CommandPickup(ARecycleJunkActor* Junk);
@@ -110,7 +111,7 @@ public:
 	float ExtractionHoldDuration = 10.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Recycle")
-	int32 DroneCount = 4;
+	int32 DroneCount = 2;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Recycle")
 	int32 JunkCount = 38;
@@ -156,6 +157,9 @@ private:
 	void TravelBackToHall();
 	void SetCommandFeedback(const FString& Text);
 	bool AutoCommandNearestJunk();
+	void HandleUpgradesChanged();
+
+	FDelegateHandle UpgradesChangedHandle;
 
 	FRandomStream MissionRng;
 	ERecycleMissionPhase Phase = ERecycleMissionPhase::Scavenging;

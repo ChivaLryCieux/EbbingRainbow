@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DroneSystem/RecycleUpgradeTypes.h"
 #include "GameFramework/PlayerController.h"
 #include "RecyclePlayerController.generated.h"
 
@@ -21,13 +22,18 @@ public:
 	ARecyclePlayerController();
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void OnPossess(APawn* InPawn) override;
 	virtual void SetupInputComponent() override;
 	virtual void PlayerTick(float DeltaTime) override;
 
 	ARecycleJunkActor* GetFocusedJunk() const { return FocusedJunk.Get(); }
 	ARecycleEnemyDrone* GetFocusedEnemy() const { return FocusedEnemy.Get(); }
-	bool IsFlashlightOn() const { return bFlashlightOn; }
+	bool IsFlashlightOn() const { return FlashlightMode != ERecycleFlashlightMode::Off; }
+	ERecycleFlashlightMode GetFlashlightMode() const { return FlashlightMode; }
+	bool IsFlashlightExposing() const;
+	float GetFlashlightSpotRadius() const;
+	FString GetFlashlightModeLabel() const;
 	bool IsStealthCrouched() const { return bStealthCrouched; }
 
 	/** 加载屏期间封锁第一人称输入, 草皮就绪后解锁 */
@@ -38,6 +44,8 @@ public:
 private:
 	void SetInputContextsActive(bool bActive);
 	void EnsureTacticalFlashlight();
+	void ApplyFlashlightVisuals();
+	void HandleUpgradesChanged();
 	void UpdateFocusedJunk();
 	void UpdateCameraFeel(float DeltaTime);
 	void OnCommandPickup();
@@ -58,7 +66,8 @@ private:
 
 	TWeakObjectPtr<ARecycleJunkActor> FocusedJunk;
 	TWeakObjectPtr<ARecycleEnemyDrone> FocusedEnemy;
-	bool bFlashlightOn = true;
+	ERecycleFlashlightMode FlashlightMode = ERecycleFlashlightMode::ColdWhite;
+	FDelegateHandle UpgradesChangedHandle;
 	bool bStealthCrouched = false;
 	float CrouchCameraDip = 0.0f;
 	int32 LastObservedBullets = -1;

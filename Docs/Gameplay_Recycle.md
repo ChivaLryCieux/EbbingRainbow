@@ -60,7 +60,7 @@
 `ARecycleGameMode` 当前默认生成：
 
 - **三阶段出击**：`Scavenging`（`180s` 风暴窗口）→ `ExtractionHold`（`10s` 撤离坚守）→ `Finished`；
-- **友方回收无人机**：`4` 架（大厅氧/电短缺时缩减为 `2` 架）；
+- **友方回收无人机**：`2` 架起步，通过「编队扩容」局外升级至 `3 / 4 / 5` 架（大厅氧/电短缺时缩减 `1` 架且封顶 `2` 架；`-RecycleSmoke` 回归固定 `4` 架）；
 - **稀疏分级物资**：`38` 件（散布 `22m ~ 115m`，外围深林区高价值物大幅提升）；
 - **敌方掠夺无人机**：开局 `3` 架（`Scout` 探照灯侦察机 + `Interceptor` 高速劫货拦截机），每 `65s` 增援并受 `Q` 扫描或 `E` 撤离警报吸引；
 - **回收区半径**：`900cm`（工业信标塔 + 8 根贴地标桩 + 3D 声纳脉冲）。
@@ -128,7 +128,43 @@
 - 被锁定，或任务进入 `ExtractionHold` 撤离坚守：直接拉满 `1.0`；
 - 实际值以 `InterpSpeed = 2.0` 向目标插值，避免状态跳变。
 
-> 当前实现中手电与蹲伏尚无档位差异（Day 6 规划的暗红潜行档、声波诱饵未实装），四态只区分开/关与是否被照到。
+> 当前手电已按 Day 2 升级树接入冷白/聚光/暗红三档切换，暗红档不触发 `FlashlightExposed`；声波诱饵实体投掷与 HUD 渐隐抛光保留至 Day 6 实装。
+
+### 3.4 Day 2：局外成长底层与 4 条升级树（2026-12-10 已实装）
+
+`URecycleUpgradeSubsystem`（`GameInstanceSubsystem`）与 `ERecycleUpgradeCatalog` 构成局外成长唯一真相源，独立 `-game` 会话将升级等级写入 `ER_RecycleUpgrades.sav`，同时 `UStockMarketSubsystem` 的 `PrivateFunds`、`AuditSuspicion` 与预期财报指标同步持久化至 `ER_StockMarket.sav`（PIE / 烟测 / 自动化保持内存沙盘不写盘）：
+
+| 分支 | 升级/服务项 | 货币轨 | 等级与核心数值曲线 |
+|---|---|---|---|
+| 单兵暗夜装备 | 战术手电改装 | 公司公账 | Lv0 冷白标配(48m) → Lv1 远射聚光(82m) → Lv2 暗红潜行微光(不触发暴露) |
+| 单兵暗夜装备 | 寒夜潜行服 | 公司公账 | 蹲伏移速 `310 → 355 → 400 → 440` · 激光减伤 `0% → 35%` · 暴露半径 `1.0× → 0.65×` |
+| 单兵暗夜装备 | 便携声波诱饵 | 私房钱 | Lv0 未解锁 → Lv1 `1` 枚/`10s`/`45m` → Lv2 `2` 枚/`12s`/`55m`（Day 6 接投掷实体） |
+| 无人机编队与绞盘 | 编队扩容 | 公司公账 | 出勤上限 `2 → 3 → 4 → 5` 架（短缺时减 1 且封顶 2 架） |
+| 无人机编队与绞盘 | 陀螺稳定绞盘 | 公司公账 | 风扰 `1.0× → 0.28×` · 阻尼 `1.0× → 2.20×` · 撞击阈值 `1.0× → 1.60×` · 碎损 `1.0× → 0.55×` |
+| 无人机编队与绞盘 | 黑市消音旋翼 | 私房钱 | 敌机对运货无人机索敌半径 `1.0× → 0.74× → 0.52×` |
+| 脉冲测向与侦察 | 静默窄波束测向 | 公司公账 | `Q` 冷却 `10s → 8.5s → 7.2s → 6.0s` · 惊敌 `75m → 30m` · 探测 `85m → 110m` |
+| 经营与金融特权 | 大厅加工机增效 | 公司公账 | 大厅制氧/发电转化倍率 `1.0× → 1.25× → 1.50× → 1.80×` |
+| 经营与金融特权 | 高倍信用仓位 | 私房钱 | 单笔本金上限 `500 → 900 → 1500` · 杠杆 `2.0× → 2.75× → 3.5×` |
+| 经营与金融特权 | 公关压审服务 | 私房钱 | 可重复服务：花费 `350` 私房钱立即降低 `35` 点稽查怀疑度 |
+
+- **开发期控制台指令（`#if !UE_BUILD_SHIPPING`）**：在 Day 3 大厅统一「虹膜终端」UI 落地前，可用 `ER.UpgradeList`、`ER.UpgradeBuy <Id>`、`ER.UpgradeSet <Id> <Lv>`、`ER.UpgradeGrant <公账> <私房钱>`、`ER.UpgradeReset` 实机核验双轨扣费与数值手感。
+
+### 3.5 Day 3：大厅统一「虹膜终端」（2026-12-11 已实装）
+
+`UERIrisTerminalPanel` 是沿用 `UERStockMarketPanel` 视觉规范（深墨底幕 + 顶部虹彩条 + 眉标/标题/副标顶栏 + 发丝线 + 白底墨字按钮）的四合一全屏终端：
+
+| 页签 | 内容 | 数据来源 |
+|---|---|---|
+| 装备改装 | 单兵暗夜装备（手电 / 潜行服 / 声波诱饵）+ 脉冲测向与侦察（静默窄波束）共 4 项 | `ERecycleUpgradeCatalog` + `URecycleUpgradeSubsystem` |
+| 无人机编队 | 编队扩容 / 陀螺稳定绞盘 / 黑市消音旋翼共 3 项 | 同上 |
+| 回收图鉴 | 14 类物资按 T1–T4 四梯队分组：完好估值、质量、词条、氧/电转化、当前库存与库存估值 | `ERecycleJunkCatalog` + `URecycleStashSubsystem` |
+| 虹膜股市 | 顶部「经营与金融特权」条（加工机增效 / 高倍信用仓位 / 公关压审），下方整页托管现有 K 线行情终端 | `UERStockMarketPanel`（被托管模式） |
+
+- **双轨购买**：每张升级卡显示货币轨（公司公账 / 私房钱）、等级刻度、当前与下一级效果、价格；不可购买时按钮置灰并在卡片内给出原因（余额不足 / 已满级 / 当前无稽查风险等）。
+- **顶栏常驻资产**：公账 / 私房钱 / 稽查风险、氧气 / 电量天数、库存件数与累计估值；「出击回收」按钮先退出推镜再走标准出击流程（扣 `0.8` 天氧/电 + 加载接驳屏）。
+- **入口**：`AHallIrisTerminalActor` 复用 `AHallDiegeticScreenActor` 的机台几何、推镜、屏幕光与鼠标直点交互，只把托管面板换成虹膜终端；`Esc` 先回退股市公司详情，再退出推镜。
+- **页签映射（`ERIrisTerminalLayout`）**：升级树按「装备改装 = 单兵 + 脉冲测向」「无人机编队 = 编队与绞盘」「虹膜股市 = 经营与金融特权」归属，由 `EbbingRainbow.Recycle.Day3Terminal` 校验 10 项升级与 14 类物资恰好各出现一次。
+- **入口已接入并实机验证**：`AHallIrisTerminalActor` 机台已摆放至 `Lvl_Hall`，走近按 `E` 推镜进入；`Esc` 键与屏幕上「离开终端」按钮均退出推镜且面板常驻屏幕不黑屏（嵌入模式下 `ClosePanel` 只广播退出、不折叠自身）。布局疏密与字号可读性仍以实机观感为准。
 
 ## 4. 回收区与物资状态
 
@@ -189,6 +225,9 @@
 | 任务规则 / 生成 / 结算 | `Source/EbbingRainbow/DroneSystem/RecycleGameMode.*` |
 | 暗夜氛围 / 潜行四态 / 寻门与 Dread | `Source/EbbingRainbow/DroneSystem/RecycleGameModeAtmosphere.cpp` |
 | 目录与旧布局纯逻辑自动化测试 | `Source/EbbingRainbow/DroneSystem/RecycleCatalogTest.cpp` |
+| 局外成长目录 / 子系统 / 双轨测试 | `Source/EbbingRainbow/DroneSystem/RecycleUpgradeTypes.*`, `RecycleUpgradeSubsystem.*`, `RecycleUpgradeTest.cpp` |
+| 大厅统一虹膜终端（四合一面板 + 页签映射测试） | `Source/EbbingRainbow/UI/Hall/ERIrisTerminalPanel.*`, `ERIrisTerminalTest.cpp` |
+| 大厅终端 3D 机台入口 | `Source/EbbingRainbow/Hall/HallIrisTerminalActor.*`（复用 `HallDiegeticScreenActor.*`） |
 | 友方回收无人机 | `Source/EbbingRainbow/DroneSystem/RecycleDrone.*` |
 | 敌方掠夺无人机 | `Source/EbbingRainbow/DroneSystem/RecycleEnemyDrone.*` |
 | 可回收物资 Actor | `Source/EbbingRainbow/DroneSystem/RecycleJunkActor.*` |
@@ -248,7 +287,7 @@ powershell -ExecutionPolicy Bypass -File Scripts/Recycle/hall_loop_shot.ps1
     "$PWD\EbbingRainbow.uproject" `
     "/Game/Battle/Maps/Lvl_Hall" `
     -game -nullrhi -nosound -unattended `
-    -ExecCmds="Automation RunTests EbbingRainbow.Recycle.Day1Catalog+EbbingRainbow.Recycle.LegacyLayout" `
+    -ExecCmds="Automation RunTests EbbingRainbow.Recycle.Day1Catalog+EbbingRainbow.Recycle.LegacyLayout+EbbingRainbow.Recycle.Day2Upgrades+EbbingRainbow.Recycle.Day2Persistence+EbbingRainbow.Recycle.Day3Terminal+EbbingRainbow.Recycle.Day3TerminalWidget" `
     -TestExit="Automation Test Queue Empty" -log
 ```
 
@@ -267,12 +306,12 @@ powershell -ExecutionPolicy Bypass -File Scripts/Recycle/hall_loop_shot.ps1
 当前版本已经能完成回收闭环，但仍是原型，不应误认为完整经营模式：
 
 1. **库存持久化仍是原型单槽**：独立 `-game` 写 `ER_RecycleStash.sav`，但尚未接入银河战役经济、多存档槽或经营管理界面。旧档测试保持固定枚举 ID 与旧布局内存夹具；正式旧 `.sav` 迁移仍应备一份真实旧档验收。
-2. **入口仍是临时快捷键**：`R` 仅用于原型验证，后续应并入大厅终端的回收合同页面。
+2. **入口仍是快捷键 + 终端按钮并存**：`R` 仍是原型快捷键，Day 3 终端顶栏已提供「出击回收」按钮（同一套出击流程）；独立的回收合同页面（接取委托、战前简报）仍未实现。
 3. **收购清单尚未实现**：定时收购需求、特定垃圾涨价、阵营偏好与黑市风险仍待设计。
 4. **Day 1 模型是灰盒母件**：14 类均已完成加载和玩法接入，但七种新增类型还不是专用精模；微光强度、模型尺寸和混音音量需要实机验收后精修。
 5. **敌方仍无夺货逃跑行为**：敌机和货损已启用，但尚无真正抢走物资并带离战场的完整行为链。
 6. **无人机指挥仍是单目标点选**：群体命令、高价值优先、返航护送与玩家倒地救援仍待扩展。
-7. **局外升级与丰富 POI 尚未实施**：属于七日计划后续 Day 2–5 的工作，未混入 Day 1。
+7. **大厅统一终端已实施，POI 仍未实施**：Day 3 四合一虹膜终端与大厅 `E` 键入口已完成（实机观感待验收）；场景 POI 与诱饵/HUD 抛光仍属 Day 4–6。
 
 ### 已知设计问题（2026-12 核对）
 

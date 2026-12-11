@@ -10,6 +10,7 @@
 #include "DroneSystem/RecycleJunkActor.h"
 #include "DroneSystem/RecyclePlayerController.h"
 #include "DroneSystem/RecycleSoundscapeSubsystem.h"
+#include "DroneSystem/RecycleUpgradeSubsystem.h"
 #include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/PointLightComponent.h"
@@ -217,9 +218,13 @@ void ARecycleDrone::UpdateCargoPhysics(float DeltaSeconds)
 		}
 	}
 
+	const URecycleUpgradeSubsystem* Upgrades = URecycleUpgradeSubsystem::Get(this);
+	const float WindScale = Upgrades ? Upgrades->GetWinchWindScale() : 1.0f;
+	const float DampingScale = Upgrades ? Upgrades->GetWinchDampingScale() : 1.0f;
+
 	if (TetherCable)
 	{
-		TetherCable->CableForce = WindForce * 2.5f;
+		TetherCable->CableForce = WindForce * (2.5f * WindScale);
 	}
 
 	ARecycleJunkActor* Junk = CargoJunk.Get();
@@ -236,8 +241,8 @@ void ARecycleDrone::UpdateCargoPhysics(float DeltaSeconds)
 	const float Mass = FMath::Max(0.5f, Body->GetMass());
 	const FVector CargoVel = Body->GetPhysicsLinearVelocity();
 	const FVector RelVel = CargoVel - Velocity;
-	const float DragCoeff = 0.45f;
-	const FVector AeroForce = WindForce * Mass - RelVel * DragCoeff * Mass;
+	const float DragCoeff = 0.45f * DampingScale;
+	const FVector AeroForce = (WindForce * WindScale) * Mass - RelVel * DragCoeff * Mass;
 	Body->AddForce(AeroForce);
 
 	if (CargoVel.SizeSquared() > MaxCargoSpeed * MaxCargoSpeed)

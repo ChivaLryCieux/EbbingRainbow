@@ -18,6 +18,7 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "DroneSystem/RecycleUpgradeSubsystem.h"
 #include "Engine/Texture2D.h"
 #include "Stock/StockMarketSubsystem.h"
 #include "UI/Common/ERActionButton.h"
@@ -393,7 +394,7 @@ void UERStockMarketPanel::RefreshOverview(const UStockMarketSubsystem* Market)
 				const int32 Unrealized = FMath::RoundToInt(Market->GetActivePositionUnrealizedPnL());
 				const TCHAR* DirStr = (Pos.Type == EERStockPositionType::Long) ? TEXT("做多") : TEXT("秘密做空");
 				PresidentPositionText->SetText(FText::FromString(FString::Printf(
-					TEXT("当前持仓：%s 虹膜基金会（本金 %d · %.0f倍杠杆 · 开仓价 %.2f · 浮盈 %+d）"),
+					TEXT("当前持仓：%s 虹膜基金会（本金 %d · %.1f倍杠杆 · 开仓价 %.2f · 浮盈 %+d）"),
 					DirStr, Pos.StakeCoins, Pos.Leverage, Pos.EntryPrice, Unrealized)));
 				PresidentPositionText->SetColorAndOpacity(Unrealized >= 0 ? StockUpCol : StockDownCol);
 			}
@@ -414,8 +415,21 @@ void UERStockMarketPanel::RefreshOverview(const UStockMarketSubsystem* Market)
 					Rep.PriceBefore, Rep.PriceAfter, Rep.PriceImpactPct)));
 			}
 		}
-		if (OpenLongButton)      { OpenLongButton->SetIsEnabled(!bHasPos && Market->GetPrivateFunds() >= 100); }
-		if (OpenShortButton)     { OpenShortButton->SetIsEnabled(!bHasPos && Market->GetPrivateFunds() >= 100); }
+		const URecycleUpgradeSubsystem* Upgrades = URecycleUpgradeSubsystem::Get(this);
+		const int32 StakeCap = Upgrades ? Upgrades->GetStockPositionStakeCap() : 500;
+		const float Leverage = Upgrades ? Upgrades->GetStockLeverage() : 2.0f;
+		// 实际本金取上限与当前私房钱的较小值(开仓时子系统同样如此钳制), 按钮文案与实扣一致
+		const int32 EffectiveStake = FMath::Min(StakeCap, Market->GetPrivateFunds());
+		if (OpenLongButton)
+		{
+			OpenLongButton->SetLabel(FText::FromString(FString::Printf(TEXT("做多虹膜 (%d · %.1f倍)"), EffectiveStake, Leverage)));
+			OpenLongButton->SetIsEnabled(!bHasPos && Market->GetPrivateFunds() >= 100);
+		}
+		if (OpenShortButton)
+		{
+			OpenShortButton->SetLabel(FText::FromString(FString::Printf(TEXT("秘密做空 (%d · %.1f倍)"), EffectiveStake, Leverage)));
+			OpenShortButton->SetIsEnabled(!bHasPos && Market->GetPrivateFunds() >= 100);
+		}
 		if (ClosePositionButton) { ClosePositionButton->SetIsEnabled(bHasPos); }
 	}
 

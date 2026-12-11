@@ -64,7 +64,8 @@ public:
 	void AddResourceDays(ERecycleResourceKind Kind, float Days);
 	bool ConsumeStashItem(ERecycleJunkType Type);
 	float InsertItemForResource(ERecycleJunkType Type, ERecycleResourceKind Kind, bool bFromStash);
-	void AddCoins(int32 Delta) { Coins = FMath::Max(0, Coins + Delta); }
+	void AddCoins(int32 Delta);
+	bool TrySpendCoins(int32 Cost);
 	void ConsumeMissionUpkeep(float OxygenCost = 0.8f, float PowerCost = 0.8f);
 	bool HasResourceShortage() const { return OxygenDays <= 0.1f || PowerDays <= 0.1f; }
 	void DebugSeedForSmoke();

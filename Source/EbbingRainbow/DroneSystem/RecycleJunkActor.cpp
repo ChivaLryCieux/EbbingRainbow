@@ -5,6 +5,7 @@
 #include "Core/ERAssetCatalog.h"
 #include "Core/ERLog.h"
 #include "DroneSystem/RecycleSoundscapeSubsystem.h"
+#include "DroneSystem/RecycleUpgradeSubsystem.h"
 #include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/PointLightComponent.h"
@@ -291,10 +292,14 @@ void ARecycleJunkActor::HandlePhysicsHit(UPrimitiveComponent* HitComp, AActor* O
 			Soundscape->PlayCargoImpact(Hit.ImpactPoint, FMath::Clamp((ImpactDeltaV - 120.0f) / 600.0f, 0.15f, 1.0f), Mass);
 		}
 	}
-	if (ImpactDeltaV <= TypeInfo.ImpactThresholdSpeed) { return; }
+	const URecycleUpgradeSubsystem* Upgrades = URecycleUpgradeSubsystem::Get(this);
+	const float ThresholdScale = Upgrades ? Upgrades->GetWinchImpactThresholdScale() : 1.0f;
+	const float DmgScale = Upgrades ? Upgrades->GetWinchFragileDamageScale() : 1.0f;
+	const float EffectiveThreshold = TypeInfo.ImpactThresholdSpeed * ThresholdScale;
+	if (ImpactDeltaV <= EffectiveThreshold) { return; }
 
-	const float Excess = (ImpactDeltaV - TypeInfo.ImpactThresholdSpeed) / 600.0f;
-	const float Damage = FMath::Clamp(Excess * (0.20f + TypeInfo.Fragility * 0.80f), 0.0f, 0.85f);
+	const float Excess = (ImpactDeltaV - EffectiveThreshold) / 600.0f;
+	const float Damage = FMath::Clamp(Excess * (0.20f + TypeInfo.Fragility * 0.80f) * DmgScale, 0.0f, 0.85f);
 	if (Damage <= 0.0f) { return; }
 
 	LastImpactDamageTime = Now;

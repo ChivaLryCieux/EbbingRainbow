@@ -16,6 +16,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Stock/StockMarketSubsystem.h"
+#include "UI/Hall/ERIrisTerminalPanel.h"
 #include "UI/Stock/ERStockMarketPanel.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -228,23 +229,24 @@ void AHallDiegeticScreenActor::BeginPlay()
 			ScreenWidgetComp->SetOwnerPlayer(PC->GetLocalPlayer());
 		}
 
-		if (PC)
+		HostedPanel = CreateHostedPanel(PC);
+		if (HostedPanel)
 		{
-			StockPanel = CreateWidget<UERStockMarketPanel>(PC, UERStockMarketPanel::StaticClass());
-		}
-		else if (UWorld* World = GetWorld())
-		{
-			StockPanel = CreateWidget<UERStockMarketPanel>(World, UERStockMarketPanel::StaticClass());
-		}
+			ScreenWidgetComp->SetWidget(HostedPanel);
 
-		if (StockPanel)
-		{
-			StockPanel->SetEmbeddedScreenMode(true);
-			ScreenWidgetComp->SetWidget(StockPanel);
-			StockPanel->OpenPanel();
-			StockPanel->OnPanelClosed.AddUniqueDynamic(this, &AHallDiegeticScreenActor::HandleEmbeddedPanelClosed);
+			if (UERStockMarketPanel* Stock = Cast<UERStockMarketPanel>(HostedPanel))
+			{
+				StockPanel = Stock;
+				Stock->OnPanelClosed.AddUniqueDynamic(this, &AHallDiegeticScreenActor::HandleEmbeddedPanelClosed);
+			}
+			else if (UERIrisTerminalPanel* Terminal = Cast<UERIrisTerminalPanel>(HostedPanel))
+			{
+				Terminal->OnPanelClosed.AddUniqueDynamic(this, &AHallDiegeticScreenActor::HandleEmbeddedPanelClosed);
+			}
+
 			ScreenWidgetComp->RequestRedraw();
-			UE_LOG(LogERHall, Log, TEXT("[HallScreen] Initialized 3D StockMarketPanel on %s"), *GetName());
+			UE_LOG(LogERHall, Log, TEXT("[HallScreen] Initialized hosted panel %s on %s"),
+				*HostedPanel->GetClass()->GetName(), *GetName());
 		}
 	}
 
@@ -344,4 +346,38 @@ void AHallDiegeticScreenActor::HandleEmbeddedPanelClosed()
 	{
 		FocusedController->ExitDiegeticScreen();
 	}
+}
+
+UUserWidget* AHallDiegeticScreenActor::CreateHostedPanel(APlayerController* PC)
+{
+	UERStockMarketPanel* Panel = nullptr;
+	if (PC)
+	{
+		Panel = CreateWidget<UERStockMarketPanel>(PC, UERStockMarketPanel::StaticClass());
+	}
+	else if (UWorld* World = GetWorld())
+	{
+		Panel = CreateWidget<UERStockMarketPanel>(World, UERStockMarketPanel::StaticClass());
+	}
+
+	if (Panel)
+	{
+		Panel->SetEmbeddedScreenMode(true);
+		Panel->OpenPanel();
+	}
+	return Panel;
+}
+
+bool AHallDiegeticScreenActor::TryHandleBackAction()
+{
+	if (StockPanel && StockPanel->IsShowingDetail())
+	{
+		StockPanel->ShowOverview();
+		return true;
+	}
+	if (UERIrisTerminalPanel* Terminal = Cast<UERIrisTerminalPanel>(HostedPanel))
+	{
+		return Terminal->HandleBackAction();
+	}
+	return false;
 }

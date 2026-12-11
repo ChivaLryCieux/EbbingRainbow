@@ -12,6 +12,7 @@
 #include "Hall/HallStockpileActor.h"
 #include "RelicDeck/RelicGoBoardActor.h"
 #include "DroneSystem/RecycleStashSubsystem.h"
+#include "DroneSystem/RecycleUpgradeSubsystem.h"
 #include "Hall/HallHUD.h"
 #include "EngineUtils.h"
 #include "Components/BoxComponent.h"
@@ -301,7 +302,9 @@ void AHallGameMode::UpdateHallLoopSmoke(float DeltaSeconds)
 		const float BeforeDays = Stash->GetResourceDays(Kind);
 		const int32 BeforeStash = Stash->GetTotalCount();
 		const AHallPhysicsPickup* Held = PC->GetHeldPickup();
-		const float ExpectedAdded = ERecycleJunkCatalog::GetInfo(Held->GetJunkType()).GetResourceDays(Kind);
+		const URecycleUpgradeSubsystem* Upgrades = URecycleUpgradeSubsystem::Get(this);
+		const float Efficiency = Upgrades ? Upgrades->GetHallMachineEfficiencyMultiplier() : 1.0f;
+		const float ExpectedAdded = ERecycleJunkCatalog::GetInfo(Held->GetJunkType()).GetResourceDays(Kind) * Efficiency;
 		const int32 ExpectedStockDelta = Held->IsFromStash() ? 1 : 0;
 		const float Added = PC->DebugAcceptHeldIntoMachine(Machine);
 		const bool bPassed = FMath::IsNearlyEqual(Added, ExpectedAdded, 0.001f)
