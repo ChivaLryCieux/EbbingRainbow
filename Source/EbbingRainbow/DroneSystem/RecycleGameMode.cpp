@@ -13,6 +13,8 @@
 #include "DroneSystem/RecycleJunkActor.h"
 #include "DroneSystem/RecycleHUD.h"
 #include "DroneSystem/RecyclePlayerController.h"
+#include "DroneSystem/RecyclePoiActor.h"
+#include "DroneSystem/RecycleValley.h"
 #include "DroneSystem/RecycleSoundscapeSubsystem.h"
 #include "DroneSystem/RecycleStashSubsystem.h"
 #include "DroneSystem/RecycleUpgradeSubsystem.h"
@@ -115,6 +117,12 @@ void ARecycleGameMode::InitializeMission()
 	}
 
 	bSmokeTest = FParse::Param(FCommandLine::Get(), TEXT("RecycleSmoke"));
+	Valley = Cast<ARecycleValley>(UGameplayStatics::GetActorOfClass(this, ARecycleValley::StaticClass()));
+	if (Valley)
+	{
+		UE_LOG(LogERRecycle, Log, TEXT("[Valley] loaded monuments=%d aprons=%d sites=%d portals=%d"),
+			Valley->Monuments.Num(), Valley->LoadingAprons.Num(), Valley->MissionSites.Num(), Valley->PortalSites.Num());
+	}
 
 	FVector DepositGround = StartPos;
 	FRotator DepositRot = FRotator::ZeroRotator;
@@ -130,6 +138,12 @@ void ARecycleGameMode::InitializeMission()
 	else
 	{
 		bool bFoundPortalGround = false;
+		if (Valley && !Valley->PortalSites.IsEmpty())
+		{
+			const int32 Pad = MissionRng.RandRange(0, Valley->PortalSites.Num()-1);
+			bFoundPortalGround = TraceGroundLocation(Valley->PortalSites[Pad], DepositGround);
+			UE_LOG(LogERRecycle, Log, TEXT("[Valley] portal pad=%d ground=%s"), Pad, *DepositGround.ToString());
+		}
 		for (int32 Attempt = 0; Attempt < 16 && !bFoundPortalGround; ++Attempt)
 		{
 			const float Angle = MissionRng.FRandRange(0.0f, 2.0f * PI);
@@ -155,6 +169,9 @@ void ARecycleGameMode::InitializeMission()
 	{
 		DepositZone->InitializeZone(DepositRadius);
 	}
+
+	// Day 4 场景 POI：传送门落位后生成（避让传送门），并先于物资散布完成排除区登记。
+	SpawnPoiStructures(StartPos, DepositGround);
 
 	const URecycleUpgradeSubsystem* Upgrades = URecycleUpgradeSubsystem::Get(this);
 	if (Upgrades)
@@ -240,6 +257,140 @@ void ARecycleGameMode::SpawnDrones(const FVector& PlayerPos)
 	}
 }
 
+bool ARecycleGameMode::IsPointInsidePoiExclusion(const FVector& WorldPos, float ExtraMarginCm) const
+{
+	if (Valley && Valley->InsideMonument(WorldPos, ExtraMarginCm)) { return true; }
+	for (const ARecyclePoiActor* Poi : PoiActors)
+	{
+		if (Poi && Poi->IsPointInsideExclusion(WorldPos, ExtraMarginCm)) { return true; }
+	}
+	return false;
+}
+
+void ARecycleGameMode::SpawnPoiStructures(const FVector& StartPos, const FVector& PortalGround)
+{
+	PoiActors.Reset();
+
+	// 确定性候选表：半径沿用散布环带（近中圈木屋 / 中圈掩体 / 中远圈残骸带），角度逐次旋转 15° 试探落点。
+	struct FPoiSpec { ERecyclePoiKind Kind; float RadiusCm; float AngleDeg; float YawOffsetDeg; };
+	const FPoiSpec Specs[] = {
+		{ ERecyclePoiKind::ObservationCabin, 3800.0f, 40.0f, 15.0f },
+		{ ERecyclePoiKind::ObservationCabin, 4600.0f, 165.0f, -10.0f },
+		{ ERecyclePoiKind::Bunker07, 6400.0f, 285.0f, -5.0f },
+		{ ERecyclePoiKind::WreckageField, 8600.0f, 210.0f, 25.0f },
+	};
+	const float RadiusOffsets[] = { 0.0f, -500.0f, 500.0f, -1000.0f, 1000.0f };
+	const FVector StartXY(StartPos.X, StartPos.Y, 0.0f);
+
+	const auto SpawnAtGround = [this](const ERecyclePoiKind Kind, const FVector& Ground, const FRotator& YawRot) -> bool
+	{
+		const FTransform Transform(YawRot, Ground + FVector(0.0f, 0.0f, -10.0f), FVector::OneVector);
+		ARecyclePoiActor* Poi = GetWorld()->SpawnActorDeferred<ARecyclePoiActor>(
+			ARecyclePoiActor::StaticClass(), Transform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!Poi) { return false; }
+		Poi->SetPoiKind(Kind);
+		Poi->FinishSpawning(Transform);
+		PoiActors.Add(Poi);
+		return true;
+	};
+
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Specs); ++Index)
+	{
+		const FPoiSpec& Spec = Specs[Index];
+		if (Valley && Valley->MissionSites.Num() == UE_ARRAY_COUNT(Specs))
+		{
+			const FVector Pad = Valley->MissionSites[Index].GetLocation();
+			if (FVector::Dist2D(Pad,PortalGround) > DepositRadius + ARecyclePoiActor::GetExclusionRadiusForKind(Spec.Kind)
+				&& SpawnAtGround(Spec.Kind,Pad,Valley->MissionSites[Index].Rotator()))
+			{
+				UE_LOG(LogERRecycle, Log, TEXT("[RecyclePoi] baked kind=%d loc=%s"), static_cast<int32>(Spec.Kind), *Pad.ToString());
+				continue;
+			}
+		}
+		bool bSpawned = false;
+		FVector BestGround = FVector::ZeroVector;
+		float BestSlopeCm = MAX_FLT;
+		bool bHasBest = false;
+
+		for (int32 Attempt = 0; Attempt < 24 && !bSpawned; ++Attempt)
+		{
+			const float AngleRad = FMath::DegreesToRadians(Spec.AngleDeg + Attempt * 15.0f);
+			const float Radius = Spec.RadiusCm + RadiusOffsets[Attempt % UE_ARRAY_COUNT(RadiusOffsets)];
+			const FVector CandidateXY = StartXY + FVector(FMath::Cos(AngleRad) * Radius, FMath::Sin(AngleRad) * Radius, 0.0f);
+
+			FVector Ground;
+			if (!TraceGroundLocation(CandidateXY, Ground)) { continue; }
+			if (FVector::Dist2D(Ground, PortalGround) < 2300.0f ||
+				IsPointInsidePoiExclusion(Ground, ARecyclePoiActor::GetExclusionRadiusForKind(Spec.Kind) + 800.f)) { continue; }
+
+			// 中心与四向采样点的高差即坡度代理；前半程严格、后半程放宽，仍失败则用最优候选兜底。
+			float MinZ = Ground.Z;
+			float MaxZ = Ground.Z;
+			bool bSamplesOk = true;
+			const FVector SampleOffsets[] = {
+				FVector(550, 0, 0), FVector(-550, 0, 0), FVector(0, 550, 0), FVector(0, -550, 0),
+			};
+			for (const FVector& Offset : SampleOffsets)
+			{
+				FVector SampleGround;
+				if (!TraceGroundLocation(FVector(Ground.X + Offset.X, Ground.Y + Offset.Y, Ground.Z), SampleGround))
+				{
+					bSamplesOk = false;
+					break;
+				}
+				MinZ = FMath::Min(MinZ, SampleGround.Z);
+				MaxZ = FMath::Max(MaxZ, SampleGround.Z);
+			}
+			const float SlopeCm = bSamplesOk ? (MaxZ - MinZ) : MAX_FLT;
+			if (SlopeCm < BestSlopeCm)
+			{
+				BestSlopeCm = SlopeCm;
+				BestGround = Ground;
+				bHasBest = true;
+			}
+
+			const float SlopeLimit = (Attempt < 12) ? 320.0f : 560.0f;
+			if (SlopeCm > SlopeLimit) { continue; }
+
+			bSpawned = SpawnAtGround(Spec.Kind, Ground, FRotator(0,(StartPos-Ground).Rotation().Yaw+Spec.YawOffsetDeg,0));
+			if (bSpawned)
+			{
+				UE_LOG(LogERRecycle, Log, TEXT("[RecyclePoi] placed kind=%d radius=%.0f attempt=%d slope=%.0f loc=%s"),
+					static_cast<int32>(Spec.Kind), Radius, Attempt, SlopeCm, *Ground.ToString());
+			}
+		}
+
+		if (!bSpawned && bHasBest)
+		{
+			bSpawned = SpawnAtGround(Spec.Kind, BestGround, FRotator(0,(StartPos-BestGround).Rotation().Yaw+Spec.YawOffsetDeg,0));
+			if (bSpawned)
+			{
+				UE_LOG(LogERRecycle, Log, TEXT("[RecyclePoi] placed kind=%d fallback best slope=%.0f loc=%s"),
+					static_cast<int32>(Spec.Kind), BestSlopeCm, *BestGround.ToString());
+			}
+			else
+			{
+				UE_LOG(LogERRecycle, Error, TEXT("[RecyclePoi] FAIL kind=%d fallback spawn failed loc=%s"),
+					static_cast<int32>(Spec.Kind), *BestGround.ToString());
+			}
+		}
+		if (!bSpawned)
+		{
+			UE_LOG(LogERRecycle, Error, TEXT("[RecyclePoi] FAIL kind=%d no ground candidate"), static_cast<int32>(Spec.Kind));
+		}
+	}
+
+	const bool bPassed = (PoiActors.Num() == UE_ARRAY_COUNT(Specs));
+	if (bPassed)
+	{
+		UE_LOG(LogERRecycle, Log, TEXT("[RecyclePoi] PASS spawned=%d/%d"), PoiActors.Num(), UE_ARRAY_COUNT(Specs));
+	}
+	else
+	{
+		UE_LOG(LogERRecycle, Error, TEXT("[RecyclePoi] FAIL spawned=%d/%d"), PoiActors.Num(), UE_ARRAY_COUNT(Specs));
+	}
+}
+
 ERecycleJunkType ARecycleGameMode::PickNaturalJunkType(FRandomStream& Rng, float Dist01) const
 {
 	return ERecycleJunkCatalog::PickNaturalType(Rng, Dist01);
@@ -251,6 +402,22 @@ void ARecycleGameMode::ScatterJunk(const FVector& Center)
 	int32 Attempts = JunkCount * 20;
 	const float RadiusSpan = FMath::Max(100.0f, ScatterMaxRadius - ScatterMinRadius);
 	const TArray<ERecycleJunkType> CatalogTypes = ERecycleJunkCatalog::GetAllTypes();
+	// Spend one normal slot per open apron. Preserve the catalog
+	// smoke fixture, the total budget and the existing radial value curve.
+	if (Valley && !bSmokeTest)
+	{
+		for (const FVector& Apron : Valley->LoadingAprons)
+		{
+			if (JunkItems.Num() >= JunkCount) { break; }
+			FVector Ground;
+			if (!TraceGroundLocation(Apron,Ground) || FMath::Abs(Apron.Z-Ground.Z)>35.f) { continue; }
+			if (DepositZone && FVector::Dist2D(Ground,DepositZone->GetActorLocation()) < DepositRadius+350.f) { continue; }
+			const float Dist01 = FMath::Clamp((FVector::Dist2D(Center,Ground)-ScatterMinRadius)/RadiusSpan,0.,1.);
+			const ERecycleJunkType Type = PickNaturalJunkType(MissionRng,Dist01);
+			if (auto* Junk = ARecycleJunkActor::SpawnJunk(GetWorld(),Type,Ground,MissionRng.FRandRange(0,360))) { JunkItems.Add(Junk); }
+		}
+		UE_LOG(LogERRecycle, Log, TEXT("[Valley] apron cargo=%d/%d"), JunkItems.Num(),Valley->LoadingAprons.Num());
+	}
 	while (JunkItems.Num() < JunkCount && Attempts-- > 0)
 	{
 		const float Angle = MissionRng.FRandRange(0.0f, 2.0f * PI);
@@ -260,6 +427,8 @@ void ARecycleGameMode::ScatterJunk(const FVector& Center)
 		if (!TraceGroundLocation(XY, Ground)) { continue; }
 		// 交付区附近不放, 保证玩家至少要指挥无人机跑一段路。
 		if (DepositZone && FVector::DistSquared2D(Ground, DepositZone->GetActorLocation()) < (DepositRadius + 350.0f) * (DepositRadius + 350.0f)) { continue; }
+		// Random slots stay off the roofs and out of the dedicated aprons.
+		if (IsPointInsidePoiExclusion(Ground)) { continue; }
 		const float Dist01 = FMath::Clamp((Radius - ScatterMinRadius) / RadiusSpan, 0.0f, 1.0f);
 		// 无头回归按目录顺序强制每型一件，不拿随机样本冒充 14 类覆盖。
 		const ERecycleJunkType Type = bSmokeTest && CatalogTypes.IsValidIndex(JunkItems.Num())
@@ -310,7 +479,8 @@ ARecycleEnemyDrone* ARecycleGameMode::SpawnSingleEnemyAtPerimeter(const FVector&
 	{
 		const float Angle = MissionRng.FRandRange(0.0f, 2.0f * PI);
 		const float Radius = MissionRng.FRandRange(MinR, MaxR);
-		bFound = TraceGroundLocation(Center + FVector(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius, 0.0f), Ground);
+		bFound = TraceGroundLocation(Center + FVector(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius, 0.0f), Ground)
+			&& !IsPointInsidePoiExclusion(Ground, 400.0f);
 	}
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -345,6 +515,7 @@ bool ARecycleGameMode::TraceGroundLocation(const FVector& XYPos, FVector& OutGro
 	FHitResult Hit;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(RecycleGroundSpawn), false);
 	if (!World->LineTraceSingleByChannel(Hit, Start, End, ECC_WorldStatic, Params)) { return false; }
+	if (Valley && Hit.GetActor() == Valley) { return false; }
 	OutGround = Hit.ImpactPoint;
 	return true;
 }

@@ -95,15 +95,29 @@
 
 回收无人机在 HUD 上显示为 `待命中 / 运输中`；送达回收区后会自动返航回到玩家身边。`失控` 状态保留给后续敌机干扰：被攻击时会掉落货物并短暂失控。
 
-### 3.2 PCG 烘焙冷杉林（`PCG_RecycleForest`）
+### 3.2 回收山谷 · 分层冷杉林、岩带与清水混凝土遗址（2026-12-12）
 
 `Lvl_Recycle` 的植被通过 **PCG 编辑期烘焙** 生成，而非手刷或运行时生成：
 
-- 规则资产 `/Game/Recycle/PCG/PCG_RecycleForest` + 关卡内的 `RecycleForestPCG` 体积（Generate On Demand）；生成结果约 **1.2 万棵** `SM_Fir_Tree_01~08` HISM/Nanite 实例（含 17 棵 2.4~3.0 倍缩放、互相间隔 ≥60m 的地标巨树）直接序列化进 `Lvl_Recycle.umap`，**进游戏零生成开销**；
-- 分布规则：坡度 <30°；林线 = 地形自动材质雪线参数 `MW_SnowWorldPosition` −20m（雪线以下才成林）；低频 Perlin 噪声成簇 + 簇外 3% 孤树；PlayerStart 周围 30m 清空带（不影响回收区与开局视野）；缩放 1.1~1.8、偏航随机、俯仰/横滚 ±3°；
+- `PCG_RecycleForest` 决定基础点位。保留坡度、雪线、林团与出生空地遮罩。编辑期第二步由 [RecycleValleyBake.cpp](../Source/EbbingRainbow/DroneSystem/RecycleValleyBake.cpp) 按林带噪声和位置种子分配树高，独立限制树冠宽度，移除侵入建筑、岩块和通道的树。树高按模型枢轴到树梢估算，不计地下根系。
+- 本次关卡读回 **11,198 棵**冷杉，含 1,522 棵幼树和 537 棵约 33 米以上的巨树。出生半径 120 米内有 40 棵超过 26 米。另有 3,442 块有碰撞的岩石、4,632 块碎石和 6,777 丛低灌木。大岩石按坡度调节尺度，小碎石和灌木不挡路。场景按网格、材质与碰撞分批实例化，保存在关卡内的 `RecycleValley` 上。
 - 树碰撞只挡 `Pawn`（树干自带单个 sphyl 胶囊），**不响应 WorldStatic/Visibility 通道**——物资散布与无人机贴地射线穿过树冠，物资不会落在树顶；
-- 实例描述符：投影开、风摆 WPO 60m 外失效、Nanite 不设剔除距离；此机位实测约 GPU +4ms（12.9 → 17.3ms），游戏线程不受影响；
-- 重建流水线（编辑器内）：`python -m steeragents py Scripts/Recycle/recycle_make_forest_pcg.py`（建图+异步生成，全图 3~5 分钟）→ `Scripts/Recycle/recycle_forest_finalize.py`（统计、修碰撞、存盘）；`Scripts/Recycle/recycle_shot.ps1` 支持 `-ExtraArgs '-ExecCmds="stat unit"'` 带帧耗时截图。手刷的地标树与 PCG 输出互不覆盖，但直接手删 PCG 实例会在下次重新生成时失效。
+- 新地标用 Fab 的 `MI_sekjcawb` 清水混凝土与深色金属收边，石板、柱与埋地基础参与碰撞，五盏局部灯不投动态阴影。原版树林的 GPU 数据不适用于新场景，帧率和灯光观感待实机验证。
+
+| 地标 | 距出生点 / 世界方位角 | 识别与探索 |
+|---|---|---|
+| 林间双塔 | 54.5 米 / −55° | 高低错落的竖板和深凹门楣。出生视角 −64°，塔在视野右侧，中央可穿行 |
+| 集水庭院 | 92 米 / 137° | 开口围墙、错位侧门和局部暖光，沿两侧廊檐绕行 |
+| 断桥 | 102 米 / −49° | 从双塔继续深入，顺着跨谷的重复桥墩找到缺失的一跨 |
+| 虹膜天文台 | 120.4 米 / −85° | 左前方直径 58 米的分段圆环。正面阶梯旁可吊装，登顶可进入两侧廊道，穿过中央开口可从山脊离开 |
+
+普通局从原有 38 件预算中为四个露天吊装坪各分配一件物资，沿用原有距离权重。五个门位预留林间空地，任务按 `-RecycleSeed` 选择一处，默认种子固定为 20261。回收烟测继续使用近门、14 件目录样本和无敌机设置。
+
+**天文台源文件**　[Blender 场景](../Art/Recycle/IrisObservatory.blend) · [山谷远景](../Art/Recycle/IrisObservatory.png) · [阶下仰视](../Art/Recycle/IrisApproach.png) · [侧廊](../Art/Recycle/IrisGallery.png)。前两组为建筑和光学环，第三组仅作布光与山地比例参考。两件网格共享廊道地坪原点。底座使用三角面碰撞，悬环不参与贴地查询。若需要从参数重新生成，先保留手改版本，再在工程根目录运行 `blender --background --factory-startup --python-exit-code 1 --python Scripts/Recycle/model_iris_observatory.py -- --render-study`。该命令将重写源文件并输出 FBX 和预览到 `Saved/Observatory`。使用 `python -m steeragents py Scripts/Recycle/import_iris_observatory.py` 重新导入网格并绑定材质。若改变了建筑外形或位置，还需检查烘焙代码中的场地、台阶与吊装坪。
+
+**重建**　编译编辑器后，在 `Lvl_Recycle` 内依次执行 `python -m steeragents py Scripts/Recycle/recycle_make_forest_pcg.py`，等 PCG 完成后执行 `python -m steeragents py Scripts/Recycle/recycle_forest_finalize.py`。第二步会替换生成层、调整出生朝向并保存关卡。修改地标布局后要从第一步开始，以恢复原先被清掉的树。手工添加的装饰请与生成层分开保存。
+
+**读回验证**　重新打开地图，执行 `python -m steeragents py Scripts/Recycle/recycle_verify_valley.py`，检查 `[ValleyCheck] PASS`。脚本沿三条平行线每 15 厘米检查天文台正阶和后山接缝，探测两侧廊道净空，并核对实例数、树碰撞通道、出生朝向及每个门位和吊装坪中心、前后左右共五条垂直采样线。实际运输路线和林间视野仍需试玩。
 
 ### 3.3 暗夜潜行四态、寻门发现与 Dread 强度
 
@@ -165,6 +179,21 @@
 - **入口**：`AHallIrisTerminalActor` 复用 `AHallDiegeticScreenActor` 的机台几何、推镜、屏幕光与鼠标直点交互，只把托管面板换成虹膜终端；`Esc` 先回退股市公司详情，再退出推镜。
 - **页签映射（`ERIrisTerminalLayout`）**：升级树按「装备改装 = 单兵 + 脉冲测向」「无人机编队 = 编队与绞盘」「虹膜股市 = 经营与金融特权」归属，由 `EbbingRainbow.Recycle.Day3Terminal` 校验 10 项升级与 14 类物资恰好各出现一次。
 - **入口已接入并实机验证**：`AHallIrisTerminalActor` 机台已摆放至 `Lvl_Hall`，走近按 `E` 推镜进入；`Esc` 键与屏幕上「离开终端」按钮均退出推镜且面板常驻屏幕不黑屏（嵌入模式下 `ClosePanel` 只广播退出、不折叠自身）。布局疏密与字号可读性仍以实机观感为准。
+
+### 3.6 Day 4：场景 POI 灰盒与废弃建筑（上）（2026-12-11 已实装）
+
+`ARecyclePoiActor` 是场景 POI 灰盒唯一真相源：`GetPartDefinitions(Kind)` 纯值零件表（本地坐标 cm、`+X` 入口朝向、网格/材质路径、碰撞与发光标记）与类型级排除半径/灯光参数均为静态函数，`BeginPlay` 建组件、`Tick` 按确定性闪烁曲线同步点光与发光件；不经 GameMode 生成时默认木屋型，也可在编辑器摆放预览。
+
+| POI | 环带（距出生点） | 零件 | 结构要点 | 灯光 |
+|---|---|---|---|---|
+| 观测木屋 ×2 | 39m / 46m | 23 | 深基础、台阶、木板墙、破损双片倾斜屋顶、室内隔板、倾斜天线塔和桶箱 | 室内冷白应急灯，间歇掉电熄灭再拉起 |
+| 07 号混凝土掩体 ×1 | 64m | 32 | 清水混凝土厚墙、立体 07 编号、悬挑雨篷、横贯内隔墙、双片厚顶、入口台阶与外置炮台残骸 | 顶灯、门灯与檐下灯带同步闪烁 |
+| 坠毁残骸带 ×1 | 86m（中远圈） | 12 | 倾斜黑金属舱体 + 断鼻圆柱 + 翼板/尾翼 + 弯曲天线 + 4 块岩石暗示焦土沟壑，开阔无遮挡 | 舱体裂缝电火花，长时间熄灭、短促爆闪 |
+
+- **生成与落位**　四处任务建筑仍由 `SpawnPoiStructures` 生成，优先读取 `RecycleValley.MissionSites`。烘焙时沿接近路径测量高差，按地形选址并调节入口朝向与地基高度。旧图无锚点时沿用运行时环带搜索。三处新增遗址随关卡加载，编辑器直接可见。
+- **卡视线脱战（验收机制）**：结构件统一 `ECC_WorldStatic + BlockAll`。敌机 `HasLineOfSightTo`、探照灯锥判定与开火距离门全部以 `ECC_WorldStatic` 射线为准（`RecycleEnemyDrone.cpp:248/259/606/683`），钻入掩体后无 LOS 使 `EvadeProgress` 约 1s 攒满转 Investigate→Patrol——**敌机代码未改**，POI 本体即是补位（PCG 树冠不挡 `WorldStatic`，挡不住此射线）。夜游剪影/灯距观感仍待实机验收。
+- **防刷与 Day 5 接口**：`ScatterJunk` 与敌机落点避开排除半径（木屋 8m / 掩体 11m / 残骸 14.5m），防止屋顶落点；排除数据即 Day 5「按 POI 分区权重刷货」的区域定义（掩体高密度 T3、碑林稳出 T4）。Day 4 掩体内不刷货，因此「无人机进屋吊运时地面 Trace 命中屋顶」的问题留待 Day 5 与定向刷货一并处理。
+- **灯光与母件边界**：点光无阴影、衰减 13–19m，墙后可能漏光，属灰盒阶段性能取舍；POI 灯光不参与暴露判定（仍只认手电/探照灯/锁定）。木屋无专用房屋模块（`Fishermans_Cabin` 本仓仅道具/植被），用 `MI_Barrel` 木纹拼墙；焦土沟壑以深色岩石 + 倾斜舱体暗示（运行时不雕地形）；`Sci-fi_Interior_20` 因 8K 贴图未入库未使用。炮台残骸原生尺寸未经实机核对，Day 4 以 1.6 倍缩放暂定。
 
 ## 4. 回收区与物资状态
 
@@ -233,6 +262,7 @@
 | 可回收物资 Actor | `Source/EbbingRainbow/DroneSystem/RecycleJunkActor.*` |
 | 回收物类型与价值 | `Source/EbbingRainbow/DroneSystem/RecycleTypes.*` |
 | 回收区视觉与范围判定 | `Source/EbbingRainbow/DroneSystem/RecycleDepositZone.*` |
+| 场景 POI 灰盒（组装表/闪烁灯光/Day4 测试） | `Source/EbbingRainbow/DroneSystem/RecyclePoiActor.*`, `RecyclePoiTest.cpp` |
 | 任务内输入 | `Source/EbbingRainbow/DroneSystem/RecyclePlayerController.*` |
 | 任务 HUD | `Source/EbbingRainbow/DroneSystem/RecycleHUD.*` |
 | 跨关卡库存 | `Source/EbbingRainbow/DroneSystem/RecycleStashSubsystem.*` |
@@ -287,7 +317,7 @@ powershell -ExecutionPolicy Bypass -File Scripts/Recycle/hall_loop_shot.ps1
     "$PWD\EbbingRainbow.uproject" `
     "/Game/Battle/Maps/Lvl_Hall" `
     -game -nullrhi -nosound -unattended `
-    -ExecCmds="Automation RunTests EbbingRainbow.Recycle.Day1Catalog+EbbingRainbow.Recycle.LegacyLayout+EbbingRainbow.Recycle.Day2Upgrades+EbbingRainbow.Recycle.Day2Persistence+EbbingRainbow.Recycle.Day3Terminal+EbbingRainbow.Recycle.Day3TerminalWidget" `
+    -ExecCmds="Automation RunTests EbbingRainbow.Recycle.Day1Catalog+EbbingRainbow.Recycle.LegacyLayout+EbbingRainbow.Recycle.Day2Upgrades+EbbingRainbow.Recycle.Day2Persistence+EbbingRainbow.Recycle.Day3Terminal+EbbingRainbow.Recycle.Day3TerminalWidget+EbbingRainbow.Recycle.Day4Poi" `
     -TestExit="Automation Test Queue Empty" -log
 ```
 
@@ -311,7 +341,7 @@ powershell -ExecutionPolicy Bypass -File Scripts/Recycle/hall_loop_shot.ps1
 4. **Day 1 模型是灰盒母件**：14 类均已完成加载和玩法接入，但七种新增类型还不是专用精模；微光强度、模型尺寸和混音音量需要实机验收后精修。
 5. **敌方仍无夺货逃跑行为**：敌机和货损已启用，但尚无真正抢走物资并带离战场的完整行为链。
 6. **无人机指挥仍是单目标点选**：群体命令、高价值优先、返航护送与玩家倒地救援仍待扩展。
-7. **大厅统一终端已实施，POI 仍未实施**：Day 3 四合一虹膜终端与大厅 `E` 键入口已完成（实机观感待验收）；场景 POI 与诱饵/HUD 抛光仍属 Day 4–6。
+7. **大厅统一终端与 Day 4 POI 灰盒已实施**：Day 3 四合一虹膜终端与大厅 `E` 键入口已完成，Day 4 三处 POI 灰盒（木屋/07 掩体/残骸带）与闪烁冷灯已落地（夜游剪影与灯距的实机观感待验收）；POI 分区刷货、碑林与传送门遗迹仍属 Day 5，诱饵/HUD 抛光属 Day 6。掩体内定向刷货前需先处理屋顶对无人机地面 Trace 的阻挡。
 
 ### 已知设计问题（2026-12 核对）
 

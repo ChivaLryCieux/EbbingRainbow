@@ -81,6 +81,10 @@
 		{
 			"Name": "SpinePlugin",
 			"Enabled": true
+		},
+		{
+			"Name": "ProceduralVegetationEditor",
+			"Enabled": true
 		}
 	]
 }

@@ -5,7 +5,12 @@ Creates/overwrites /Game/Recycle/PCG/PCG_RecycleForest, spawns or reuses APCGVol
 'RecycleForestPCG' covering the full landscape, generates on demand.
 Run inside the editor: python -m steeragents py Scripts/Recycle/recycle_make_forest_pcg.py
 """
+import stat
+import sys
+from pathlib import Path
 import unreal
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Common"))
+from _project_paths import PROJECT_ROOT
 
 PKG = "/Game/Recycle/PCG"
 GRAPH_NAME = "PCG_RecycleForest"
@@ -15,6 +20,33 @@ VOLUME_LABEL = "RecycleForestPCG"
 
 TREES = ["/Game/Fishermans_Cabin/Meshes/Foliage/Tree/SM_Fir_Tree_0%d" % i for i in range(1, 9)]
 GIANT_TREES = [TREES[5], TREES[6], TREES[7]]
+
+MEGAPLANT_CONIFERS = [
+    ("/Game/Megaplant_Library/Tree_Himalayan_Cedar/Tree_Himalayan_Cedar_01/Tree_Himalayan_Cedar_01_A.Tree_Himalayan_Cedar_01_A", 4),
+    ("/Game/Megaplant_Library/Tree_Himalayan_Cedar/Tree_Himalayan_Cedar_01/Tree_Himalayan_Cedar_01_B.Tree_Himalayan_Cedar_01_B", 4),
+    ("/Game/Megaplant_Library/Tree_Himalayan_Cedar/Tree_Himalayan_Cedar_01/Tree_Himalayan_Cedar_01_C.Tree_Himalayan_Cedar_01_C", 3),
+    ("/Game/Megaplant_Library/Tree_Himalayan_Cedar/Tree_Himalayan_Cedar_01/Tree_Himalayan_Cedar_01_D.Tree_Himalayan_Cedar_01_D", 2),
+    ("/Game/Megaplant_Library/Tree_Himalayan_Cedar/Tree_Himalayan_Cedar_01/Tree_Himalayan_Cedar_01_E.Tree_Himalayan_Cedar_01_E", 2),
+    ("/Game/Megaplant_Library/Tree_Japanese_Cypress/Tree_Japanese_Cypress_01/Tree_Japanese_Cypress_01_A.Tree_Japanese_Cypress_01_A", 3),
+    ("/Game/Megaplant_Library/Tree_Japanese_Cypress/Tree_Japanese_Cypress_01/Tree_Japanese_Cypress_01_B.Tree_Japanese_Cypress_01_B", 4),
+    ("/Game/Megaplant_Library/Tree_Japanese_Cypress/Tree_Japanese_Cypress_01/Tree_Japanese_Cypress_01_F.Tree_Japanese_Cypress_01_F", 3),
+    ("/Game/Megaplant_Library/Tree_Japanese_Cypress/Tree_Japanese_Cypress_01/Tree_Japanese_Cypress_01_C.Tree_Japanese_Cypress_01_C", 3),
+    ("/Game/Megaplant_Library/Tree_Japanese_Cypress/Tree_Japanese_Cypress_01/Tree_Japanese_Cypress_01_D.Tree_Japanese_Cypress_01_D", 2),
+    ("/Game/Megaplant_Library/Tree_Japanese_Cypress/Tree_Japanese_Cypress_01/Tree_Japanese_Cypress_01_G.Tree_Japanese_Cypress_01_G", 2),
+]
+
+MEGAPLANT_BROADLEAF = [
+    ("/Game/Megaplant_Library/Tree_Black_Alder/Tree_Black_Alder_01/Tree_Black_Alder_01_A.Tree_Black_Alder_01_A", 5),
+    ("/Game/Megaplant_Library/Tree_Black_Alder/Tree_Black_Alder_01/Tree_Black_Alder_01_B.Tree_Black_Alder_01_B", 4),
+    ("/Game/Megaplant_Library/Tree_Black_Alder/Tree_Black_Alder_01/Tree_Black_Alder_01_C.Tree_Black_Alder_01_C", 4),
+    ("/Game/Megaplant_Library/Tree_Black_Alder/Tree_Black_Alder_01/Tree_Black_Alder_01_D.Tree_Black_Alder_01_D", 5),
+    ("/Game/Megaplant_Library/Tree_Ginkgo/Tree_Ginkgo_01/Tree_Ginkgo_01_A.Tree_Ginkgo_01_A", 4),
+    ("/Game/Megaplant_Library/Tree_Ginkgo/Tree_Ginkgo_01/Tree_Ginkgo_01_B.Tree_Ginkgo_01_B", 4),
+    ("/Game/Megaplant_Library/Tree_Ginkgo/Tree_Ginkgo_01/Tree_Ginkgo_01_C.Tree_Ginkgo_01_C", 3),
+    ("/Game/Megaplant_Library/Tree_Ginkgo/Tree_Ginkgo_01/Tree_Ginkgo_01_D.Tree_Ginkgo_01_D", 2),
+    ("/Game/Megaplant_Library/Tree_Yoshino_Cherry/Tree_Yoshino_Cherry_01/Tree_Yoshino_Cherry_01_A.Tree_Yoshino_Cherry_01_A", 3),
+    ("/Game/Megaplant_Library/Tree_Yoshino_Cherry/Tree_Yoshino_Cherry_01/Tree_Yoshino_Cherry_01_B.Tree_Yoshino_Cherry_01_B", 2),
+]
 
 SNOW_WORLD_Z = 2000.0   # MW_SnowWorldPosition from MTL_MWAM_Landscape_IslandExample
 TREELINE_Z = SNOW_WORLD_Z - 2000.0  # snow start - 20m = 0cm
@@ -69,16 +101,17 @@ def add_node(cls, label):
 def edge(a, pin_a, b, pin_b):
     r = graph.add_edge(a, pin_a, b, pin_b)
     log("edge [%s]->[%s] : %s" % (pin_a, pin_b, bool(r)))
+    assert r, "edge failed: %s -> %s" % (pin_a, pin_b)
     return r
 
 # ----- chain: landscape -> sampler -----
 n_land, s_land = add_node(unreal.PCGGetLandscapeSettings, "landscape")
 
 n_samp, s_samp = add_node(unreal.PCGSurfaceSamplerSettings, "sampler")
-s_samp.set_editor_property("points_per_squared_meter", 0.02)
+s_samp.set_editor_property("points_per_squared_meter", 0.015)
 s_samp.set_editor_property("unbounded", True)
-s_samp.set_editor_property("point_extents", unreal.Vector(250, 250, 100))
-s_samp.set_editor_property("looseness", 1.0)
+s_samp.set_editor_property("point_extents", unreal.Vector(360, 360, 150))
+s_samp.set_editor_property("looseness", 1.2)
 edge(n_land, "Out", n_samp, "Surface")
 
 # slope filter: normal.z >= cos(30deg) = 0.866
@@ -119,24 +152,40 @@ n_diff, s_diff = add_node(unreal.PCGDifferenceSettings, "subtract")
 edge(n_slope, "Out", n_diff, "Source")
 edge(n_mask, "Out", n_diff, "Differences")
 
-# ----- forest masses noise: ~120m wavelength fractal noise -> density -----
+# ----- forest masses noise: PCGSpatialNoise already applies MAGIC_SCALE_FACTOR=0.0001 (1 unit = 100m) -----
 n_noise, s_noise = add_node(unreal.PCGSpatialNoiseSettings, "clumpnoise")
 s_noise.set_editor_property("mode", unreal.PCGSpatialNoiseMode.PERLIN2D)
 s_noise.set_editor_property("iterations", 4)
-sc = 1.0 / 12000.0
+s_noise.set_editor_property("contrast", 1.4)
+sc = 10000.0 / 12000.0  # ~120m macro forest masses
 s_noise.set_editor_property("transform", unreal.Transform(scale=unreal.Vector(sc, sc, 1.0)))
 edge(n_diff, "Out", n_noise, "In")
 
-# clump branch: density > 0.5
+# clump branch: density > 0.46, then ~36m glade cutout inside clumps
 n_clump, s_clump = add_node(unreal.PCGDensityFilterSettings, "clumpfilter")
-s_clump.set_editor_property("lower_bound", 0.5)
+s_clump.set_editor_property("lower_bound", 0.46)
 s_clump.set_editor_property("upper_bound", 1.0)
 edge(n_noise, "Out", n_clump, "In")
 
-# lone-tree branch: outside clumps (density < 0.5), then uniform random 3%
+n_glade_noise, s_glade_noise = add_node(unreal.PCGSpatialNoiseSettings, "gladenoise")
+s_glade_noise.set_editor_property("mode", unreal.PCGSpatialNoiseMode.PERLIN2D)
+s_glade_noise.set_editor_property("iterations", 2)
+s_glade_noise.set_editor_property("contrast", 1.4)
+gsc = 10000.0 / 3600.0  # ~36m glades
+s_glade_noise.set_editor_property("transform", unreal.Transform(
+    location=unreal.Vector(17300, 41900, 0),
+    scale=unreal.Vector(gsc, gsc, 1.0)))
+edge(n_clump, "Out", n_glade_noise, "In")
+
+n_glade_filter, s_glade_filter = add_node(unreal.PCGDensityFilterSettings, "gladefilter")
+s_glade_filter.set_editor_property("lower_bound", 0.30)
+s_glade_filter.set_editor_property("upper_bound", 1.0)
+edge(n_glade_noise, "Out", n_glade_filter, "In")
+
+# lone-tree branch: outside clumps (density < 0.46), then uniform random 6%
 n_outside, s_outside = add_node(unreal.PCGDensityFilterSettings, "outsidefilter")
 s_outside.set_editor_property("lower_bound", 0.0)
-s_outside.set_editor_property("upper_bound", 0.5)
+s_outside.set_editor_property("upper_bound", 0.46)
 edge(n_noise, "Out", n_outside, "In")
 
 n_jitter, s_jitter = add_node(unreal.PCGAttributeNoiseSettings, "lonerandom")
@@ -146,18 +195,40 @@ s_jitter.set_editor_property("noise_max", 1.0)
 edge(n_outside, "Out", n_jitter, "In")
 
 n_lone, s_lone = add_node(unreal.PCGDensityFilterSettings, "lonefilter")
-s_lone.set_editor_property("lower_bound", 0.97)
+s_lone.set_editor_property("lower_bound", 0.94)
 s_lone.set_editor_property("upper_bound", 1.0)
 edge(n_jitter, "Out", n_lone, "In")
 
-# union branches
+# union branches + self-prune before species splitting so crowns stay separated across species
 n_union, s_union = add_node(unreal.PCGUnionSettings, "union")
-edge(n_clump, "Out", n_union, "In")
+edge(n_glade_filter, "Out", n_union, "In")
 edge(n_lone, "Out", n_union, "In")
 
-# self prune + transform + spawn
 n_prune, s_prune = add_node(unreal.PCGSelfPruningSettings, "selfprune")
 edge(n_union, "Out", n_prune, "In")
+
+# ----- coherent multi-species grove partitioning (~55m groves) -----
+n_sp_noise, s_sp_noise = add_node(unreal.PCGSpatialNoiseSettings, "speciesnoise")
+s_sp_noise.set_editor_property("mode", unreal.PCGSpatialNoiseMode.PERLIN2D)
+s_sp_noise.set_editor_property("iterations", 2)
+s_sp_noise.set_editor_property("contrast", 1.8)
+spsc = 10000.0 / 5500.0
+s_sp_noise.set_editor_property("transform", unreal.Transform(
+    location=unreal.Vector(83100, -29400, 0),
+    scale=unreal.Vector(spsc, spsc, 1.0)))
+edge(n_prune, "Out", n_sp_noise, "In")
+
+n_sp_fuzz, s_sp_fuzz = add_node(unreal.PCGAttributeNoiseSettings, "speciesfuzz")
+s_sp_fuzz.set_editor_property("mode", unreal.PCGAttributeNoiseMode.ADD)
+s_sp_fuzz.set_editor_property("noise_min", -0.14)
+s_sp_fuzz.set_editor_property("noise_max", 0.14)
+s_sp_fuzz.set_editor_property("clamp_result", True)
+edge(n_sp_noise, "Out", n_sp_fuzz, "In")
+
+n_fir_filter, s_fir_filter = add_node(unreal.PCGDensityFilterSettings, "firfilter")
+s_fir_filter.set_editor_property("lower_bound", 0.0)
+s_fir_filter.set_editor_property("upper_bound", 0.34)
+edge(n_sp_fuzz, "Out", n_fir_filter, "In")
 
 n_xform, s_xform = add_node(unreal.PCGTransformPointsSettings, "transform")
 s_xform.set_editor_property("rotation_min", unreal.Rotator(-3.0, 0.0, -3.0))
@@ -169,7 +240,7 @@ s_xform.set_editor_property("uniform_scale", True)
 s_xform.set_editor_property("absolute_scale", True)
 s_xform.set_editor_property("offset_min", unreal.Vector(0, 0, -30))
 s_xform.set_editor_property("offset_max", unreal.Vector(0, 0, -30))
-edge(n_prune, "Out", n_xform, "In")
+edge(n_fir_filter, "Out", n_xform, "In")
 
 # ---------- mesh descriptor helper ----------
 def make_entry(mesh_path, weight):
@@ -213,6 +284,7 @@ def make_entry(mesh_path, weight):
 
 def make_spawner(label, mesh_paths, weight=1):
     n_sp, s_sp = add_node(unreal.PCGStaticMeshSpawnerSettings, label)
+    s_sp.set_editor_property("synchronous_load", True)
     s_sp.set_mesh_selector_type(unreal.PCGMeshSelectorWeighted)
     sel = s_sp.get_editor_property("mesh_selector_parameters")
     log("%s selector=%s" % (label, sel.get_class().get_name() if sel else None))
@@ -224,14 +296,69 @@ def make_spawner(label, mesh_paths, weight=1):
         log("%s mesh_entries err: %s" % (label, e))
     return n_sp, s_sp
 
-n_spawn, s_spawn = make_spawner("mainspawner", TREES)
+n_spawn, s_spawn = make_spawner("firspawner", TREES)
 edge(n_xform, "Out", n_spawn, "In")
+
+# ---------- Megaplant skinned mesh branches ----------
+def make_skinned_branch(prefix, weighted_paths, low_d, high_d, scale_min, scale_max):
+    n_flt, s_flt = add_node(unreal.PCGDensityFilterSettings, prefix + "_filter")
+    s_flt.set_editor_property("lower_bound", low_d)
+    s_flt.set_editor_property("upper_bound", high_d)
+    edge(n_sp_fuzz, "Out", n_flt, "In")
+
+    n_match, s_match = add_node(unreal.PCGPointMatchAndSetSettings, prefix + "_match")
+    s_match.set_editor_property("set_target_type", unreal.PCGMetadataTypes.SOFT_OBJECT_PATH)
+    s_match.set_match_and_set_type(unreal.PCGMatchAndSetWeighted)
+    target_sel = unreal.PCGAttributePropertyOutputSelector()
+    target_sel.import_text("PCGBegin(MeshPath)PCGEnd")
+    s_match.set_editor_property("set_target", target_sel)
+    w_inst = s_match.get_editor_property("match_and_set_instance")
+    entries = []
+    for obj_path, weight in weighted_paths:
+        e = unreal.PCGMatchAndSetWeightedEntry()
+        val = unreal.PCGMetadataTypesConstantStruct()
+        val.set_editor_property("type", unreal.PCGMetadataTypes.SOFT_OBJECT_PATH)
+        val.set_editor_property("soft_object_path_value", unreal.SoftObjectPath(obj_path))
+        e.set_editor_property("value", val)
+        e.set_editor_property("weight", weight)
+        entries.append(e)
+    w_inst.set_editor_property("entries", entries)
+    edge(n_flt, "Out", n_match, "In")
+
+    n_xf, s_xf = add_node(unreal.PCGTransformPointsSettings, prefix + "_xform")
+    s_xf.set_editor_property("rotation_min", unreal.Rotator(-2.5, 0.0, -2.5))
+    s_xf.set_editor_property("rotation_max", unreal.Rotator(2.5, 360.0, 2.5))
+    s_xf.set_editor_property("absolute_rotation", True)
+    s_xf.set_editor_property("scale_min", unreal.Vector(scale_min, scale_min, scale_min))
+    s_xf.set_editor_property("scale_max", unreal.Vector(scale_max, scale_max, scale_max))
+    s_xf.set_editor_property("uniform_scale", True)
+    s_xf.set_editor_property("absolute_scale", True)
+    s_xf.set_editor_property("offset_min", unreal.Vector(0, 0, -15))
+    s_xf.set_editor_property("offset_max", unreal.Vector(0, 0, -15))
+    edge(n_match, "Out", n_xf, "In")
+
+    n_sp, s_sp = add_node(unreal.PCGSkinnedMeshSpawnerSettings, prefix + "_spawn")
+    s_sp.set_editor_property("synchronous_load", True)
+    ssel = s_sp.get_editor_property("mesh_selector_parameters")
+    in_sel = unreal.PCGAttributePropertyInputSelector()
+    in_sel.import_text("PCGBegin(MeshPath)PCGEnd")
+    ssel.set_editor_property("mesh_attribute", in_sel)
+    td = ssel.get_editor_property("template_descriptor")
+    td.set_editor_property("cast_shadow", True)
+    bi = td.get_editor_property("body_instance")
+    bi.set_editor_property("collision_enabled", unreal.CollisionEnabled.NO_COLLISION)
+    td.set_editor_property("body_instance", bi)
+    ssel.set_editor_property("template_descriptor", td)
+    edge(n_xf, "Out", n_sp, "In")
+
+make_skinned_branch("conifer", MEGAPLANT_CONIFERS, 0.3401, 0.72, 0.85, 1.18)
+make_skinned_branch("broadleaf", MEGAPLANT_BROADLEAF, 0.7201, 1.0, 0.90, 1.25)
 
 # ---------- giants chain ----------
 n_sampg, s_sampg = add_node(unreal.PCGSurfaceSamplerSettings, "giantsampler")
-s_sampg.set_editor_property("points_per_squared_meter", 0.00004)
+s_sampg.set_editor_property("points_per_squared_meter", 0.000025)
 s_sampg.set_editor_property("unbounded", True)
-s_sampg.set_editor_property("point_extents", unreal.Vector(3000, 3000, 500))
+s_sampg.set_editor_property("point_extents", unreal.Vector(3500, 3500, 500))
 s_sampg.set_editor_property("looseness", 1.0)
 edge(n_land, "Out", n_sampg, "Surface")
 
@@ -265,7 +392,10 @@ edge(n_pruneg, "Out", n_xformg, "In")
 n_spawng, s_spawng = make_spawner("giantspawner", GIANT_TREES)
 edge(n_xformg, "Out", n_spawng, "In")
 
-unreal.EditorAssetLibrary.save_asset(GRAPH_PATH)
+graph_file = PROJECT_ROOT / "Content/Recycle/PCG/PCG_RecycleForest.uasset"
+if graph_file.exists():
+    graph_file.chmod(graph_file.stat().st_mode | stat.S_IWRITE)
+assert unreal.EditorAssetLibrary.save_asset(GRAPH_PATH), "save_asset PCG_RecycleForest failed"
 log("graph saved")
 
 # ---------- volume ----------

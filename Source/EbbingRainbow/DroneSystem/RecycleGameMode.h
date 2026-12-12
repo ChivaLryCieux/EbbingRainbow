@@ -10,6 +10,8 @@
 
 class ARecycleDepositZone;
 class ARecycleDrone;
+class ARecyclePoiActor;
+class ARecycleValley;
 class ARecycleEnemyDrone;
 class ARecycleJunkActor;
 
@@ -71,6 +73,8 @@ public:
 	const FRecycleMissionResult& GetMissionResult() const { return MissionResult; }
 
 	ARecycleDepositZone* GetDepositZone() const { return DepositZone.Get(); }
+	const TArray<TObjectPtr<ARecyclePoiActor>>& GetPoiActors() const { return PoiActors; }
+	bool IsPointInsidePoiExclusion(const FVector& WorldPos, float ExtraMarginCm = 0.0f) const;
 	const TArray<TObjectPtr<ARecycleJunkActor>>& GetJunkItems() const { return JunkItems; }
 	const TArray<TObjectPtr<ARecycleDrone>>& GetDrones() const { return Drones; }
 	const TArray<TObjectPtr<ARecycleEnemyDrone>>& GetEnemyDrones() const { return EnemyDrones; }
@@ -146,6 +150,7 @@ private:
 	void DiscoverPortal();
 	void UpdatePortalDiscoveryAndDread(float DeltaSeconds);
 	void SpawnDrones(const FVector& PlayerPos);
+	void SpawnPoiStructures(const FVector& StartPos, const FVector& PortalGround);
 	void ScatterJunk(const FVector& Center);
 	void SpawnEnemyDrones(const FVector& Center);
 	ARecycleEnemyDrone* SpawnSingleEnemyAtPerimeter(const FVector& Center, float MinR, float MaxR,
@@ -188,6 +193,9 @@ private:
 	int32 InitAttempts = 0;
 
 	TObjectPtr<ARecycleDepositZone> DepositZone;
+	UPROPERTY(Transient)
+	TObjectPtr<ARecycleValley> Valley;
+	TArray<TObjectPtr<ARecyclePoiActor>> PoiActors;
 	TArray<TObjectPtr<ARecycleDrone>> Drones;
 	TArray<TObjectPtr<ARecycleJunkActor>> JunkItems;
 	TArray<TObjectPtr<ARecycleEnemyDrone>> EnemyDrones;
