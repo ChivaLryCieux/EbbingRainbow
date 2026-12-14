@@ -54,16 +54,15 @@ namespace ERecycleJunkCatalog
 		{
 			// 保留旧存档中的 MachinePart=4，名称与模型升级为工业散热器。
 			.Type = ERecycleJunkType::MachinePart, .DisplayName = TEXT("受损散热器"), .BaseValue = 55,
-			.MeshPath = TEXT("/Game/WFCKit/Meshes/Props/SM_prop_pipes.SM_prop_pipes"),
-			.MeshScale = 0.90f, .PickupRadius = 55.0f, .OxygenDays = 0.3f, .PowerDays = 1.5f,
+			.MeshPath = TEXT("/Game/Recycle/Observatory/SM_ER_Radiator.SM_ER_Radiator"),
+			.MeshScale = 1.0f, .PickupRadius = 55.0f, .OxygenDays = 0.3f, .PowerDays = 1.5f,
 			.MassKg = 18.0f, .Fragility = 0.55f, .ImpactThresholdSpeed = 260.0f,
 			.Tier = ERecycleJunkTier::T2Industrial, .NaturalSpawnWeight = 1.10f,
 		},
 		{
 			.Type = ERecycleJunkType::IndustrialBattery, .DisplayName = TEXT("工业蓄电池"), .BaseValue = 85,
-			.MeshPath = TEXT("/Game/WFCKit/Meshes/Props/SM_prop_crate.SM_prop_crate"),
-			.MaterialPath = TEXT("/Game/WFCKit/Materials/MI_WFC_Dark.MI_WFC_Dark"),
-			.MeshScale = 0.45f, .PickupRadius = 70.0f, .OxygenDays = 0.0f, .PowerDays = 6.0f,
+			.MeshPath = TEXT("/Game/Recycle/Observatory/SM_ER_Battery.SM_ER_Battery"),
+			.MeshScale = 1.0f, .PickupRadius = 70.0f, .OxygenDays = 0.0f, .PowerDays = 6.0f,
 			.MassKg = 72.0f, .Fragility = 0.60f, .ImpactThresholdSpeed = 175.0f,
 			.Tier = ERecycleJunkTier::T2Industrial, .NaturalSpawnWeight = 0.65f,
 			.Traits = ERecycleJunkTrait::ExtremelyHeavy | ERecycleJunkTrait::LowFrequencyRadiation,
@@ -107,10 +106,8 @@ namespace ERecycleJunkCatalog
 		},
 		{
 			.Type = ERecycleJunkType::EncryptedBlackBox, .DisplayName = TEXT("加密黑匣子"), .BaseValue = 240,
-			.MeshPath = TEXT("/Game/LevelPrototyping/Meshes/SM_ChamferCube.SM_ChamferCube"),
-			.MaterialPath = TEXT("/Game/WFCKit/Materials/MI_WFC_Dark.MI_WFC_Dark"),
-			.MeshScale = 0.48f, .MeshProportion = FVector(1.10f, 0.72f, 0.38f),
-			.PickupRadius = 40.0f, .OxygenDays = 0.2f, .PowerDays = 3.0f,
+			.MeshPath = TEXT("/Game/Recycle/Observatory/SM_ER_BlackBox.SM_ER_BlackBox"),
+			.MeshScale = 1.0f, .PickupRadius = 40.0f, .OxygenDays = 0.2f, .PowerDays = 3.0f,
 			.MassKg = 32.0f, .Fragility = 0.95f, .ImpactThresholdSpeed = 125.0f,
 			.Tier = ERecycleJunkTier::T3Precision,
 			.RegionMask = static_cast<uint8>(MakeRegionMask(ERecycleJunkRegion::IndustrialReach) | MakeRegionMask(ERecycleJunkRegion::ForbiddenGround)),

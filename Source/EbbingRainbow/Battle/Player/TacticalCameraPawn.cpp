@@ -3,6 +3,9 @@
 #include "Battle/Player/TacticalCameraPawn.h"
 #include "Core/ERLog.h"
 #include "Battle/Arena/BattleArena.h"
+#include "Battle/Core/UBattleContext.h"
+#include "Components/WidgetComponent.h"
+#include "UI/Battle/ERUnitLabelWidget.h"
 #include "Battle/Units/BattleUnit.h"
 #if ER_WITH_AI_COMMAND
 #include "Experimental/AITacticalCommand/ERAICommandPanel.h"
@@ -104,12 +107,14 @@ void ATacticalCameraPawn::BeginPlay()
 
 void ATacticalCameraPawn::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	RestoreOverviewLabels();
 	StopOrbit();
 	Super::EndPlay(EndPlayReason);
 }
 
 void ATacticalCameraPawn::UnPossessed()
 {
+	RestoreOverviewLabels();
 	StopOrbit();
 	Super::UnPossessed();
 }
@@ -287,10 +292,59 @@ void ATacticalCameraPawn::SetupPlayerInputComponent(UInputComponent* PlayerInput
 
 	PlayerInputComponent->BindKey(EKeys::MouseScrollUp, IE_Pressed, this, &ATacticalCameraPawn::ZoomIn);
 	PlayerInputComponent->BindKey(EKeys::MouseScrollDown, IE_Pressed, this, &ATacticalCameraPawn::ZoomOut);
+	PlayerInputComponent->BindKey(EKeys::Home, IE_Pressed, this, &ATacticalCameraPawn::FrameArena);
 
 	// 中键按住拖动：围绕当前聚焦点做轨道旋转（博德之门 3 风格）
 	PlayerInputComponent->BindKey(EKeys::MiddleMouseButton, IE_Pressed, this, &ATacticalCameraPawn::StartOrbit);
 	PlayerInputComponent->BindKey(EKeys::MiddleMouseButton, IE_Released, this, &ATacticalCameraPawn::StopOrbit);
+}
+
+void ATacticalCameraPawn::FrameArena()
+{
+	if (!MoveBounds.IsValid) return;
+	ExitFollowMode();
+	TargetLocation = MoveBounds.GetCenter();
+	TargetYaw = 45.f;
+	TargetPitch = -44.f;
+	ManualPitchOffset = 0.f;
+	// Separate establishing shot. The next wheel tick returns to the normal tactical zoom range.
+	float Framing = .92f;
+	if (GetWorld() && GetWorld()->GetMapName().Contains(TEXT("ConcreteArena")))
+	{
+		// Leave breathing room above the apse, including on ultrawide displays.
+		int32 Width = 0, Height = 0;
+		if (const auto* PC = Cast<APlayerController>(GetController())) PC->GetViewportSize(Width,Height);
+		const float Aspect = Height > 0 ? float(Width)/Height : 16.f/9.f;
+		Framing = FMath::Clamp(.55f*Aspect,1.04f,1.49f);
+		TargetLocation.Z += 260.f;
+		// Screen-space nameplates overlap at diorama scale. Leave team discs and
+		// the initiative bar visible, and only restore labels hidden by this pawn.
+		if (const UBattleContext* Context = UBattleContext::Get(GetWorld()))
+		{
+			for (ABattleUnit* Unit : Context->GetUnits())
+			{
+				if (!IsValid(Unit)) continue;
+				TInlineComponentArray<UWidgetComponent*> Widgets(Unit);
+				for (UWidgetComponent* Label : Widgets)
+				{
+					if (Label->IsVisible() && Label->GetWidgetClass() &&
+						Label->GetWidgetClass()->IsChildOf(UERUnitLabelWidget::StaticClass()))
+					{
+						OverviewLabels.Add(Label);
+						Label->SetVisibility(false);
+					}
+				}
+			}
+		}
+	}
+	TargetArmLength = MoveBounds.GetSize().Size2D() * Framing;
+}
+
+void ATacticalCameraPawn::RestoreOverviewLabels()
+{
+	for (const auto& Entry : OverviewLabels)
+		if (UWidgetComponent* Label = Entry.Get()) Label->SetVisibility(true);
+	OverviewLabels.Reset();
 }
 
 void ATacticalCameraPawn::StartOrbit()
@@ -364,6 +418,7 @@ void ATacticalCameraPawn::ZoomOut()
 void ATacticalCameraPawn::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (!OverviewLabels.IsEmpty() && TargetArmLength <= MaxArmLength) RestoreOverviewLabels();
 
 	// 战术时缓期间相机保持 1:1 真实时间手感
 	float CamDt = DeltaSeconds;

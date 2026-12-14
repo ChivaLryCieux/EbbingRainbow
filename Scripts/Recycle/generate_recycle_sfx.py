@@ -1,6 +1,6 @@
 """Procedural DSP Soundscape & Mechanical SFX Generator for Lvl_Recycle (UE 5.8).
 
-Generates 22 commercially compliant, 100% original 48 kHz 16-bit PCM WAV stems:
+Generates 26 original 48 kHz 16-bit PCM WAV stems:
   Stereo 2D / Ambience:
     1. SW_Recycle_Wind_Bed.wav       (24s seamless loop)
     2. SW_Recycle_Wind_Gust.wav      (16s seamless loop)
@@ -26,6 +26,7 @@ Generates 22 commercially compliant, 100% original 48 kHz 16-bit PCM WAV stems:
    20. SW_Recycle_Portal_Hum.wav     (12.0s seamless loop, mono 3D)
    21. SW_Recycle_Enemy_Hum.wav      (6.0s seamless loop, mono 3D)
    22. SW_Recycle_Spotted_Sting.wav  (2.4s one-shot, stereo)
+   23–26. SW_Field_{Vane,Relay,Reel,Arc}.wav (spatial mono, --field-only)
 
 Usage:
     uv run --no-project --with numpy --with scipy python Scripts/Recycle/generate_recycle_sfx.py
@@ -611,8 +612,59 @@ def make_spotted_sting(rng: np.random.Generator) -> np.ndarray:
     return stereo * fade
 
 
+def write_field_sounds() -> None:
+    """Independent random stream so edits here cannot change the rest of the mix."""
+    rng = np.random.default_rng(70131)
+    t = np.arange(4 * SR) / SR
+    tau = 2 * np.pi
+    noise = rng.standard_normal(t.size)
+    friction = _butter_bandpass(noise, 480, 3600)
+    air = _butter_bandpass(noise, 150, 800)
+
+    def gate(start, length, fade):
+        return np.sin(np.pi / 2 * np.clip(np.minimum(t-start, start+length-t) / fade, 0, 1))**2
+
+    def strike(start, fundamental, tail):
+        dt = np.maximum(t-start, 0)
+        ring = sum(amp * np.sin(tau * freq * fundamental * dt) * np.exp(-dt * decay / tail)
+                   for freq, amp, decay in [(1, 1, 1), (1.009, .46, 1.4), (2.71, .32, 2), (4.19, .19, 4)])
+        return (ring + 3 * friction * np.exp(-dt*118)) * (1 - np.exp(-dt*810))
+
+    def save(name, duration, samples):
+        pcm = (samples * gate(0, duration, .015))[:round(SR*duration)]
+        _normalize_and_save(os.path.join(OUT_DIR, 'SW_Field_' + name + '.wav'), pcm, peak=.68)
+
+    # The cups turn faster as a gust goes by, then coast back down.
+    vane = air * gate(.02, 3.49, 1.2) * .58
+    for i, onset in enumerate([.21, .66, 1, 1.28, 1.54, 1.82, 2.18, 2.65]):
+        vane += [.23, .42, .27][i % 3] * strike(onset, [584, 876, 587][i % 3], .31)
+    save('Vane', 3.65, vane)
+
+    radio = _butter_bandpass(noise, 630, 2700) * (.7 + .24 * np.sin(tau*7*t))
+    packet = radio * (gate(.08, .94, .035) + .61*gate(1.33, .69, .065))
+    for onset, length, hz in [(.18, .13, 880), (.39, .3, 659), (.78, .09, 880), (1.48, .32, 440)]:
+        packet += .21 * np.sin(tau*hz*t + .47*np.sin(tau*13*t)) * gate(onset, length, .025)
+    save('Relay', 2.26, packet + .21*strike(.065, 340, .05) + .15*strike(2, 312, .05))
+
+    speed = gate(.15, 2.56, .41)
+    shaft = tau * np.cumsum(28 * speed * (1 + .018*np.sin(tau*4*t))) / SR
+    reel = speed * (.23*np.sin(shaft*4) + .12*np.sin(shaft*8) + air + .12*friction)
+    for onset, hz in [(.06, 131), (.15, 283), (2.62, 143), (2.69, 218)]:
+        reel += .66*strike(onset, hz, .14)
+    save('Reel', 3.3, reel)
+
+    # Secondary discharges follow the two smaller flashes of the 2.1 s light cycle.
+    arc = .16 * strike(.022, 191, .22)
+    for onset, amp in [(.02, 1), (.066, .66), (.092, .35), (.209, .46), (.356, .32)]:
+        arc += amp * (2*friction + air + .2*np.sin(tau*100*t)) * gate(onset, .041, .003)
+    save('Arc', .82, arc)
+
+
 def main() -> None:
     os.makedirs(OUT_DIR, exist_ok=True)
+    write_field_sounds()
+    if "--field-only" in sys.argv:
+        return
     rng = np.random.default_rng(SEED)
 
     stems = [

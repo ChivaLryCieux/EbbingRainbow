@@ -8,6 +8,7 @@
 
 class USpringArmComponent;
 class UCameraComponent;
+class UWidgetComponent;
 
 /** 战术摄像机的两种顶层状态 */
 UENUM(BlueprintType)
@@ -67,6 +68,9 @@ public:
 	/** 取消单位聚焦: 回到自由态并飞回全景锚点 */
 	UFUNCTION(BlueprintCallable, Category = "Tactical Camera|Movement")
 	void ClearFocus();
+
+	/** Home key. Show the full diorama with labels tucked away. */
+	void FrameArena();
 
 	/**
 	 * 玩家手动平移接管: 退出跟随态, 停在当前位置并把这里记为新的全景锚点。
@@ -229,6 +233,8 @@ protected:
 	virtual void UnPossessed() override;
 
 private:
+	void RestoreOverviewLabels();
+	TArray<TWeakObjectPtr<UWidgetComponent>> OverviewLabels;
 	void ZoomIn();
 	void ZoomOut();
 	void StartOrbit();

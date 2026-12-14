@@ -80,6 +80,11 @@ struct FWFCGenerationResult
 	UPROPERTY(BlueprintReadOnly, Category = "WFC|Result")
 	TArray<FVector> LandingProbes;
 
+	/** Optional authored routes and formations, in world space. Validate against Recast before spawning. */
+	TArray<TPair<FVector, FVector>> WalkLinks;
+	TArray<FVector> WestFormation;
+	TArray<FVector> EastFormation;
+
 	UPROPERTY(BlueprintReadOnly, Category = "WFC|Result")
 	int32 ModuleCount = 0;
 

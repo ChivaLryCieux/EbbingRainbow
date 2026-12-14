@@ -8,6 +8,7 @@
 #include "Legacy/Atrium/WFC3DArenaGenerator_Atrium.h"
 #include "WFC/Voxel/WFC3DArenaGenerator_Voxel.h"
 #include "WFC/Nature/WFC3DArenaGenerator_Nature.h"
+#include "WFC/Temple/TempleGenerator.h"
 #include "NavigationSystem.h"
 #include "NavigationPath.h"
 #include "NavMesh/RecastNavMesh.h"
@@ -21,30 +22,31 @@
 #include "Misc/Parse.h"
 
 
-// 竞技场生成器选择: 0 = 多尺度体素 (默认), 1 = 旧版 Atrium (WFC 空间语法), 2 = 自然岛。
+// 竞技场生成器选择: 0 = 多尺度体素, 1 = 旧版 Atrium, 2 = 自然岛, 3 = 神殿。
 // 优先级 (高→低): 命令行 -ArenaGenerator=N > Arena->GeneratorChoice (关卡/URL 显式) >
-//                地图场景档案 (一场景一关卡) > CVar ER.ArenaGenerator > 0。
+//                Nature 地图 > CVar ER.ArenaGenerator > 其他地图默认值。
 static TAutoConsoleVariable<int32> CVarArenaGenerator(
-	TEXT("ER.ArenaGenerator"), 0,
-	TEXT("竞技场生成器: 0=Voxel(默认) 1=Legacy Atrium 2=Nature。"), ECVF_Cheat);
+	TEXT("ER.ArenaGenerator"), -1,
+	TEXT("竞技场生成器: -1=按地图 0=Voxel 1=Legacy Atrium 2=Nature 3=Temple。"), ECVF_Cheat);
 
 /**
  * 地图场景档案 (一场景一关卡, 见 AGENTS.md 场景架构):
- * 关卡文件本身声明自己养哪种地貌 —— Lvl_NatureArena = 自然岛, Lvl_ConcreteArena = 默认体素浮岛。
+ * Lvl_NatureArena = 自然岛, Lvl_ConcreteArena = 清水混凝土神殿。
  * 光照/雾等场景差异摆在关卡里手调, 这里只做"关卡 → 生成器"的静态映射。
  */
 static int32 GetMapDefaultGeneratorChoice(const UWorld* World)
 {
 	const FString MapName = World ? World->GetMapName() : FString();
-	return MapName.Contains(TEXT("Nature")) ? 2 : -1;
+	return MapName.Contains(TEXT("Nature")) ? 2 : (MapName.Contains(TEXT("ConcreteArena")) ? 3 : 0);
 }
 
 static TSubclassOf<AWFC3DArenaGeneratorBase> ResolveArenaGeneratorClass(const UWorld* World, int32 Override = -1)
 {
 	int32 Choice = CVarArenaGenerator.GetValueOnGameThread();
-	if (GetMapDefaultGeneratorChoice(World) >= 0)
+	const int32 MapChoice = GetMapDefaultGeneratorChoice(World);
+	if (Choice < 0 || MapChoice == 2)
 	{
-		Choice = GetMapDefaultGeneratorChoice(World);
+		Choice = MapChoice;
 	}
 	if (Override >= 0)
 	{
@@ -52,6 +54,10 @@ static TSubclassOf<AWFC3DArenaGeneratorBase> ResolveArenaGeneratorClass(const UW
 	}
 	// 命令行是最后一词: 离线调试/截图强制指定场景时压过一切
 	if (int32 G = ER::Debug::GetArenaGeneratorOverride(); G >= 0) { Choice = G; };
+	if (Choice == 3)
+	{
+		return ATempleGenerator::StaticClass();
+	}
 	if (Choice == 2)
 	{
 		return TSubclassOf<AWFC3DArenaGeneratorBase>(AWFC3DArenaGenerator_Nature::StaticClass());
@@ -123,17 +129,6 @@ AWFC3DArenaHost* ABattleArena::EnsureHost()
 		ArenaHost->PreviewRequest.Scale = GridCells;
 	}
 
-	if (ArenaHost)
-	{
-		// 每次生成都按当前 CVar/命令行重选生成器, 便于不切地图直接对比。
-		// Voxel(0) 时绕过 StyleTable 直接用类; Legacy(1) 时 StyleTable 照旧生效。
-		const TSubclassOf<AWFC3DArenaGeneratorBase> GenClass = ResolveArenaGeneratorClass(GetWorld(), GeneratorChoice);
-		ArenaHost->FallbackGeneratorClass = GenClass;
-		ArenaHost->StyleTable = (GenClass == AWFC3DArenaGenerator_Voxel::StaticClass()
-			|| GenClass == AWFC3DArenaGenerator_Nature::StaticClass())
-			? nullptr : StyleTable;
-	}
-
 	return ArenaHost;
 }
 
@@ -158,6 +153,10 @@ bool ABattleArena::GenerateArena()
 		return false;
 	}
 
+	// Resolve on regeneration as well as first creation. Only legacy Atrium uses the style table.
+	const auto GenClass = ResolveArenaGeneratorClass(GetWorld(), GeneratorChoice);
+	ArenaHost->FallbackGeneratorClass = GenClass;
+	ArenaHost->StyleTable = GenClass == AWFC3DArenaGenerator_Atrium::StaticClass() ? StyleTable : nullptr;
 	int32 StartSeed = (BaseSeed != 0) ? BaseSeed : FMath::RandRange(1, MAX_int32 / 2);
 	// 命令行 -ArenaSeed=N 覆盖, 便于可复现的离线截图/诊断
 	if (int32 S = ER::Debug::GetArenaSeed()) { StartSeed = S; };
@@ -265,6 +264,11 @@ bool ABattleArena::TryBuildAndValidate(UNavigationSystemV1* NavSys, int32 Seed)
 		return true;
 	}
 
+	if (!GenResult.WalkLinks.IsEmpty())
+	{
+		return ValidatePlannedRoutes(NavSys, GenResult);
+	}
+
 	// [诊断] 随机 nav 点位置: 看 nav 建在什么表面上
 	{
 		FNavLocation Dbg;
@@ -287,8 +291,9 @@ bool ABattleArena::TryBuildAndValidate(UNavigationSystemV1* NavSys, int32 Seed)
 	{
 		UE_LOG(LogERBattle, Log,
 			TEXT("Nav config: step=%.1f radius=%.1f height=%.1f cell=%.1f cellH=%.1f slope=%.1f"),
-			Recast->AgentMaxStepHeight, Recast->AgentRadius, Recast->AgentHeight,
-			Recast->CellSize, Recast->CellHeight, Recast->AgentMaxSlope);
+			Recast->GetAgentMaxStepHeight(ENavigationDataResolution::Default), Recast->AgentRadius, Recast->AgentHeight,
+			Recast->GetCellSize(ENavigationDataResolution::Default),
+			Recast->GetCellHeight(ENavigationDataResolution::Default), Recast->AgentMaxSlope);
 	}
 
 	if (!GenResult.UpperNavProbe.IsNearlyZero())
@@ -541,5 +546,74 @@ bool ABattleArena::TryBuildAndValidate(UNavigationSystemV1* NavSys, int32 Seed)
 
 	PlayerSpawnPoints = MoveTemp(NewPlayer);
 	EnemySpawnPoints = MoveTemp(NewEnemy);
+	return true;
+}
+
+bool ABattleArena::ValidatePlannedRoutes(UNavigationSystemV1* NavSys, const FWFCGenerationResult& Result)
+{
+	// Narrow vertical tolerance is essential at grade-separated crossings.
+	auto Project = [&](const FVector& P, FVector& Out)
+	{
+		FNavLocation Nav;
+		if (!NavSys->ProjectPointToNavigation(P, Nav, FVector(45,45,65))) return false;
+		Out = Nav.Location;
+		return FMath::Abs(Out.Z-P.Z) < 60 && FVector::Dist2D(Out,P) < 50;
+	};
+	auto Connected = [&](const FVector& A, const FVector& B, double Limit)
+	{
+		const UNavigationPath* Path = NavSys->FindPathToLocationSynchronously(this, A, B);
+		return Path && Path->IsValid() && !Path->IsPartial() && Path->GetPathLength() < Limit;
+	};
+	for (const auto& Link : Result.WalkLinks)
+	{
+		FVector A, B;
+		if (!Project(Link.Key,A) || !Project(Link.Value,B) ||
+			!Connected(A,B,1.35 * FVector::Distance(A,B)))
+		{
+			UE_LOG(LogERBattle, Warning, TEXT("[Temple] Disconnected span %s -> %s"),
+				*Link.Key.ToString(), *Link.Value.ToString());
+			return false;
+		}
+	}
+
+	FVector Ground;
+	if (!Project(Result.GroundNavProbe,Ground)) return false;
+	TSet<FIntPoint> Cells;
+	for (const FVector& P : Result.LandingProbes)
+	{
+		FVector Nav;
+		const bool bProjected = Project(P,Nav);
+		if (!bProjected || (!Nav.Equals(Ground,1.) && !Connected(Ground,Nav,TNumericLimits<double>::Max())))
+		{
+			UE_LOG(LogERBattle,Warning,TEXT("[Temple] %s landing at %s"),
+				bProjected ? TEXT("Unreachable") : TEXT("Unprojectable"),*P.ToString());
+			return false;
+		}
+		const FVector Relative = Nav - GetActorLocation();
+		Cells.Add(FIntPoint(FMath::FloorToInt(Relative.X/UsedCellWorldSize.X),
+			FMath::FloorToInt(Relative.Y/UsedCellWorldSize.Y)));
+	}
+	if (Cells.Num() < MinReachableCells) return false;
+
+	auto Formation = [&](const TArray<FVector>& Points, TArray<FVector>& Team)
+	{
+		for (const FVector& P : Points)
+		{
+			FVector Nav;
+			if (!Project(P,Nav) || !Connected(Ground,Nav,TNumericLimits<double>::Max())) continue;
+			if (Team.ContainsByPredicate([&](const FVector& Q) { return FVector::Dist2D(Q,Nav) < MinSpawnSpacing; })) continue;
+			Team.Add(Nav);
+			if (Team.Num() == UnitsPerTeam) return true;
+		}
+		return false;
+	};
+	TArray<FVector> Players, Enemies;
+	if (!Formation(Result.WestFormation,Players) || !Formation(Result.EastFormation,Enemies) ||
+		Enemies[0].X-Players[0].X < GetArenaBounds().GetSize().X*MinReachableSpanFraction)
+		return false;
+	PlayerSpawnPoints = MoveTemp(Players);
+	EnemySpawnPoints = MoveTemp(Enemies);
+	UE_LOG(LogERBattle, Log, TEXT("[Temple] Recast verified %d spans, %d samples, %d cells, formations %d/%d"),
+		Result.WalkLinks.Num(),Result.LandingProbes.Num(),Cells.Num(),PlayerSpawnPoints.Num(),EnemySpawnPoints.Num());
 	return true;
 }

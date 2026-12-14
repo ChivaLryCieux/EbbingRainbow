@@ -18,6 +18,7 @@ world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_wor
 if world.get_path_name().split(".")[0] != level:
     assert "-ExecutePythonScript=" in unreal.SystemLibrary.get_command_line(), "Open Lvl_Recycle first"
     assert les.load_level(level)
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
 actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 volume = None
 old_layers = []
@@ -45,6 +46,15 @@ try:
 finally:
     start.set_actor_rotation(previous, False)
 origin = start.get_actor_location()
+# The original player start was over 22 m above the playable valley floor.
+ground = unreal.SystemLibrary.line_trace_single(
+    world, unreal.Vector(origin.x,origin.y,8000), unreal.Vector(origin.x,origin.y,-12000),
+    unreal.TraceTypeQuery.ECC_VISIBILITY, False, [layer,*old_layers],
+    unreal.DrawDebugTrace.NONE, True)
+assert ground, "no terrain at player start"
+origin.z = ground.to_tuple()[4].z+132
+start.set_actor_location(origin,False,False)
+log("entry height=%.1f" % origin.z)
 tower = layer.get_editor_property("monuments")[0]
 # Frame both the near tower and the southern oculus at the entry.
 yaw = math.degrees(math.atan2(tower.y - origin.y, tower.x - origin.x)) - 9.0
@@ -156,6 +166,9 @@ if npts:
     log("crown height (m) min=%.2f max=%.2f giants(>=33m)=%d" % (minscale, maxscale, giants))
 
 assert total > 2500 and fir_total > 500 and skinned_total > 1000 and giants > 15
+sys.path.insert(0, str(PROJECT_ROOT / "Scripts/Recycle"))
+from place_field_stations import place_stations
+place_stations(layer)
 asset = PROJECT_ROOT / "Content/Battle/Maps/Lvl_Recycle.umap"
 asset.chmod(asset.stat().st_mode | stat.S_IWRITE)
 assert les.save_current_level(), "level save failed"

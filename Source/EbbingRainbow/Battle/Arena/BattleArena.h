@@ -40,7 +40,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena|WFC")
 	EWFCBuildingStyle Style = EWFCBuildingStyle::Style0;
 
-	/** 生成器覆盖: -1=按 ER.ArenaGenerator/CVar; 0=Voxel 1=Atrium 2=Nature。
+	/** 生成器覆盖: -1=按地图/CVar; 0=Voxel 1=Atrium 2=Nature 3=Temple。
 	 *  航线图节点类型 (Battle/BattleNature) 由 BattleGameMode 写入。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena")
 	int32 GeneratorChoice = -1;
@@ -89,7 +89,7 @@ public:
 
 	/** 绘制调试出生点 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Arena|Debug")
-	bool bDrawDebugSpawns = true;
+	bool bDrawDebugSpawns = false;
 
 	// ---------- 事件 ----------
 
@@ -126,8 +126,13 @@ protected:
 	virtual void BeginPlay() override;
 
 private:
+#if !UE_BUILD_SHIPPING
+	// Exercise a single generation attempt without re-broadcasting battle start.
+	friend class UBattleDebugSubsystem;
+#endif
 	AWFC3DArenaHost* EnsureHost();
 	bool TryBuildAndValidate(UNavigationSystemV1* NavSys, int32 Seed);
+	bool ValidatePlannedRoutes(UNavigationSystemV1* NavSys, const FWFCGenerationResult& Result);
 
 	UPROPERTY(Transient)
 	TObjectPtr<AWFC3DArenaHost> ArenaHost = nullptr;

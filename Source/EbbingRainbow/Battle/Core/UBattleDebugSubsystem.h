@@ -31,6 +31,7 @@ private:
 	TObjectPtr<ACameraActor> ShotCamera = nullptr;
 
 #if !UE_BUILD_SHIPPING
+	void SweepTempleNavigation(int32 First, int32 Last, int32 Failed);
 	void ScheduleAutoShot(ABattleGameMode* GameMode);
 	void SchedulePieceShot(ABattleGameMode* GameMode);
 	void ScheduleAutoWin(ABattleGameMode* GameMode, int32 AutoWin);

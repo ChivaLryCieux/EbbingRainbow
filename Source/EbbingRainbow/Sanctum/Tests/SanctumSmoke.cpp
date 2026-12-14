@@ -1,0 +1,376 @@
+#include "Sanctum/SanctumGameMode.h"
+
+#if !UE_BUILD_SHIPPING
+#include "Components/StaticMeshComponent.h"
+#include "Core/ERLog.h"
+#include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "Hall/HallFirstPersonCharacter.h"
+#include "NavigationPath.h"
+#include "NavigationSystem.h"
+#include "NavigationData.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "InputKeyEventArgs.h"
+#include "TimerManager.h"
+#include "Camera/CameraComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+
+namespace ER::Sanctum
+{
+static bool CheckState(const FFloor& F)
+{
+	if (!F.Check() || F!=Generate(F.Seed)) return false;
+	for (const FRoom& Room : F.Rooms)
+	{
+		if (!Room.HasAisle()) continue;
+		const uint32 Reserved=ReserveAisle(Room);
+		const FAisle Bays=CollapseAisle(Room.DetailSeed,Reserved);
+		if (!CheckAisle(Bays) || Bays!=CollapseAisle(Room.DetailSeed,Reserved)) return false;
+		for (int32 I=0;I<BayCount;++I)
+			if ((Reserved & (1u<<I)) && Bays[I]!=EBay::Open) return false;
+	}
+	for (int32 I=0;I<F.Rooms.Num();++I)
+	{
+		if (F.Rooms[I].Role!=ERole::Seal) continue;
+		FRun State;
+		if (State.Finish(F,F.Exit) || !State.Finish(F,I) || State.Seals!=1 || !State.bReward ||
+			State.Finish(F,F.Exit) || !State.Choose(1) || State.Power!=1 || State.Choose(3) ||
+			State.Finish(F,I) || !State.Finish(F,F.Exit) || !State.bWon) return false;
+	}
+	return true;
+}
+}
+
+// This check runs separately from the geometry sweep. Only the long walks
+// between rooms are skipped. Enhanced Input, aim and trial timers run normally.
+void ASanctumGameMode::InputSmoke(int32 Step,int32 Frames)
+{
+	using namespace ER::Sanctum;
+	auto* PC=GetWorld()->GetFirstPlayerController();
+	auto* Hero=PC ? Cast<AHallFirstPersonCharacter>(PC->GetPawn()) : nullptr;
+	if (!Hero || Frames>1700 || Run.Vigor<=0)
+	{
+		UE_LOG(LogERWFC,Error,TEXT("[Sanctum] Input FAIL step=%d room=%d active=%d hp=%d focus=%d frames=%d"),
+			Step,Current,Active,Run.Vigor,Focus,Frames);
+		FPlatformMisc::RequestExit(false);
+		return;
+	}
+	auto Key=[&](const FKey& K,bool bDown)
+	{
+		PC->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),K,
+			bDown ? IE_Pressed : IE_Released,bDown ? 1.f : 0.f,false,FPlatformTime::Cycles64()));
+	};
+	const int32 Seal=Floor.Rooms.IndexOfByPredicate([](const FRoom& R)
+		{ return R.Hall==EHall::Abbey && R.Role==ERole::Seal; });
+	auto Enter=[&](int32 I)
+	{
+		Hero->GetCharacterMovement()->StopMovementImmediately();
+		const auto& R=Floor.Rooms[I];
+		Hero->SetActorLocation(R.Center()+FRotator(0,R.FocalWall()*90,0).RotateVector({0,-850,106}),
+			false,nullptr,ETeleportType::TeleportPhysics);
+	};
+	switch (Step)
+	{
+	case 0: Key(EKeys::W,true); ++Step; break;
+	case 1:
+		if (Hero->GetActorLocation().X>-1680 && Current==0)
+		{
+			Key(EKeys::W,false);
+			Enter(Seal);
+			++Step;
+		}
+		break;
+	case 2: case 6:
+		if (Current==(Step==2 ? Seal : Floor.Exit)) { Key(EKeys::E,true); ++Step; }
+		break;
+	case 3: case 7:
+		if (Active!=INDEX_NONE)
+		{
+			Key(EKeys::E,false);
+			Key(EKeys::LeftMouseButton,true);
+			++Step;
+		}
+		break;
+	case 4: case 8:
+		if (Active!=INDEX_NONE)
+		{
+			const int32 J=Integrity.IndexOfByPredicate([](int32 N){return N>0;});
+			if (J>=0) PC->SetControlRotation((Cores[J]->GetComponentLocation()-
+				Hero->GetFirstPersonCameraComponent()->GetComponentLocation()).Rotation());
+		}
+		else if (Run.bReward && Step==4)
+		{
+			Key(EKeys::LeftMouseButton,false);
+			Key(EKeys::One,true);
+			++Step;
+		}
+		else if (Run.bWon && Step==8 && Run.Power==1 && Run.Seals==1 && Run.Pressure==2)
+		{
+			Key(EKeys::LeftMouseButton,false);
+			UE_LOG(LogERWFC,Log,TEXT("[Sanctum] Input PASS movement, seal, reward, exit hp=%d frames=%d"),Run.Vigor,Frames);
+			FPlatformMisc::RequestExit(false);
+			return;
+		}
+		break;
+	case 5:
+		if (!Run.bReward && Door->GetCollisionEnabled()==ECollisionEnabled::NoCollision)
+		{
+			Key(EKeys::One,false);
+			Enter(Floor.Exit);
+			++Step;
+		}
+		break;
+	}
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateUObject(this,&ASanctumGameMode::InputSmoke,Step,Frames+1));
+}
+
+void ASanctumGameMode::Smoke()
+{
+	using namespace ER::Sanctum;
+	UWorld* World=GetWorld();
+	auto* PC=World->GetFirstPlayerController();
+	auto* Hero=PC ? Cast<AHallFirstPersonCharacter>(PC->GetPawn()) : nullptr;
+	auto* Nav=FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	auto Fail=[](const FString& Reason)
+	{
+		UE_LOG(LogERWFC,Error,TEXT("[Sanctum] FAIL %s"),*Reason);
+		FPlatformMisc::RequestExit(false);
+	};
+	if (!Hero || !Nav || !Door || Door->GetCollisionEnabled()==ECollisionEnabled::NoCollision ||
+		Floor.Locate(Hero->GetActorLocation())!=0)
+		return Fail(TEXT("player, entry or nav system"));
+	int32 Counts[3]={};
+	TSet<int32> BridgeLayouts, CryptLayouts, GalleryLayouts, Spirals;
+	TSet<int32> Assemblies[int32(EHall::Count)];
+	int32 UpperRooms[3]={};
+	for (int32 N=1;N<=10000;++N)
+	{
+		const auto F=Generate(N);
+		if (!CheckState(F)) return Fail(FString::Printf(TEXT("plan %d"),N));
+		++Counts[(F.Rooms.Num()-7)/2];
+		for (const FRoom& Room : F.Rooms)
+		{
+			const FInterior Interior=PlanInterior(Room.DetailSeed);
+			const FRoomAssembly Assembly=PlanAssembly(Room);
+			Assemblies[int32(Room.Hall)].Add(Assembly.Turn*4+2*int32(Assembly.Side>0)+int32(Assembly.bSecondCrossing));
+			if (Interior!=PlanInterior(Room.DetailSeed)) return Fail(TEXT("interior replay"));
+			const int32 Lower=3*Interior.LowerAxis+Interior.LowerLane+1;
+			const int32 Upper=3*Interior.UpperAxis+Interior.UpperLane+1;
+			switch (Room.Hall)
+			{
+			case EHall::Hollow:
+				BridgeLayouts.Add(Lower*6+Upper+36*int32(Interior.bTwinBridges));
+				if (Lower==Upper) return Fail(TEXT("parallel crossings share a lane"));
+				break;
+			case EHall::Crypt: CryptLayouts.Add(Lower); break;
+			case EHall::Abbey: GalleryLayouts.Add(2*Interior.GallerySide+int32(Interior.bCrossGallery)); break;
+			case EHall::Towers:
+			{
+				const FTowerGallery Gallery=PlanTowerGallery(Room);
+				++UpperRooms[int32(Gallery.Layout)];
+				Spirals.Add(8*Interior.StairSteps+2*Interior.StairTurn+(Interior.StairHand>0));
+				break;
+			}
+			default: break;
+			}
+		}
+	}
+	if (BridgeLayouts.Num()<35 || CryptLayouts.Num()!=6 || GalleryLayouts.Num()!=8 || Spirals.Num()!=24)
+		return Fail(FString::Printf(TEXT("interior diversity %d/%d/%d/%d"),
+			BridgeLayouts.Num(),CryptLayouts.Num(),GalleryLayouts.Num(),Spirals.Num()));
+	UE_LOG(LogERWFC,Log,TEXT("[Sanctum] route configurations hollow=%d crypt=%d abbey=%d spiral=%d"),
+		BridgeLayouts.Num(),CryptLayouts.Num(),GalleryLayouts.Num(),Spirals.Num());
+	for (int32 Count : UpperRooms)
+		if (!Count) return Fail(TEXT("missing tower gallery layout"));
+	UE_LOG(LogERWFC,Log,TEXT("[Sanctum] tower layouts stair=%d reliquary=%d combined=%d"),UpperRooms[0],UpperRooms[1],UpperRooms[2]);
+	for (int32 Hall=0;Hall<int32(EHall::Count);++Hall)
+		if (Assemblies[Hall].Num()!=16) return Fail(FString::Printf(TEXT("room family %d missing assembly variants"),Hall));
+	UE_LOG(LogERWFC,Log,TEXT("[Sanctum] ten room families, all sixteen transform and layout combinations represented"));
+	UE_LOG(LogERWFC,Log,TEXT("[Sanctum] plans 10000 PASS sizes=%d/%d/%d"),Counts[0],Counts[1],Counts[2]);
+
+	int32 Samples=1;
+	FParse::Value(FCommandLine::Get(),TEXT("SanctumSamples="),Samples);
+	Samples=FMath::Clamp(Samples,1,100);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(SanctumSmoke),false,Hero);
+	auto Blocked=[&](FVector A,FVector B)
+	{
+		return World->LineTraceTestByChannel(A,B,ECC_Visibility,Params);
+	};
+	const int32 Initial=Floor.Seed;
+	for (int32 N=0;N<Samples;++N)
+	{
+		if (N)
+		{
+			Stage->Destroy();
+			Cores.Reset();
+			Warning.Reset();
+			Run=FRun();
+			Floor=Generate(int32(uint32(Initial)+N));
+			Build();
+		}
+		const auto& Gate=Floor.Rooms[Floor.Exit];
+		const FVector P=Gate.Center()+FVector(-Gate.Half,0,106);
+		const FVector D(250,0,0);
+		if (!Blocked(P-D,P+D)) return Fail(TEXT("unlocked too early"));
+		for (int32 J=0;J<Floor.Rooms.Num();++J)
+		{
+			if (Floor.Rooms[J].Role!=ERole::Seal) continue;
+			Encounter(J);
+			if (Active!=J || Integrity.IsEmpty()) return Fail(TEXT("no encounter"));
+			Active=INDEX_NONE;
+			if (!Run.Finish(Floor,J) || !Run.Choose(2)) return Fail(TEXT("reward"));
+			SetDoor();
+			break;
+		}
+		if (Blocked(P-D,P+D)) return Fail(TEXT("still locked"));
+		Nav->Build();
+		ANavigationData* Data=Nav->GetDefaultNavDataInstance(FNavigationSystem::DontCreate);
+		if (!Data) return Fail(TEXT("missing nav data"));
+		Data->EnsureBuildCompletion();
+		auto Reachable=[&](FVector Target)
+		{
+			FNavLocation Goal;
+			if (!Nav->ProjectPointToNavigation(Target,Goal,FVector(70,70,90)) ||
+				FMath::Abs(Goal.Location.Z-Target.Z)>75) return false;
+			const auto* Path=Nav->FindPathToLocationSynchronously(this,{-1800,0,20},Goal.Location);
+			return Path && Path->IsValid() && !Path->IsPartial();
+		};
+		for (const FIntPoint& E : Floor.Links)
+		{
+			const FRoom& A=Floor.Rooms[E.X];
+			const FRoom& B=Floor.Rooms[E.Y];
+			const FVector Axis=(B.Center()-A.Center()).GetSafeNormal();
+			const FVector From=A.Center()+Axis*(A.Half-260)+FVector(0,0,100);
+			const FVector To=B.Center()-Axis*(B.Half-260)+FVector(0,0,100);
+			const FVector Mid=(From+To)*.5;
+			if (World->SweepTestByChannel(From,To,FQuat::Identity,ECC_Visibility,FCollisionShape::MakeCapsule(36,96),Params) ||
+				!Blocked(Mid,Mid+FVector(0,0,600)) || !Blocked(Mid,Mid-FVector(0,0,200)) ||
+				!Reachable(From-FVector(0,0,80)) || !Reachable(To-FVector(0,0,80)))
+				return Fail(FString::Printf(TEXT("seed %d door %d-%d"),Floor.Seed,E.X,E.Y));
+		}
+		for (int32 RoomIndex=0;RoomIndex<Floor.Rooms.Num();++RoomIndex)
+		{
+			const FRoom& R=Floor.Rooms[RoomIndex];
+			const FVector C=R.Center();
+			const FInterior Interior=PlanInterior(R.DetailSeed);
+			const FRoomAssembly Assembly=PlanAssembly(R);
+			auto LocalReach=[&](FVector Point){return Reachable(R.InteriorPoint(Point,Assembly.Turn));};
+			if (!Reachable(R.InteriorPoint(SideChapel(R,Assembly.Side)+FVector(80,0,20))))
+				return Fail(FString::Printf(TEXT("seed %d room %d side chapel"),Floor.Seed,RoomIndex));
+			if (R.Hall==EHall::Reservoir)
+			{
+				const double Offset=Assembly.Side*720.;
+				if (!LocalReach({0,Offset,-460}) ||
+					!LocalReach({-1060,Offset,-460}) || !LocalReach({1060,Offset,-460}))
+					return Fail(FString::Printf(TEXT("seed %d reservoir underpass"),Floor.Seed));
+				for (int32 Side : {-1,1})
+				{
+					const double Cross=-Side*Assembly.Side*620.;
+					if (!LocalReach({Side*1050.,Cross,20}) ||
+						(Assembly.bSecondCrossing && !LocalReach({Side*1050.,-Cross,20})))
+						return Fail(FString::Printf(TEXT("seed %d reservoir crossing"),Floor.Seed));
+				}
+			}
+			if (R.Hall==EHall::Archive)
+			{
+				const double Height=Assembly.StoreySteps*20.;
+				if (!LocalReach({0,-1500,Height+20}) || !LocalReach({0,1500,Height+20}) ||
+					!LocalReach({Assembly.Side*710.,0,Height+20}) ||
+					(Assembly.bSecondCrossing && !LocalReach({-Assembly.Side*710.,0,Height+20})))
+					return Fail(FString::Printf(TEXT("seed %d archive galleries"),Floor.Seed));
+			}
+			if (R.Hall==EHall::Theatre)
+			{
+				const bool bSeatsA=LocalReach({700,2435,500});
+				const bool bSeatsB=LocalReach({700,-2435,500});
+				const bool bRearA=LocalReach({Assembly.Side*2490.,0,500});
+				const bool bRearB=!Assembly.bSecondCrossing || LocalReach({-Assembly.Side*2490.,0,500});
+				if (!(bSeatsA && bSeatsB && bRearA && bRearB))
+					return Fail(FString::Printf(TEXT("seed %d theatre aisles %d/%d backstage %d/%d"),Floor.Seed,bSeatsA,bSeatsB,bRearA,bRearB));
+			}
+			if (R.Hall==EHall::Garden && !Reachable(R.InteriorPoint({0,Assembly.Side*2050.,380})))
+				return Fail(FString::Printf(TEXT("seed %d garden terrace"),Floor.Seed));
+			for (int32 X : {-1,1}) for (int32 Y : {-1,1})
+			{
+				const FVector At=C+FVector(X*950.,Y*950.,175);
+				if (!Blocked(At,At+FVector(0,0,9000)) || !Blocked(At,At-FVector(0,0,1000)))
+					return Fail(TEXT("missing shell"));
+			}
+			if (R.Hall==EHall::Hollow || R.Hall==EHall::Crypt)
+			{
+				for (int32 End : {-1,1})
+				{
+					if (!Reachable(R.InteriorPoint({End*250.,Interior.LowerLane*650.,-460},Interior.LowerAxis)) ||
+						!Reachable(R.InteriorPoint({End*690.,Interior.LowerLane*650.,-270},Interior.LowerAxis)))
+						return Fail(FString::Printf(TEXT("seed %d sunken floor and stairs"),Floor.Seed));
+				}
+			}
+			if (R.Hall==EHall::Hollow &&
+				(!Reachable(R.InteriorPoint({0,Interior.UpperLane*650.,620},Interior.UpperAxis)) ||
+				(Interior.bTwinBridges && !Reachable(R.InteriorPoint({0,-Interior.UpperLane*650.,620},Interior.UpperAxis)))))
+				return Fail(FString::Printf(TEXT("seed %d upper bridges"),Floor.Seed));
+			if (R.Hall==EHall::Abbey)
+			{
+				if (!Reachable(R.InteriorPoint({2200,0,740},Interior.GallerySide)) ||
+					(Interior.bCrossGallery && !Reachable(R.InteriorPoint({1430,0,740},Interior.GallerySide))))
+					return Fail(FString::Printf(TEXT("seed %d abbey gallery"),Floor.Seed));
+			}
+			if (R.Hall==EHall::Towers)
+			{
+				for (int32 J=5;J<Interior.StairSteps;J+=6)
+				{
+					const FVector Step=R.InteriorPoint(StairPoint(Interior,J)+FVector(0,0,20));
+					if (!Reachable(Step))
+						return Fail(FString::Printf(TEXT("seed %d spiral step %d of %d"),Floor.Seed,J,Interior.StairSteps));
+				}
+				const FVector End=StairPoint(Interior,Interior.StairSteps-1);
+				const FVector Axis=End.GetSafeNormal2D();
+				const FVector Forward=FVector::CrossProduct(FVector::UpVector,Axis)*Interior.StairHand;
+				if (!Reachable(R.InteriorPoint(Axis*840+Forward*145+FVector(0,0,End.Z+20))))
+					return Fail(FString::Printf(TEXT("seed %d lighthouse landing"),Floor.Seed));
+				const FTowerGallery Gallery=PlanTowerGallery(R);
+				const double Z=Gallery.Height;
+				auto GalleryReach=[&](FVector Local){return Reachable(Gallery.Point(R,Local));};
+				if (!GalleryReach({1080,145,Z+20}) ||
+					!GalleryReach(Gallery.HasBend() ? FVector(1880,-608,Z+20) : FVector(1500,145,Z+20)) ||
+					!GalleryReach({2370,0,Z+20}))
+					return Fail(FString::Printf(TEXT("seed %d tower gallery %d"),Floor.Seed,int32(Gallery.Layout)));
+				if (Gallery.HasStair() && (!GalleryReach({2210,850,Z*.77}) ||
+					!GalleryReach({2410,1520,Z*.5+20}) || !GalleryReach({2610,850,Z*.23+20})))
+					return Fail(FString::Printf(TEXT("seed %d tower return stair"),Floor.Seed));
+				if (Gallery.HasStair())
+				{
+					const FVector Bottom=Gallery.Point(R,{2610,300,20});
+					const FVector Balcony=Gallery.Point(R,{2370,0,Z+20});
+					FNavLocation Start,EndPoint;
+					if (!Nav->ProjectPointToNavigation(Bottom,Start,{80,80,95}) ||
+						!Nav->ProjectPointToNavigation(Balcony,EndPoint,{80,80,95}))
+						return Fail(FString::Printf(TEXT("seed %d return stair thresholds room %d"),Floor.Seed,RoomIndex));
+					const auto* Path=Nav->FindPathToLocationSynchronously(this,Start.Location,EndPoint.Location);
+					if (!Path || !Path->IsValid() || Path->IsPartial() || Path->GetPathLength()>4900)
+						return Fail(FString::Printf(TEXT("seed %d room %d return stair length %.0f partial=%d"),
+							Floor.Seed,RoomIndex,Path ? Path->GetPathLength() : -1.,Path ? Path->IsPartial() : 1));
+				}
+				if (Gallery.HasReliquary())
+				{
+					const FVector Collect=Gallery.Point(R,{2290,Gallery.ChamberEntry()-595,Z+103});
+					if (!Reachable(Collect-FVector(0,0,83)) || !Relics[RoomIndex] ||
+						!Blocked(Collect,Collect+FVector(0,0,610)))
+						return Fail(FString::Printf(TEXT("seed %d tower reliquary"),Floor.Seed));
+					Current=RoomIndex;
+					const FVector Before=Hero->GetActorLocation();
+					Hero->SetActorLocation(Collect,false,nullptr,ETeleportType::TeleportPhysics);
+					if (!TakeRelic(Hero) || TakeRelic(Hero) || Relics[RoomIndex]->IsVisible())
+						return Fail(FString::Printf(TEXT("seed %d relic collection"),Floor.Seed));
+					Hero->SetActorLocation(Before,false,nullptr,ETeleportType::TeleportPhysics);
+					Current=INDEX_NONE;
+				}
+			}
+		}
+		if (!Run.Finish(Floor,Floor.Exit) || !Run.bWon) return Fail(TEXT("exit"));
+	}
+	UE_LOG(LogERWFC,Log,TEXT("[Sanctum] PASS rooms=%d real floors=%d seals, door, capsule, Recast, lower and upper landings"),Floor.Rooms.Num(),Samples);
+	FPlatformMisc::RequestExit(false);
+}
+#endif

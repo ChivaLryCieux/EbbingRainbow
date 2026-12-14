@@ -1,10 +1,43 @@
 # Ebbing Rainbow (虹不我与)
 
-> **《虹不我与：股价挽救计划》 · UE 5.8 科幻多业务经营 / 金融黑色幽默原型**
+> **开发主线 · 无天穹**
 >
-> 玩家扮演市值仅剩 **1 亿**的**虹膜基金会 (Iris Foundation)** 总裁，在以《控制》式庄严神性美学包装的宇宙中，自由选择多种业务（垃圾回收、军事指挥、战棋比赛等，类似《深空当铺》的多职业自由经营）来挽救——或做空——自家公司的股价。
+> UE 5.8 第一人称动作肉鸽。玩家在看不到天空的混凝土巨构中，寻找通路、取得印记、叠加遗物，最后开启终门。
 
-**本文只记录不随玩法迭代而改变的元信息**：项目定位、世界观、技术栈、UI 美学规范、跨设备环境补齐、文档导航。各玩法的规则、参数、代码地图与待办事项均已拆分到 [`Docs/`](Docs/)。
+后续内容制作、玩法迭代与实机验收以「无天穹」为主。无人机回收、股市经营、军团指挥、围棋解谜与早期战棋均归入备选或归档，入口与历史资料见[备选玩法与历史原型](#备选玩法与历史原型)。
+
+---
+
+## 无天穹 · 第一人称封闭箱庭
+
+**第一人称、封闭巨构、随机箱庭、肉鸽成长**
+
+玩法参考 **3D 版《元气骑士》＋第一人称《雨中冒险 2》**。玩家在一座看不到天空的清水混凝土神殿里连续探索、实时战斗。每局重新拼接房间与走廊，每次选择遗物都可能改变下一场战斗的打法。
+
+> **当前可玩版本** · 在 UE 中打开 `/Game/Battle/Maps/Lvl_Sanctum`，按 Play。沿拱廊进入主殿，按住 `Tab` 找到印记厅，按 `E` 启动试炼。当前试炼采用消解浮印与躲避共鸣环的实时玩法。固定种子 `10` 可在一局中体验双渠水钟厅、石碑档案馆和回声剧场。
+>
+> [试玩指南](Docs/Gameplay_Sanctum.md) · [完整策划案](Docs/Design_TempleInterior.md) · [交互平面推演](Docs/TempleInteriorStudy.html)
+
+### 从门口仰望，再走上那座桥
+
+穿过净高 4 米的昏暗拱廊，转角后是一座高达 64 米的**中空圣殿**。圆孔巨墙背后亮着一间封闭灯室，深井对面，一棵银树标出了通往上层的楼梯。几分钟后，玩家站在刚才仰望的连桥上，能回头看见自己进来的那扇小门。
+
+每座主厅都要有一处**进门时看得见、探索后走得到**的地标。**悬空修院**让上下两层围绕庭院相接，**倒塔厅**让钟塔从黑色顶板垂向地面，**地下回廊**让玩家在高处连廊与下沉水道之间选路。光从顶内反射槽和墙后灯室进入，少量花木与虹彩点亮黑白建筑。
+
+箱庭库已有 **10 类房间**。灯塔螺旋梯可以接入悬廊、折返楼梯和藏室。双渠水钟厅有坝下横道，石碑档案馆有二层悬桥，回声剧场可以从观众席绕到后台。桥位、楼梯朝向与支路随种子变化。
+
+### 一局怎么玩
+
+- **选路与折返。** 每层生成 7、9 或 11 间箱庭，以封闭走廊双向连接。两条支路各有一枚印记，拿到任意一枚即可开启终门。折返取得第二枚，可多一次强化选择。
+- **遗物叠加。** 主要遭遇结束后从三件遗物中选一件。首版可叠加消解强度、消解频率或生命上限。后续计划尝试疾行积能、离地释放和落地回能的组合。
+- **共鸣压力。** 主动开启试炼会提高后续挑战的压力。驻足看建筑、阅读遗物或原路返回都不会增加压力。
+
+### 开发路线
+
+1. **已实现单层闭环。** 房间图先生成分岔和回环，再按门位拼接封闭箱庭与实体走廊。第一人称角色可以探索、完成试炼、取得遗物、开启终门并折返回访。
+2. **当前重点是丰富箱庭与纵向探索。** 固定门口和必经通路，在侧廊使用局部 WFC，在室内生成可走的桥梁、楼梯、夹层与藏室。扩充房型和地编时，逐批验证同一种子可复现、不同种子走法有差异。
+3. **后续完善遭遇和成长。** 在浮印原型的基础上验证敌人行为、遗物组合与跨层推进。根据实机游玩调整探索、战斗和回访的节奏。
+4. **可选研究是 NNE 候选评分。** 有足够玩家偏好数据后再评估模型排序的收益。封闭性、门锁和通路由规则校验。
 
 ---
 
@@ -13,35 +46,28 @@
 | 文档 | 内容 |
 |---|---|
 | [`AGENTS.md`](AGENTS.md) | **Agent 必读**：路径约定、构建命令、SteerAgents 用法、代码约定与已知坑、画面验证约定 |
-| [`Docs/Gameplay_StockMarket.md`](Docs/Gameplay_StockMarket.md) | 股价终端与统一主循环（`Tab` 行情终端、局内外循环设计） |
-| [`Docs/Gameplay_Recycle.md`](Docs/Gameplay_Recycle.md) | 无人机搜打撤模拟经营（`Lvl_Recycle` + `DroneSystem/`） |
-| [`Docs/Gameplay_Legion.md`](Docs/Gameplay_Legion.md) | 银河军事指挥（`Campaign/` + `Lvl_Legion` + `Legion/`） |
-| [`Docs/Gameplay_RelicDeck.md`](Docs/Gameplay_RelicDeck.md) | 大厅 9×9 卡牌驱动围棋科技考古解谜（`RelicDeck/`） |
+| [`Docs/Design_TempleInterior.md`](Docs/Design_TempleInterior.md) | **主线策划** · 无天穹的玩法、建筑与生成方向 |
+| [`Docs/Gameplay_Sanctum.md`](Docs/Gameplay_Sanctum.md) | **主线试玩** · 入口、操作、箱庭与自动验证 |
+| [交互平面推演](Docs/TempleInteriorStudy.html) | 房间图与局部生成概念演示 |
 | [`Docs/Audio_SacredMusic.md`](Docs/Audio_SacredMusic.md) | 程序化神性配乐系统（`Audio/ERSacredMusicSubsystem`） |
-| [`Docs/Design_LegionVFXUpgrade.md`](Docs/Design_LegionVFXUpgrade.md) | 战场视觉特效与 UI 动效升级方案（**设计稿 · 待实施**） |
-| [`Docs/Roadmap.md`](Docs/Roadmap.md) | 未来规划：军团战役路线、C++ 优化路线、三星球扩容、跨玩法待办 |
-| [`Docs/Experimental_AITacticalCommand.md`](Docs/Experimental_AITacticalCommand.md) | AI 战术指令代理（毕业设计创新点，可一键剥离） |
-| [`Docs/LegionSourceArchitecture.md`](Docs/LegionSourceArchitecture.md) | 军团 C++ 架构说明与性能基准数据 |
 | [`Docs/PainterlyStyle.md`](Docs/PainterlyStyle.md) | Painterly 后处理风格说明 |
-| [`Docs/Deprecated_WFC_Roguelike_Tactics.md`](Docs/Deprecated_WFC_Roguelike_Tactics.md) | 已废案：3D WFC + 种子化 DAG 航线图 + 4v4 卡牌/AP 回合制战棋 |
 
-### 当前可玩原型一览
+## 备选玩法与历史原型
 
-| 原型 | 入口 | 状态 |
+| 备选项 | 现有入口或状态 | 资料 |
 |---|---|---|
-| 股价终端 | 大厅 / 回收图内按 `Tab`（支持 2× 做多/做空、私房钱双轨与局内业绩驱动 K 线） | 可玩 |
-| 虹膜终端 | 大厅走近终端机台按 `E`（装备改装 / 无人机编队 / 回收图鉴 / 虹膜股市四合一） | 可玩 |
-| 无人机回收 | 大厅第一人称按 `R`（暗夜潜行搜打撤 / `F` 开关手电 / `C` 潜行躲探照灯 / 寻觅折跃传送门） | 主线可玩 |
-| 围棋解谜 | 大厅走近棋盘按 `E`（或按 `L` 呼出 2D 面板） | 可玩 |
-| 银河军事指挥 | 大厅走近控制台按 `E` | 可玩 |
+| 无人机搜打撤 | 大厅第一人称按 `R` 进入回收关卡 | [回收玩法](Docs/Gameplay_Recycle.md) |
+| 股市经营与虹膜终端 | 大厅或回收图按 `Tab` 查看股市，也可在大厅靠近终端按 `E` | [股市与经营](Docs/Gameplay_StockMarket.md) |
+| 银河军事指挥 | 大厅靠近控制台按 `E` | [军团玩法](Docs/Gameplay_Legion.md) · [源码架构](Docs/LegionSourceArchitecture.md) · [特效方案](Docs/Design_LegionVFXUpgrade.md) · [AI 战术实验](Docs/Experimental_AITacticalCommand.md) |
+| 围棋考古解谜 | 大厅靠近棋盘按 `E`，或按 `L` 打开面板 | [围棋解谜](Docs/Gameplay_RelicDeck.md) |
+| WFC 回合制战棋与航线图 | 已归档的早期原型，保留神殿场景实验供复用 | [战棋归档](Docs/Deprecated_WFC_Roguelike_Tactics.md) · [神殿生成实验](Docs/Gameplay_WFC_Temple.md) |
 
-早期 3D WFC + 肉鸽回合制战棋原型已作为废案归档，详见 [Docs/Deprecated_WFC_Roguelike_Tactics.md](Docs/Deprecated_WFC_Roguelike_Tactics.md)。
+此前的多玩法开发安排见[备选路线资料](Docs/Roadmap.md)，经营背景见[备选世界观](#备选世界观与核心设计)。
 
----
+<details>
+<summary>备选资料 · 回收原型七日排期存档</summary>
 
-## 🗓️ 未来七日更新计划（暗夜搜打撤主线）
-
-在已验证可玩的**「黑夜孤林搜打撤 × 关灯躲探照灯 × 寻觅巨构传送门 × 虹膜股市双轨元循环」**基础上，未来一周重点转向**内容堆料、局外成长闭环与冷峻沉浸抛光**，四大板块策划与每日排期如下：
+以下为回收原型的历史规划，完成状态按原记录保留。
 
 ### 四大核心策划支柱
 
@@ -80,6 +106,8 @@
 | **Day 6** | **⬜ 待实施** | **局内 UI 极简抛光 + 潜行小工具** | 动态渐隐 HUD、准星微档案标签、心跳边缘暗角、手电暗红潜行档与声波诱饵 | 全程少文字自解释，靠光影、声音和标尺即可完成潜行搜刮撤离 |
 | **Day 7** | **⬜ 待实施** | **经济数值调平、混音微调与回归测试** | 调平 3–5 局经济与股价波动曲线、微调 BGM/3D 嗡鸣混音、补充 `-RecycleSmoke` / `-HallLoopSmoke` 回归 | 连打多局体验节奏顺滑，全量构建与自动化烟测零报错通过 |
 
+</details>
+
 ---
 
 ## 🛠️ 跨设备 Clone 与环境补齐说明
@@ -106,7 +134,10 @@
 
 ---
 
-## 🌌 世界观与核心设计
+## 备选世界观与核心设计
+
+<details>
+<summary>展开股价挽救计划的基金会背景、市场与经营循环</summary>
 
 **一句话钩子**：**用最庄严神圣的冷峻神殿和圣咏，一本正经地救市、做空自家公司、故意把活儿演砸，甚至卷款跳槽改写游戏标题。**
 
@@ -146,13 +177,15 @@
 
 三大阵营：泰拉帝国（`Empire`）、边缘自治领（`Dominion`）、自由叛军（`Rebels`），共同瓜分 6 个星区。基金会的口号是**「我们面向全银河提供军事指挥服务」**。
 
-> ✅ **当前实现状态**：`Lvl_Recycle` 无人机搜打撤的**暗夜潜行寻门循环**、**虹膜股市双轨驱动**、**Day 1 的 14 种四梯队物资目录与声光体系**、**Day 2 局外成长双轨底层（`URecycleUpgradeSubsystem`、`ER_StockMarket.sav` 持久化与 4 条升级树数值接入）**，**Day 3 大厅统一「虹膜终端」四合一界面（装备改装 / 无人机编队 / 回收图鉴 / 虹膜股市 + 大厅 `E` 键 3D 机台入口）**，以及 **Day 4 场景 POI 灰盒（2 座观测木屋 + 07 号混凝土掩体 + 坠毁残骸带，代码生成并配闪烁冷灯）**均已实装并完成自动化回归（虹膜终端机台已摆放至大厅并完成实机入口/退出验证；POI 夜游观感待验收）；军团战场等其他业务接入与 Day 5–7 的碑林遗迹、分区刷货、声波诱饵实体抛光按排期顺次推进。详见 [Docs/Gameplay_StockMarket.md](Docs/Gameplay_StockMarket.md) 与 [Docs/Gameplay_Recycle.md](Docs/Gameplay_Recycle.md)。
+现有原型包含暗夜潜行寻门、14 种回收物资、股市双轨资金、装备升级、虹膜终端和回收地图的场景 POI。原七日排期收录于[备选玩法与历史原型](#备选玩法与历史原型)。[股市规则](Docs/Gameplay_StockMarket.md) · [回收玩法](Docs/Gameplay_Recycle.md)
+
+</details>
 
 ---
 
 ## 🎨 UI 美学与动效规范（Arknights × Control: Resonant）
 
-《虹不我与》全场景 UI 采用 **明日方舟式机能未来主义平面设计** 融合 **《控制：共振》式粗细巨幅排印对比**，整体气质服务于 **静谧、庄严、有神性** 的视觉目标，并以纯 C++ Slate GPU 矢量绘制 + 零分配物理弹簧动效追求性能与平面精度的上限。
+项目 UI 使用黑白灰配少量色彩标记状态，以《明日方舟》的机能平面设计与《控制：共振》的排印对比为参考。无天穹当前使用独立 HUD 展示楼层、房间状态和遗物操作。以下保留大厅、军团等既有原型的界面规范，供复用时参考。
 
 ### 0. 分层设计铁律：3D 环境直挂纯白阴影排印 × 全屏终端「白底墨字彩条」× 禁止中英文并存
 
@@ -247,13 +280,17 @@ python Scripts/UI/upgrade_ui_arknights.py
 | 模块 | 技术方案 | 优势说明 |
 |---|---|---|
 | **游戏引擎** | Unreal Engine 5.8 | 现代渲染管线、Lumen 动态全局光照、Substrate 材质系统 |
-| **回收玩法** | Actor 状态机 + GameInstanceSubsystem | 无人机拾取/运输/交付状态清晰，回收库存可跨关卡携带 |
-| **军团地形** | Landscape 局部战区切片 + 2D 坡度网格 | 兼顾自然地形表现、可通行性分析与战术寻路 |
+| **无天穹生成** | 确定性房间图、实例化建筑模块与局部 WFC | 运行时拼接封闭楼层，支持种子复现与室内纵向变体 |
+| **无天穹操作与验证** | 第一人称角色、Enhanced Input、Recast | 复用现有输入栈，验证走廊、门锁和跨层通路 |
+| **回收备选原型** | Actor 状态机 + GameInstanceSubsystem | 无人机拾取、运输与交付，支持跨关卡库存 |
+| **军团备选原型** | Landscape 局部战区切片 + 2D 坡度网格 | 自然地形与战术寻路 |
 | **UI 系统** | **UMG 蓝图套件 + C++ Slate 图元** | `WBP_*` 可视化蓝图承载布局，`UER*` C++ 控件内嵌 Slate leaf 矢量绘制与零分配弹簧动效 |
 | **物理与动画** | Chaos Physics + Motion Warping | 真实死亡布娃娃物理模拟、平滑移动轨迹与动画打击同步 |
 | **寻路与 AI** | Navigation System (RecastNavMesh) | 战术网格多线程寻路，动态障碍物规避 |
 
 ### Source 目录布局
+
+`Sanctum/` 承载无天穹主线的楼层规划、建筑生成、局内循环、HUD 与自动验证。
 
 `Core/`（ERLog 日志分类、ERDebug 统一开关、ERAssetCatalog 资产目录、ERCollisionChannels）、`Environment/`（LegionWeather）、`Battle/`、`Campaign/`、`DroneSystem/`、`Hall/`、`Legion/`（`Core/`、`Units/`、`Terrain/`、`FX/`、`Deployment/`、`Debug/`、`UI/`、`FPS/`）、`RelicDeck/`、`Stock/`、`Audio/`、`UI/`（按域分目录：`Common/`、`Hall/`、`Stock/`、`RelicDeck/`、`Campaign/`、`Recycle/`、`Battle/`、`Route/`、`Primitives/`、`Motion/`）、`Rendering/`、`Run/`、`WFC/`、`Spine/`、`Legacy/`、`Experimental/AITacticalCommand/`。
 
@@ -261,12 +298,12 @@ python Scripts/UI/upgrade_ui_arknights.py
 
 ---
 
-## 🎨 美术方向验收（当前画面问题清单）
+## 无天穹美术与空间验收
 
-- 不要盒子感：外圈向界外的墙正在改成低女儿墙/破碎边，做"漂浮沙盘"。
-- 细节要有主次：地面瓦片按空间成区而不是逐格随机；发光条/道具密度受控（当前的 22% floor_light、34% prop 太吵）。
-- 光照要有单一主光 + 体积雾 + 留白（深渊/云海），拒绝均匀粉紫环境光。
-- 相关设计意图随时更新本节。
+- **封闭空间。** 走廊、主厅和上层回廊都应具备完整外壳，门洞、深井和灯室保持明确的内外边界。
+- **建筑尺度。** 从低拱廊进入挑高主厅时能辨认远处地标，沿楼梯、侧龛与连桥探索后能回望入口。
+- **光照与细节。** 用墙后灯室、反射槽和近地刻线指路。坐台、植被与壁龛提供近身参照，黑白混凝土维持整体明度关系。
+- **走法差异。** 用多个种子检查分支、捷径和回访是否真的改变路线，并验证各层通路、印记与终门。
 
 ---
 

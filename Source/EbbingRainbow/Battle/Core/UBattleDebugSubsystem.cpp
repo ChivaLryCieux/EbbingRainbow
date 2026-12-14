@@ -10,10 +10,15 @@
 #include "TimerManager.h"
 
 #if !UE_BUILD_SHIPPING
+#include "Battle/Core/UBattleContext.h"
+#include "Battle/Player/TacticalCameraPawn.h"
+#include "Components/WidgetComponent.h"
+#include "UI/Battle/ERUnitLabelWidget.h"
 #include "Battle/Units/BattleUnit.h"
 #include "Camera/CameraActor.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/Engine.h"
 #include "GameFramework/PlayerController.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -27,6 +32,22 @@ static TAutoConsoleVariable<int32> CVarAutoWin(
 /** 调试：>0 时竞技场就绪后自动拉远镜头截一张图，便于离线检查生成结果。 */
 static TAutoConsoleVariable<int32> CVarAutoShot(
 	TEXT("ER.AutoShot"), 0, TEXT("调试：>0 时竞技场就绪后自动截图到 Saved/Screenshots。"), ECVF_Cheat);
+
+static int32 CountTempleLabels(UWorld* World)
+{
+	const UBattleContext* Context = UBattleContext::Get(World);
+	if (!Context) return INDEX_NONE;
+	int32 Count = 0;
+	for (ABattleUnit* Unit : Context->GetUnits())
+	{
+		if (!IsValid(Unit)) continue;
+		TInlineComponentArray<UWidgetComponent*> Widgets(Unit);
+		for (UWidgetComponent* Widget : Widgets)
+			if (Widget->IsVisible() && Widget->GetWidgetClass() &&
+				Widget->GetWidgetClass()->IsChildOf(UERUnitLabelWidget::StaticClass())) ++Count;
+	}
+	return Count;
+}
 #endif
 
 void UBattleDebugSubsystem::OnArenaReady(ABattleGameMode* GameMode)
@@ -35,6 +56,36 @@ void UBattleDebugSubsystem::OnArenaReady(ABattleGameMode* GameMode)
 	if (!GameMode)
 	{
 		return;
+	}
+
+	int32 SweepCount = 0;
+	if (FParse::Param(FCommandLine::Get(),TEXT("nullrhi")) &&
+		FParse::Value(FCommandLine::Get(),TEXT("TempleNavSweep="),SweepCount) && SweepCount > 0)
+	{
+		GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateUObject(
+			this,&UBattleDebugSubsystem::SweepTempleNavigation,1,FMath::Min(SweepCount,4096),0));
+		return;
+	}
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("TempleCameraSmoke")))
+	{
+		GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			APlayerController* PC = GetWorld()->GetFirstPlayerController();
+			auto* Camera = PC ? Cast<ATacticalCameraPawn>(PC->GetPawn()) : nullptr;
+			const int32 Before = CountTempleLabels(GetWorld());
+			if (Camera) Camera->FrameArena();
+			const int32 During = CountTempleLabels(GetWorld());
+			if (Camera) Camera->ClearFocus();
+			GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this,Before,During]()
+			{
+				const int32 After = CountTempleLabels(GetWorld());
+				const bool bPassed = Before == 8 && During == 0 && After == Before;
+				UE_LOG(LogERBattle, Log, TEXT("[Temple] Camera %s labels %d/%d/%d"),
+					bPassed ? TEXT("PASS") : TEXT("FAIL"),Before,During,After);
+				FPlatformMisc::RequestExit(false);
+			}));
+		}));
 	}
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("PieceShot")))
@@ -59,6 +110,37 @@ void UBattleDebugSubsystem::OnArenaReady(ABattleGameMode* GameMode)
 }
 
 #if !UE_BUILD_SHIPPING
+void UBattleDebugSubsystem::SweepTempleNavigation(int32 First, int32 Last, int32 Failed)
+{
+	UWorld* World = GetWorld();
+	const auto* Mode = World->GetAuthGameMode<ABattleGameMode>();
+	ABattleArena* Arena = Mode ? Mode->GetArena() : nullptr;
+	auto* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	if (!Arena || !Nav)
+	{
+		UE_LOG(LogERBattle,Error,TEXT("[Temple] Navigation sweep needs a live arena and navigation system"));
+		FPlatformMisc::RequestExit(false);
+		return;
+	}
+	// No fallback seed. Yield regularly so destroyed components can be collected.
+	const int32 End = FMath::Min(First+7,Last);
+	for (int32 Seed = First; Seed <= End; ++Seed)
+	{
+		if (Arena->TryBuildAndValidate(Nav,Seed)) continue;
+		++Failed;
+		UE_LOG(LogERBattle,Warning,TEXT("[Temple] Navigation rejected seed %d"),Seed);
+	}
+	if (End < Last)
+	{
+		if (End%64 == 0 && GEngine) GEngine->ForceGarbageCollection(true);
+		World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateUObject(
+			this,&UBattleDebugSubsystem::SweepTempleNavigation,End+1,Last,Failed));
+		return;
+	}
+	UE_LOG(LogERBattle,Log,TEXT("[Temple] Navigation sweep %d/%d"),Last-Failed,Last);
+	FPlatformMisc::RequestExit(false);
+}
+
 void UBattleDebugSubsystem::ScheduleAutoShot(ABattleGameMode* GameMode)
 {
 	UWorld* World = GetWorld();

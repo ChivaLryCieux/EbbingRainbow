@@ -75,12 +75,12 @@
 | T1 废料 | 受潮物资箱 | 15 | 3 | 中等易碎 |
 | T1 废料 | 旧渔具组件 | 28 | 4 | 轻量低值 |
 | T2 工业 | 密封化工桶 | 45 | 28 | 微绿指示缝 |
-| T2 工业 | 受损散热器 | 55 | 18 | 敌机可掉落的工业管件母件 |
+| T2 工业 | 受损散热器 | 55 | 18 | 敌机可掉落，24 片散热鳍和双侧管排 |
 | T2 工业 | 工业蓄电池 | 85 | 72 | 极重 · 微光低鸣 · 高电量 |
 | T2 工业 | 失效炮台伺服 | 75 | 46 | 重货 · 完整炮台缩小灰盒母件 |
 | T3 禁区精密 | 精密齿轮遗珍 | 120 | 8 | 极脆 · 微弱暖光 |
 | T3 禁区精密 | 军用无人机核心 | 180 | 12 | 极脆 · 冷蓝细光缝 |
-| T3 禁区精密 | 加密黑匣子 | 240 | 32 | 极脆 · 切角扁盒母件 |
+| T3 禁区精密 | 加密黑匣子 | 240 | 32 | 极脆 · 护角、识别条码与状态窗 |
 | T3 禁区精密 | 光学棱镜舱 | 210 | 24 | 极脆 · 半透明四面体母件，非真实折射玻璃 |
 | T4 异象圣物 | 虹膜校准石碑残片 | 380 | 118 | 极重 · 断柱母件 · 冷青细光缝 |
 | T4 异象圣物 | 凝滞折射核心 | 520 | 38 | 极脆 · 约束环母件 · 低频共鸣 |
@@ -89,35 +89,36 @@
 - **价值曲线**：完好回收按 `BaseValue` 估价；损伤后按条目自己的保留底价与完整度指数折损；完全粉碎仍剩 10% 残值。结算与 HUD 共用 `GetValueAtIntegrity`。
 - **吊运差异**：真实 Chaos 质量叠加目录的对数负载曲线，驱动巡航、起吊、旋翼音高和负重倾斜；不再在 20kg 后饱和为同一手感。极脆物的撞击阈值与伤害倍率也不同。
 - **实体声光**：部分 T2 与全部 T3/T4 有模型上的细光缝和低强度点光；T2 电池及全部 T3/T4 复用原创折跃低鸣形成近场 3D 声源，不增加全图标记。
-- **模型状态**：Day 1 是模型接入与目录灰盒。管线、板条箱、炮台、切角方块、四面体、断柱与约束环为**原型替代母件**，不宣称已有七种专用精模。替代路径在烟测中实际加载，缺失会报错而不是静默 Cube 假绿。
+- **模型状态**　工业蓄电池、受损散热器与加密黑匣子使用独立网格，回收区和大厅共用。物理盒按网格包围盒计算，重量、估值、脆弱度、库存编号沿用目录。伺服、棱镜舱、石碑残片、折射核心等仍有替代母件。
 - **分区刷货**：近圈（`<0.35`）以 T1/T2 为主；中圈（`0.35–0.68`）进入工业/精密物；远圈（`>=0.68`）才有 T4。区域掩码与梯队权重相乘，T4 不会漏进近圈。
 - **存档兼容**：前 7 类显式固定为 `0..6`，新增为 `7..13`；原 `MachinePart=4` 直接显示为“受损散热器”，不改变槽名或库存结构。历史库存按累计均价扣减，未知枚举隔离，缺库存交易不发资源也不销毁实体。
 
 回收无人机在 HUD 上显示为 `待命中 / 运输中`；送达回收区后会自动返航回到玩家身边。`失控` 状态保留给后续敌机干扰：被攻击时会掉落货物并短暂失控。
 
-### 3.2 回收山谷 · 分层冷杉林、岩带与清水混凝土遗址（2026-12-12）
+### 3.2 回收山谷 · 潮汐泵站与林间运输线（2026-12-13）
 
-`Lvl_Recycle` 的植被通过 **PCG 编辑期烘焙** 生成，而非手刷或运行时生成：
+玩家从谷底朝 −64° 出发。顺琥珀色灯柱走能到达闸门、掩体或木屋。在东侧坡面可选择登上泵站廊道观察林谷，或从阶梯下横穿，取低处的货。引路灯与配送车是静态场景物件，不代表折跃门位置。四处任务建筑的开盖车旁各有一个吊装坪。
 
-- `PCG_RecycleForest` 决定基础点位。保留坡度、雪线、林团与出生空地遮罩。编辑期第二步由 [RecycleValleyBake.cpp](../Source/EbbingRainbow/DroneSystem/RecycleValleyBake.cpp) 按林带噪声和位置种子分配树高，独立限制树冠宽度，移除侵入建筑、岩块和通道的树。树高按模型枢轴到树梢估算，不计地下根系。
-- 本次关卡读回 **11,198 棵**冷杉，含 1,522 棵幼树和 537 棵约 33 米以上的巨树。出生半径 120 米内有 40 棵超过 26 米。另有 3,442 块有碰撞的岩石、4,632 块碎石和 6,777 丛低灌木。大岩石按坡度调节尺度，小碎石和灌木不挡路。场景按网格、材质与碰撞分批实例化，保存在关卡内的 `RecycleValley` 上。
-- 树碰撞只挡 `Pawn`（树干自带单个 sphyl 胶囊），**不响应 WorldStatic/Visibility 通道**——物资散布与无人机贴地射线穿过树冠，物资不会落在树顶；
-- 新地标用 Fab 的 `MI_sekjcawb` 清水混凝土与深色金属收边，石板、柱与埋地基础参与碰撞，五盏局部灯不投动态阴影。原版树林的 GPU 数据不适用于新场景，帧率和灯光观感待实机验证。
-
-| 地标 | 距出生点 / 世界方位角 | 识别与探索 |
+| 地标 | 水平距离 / 世界方位角 | 识别与探索 |
 |---|---|---|
-| 林间双塔 | 54.5 米 / −55° | 高低错落的竖板和深凹门楣。出生视角 −64°，塔在视野右侧，中央可穿行 |
+| 双塔闸门 | 54.5 米 / −55° | 32 米和 21 米高的错落塔身、竖向冷光与悬吊配重。门下可穿行，前方有吊装坪 |
+| III 号泵站 | 54 米 / 0° | 约 48 米宽的清水混凝土立面。六段阶梯通向贯穿山脊的中央通廊，两翼是带遮蔽的观景廊。阶下和山脊出口各有一处吊装坪 |
 | 集水庭院 | 92 米 / 137° | 开口围墙、错位侧门和局部暖光，沿两侧廊檐绕行 |
 | 断桥 | 102 米 / −49° | 从双塔继续深入，顺着跨谷的重复桥墩找到缺失的一跨 |
 | 虹膜天文台 | 120.4 米 / −85° | 左前方直径 58 米的分段圆环。正面阶梯旁可吊装，登顶可进入两侧廊道，穿过中央开口可从山脊离开 |
+| 冷凝塔群 | 133–184 米 | 东侧三座、其余两座分散在远山，作为方位参照，未配置专用货位 |
 
-普通局从原有 38 件预算中为四个露天吊装坪各分配一件物资，沿用原有距离权重。五个门位预留林间空地，任务按 `-RecycleSeed` 选择一处，默认种子固定为 20261。回收烟测继续使用近门、14 件目录样本和无敌机设置。
+普通局在原有 38 件预算中，先尝试向 10 个露天吊装坪各放一件货，再随机补满。除表中的 6 坪外，两座木屋、07 掩体和残骸带各设一个车旁货位。沿用距离权重，具体货种随种子变化。任务从五处林间空地中选择一处作为折跃门，默认 `-RecycleSeed=20261`。回收烟测继续使用近门、14 件目录样本和无敌机设置。
+
+**烘焙层**　`PCG_RecycleForest` 决定基础点位。[RecycleValleyBake.cpp](../Source/EbbingRainbow/DroneSystem/RecycleValleyBake.cpp) 读取地形高度，按林带噪声与位置种子调整树冠，清出建筑、吊装坪和通路。当前地图有 690 棵冷杉、3,035 棵 Megaplant 乔木，另有 3,374 块岩石、4,581 块碎石、3,896 丛灌木、1,047 丛草和 260 丛花。冷杉只挡 Pawn，Megaplant 乔木、低矮植被及 22 根引路灯柱无碰撞。地标主体采用 Fab 的 `MI_sekjcawb` 清水混凝土，点光源不投动态阴影。
+
+**泵站源文件**　[Tideworks.blend](../Art/Recycle/Tideworks.blend) 的前两个集合共享泵站地坪原点。其余三个集合独立导出，默认在 Blender 中隐藏。运行 `blender --background --factory-startup --python-exit-code 1 --python Scripts/Recycle/model_tideworks.py` 会重写该源文件并导出五份 FBX 到 `Saved/Observatory`。关闭占用这些网格的游戏进程，在编辑器执行 `python -m steeragents py Scripts/Recycle/import_tideworks.py`。导入使用现有天文台材质，不重置材质图。网格在 `/Game/Recycle/Observatory/SM_Tide*`。
 
 **天文台源文件**　[Blender 场景](../Art/Recycle/IrisObservatory.blend) · [山谷远景](../Art/Recycle/IrisObservatory.png) · [阶下仰视](../Art/Recycle/IrisApproach.png) · [侧廊](../Art/Recycle/IrisGallery.png)。前两组为建筑和光学环，第三组仅作布光与山地比例参考。两件网格共享廊道地坪原点。底座使用三角面碰撞，悬环不参与贴地查询。若需要从参数重新生成，先保留手改版本，再在工程根目录运行 `blender --background --factory-startup --python-exit-code 1 --python Scripts/Recycle/model_iris_observatory.py -- --render-study`。该命令将重写源文件并输出 FBX 和预览到 `Saved/Observatory`。使用 `python -m steeragents py Scripts/Recycle/import_iris_observatory.py` 重新导入网格并绑定材质。若改变了建筑外形或位置，还需检查烘焙代码中的场地、台阶与吊装坪。
 
 **重建**　编译编辑器后，在 `Lvl_Recycle` 内依次执行 `python -m steeragents py Scripts/Recycle/recycle_make_forest_pcg.py`，等 PCG 完成后执行 `python -m steeragents py Scripts/Recycle/recycle_forest_finalize.py`。第二步会替换生成层、调整出生朝向并保存关卡。修改地标布局后要从第一步开始，以恢复原先被清掉的树。手工添加的装饰请与生成层分开保存。
 
-**读回验证**　重新打开地图，执行 `python -m steeragents py Scripts/Recycle/recycle_verify_valley.py`，检查 `[ValleyCheck] PASS`。脚本沿三条平行线每 15 厘米检查天文台正阶和后山接缝，探测两侧廊道净空，并核对实例数、树碰撞通道、出生朝向及每个门位和吊装坪中心、前后左右共五条垂直采样线。实际运输路线和林间视野仍需试玩。
+**读回验证**　重新打开地图，执行 `python -m steeragents py Scripts/Recycle/recycle_verify_valley.py`，检查 `[ValleyCheck] PASS`。脚本按 10 厘米间距抽查泵站阶梯、通廊和山脊出口，用半径 42 厘米的胶囊检查主阶、阶下横穿通道及双塔门洞的躯干净空，并核对出生高度。另沿三条平行线每 15 厘米检查天文台正阶和后山接缝，探测两侧廊道净空，并核对实例数、树碰撞通道、出生朝向及每个门位和吊装坪中心、前后左右共五条垂直采样线。实际运输路线和林间视野仍需试玩。
 
 ### 3.3 暗夜潜行四态、寻门发现与 Dread 强度
 
@@ -180,20 +181,25 @@
 - **页签映射（`ERIrisTerminalLayout`）**：升级树按「装备改装 = 单兵 + 脉冲测向」「无人机编队 = 编队与绞盘」「虹膜股市 = 经营与金融特权」归属，由 `EbbingRainbow.Recycle.Day3Terminal` 校验 10 项升级与 14 类物资恰好各出现一次。
 - **入口已接入并实机验证**：`AHallIrisTerminalActor` 机台已摆放至 `Lvl_Hall`，走近按 `E` 推镜进入；`Esc` 键与屏幕上「离开终端」按钮均退出推镜且面板常驻屏幕不黑屏（嵌入模式下 `ClosePanel` 只广播退出、不折叠自身）。布局疏密与字号可读性仍以实机观感为准。
 
-### 3.6 Day 4：场景 POI 灰盒与废弃建筑（上）（2026-12-11 已实装）
+### 3.6 林区观测站、07 档案站与运输机残骸（2026-12-13）
 
-`ARecyclePoiActor` 是场景 POI 灰盒唯一真相源：`GetPartDefinitions(Kind)` 纯值零件表（本地坐标 cm、`+X` 入口朝向、网格/材质路径、碰撞与发光标记）与类型级排除半径/灯光参数均为静态函数，`BeginPlay` 建组件、`Tick` 按确定性闪烁曲线同步点光与发光件；不经 GameMode 生成时默认木屋型，也可在编辑器摆放预览。
+出生点左前方约 7 米立着一块 **IRIS / VALLEY SURVEY** 导览牌。面向牌面时，图上方对应世界 −Y，右方对应 +X。琥珀三角为出发区，冷色菱形为 10 个固定吊装坪。等高距 6 米，底部标尺 50 米。连线表示地标之间的方向，沿途有断续轮迹和琥珀灯柱。牌上不透露随机折跃门、敌机和散落物资。
 
-| POI | 环带（距出生点） | 零件 | 结构要点 | 灯光 |
-|---|---|---|---|---|
-| 观测木屋 ×2 | 39m / 46m | 23 | 深基础、台阶、木板墙、破损双片倾斜屋顶、室内隔板、倾斜天线塔和桶箱 | 室内冷白应急灯，间歇掉电熄灭再拉起 |
-| 07 号混凝土掩体 ×1 | 64m | 32 | 清水混凝土厚墙、立体 07 编号、悬挑雨篷、横贯内隔墙、双片厚顶、入口台阶与外置炮台残骸 | 顶灯、门灯与檐下灯带同步闪烁 |
-| 坠毁残骸带 ×1 | 86m（中远圈） | 12 | 倾斜黑金属舱体 + 断鼻圆柱 + 翼板/尾翼 + 弯曲天线 + 4 块岩石暗示焦土沟壑，开阔无遮挡 | 舱体裂缝电火花，长时间熄灭、短促爆闪 |
+| 牌面索引 | 场所 | 从出生点量起的水平距离 | 到场后可观察到的细节 |
+|---|---|---|---|
+| F · WIND | 测风木屋 | 39 米 | 屋脊风杯、风向标、上下铺和台扇。前门进，背坡木阶下，屋顶传来风杯敲击声 |
+| G · RELAY | 中继站 | 46 米 | 斜桁架天线、机柜和冷灯。短波收讯从机柜方向传来，后门可接林坡 |
+| H · ARCHIVE 07 | 清水混凝土档案站 | 64 米 | 门楣刻号、空置的黑匣子托架、地面拖痕和卷带机。可绕过中央隔断两侧，从后阶离开 |
+| J · CARRIER | 坠毁运输机 | 86 米 | 破裂的货舱、倾斜涵道、断缆和碎片带。放电声对齐主闪光 |
 
-- **生成与落位**　四处任务建筑仍由 `SpawnPoiStructures` 生成，优先读取 `RecycleValley.MissionSites`。烘焙时沿接近路径测量高差，按地形选址并调节入口朝向与地基高度。旧图无锚点时沿用运行时环带搜索。三处新增遗址随关卡加载，编辑器直接可见。
-- **卡视线脱战（验收机制）**：结构件统一 `ECC_WorldStatic + BlockAll`。敌机 `HasLineOfSightTo`、探照灯锥判定与开火距离门全部以 `ECC_WorldStatic` 射线为准（`RecycleEnemyDrone.cpp:248/259/606/683`），钻入掩体后无 LOS 使 `EvadeProgress` 约 1s 攒满转 Investigate→Patrol——**敌机代码未改**，POI 本体即是补位（PCG 树冠不挡 `WorldStatic`，挡不住此射线）。夜游剪影/灯距观感仍待实机验收。
-- **防刷与 Day 5 接口**：`ScatterJunk` 与敌机落点避开排除半径（木屋 8m / 掩体 11m / 残骸 14.5m），防止屋顶落点；排除数据即 Day 5「按 POI 分区权重刷货」的区域定义（掩体高密度 T3、碑林稳出 T4）。Day 4 掩体内不刷货，因此「无人机进屋吊运时地面 Trace 命中屋顶」的问题留待 Day 5 与定向刷货一并处理。
-- **灯光与母件边界**：点光无阴影、衰减 13–19m，墙后可能漏光，属灰盒阶段性能取舍；POI 灯光不参与暴露判定（仍只认手电/探照灯/锁定）。木屋无专用房屋模块（`Fishermans_Cabin` 本仓仅道具/植被），用 `MI_Barrel` 木纹拼墙；焦土沟壑以深色岩石 + 倾斜舱体暗示（运行时不雕地形）；`Sci-fi_Interior_20` 因 8K 贴图未入库未使用。炮台残骸原生尺寸未经实机核对，Day 4 以 1.6 倍缩放暂定。
+**进局与货位**　`Lvl_Recycle` 的 `Recycle/Field Stations` 文件夹内有导览牌和四个可选中建筑。地图里的 `ARecyclePoiActor` 按 `StationIndex` 复用，只有缺位才由 `SpawnPoiStructures` 补建。木屋、档案站和残骸对随机刷货和敌机分别保留 8、11、14.5 米排除半径。车旁吊装坪位于露天，便于无人机垂直起吊。档案站的空托架是场景陈设，黑匣子仍依目录权重出现。灯光不增加潜行暴露值，点光不投动态阴影。音频在相机距离设备 30 米内触发，按机械声的空间衰减播放。残骸声每三次主闪光最多触发一次。
+
+**重建与维护**
+
+1. [FieldStations.blend](../Art/Recycle/FieldStations.blend) 含四处建筑和三件货物。运行 `blender --background --factory-startup --python-exit-code 1 --python Scripts/Recycle/model_field_stations.py` 会覆盖此源文件并输出 FBX。通过 `python -m steeragents py Scripts/Recycle/import_field_stations.py` 导入。木板使用 Fishermans Cabin 外墙贴图，设备使用 Futuristic 金属贴图，地面车辙使用 MWLandscapeAutoMaterial 沙土与噪声。
+2. [FieldChart.blend](../Art/Recycle/FieldChart.blend) 由 [ValleySurvey.json](../Art/Recycle/ValleySurvey.json) 生成。地形或锚点变化时，在已烘焙的关卡运行 `python -m steeragents py Scripts/Recycle/survey_field_chart.py`，随后运行 `blender --background --factory-startup --python-exit-code 1 --python Scripts/Recycle/model_field_chart.py`，最后执行 `python -m steeragents py Scripts/Recycle/import_field_chart.py`。导览牌按 97 × 87 个采样点绘制，修改锚点后需检查字母和货位标记是否重合。
+3. 在已烘焙的回收关卡运行 `python -m steeragents py Scripts/Recycle/place_field_stations.py` 会替换标记为 `ER_FieldPass` 的对象并保存当前地图。完整森林烘焙的第二步已包含此操作。8 段路线共 41 个贴花位于 `Recycle/Delivery Tracks`。运行 3.2 节的读回验证可核对牌面坐标、地基、贴花坡向，按 10 厘米间距检测三个入口两侧及档案站绕行空间。
+4. 执行 `python Scripts/Recycle/generate_recycle_sfx.py --field-only` 重建四段单声道 WAV。UE 的 `-ExecutePythonScript` 指向 `Scripts/Recycle/import_recycle_sfx.py` 时，附加 `-FieldSoundsOnly` 可单独导入这四段声音。
 
 ## 4. 回收区与物资状态
 
@@ -262,7 +268,7 @@
 | 可回收物资 Actor | `Source/EbbingRainbow/DroneSystem/RecycleJunkActor.*` |
 | 回收物类型与价值 | `Source/EbbingRainbow/DroneSystem/RecycleTypes.*` |
 | 回收区视觉与范围判定 | `Source/EbbingRainbow/DroneSystem/RecycleDepositZone.*` |
-| 场景 POI 灰盒（组装表/闪烁灯光/Day4 测试） | `Source/EbbingRainbow/DroneSystem/RecyclePoiActor.*`, `RecyclePoiTest.cpp` |
+| 任务建筑（网格、闪烁灯光、空间音频和 Day4 测试） | `Source/EbbingRainbow/DroneSystem/RecyclePoiActor.*`, `RecyclePoiTest.cpp` |
 | 任务内输入 | `Source/EbbingRainbow/DroneSystem/RecyclePlayerController.*` |
 | 任务 HUD | `Source/EbbingRainbow/DroneSystem/RecycleHUD.*` |
 | 跨关卡库存 | `Source/EbbingRainbow/DroneSystem/RecycleStashSubsystem.*` |
@@ -321,7 +327,7 @@ powershell -ExecutionPolicy Bypass -File Scripts/Recycle/hall_loop_shot.ps1
     -TestExit="Automation Test Queue Empty" -log
 ```
 
-测试固定枚举 ID、3/4/4/3 梯队数量、价格曲线、区域可达性、全部网格/材质加载、历史累计估值、缺库存拒绝交易与旧布局序列化。内存夹具不代替由旧版本可执行文件实际生成的 `.sav` 验收。
+测试固定枚举 ID、3/4/4/3 梯队数量、价格曲线、区域可达性、全部网格/材质加载、历史累计估值、缺库存拒绝交易与旧布局序列化。另检查三种货物尺寸、四个地标的网格与材质、碰撞模式、灯光曲线和独立音源。内存夹具不代替由旧版本可执行文件实际生成的 `.sav` 验收。
 
 **无头验证踩坑（2026-12-10 实测）**：
 
@@ -338,10 +344,10 @@ powershell -ExecutionPolicy Bypass -File Scripts/Recycle/hall_loop_shot.ps1
 1. **库存持久化仍是原型单槽**：独立 `-game` 写 `ER_RecycleStash.sav`，但尚未接入银河战役经济、多存档槽或经营管理界面。旧档测试保持固定枚举 ID 与旧布局内存夹具；正式旧 `.sav` 迁移仍应备一份真实旧档验收。
 2. **入口仍是快捷键 + 终端按钮并存**：`R` 仍是原型快捷键，Day 3 终端顶栏已提供「出击回收」按钮（同一套出击流程）；独立的回收合同页面（接取委托、战前简报）仍未实现。
 3. **收购清单尚未实现**：定时收购需求、特定垃圾涨价、阵营偏好与黑市风险仍待设计。
-4. **Day 1 模型是灰盒母件**：14 类均已完成加载和玩法接入，但七种新增类型还不是专用精模；微光强度、模型尺寸和混音音量需要实机验收后精修。
+4. **物资模型**　已替换散热器、电池和黑匣子，仍需在实机确认其他货品剪影、光缝和吊运手感。
 5. **敌方仍无夺货逃跑行为**：敌机和货损已启用，但尚无真正抢走物资并带离战场的完整行为链。
 6. **无人机指挥仍是单目标点选**：群体命令、高价值优先、返航护送与玩家倒地救援仍待扩展。
-7. **大厅统一终端与 Day 4 POI 灰盒已实施**：Day 3 四合一虹膜终端与大厅 `E` 键入口已完成，Day 4 三处 POI 灰盒（木屋/07 掩体/残骸带）与闪烁冷灯已落地（夜游剪影与灯距的实机观感待验收）；POI 分区刷货、碑林与传送门遗迹仍属 Day 5，诱饵/HUD 抛光属 Day 6。掩体内定向刷货前需先处理屋顶对无人机地面 Trace 的阻挡。
+7. **回收地标**　四处任务建筑与露天吊装坪已落地。下一轮实机检查重点是夜间可读性、局部漏光、空间声混音与绕行路线。室内定向刷货仍需要处理屋顶对无人机贴地检测的阻挡。
 
 ### 已知设计问题（2026-12 核对）
 

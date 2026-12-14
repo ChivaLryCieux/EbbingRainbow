@@ -57,8 +57,15 @@ bool FERecycleDay1CatalogTest::RunTest(const FString& Parameters)
 		MaxValue = FMath::Max(MaxValue, Info.BaseValue);
 
 		TestFalse(*FString::Printf(TEXT("%s has display text"), *Info.DisplayName), Info.DisplayName.IsEmpty());
-		TestTrue(*FString::Printf(TEXT("%s mesh exists"), *Info.DisplayName),
-			LoadObject<UStaticMesh>(nullptr, *Info.MeshPath) != nullptr);
+		const UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Info.MeshPath);
+		TestNotNull(*FString::Printf(TEXT("%s mesh exists"), *Info.DisplayName), Mesh);
+		if (Mesh && (Type == ERecycleJunkType::IndustrialBattery || Type == ERecycleJunkType::MachinePart ||
+			Type == ERecycleJunkType::EncryptedBlackBox))
+		{
+			const FVector Size = Mesh->GetBoundingBox().GetSize()*Info.GetEffectiveMeshScale();
+			TestTrue(TEXT("case fits the winch and exceeds the minimum physics box"),
+				Size.GetMin() > 12.0 && Size.GetMax() >= 50.0 && Size.GetMax() < 75.0);
+		}
 		if (!Info.MaterialPath.IsEmpty())
 		{
 			TestTrue(*FString::Printf(TEXT("%s override material exists"), *Info.DisplayName),

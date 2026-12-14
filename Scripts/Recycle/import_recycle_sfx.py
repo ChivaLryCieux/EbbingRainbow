@@ -1,6 +1,6 @@
 r"""Headless UE 5.8 Python importer for procedural Recycle soundscape & mechanical SFX WAV stems.
 
-Imports all 11 WAV files from Content/Audio/Recycle/Source/ into /Game/Audio/Recycle/
+Imports WAV files from Content/Audio/Recycle/Source/ into /Game/Audio/Recycle/
 and configures looping + virtualization properties on continuous loop assets.
 
 Usage:
@@ -9,18 +9,17 @@ Usage:
 """
 
 import os
+import stat
+import sys
+from pathlib import Path
 import unreal
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Common"))
+from _project_paths import PROJECT_ROOT
 
-def _project_root():
-    try:
-        return os.path.normpath(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()))
-    except Exception:
-        return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-
-SRC_DIR = os.path.join(_project_root(), "Content", "Audio", "Recycle", "Source").replace("\\", "/")
+SRC_DIR = (PROJECT_ROOT / "Content/Audio/Recycle/Source").as_posix()
 DEST_DIR = "/Game/Audio/Recycle"
+FIELD_STEMS = [("SW_Field_" + name, False) for name in ("Vane", "Relay", "Reel", "Arc")]
 
 # (asset_name, is_loop)
 STEMS = [
@@ -61,6 +60,7 @@ def set_prop_safe(obj, names, value, label):
 
 
 def main():
+    stems = FIELD_STEMS if "-FieldSoundsOnly" in unreal.SystemLibrary.get_command_line() else STEMS + FIELD_STEMS
     EAL = unreal.EditorAssetLibrary
     tools = unreal.AssetToolsHelpers.get_asset_tools()
 
@@ -68,7 +68,10 @@ def main():
         EAL.make_directory(DEST_DIR)
 
     tasks = []
-    for asset_name, _ in STEMS:
+    for asset_name, _ in stems:
+        existing = Path(SRC_DIR).parent / (asset_name + ".uasset")
+        if existing.exists():
+            existing.chmod(existing.stat().st_mode | stat.S_IWRITE)
         src_path = os.path.join(SRC_DIR, f"{asset_name}.wav").replace("\\", "/")
         if not os.path.isfile(src_path):
             raise RuntimeError(f"Missing source WAV: {src_path}")
@@ -85,7 +88,7 @@ def main():
     tools.import_asset_tasks(tasks)
 
     verified = 0
-    for asset_name, is_loop in STEMS:
+    for asset_name, is_loop in stems:
         asset_path = f"{DEST_DIR}/{asset_name}"
         sw = EAL.load_asset(asset_path)
         if not sw:
@@ -115,8 +118,8 @@ def main():
         unreal.log(f"[ImportRecycleSFX] Saved {asset_path} (expected_loop={is_loop}, actual_loop={actual_loop})")
         verified += 1
 
-    if verified != len(STEMS):
-        raise RuntimeError(f"Expected {len(STEMS)} assets, verified {verified}")
+    if verified != len(stems):
+        raise RuntimeError(f"Expected {len(stems)} assets, verified {verified}")
 
     unreal.log(f"[ImportRecycleSFX] ALL {verified} RECYCLE SFX ASSETS IMPORTED AND SAVED")
 

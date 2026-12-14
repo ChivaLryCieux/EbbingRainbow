@@ -282,26 +282,41 @@ void ARecycleGameMode::SpawnPoiStructures(const FVector& StartPos, const FVector
 	const float RadiusOffsets[] = { 0.0f, -500.0f, 500.0f, -1000.0f, 1000.0f };
 	const FVector StartXY(StartPos.X, StartPos.Y, 0.0f);
 
-	const auto SpawnAtGround = [this](const ERecyclePoiKind Kind, const FVector& Ground, const FRotator& YawRot) -> bool
+	const auto SpawnAtGround = [this](int32 StationIndex, const FVector& Ground, const FRotator& YawRot) -> bool
 	{
 		const FTransform Transform(YawRot, Ground + FVector(0.0f, 0.0f, -10.0f), FVector::OneVector);
 		ARecyclePoiActor* Poi = GetWorld()->SpawnActorDeferred<ARecyclePoiActor>(
 			ARecyclePoiActor::StaticClass(), Transform, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 		if (!Poi) { return false; }
-		Poi->SetPoiKind(Kind);
+		if (!Poi->ConfigureStation(StationIndex)) { Poi->Destroy(); return false; }
 		Poi->FinishSpawning(Transform);
 		PoiActors.Add(Poi);
 		return true;
 	};
 
+	// Use the authored stations in this map. Only missing anchors need the old spawn search.
+	TMap<int32,ARecyclePoiActor*> Placed;
+	for (TActorIterator<ARecyclePoiActor> It(GetWorld()); It; ++It)
+	{
+		const int32 Slot = It->GetStationIndex();
+		if (Slot >= 0 && Slot < UE_ARRAY_COUNT(Specs) && It->GetPoiKind()==Specs[Slot].Kind)
+		{
+			Placed.Add(Slot,*It);
+		}
+	}
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Specs); ++Index)
 	{
 		const FPoiSpec& Spec = Specs[Index];
+		if (ARecyclePoiActor* Station = Placed.FindRef(Index))
+		{
+			PoiActors.Add(Station);
+			continue;
+		}
 		if (Valley && Valley->MissionSites.Num() == UE_ARRAY_COUNT(Specs))
 		{
 			const FVector Pad = Valley->MissionSites[Index].GetLocation();
 			if (FVector::Dist2D(Pad,PortalGround) > DepositRadius + ARecyclePoiActor::GetExclusionRadiusForKind(Spec.Kind)
-				&& SpawnAtGround(Spec.Kind,Pad,Valley->MissionSites[Index].Rotator()))
+				&& SpawnAtGround(Index,Pad,Valley->MissionSites[Index].Rotator()))
 			{
 				UE_LOG(LogERRecycle, Log, TEXT("[RecyclePoi] baked kind=%d loc=%s"), static_cast<int32>(Spec.Kind), *Pad.ToString());
 				continue;
@@ -352,7 +367,7 @@ void ARecycleGameMode::SpawnPoiStructures(const FVector& StartPos, const FVector
 			const float SlopeLimit = (Attempt < 12) ? 320.0f : 560.0f;
 			if (SlopeCm > SlopeLimit) { continue; }
 
-			bSpawned = SpawnAtGround(Spec.Kind, Ground, FRotator(0,(StartPos-Ground).Rotation().Yaw+Spec.YawOffsetDeg,0));
+			bSpawned = SpawnAtGround(Index, Ground, FRotator(0,(StartPos-Ground).Rotation().Yaw+Spec.YawOffsetDeg,0));
 			if (bSpawned)
 			{
 				UE_LOG(LogERRecycle, Log, TEXT("[RecyclePoi] placed kind=%d radius=%.0f attempt=%d slope=%.0f loc=%s"),
@@ -362,7 +377,7 @@ void ARecycleGameMode::SpawnPoiStructures(const FVector& StartPos, const FVector
 
 		if (!bSpawned && bHasBest)
 		{
-			bSpawned = SpawnAtGround(Spec.Kind, BestGround, FRotator(0,(StartPos-BestGround).Rotation().Yaw+Spec.YawOffsetDeg,0));
+			bSpawned = SpawnAtGround(Index, BestGround, FRotator(0,(StartPos-BestGround).Rotation().Yaw+Spec.YawOffsetDeg,0));
 			if (bSpawned)
 			{
 				UE_LOG(LogERRecycle, Log, TEXT("[RecyclePoi] placed kind=%d fallback best slope=%.0f loc=%s"),
