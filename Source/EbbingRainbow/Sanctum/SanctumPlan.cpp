@@ -1,4 +1,5 @@
 #include "Sanctum/SanctumPlan.h"
+#include "Sanctum/SanctumCatalog.h"
 
 namespace ER::Sanctum
 {
@@ -215,13 +216,14 @@ bool CheckAisle(const FAisle& Bays)
 	return true;
 }
 
+bool FRoom::HasAisle() const
+{
+	return FSanctumCatalog::Get().GetRoom(Hall).bHasSideAisleWFC;
+}
+
 const TCHAR* FRoom::Name() const
 {
-	static const TCHAR* Names[] = { TEXT("降临室"), TEXT("中空圣殿"), TEXT("悬空修院"),
-		TEXT("倒塔厅"), TEXT("地下回廊"), TEXT("银树花园"), TEXT("终门"),
-		TEXT("双渠水钟厅"), TEXT("石碑档案馆"), TEXT("回声剧场") };
-	static_assert(UE_ARRAY_COUNT(Names)==int32(EHall::Count));
-	return Names[int32(Hall)];
+	return *FSanctumCatalog::Get().GetRoom(Hall).DisplayName;
 }
 
 FFloor Generate(int32 Seed)
@@ -234,12 +236,12 @@ FFloor Generate(int32 Seed)
 	const int32 Flip = Shape.RandRange(0,1) ? 1 : -1;
 	auto Add = [&](int32 X,int32 Y,ERole Role,EHall Hall)
 	{
-		constexpr int32 Heights[] = {950,6400,4000,7200,2800,2800,4800,3900,4600,4200};
-		static_assert(UE_ARRAY_COUNT(Heights)==int32(EHall::Count));
-		const int32 Half = Hall == EHall::Arrival ? 3000 : Hall == EHall::Hollow ? 4000 :
-			Hall == EHall::Garden ? 3200 : Art.RandRange(17,20)*200;
+		const FSanctumRoomRow& Spec = FSanctumCatalog::Get().GetRoom(Hall);
+		const int32 Half = (Spec.MinHalfCm == Spec.MaxHalfCm)
+			? Spec.MinHalfCm
+			: Art.RandRange(Spec.MinHalfCm / 200, Spec.MaxHalfCm / 200) * 200;
 		const int32 Id = F.Rooms.Num();
-		return F.Rooms.Add(FRoom{FIntPoint(X,Y*Flip),Hall,Role,Half,Heights[int32(Hall)],0,
+		return F.Rooms.Add(FRoom{FIntPoint(X,Y*Flip),Hall,Role,Half,Spec.HeightCm,0,
 			int32(HashCombineFast(uint32(Seed),uint32(Id+1)*7919u))});
 	};
 	auto Connect = [&](int32 A,int32 B)
@@ -393,8 +395,11 @@ bool FRun::Recover(int32 RoomIndex,int32 Option)
 
 void FRun::ApplyRelic(int32 Option)
 {
-	if (Option==1) ++Power;
-	if (Option==2) ++Haste;
-	if (Option==3) { ++Vitality; Capacity+=30; Vigor=FMath::Min(Capacity,Vigor+55); }
+	const FSanctumRelicRow& Relic = FSanctumCatalog::Get().GetRelic(Option);
+	Power += Relic.PowerDelta;
+	Haste += Relic.HasteDelta;
+	Vitality += Relic.VitalityDelta;
+	Capacity += Relic.MaxVigorDelta;
+	Vigor = FMath::Min(Capacity, Vigor + Relic.HealAmount);
 }
 }

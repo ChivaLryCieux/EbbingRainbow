@@ -12,7 +12,7 @@ namespace ER::Sanctum
 {
 namespace
 {
-enum EFinish { Slab, Onyx, Stone, Ink, Metal, Lamp, Amber, Ice, Water, Oculus, Arcade, Tower, Rib, Tree, Vault, Lantern, Votive, Clepsydra, Flowers, Count };
+enum EFinish { Slab, Onyx, Stone, Collider, Ink, Metal, Lamp, Amber, Ice, Water, Oculus, Arcade, Tower, Rib, Tree, Vault, Lantern, Votive, Clepsydra, Flowers, Count };
 const FLinearColor Cool(.62f,.82f,1.f), Warm(1.f,.72f,.42f);
 
 struct FConstruction
@@ -85,6 +85,13 @@ struct FConstruction
 	{
 		Part(M,{X,Y,Z},{L,W,H});
 	}
+	void ArcadeWithCollision(FVector P,FVector Scale,double Yaw=0)
+	{
+		Part(Arcade,P,Scale,Yaw);
+		const FQuat Rot=FRotator(0,Yaw,0).Quaternion();
+		for (int32 S : {-1,1})
+			Part(Collider,P+Rot.RotateVector({S*258.*Scale.X,0,520.*Scale.Z}),{80.*Scale.X,124.*Scale.Y,1040.*Scale.Z},Yaw);
+	}
 	void Light(FVector P,FLinearColor Color,float Power,float Radius,bool bKey=false)
 	{
 		UPointLightComponent* L;
@@ -118,10 +125,17 @@ struct FConstruction
 			C->SetupAttachment(Owner->GetRootComponent());
 			C->SetStaticMesh(Mesh[I]);
 			if (Mat[I]) C->SetMaterial(0,Mat[I]);
-			const bool bSolid=I==Slab || I==Onyx;
+			const bool bSolid=I==Slab || I==Onyx || I==Stone || I==Collider;
+			const bool bNav=I==Slab || I==Onyx || I==Collider;
 			C->SetCollisionProfileName(bSolid ? UCollisionProfile::BlockAll_ProfileName : UCollisionProfile::NoCollision_ProfileName);
-			C->SetCanEverAffectNavigation(bSolid);
-			if (I>=Lamp && I<=Ice) C->SetCastShadow(false);
+			C->SetCanEverAffectNavigation(bNav);
+			if (I==Collider)
+			{
+				C->SetVisibility(false);
+				C->SetHiddenInGame(true);
+				C->SetCastShadow(false);
+			}
+			else if (I>=Lamp && I<=Ice) C->SetCastShadow(false);
 			C->AddInstances(Parts[I],false,false,false);
 			C->RegisterComponent();
 		}
@@ -410,6 +424,7 @@ struct FConstruction
 		Box(Metal,X,Y,80,610,610,4);
 		Box(Ink,X,Y,83,580,580,5);
 		Part(Tree,{X,Y,83},FVector(Scale),Rng.FRandRange(0,360));
+		Box(Collider,X,Y,83+220*Scale,90*Scale,90*Scale,440*Scale);
 		if (Mesh[Flowers])
 		{
 			const FBox Bounds=Mesh[Flowers]->GetBoundingBox();
@@ -472,7 +487,7 @@ struct FConstruction
 			{
 				Box(Mat,Wall-X,Offset+Y,Z,L,W,H);
 			};
-			Bay(Ink,80,0,Crown/2,160,8*Gap,Crown);
+			Bay(Onyx,80,0,Crown/2,160,8*Gap,Crown);
 			Bay(Stone,196,0,Crown+22,375,8*Gap,44);
 			Bay(Stone,195,0,25,375,8*Gap,50);
 			if (bVotive)
@@ -545,7 +560,7 @@ struct FConstruction
 		Box(Slab,X,Y+Side*402,196,680,36,392);
 		Box(Slab,X+354,Y+Side*173,196,32,494,392);
 		Box(Onyx,X-155,Y-Side*406,196,354,28,392);
-		Box(Ink,X-268,Y,62,127,329,124);
+		Box(Onyx,X-268,Y,62,127,329,124);
 		Box(Metal,X-268,Y,126,130,331,4);
 		Box(Lamp,X,Y+Side*333,379,556,16,8);
 		Box(Ice,X+357,Y-Side*227,33,5,84,16);
@@ -634,7 +649,7 @@ struct FConstruction
 					Box(Onyx,X+343,Side*2400,37,461,408,74);
 				}
 			}
-			Part(Arcade,{0,Side*1800.,Z},{.92,.72,.71});
+			ArcadeWithCollision({0,Side*1800.,Z},{.92,.72,.71});
 			Light({-540,Side*1560.,Z+400},Warm,3.6f,1540);
 		}
 		auto Span=[&](double X)
@@ -662,8 +677,12 @@ struct FConstruction
 				{
 					const double Span=X==0 ? 940. : 1350.;
 					Box(Slab,X,Y,Height*.5,Span,360,Height);
-					Box(Stone,X,Y+Side*104,Height+27,Span-84,94,54);
-					Box(Ink,X,Y+Side*156,Height+41,Span-110,11,14);
+					const bool bTrim=(Tier==3 && X!=0);
+					const double BenchX=bTrim ? FMath::Sign(X)*1416. : X;
+					const double BenchLen=bTrim ? 888. : Span-84;
+					const double InkLen=bTrim ? 862. : Span-110;
+					Box(Stone,BenchX,Y+Side*104,Height+27,BenchLen,94,54);
+					Box(Ink,BenchX,Y+Side*156,Height+41,InkLen,11,14);
 				}
 				for (int32 Lane : {-1,1})
 				{
@@ -790,8 +809,12 @@ struct FConstruction
 					Box(Slab,1830,S*1340,667,400,580,106);
 				Box(Ice,1152,0,808,8,2610,12);
 			}
-			for (int32 J=-3;J<=3;++J) Part(Arcade,{2630.,J*600.,720},{1,1,1},90);
-			for (int32 J=-2;J<=2;++J) Part(Tower,{2270.,J*770.,600},{.68,.68,.27});
+			for (int32 J=-3;J<=3;++J) ArcadeWithCollision({2630.,J*600.,720},{1,1,1},90);
+			for (int32 J=-2;J<=2;++J)
+			{
+				Part(Tower,{2270.,J*770.,600},{.68,.68,.27});
+				Box(Collider,2270.,J*770.,360.,240.,240.,480.);
+			}
 			Box(Lamp,1880,0,607,22,4090,13);
 			Light({2060,0,1430},Warm,3.8f,2530);
 			Grove(170,0,1.38,Detail);
@@ -820,7 +843,7 @@ struct FConstruction
 				Box(Metal,0,S*1050,83,3430,580,3);
 				Flight({S*2490.,TerraceY,0},-S,18,42,526);
 				for (int32 J=-2;J<=2;++J)
-					Part(Arcade,{J*610.,S*(S==Assembly.Side ? 2350. : 2130.),S==Assembly.Side ? 360. : 0.},
+					ArcadeWithCollision({J*610.,S*(S==Assembly.Side ? 2350. : 2130.),S==Assembly.Side ? 360. : 0.},
 						{1,1,1},S>0 ? 0 : 180);
 			}
 			Box(Slab,0,TerraceY,308,3468,526,104);

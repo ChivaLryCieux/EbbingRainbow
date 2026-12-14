@@ -1,0 +1,4 @@
+﻿---,OptionIndex,DisplayName,ShortEffect,DetailedEffect,IconKind,PowerDelta,HasteDelta,VitalityDelta,MaxVigorDelta,HealAmount,SourceTags,DesignerNotes
+Prism,1,棱镜,强度 +1,每次消解强度 +1,Diamond,1,0,0,0,0,TrialReward;Reliquary,提升单次消解浮印的耐久削减量
+Haste,2,急拍,速率 +32%,消解频率 +32% 基础值,Bars,0,1,0,0,0,TrialReward;Reliquary,按 0.27/(1+0.32*Haste) 缩短消解间隔
+WhiteBranch,3,白枝,生命 +30,生命上限 +30，恢复 55,Cross,0,0,1,30,55,TrialReward;Reliquary,提高生命上限并立即回复一定生命

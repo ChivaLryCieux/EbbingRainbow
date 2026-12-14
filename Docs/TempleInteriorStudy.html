@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>无天穹 · 箱庭生成推演</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#141817;color:#e7e5db;font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif}main{max-width:1400px;margin:auto;padding:4vw}
+header,nav,.row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+h1,h2,p{margin:0}h1{font:600 clamp(26px,3vw,44px) serif;letter-spacing:.08em}h2{font-size:20px;font-weight:500}
+small,.eyebrow{font:12px/2 monospace;letter-spacing:.12em;color:#b4bcad}p{color:#bdc0b8}header{padding-bottom:24px}
+button,input{font:inherit;padding:7px 13px;background:transparent;color:inherit;border:1px solid #65706a;border-radius:3px}button{cursor:pointer}
+button:hover,button[aria-pressed=true]{background:#dfebd9;color:#19231f}input{width:120px}label{font-size:13px}
+.grid{display:grid;grid-template-columns:1.22fr 1fr;border:1px solid #424b46;background:#1a201e}
+section{padding:22px;min-width:0;display:flex;flex-direction:column;gap:12px}
+section+section{border-left:1px solid #424b46}.plot{display:flex;flex:1;align-items:center;justify-content:center;min-height:330px}
+svg{display:block;width:100%;max-height:510px;overflow:visible}svg text{font-family:system-ui,"Microsoft YaHei",sans-serif;text-anchor:middle;pointer-events:none}
+[role=button]{cursor:pointer;outline:none}[role=button]:hover .outline,[role=button]:focus .outline{stroke:#fff;stroke-width:3}
+#plan{max-width:420px}footer{margin-top:20px}b{font-weight:500;color:#cbdab6}#detail{min-height:50px}.gold{color:#e8c997}
+@media(max-width:870px){.grid{grid-template-columns:1fr}section+section{border:0;border-top:1px solid #424b46}section{padding:16px}.plot{min-height:0}}
+</style>
+<main><header><div><div class="eyebrow">EBBING RAINBOW　 /　 SPATIAL STUDY　01</div>
+<h1>无天穹 · 封闭箱庭</h1></div><nav><label>楼层种子 <input id="seed" type="number" min="1" max="2147483647" value="42"></label>
+<button id="next">下一局 →</button></nav></header>
+<div class="grid"><section>
+<div class="row"><h2>楼层连通</h2><small id="stats"></small></div>
+<p>点选房间查看内部。两条支路各有一枚印记，取得任意一枚即可开启终门。另一条路可回访。</p>
+<div class="plot"><svg id="floor" aria-label="楼层平面"></svg></div>
+<p><span class="gold">◆ 印记</span>　<b>浅绿为当前房间</b>　双线为封闭走廊</p>
+</section><section>
+<div class="row"><h2 id="title"></h2><small id="size"></small></div>
+<p id="detail"></p>
+<div class="plot"><svg id="plan" viewBox="-6 -6 320 320" aria-label="当前房间俯视图"></svg></div>
+<p>绿线是保留通路，金色缺口是门，黑色区域为主结构或深井。</p>
+<nav><button id="toggle" aria-pressed="true">局部 WFC 开</button><button id="vary">只换室内 ↻</button><small id="variant"></small></nav>
+</section></div>
+<footer><p>平面算法示意 · 仅演示一类带回路的楼层。切换局部 WFC 只改变边区的柱与短墙。高度为设计值，未模拟三维净空、导航、视线或战斗。</p></footer></main>
+<script>
+'use strict';
+const families=[
+ ['中空圣殿',64,'主路沿中央深井环行。门对面是一扇巨大的圆孔墙，孔后还有一层灯室。'],
+ ['悬空修院',40,'上层连廊跨过下层庭院，银树标记返程楼梯。图中仅画下层绕行路线。'],
+ ['倒塔厅',72,'成组的钟塔从天花垂下，塔尖和地面保留错层空隙。地面基座分开视线。'],
+ ['地下回廊',28,'拱肋标记低处的内廊，外圈与高处相接。两端出口始终保留通行空间。']
+];
+function random(seed){
+ let s=seed>>>0;
+ return n=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return Math.floor(s*n/4294967296)};
+}
+function build(seed){
+ const r=random(Math.imul(seed,2654435761)), mode=r(3), w=mode===0?2:3, h=mode===2?3:2;
+ const nodes=[], edges=[], flip=r(2)?1:-1, pool=[0,1,2,3];
+ function add(x,y,role,seal=false){
+  const id=nodes.length;
+  if(!pool.length)pool.push(0,1,2,3);
+  const type=pool.splice(r(pool.length),1)[0];
+  nodes.push({id,x,y:y*flip,role,seal,type,width:64+8*r(4),ports:[]});
+  return id;
+ }
+ function link(a,b){
+  const A=nodes[a],B=nodes[b],dx=B.x-A.x,dy=B.y-A.y;
+  A.ports.push([dx,dy]);B.ports.push([-dx,-dy]);edges.push([a,b]);
+ }
+ add(-1,0,'降临');add(0,0,'分岔');link(0,1);
+ const paths=[];
+ for(let k=0;k<2;k++){
+  let x=0,y=0,last=1,route=[];
+  for(let i=0;i<w+h-3;i++){
+   if(k===0?x<w-1:y===h-1)x++;else y++;
+   const seal=i===w+h-4;
+   const id=add(x,y,seal?'印记厅':(k?'试炼':'回廊'),seal);
+   link(last,id);last=id;route.push(id);
+  }
+  paths.push(route);
+ }
+ const hub=add(w-1,h-1,'汇合');
+ for(const path of paths)link(path.at(-1),hub);
+ link(hub,add(w,h-1,'终门'));
+ const branch=r(2),side=nodes[paths[branch][0]];
+ link(side.id,add(side.x-branch,side.y*flip+branch-1,'花园'));
+ return {nodes,edges};
+}
+// Four separated fields. Neighbours of a short wall must leave its ends
+// open. Columns cannot touch. Empty is always compatible, so no restart.
+function interior(seed,room,variant){
+ const bits=new Map(),r=random(seed^Math.imul(room.id+1,0x93d765dd)^Math.imul(variant+1,0x9e3779b9));
+ const dirs=[[1,0],[0,1],[-1,0],[0,-1]];
+ function reserve(x,y){
+  if(x===0||y===0||x===10||y===10||x===5||y===5)return true;
+  if(x>=3&&x<=7&&y>=3&&y<=7)return true;
+  return false;
+ }
+ for(let y=0;y<11;y++)for(let x=0;x<11;x++)if(!reserve(x,y))bits.set(y*11+x,15);
+ const options=m=>[1,2,4,8].filter(t=>m&t);
+ while(true){
+  let pick=-1,min=5,ties=0;
+  for(const [i,m] of bits){
+   const n=options(m).length;if(n<=1||n>min)continue;
+   if(n<min){ties=0;min=n}if(!r(++ties))pick=i;
+  }
+  if(pick<0)break;
+  const pool=[1,1,1,1,1,2,2,4,8].filter(t=>bits.get(pick)&t);
+  bits.set(pick,pool[r(pool.length)]);
+  const stack=[pick];
+  while(stack.length){
+   const i=stack.pop();
+   dirs.forEach(([dx,dy])=>{
+    const j=i+dx+11*dy;if(!bits.has(j))return;
+    let allowed=0;
+    for(const t of options(bits.get(i))) allowed|=t===1?15:t===2?(dx?9:5):t===4?(dx?1:3):(dy?1:3);
+    const prev=bits.get(j),next=prev&allowed;
+    if(!next)throw Error('contradiction');
+    if(next!==prev){bits.set(j,next);stack.push(j)}
+   });
+  }
+ }
+ return bits;
+}
+const $=id=>document.getElementById(id);
+let seed,graph,selected=1,enabled=true,variants;
+function draw(){
+ const {nodes,edges}=graph;
+ const ys=nodes.map(n=>n.y*104),xs=nodes.map(n=>n.x*104);
+ $('floor').setAttribute('viewBox',[Math.min(...xs)-51,Math.min(...ys)-51,Math.max(...xs)-Math.min(...xs)+102,Math.max(...ys)-Math.min(...ys)+102].join(' '));
+ $('stats').textContent=nodes.length+' 室 / '+edges.length+' 廊';
+ let s='';
+ for(const [a,b] of edges)for(const [color,width] of [['#8a998e',11],['#1a201e',7]])
+  s+='<path d="M'+xs[a]+' '+ys[a]+' L'+xs[b]+' '+ys[b]+'" stroke="'+color+'" stroke-width="'+width+'"/>';
+ for(const n of nodes){
+  const live=n.id===selected,t=n.width/2,c=live?'#19231f':'#e0e0d7';
+  s+='<g role="button" aria-label="'+n.role+' '+n.id+'" tabindex="0" data-index="'+n.id+'" transform="translate('+xs[n.id]+' '+ys[n.id]+')">'+
+   '<rect class="outline" x="-'+t+'" y="-'+t+'" width="'+n.width+'" height="'+n.width+'" fill="'+(live?'#bed8b8':'#242b29')+'" stroke="'+(n.seal?'#dfbf87':'#728079')+'"/>';
+  for(const [x,y] of n.ports)s+='<path d="M'+(x*t-4*y)+' '+(y*t-4*x)+'l'+8*y+' '+8*x+'" stroke="#e5c78e" stroke-width="3"/>';
+  s+='<text y="-8" fill="'+(n.seal&&!live?'#e8c997':c)+'" font-size="12">'+(n.seal?'◆ ':'')+n.role+'</text><text y="11" fill="'+c+'" font-size="10">'+families[n.type][0]+'</text></g>';
+ }
+ $('floor').innerHTML=s;
+ const room=nodes[selected],[name,h,note]=families[room.type];
+ $('title').textContent=room.role+' · '+name;
+ $('detail').textContent=note;$('size').textContent=room.width+' × '+room.width+' × '+h+' m';
+ let out='<rect width="308" height="308" fill="#d5d4c9" stroke="#868d81" stroke-width="6"/>';
+ for(let k=1;k<=10;k++)out+='<path d="M0 '+28*k+'h308 M'+28*k+' 0v308" stroke="#b6b7ae" stroke-width=".55"/>';
+ const feature=[
+  '<circle r="46" fill="#232a29" stroke="#97978d" stroke-width="6"/><circle r="34" fill="#111716" stroke="#9c967d"/>',
+  '<rect x="-44" y="-24" width="88" height="48" fill="#263631"/><circle r="17" fill="#ccdabb"/><circle r="6" fill="#fbfaee"/>',
+  [-25,25].map(x=>[-25,25].map(y=>'<path d="M'+x+' '+(y-20)+'l20 20 -20 20 -20 -20Z" fill="#272d2c" stroke="#979785"/>').join('')).join(''),
+  '<path d="M-42 -42h84v19h-84zM-42 23h84v19h-84z" fill="#1e2525"/><path d="M-56 0H56" stroke="#5f845b" stroke-width="4"/>'
+ ];
+ out+='<g transform="translate(154 154)">'+feature[room.type]+'<rect x="-56" y="-56" width="112" height="112" rx="8" stroke="#5f845b" stroke-width="4" fill="none"/>';
+ for(const [x,y] of room.ports)out+='<path d="M'+56*x+' '+56*y+'L'+x*154+' '+y*154+'" stroke="#5f845b" stroke-width="4"/><path d="M'+(x*154-14*y)+' '+(y*154-14*x)+'l'+28*y+' '+28*x+'" stroke="#e6b969" stroke-width="8"/>';
+ out+='</g>';
+ if(enabled)for(const [i,t] of interior(seed,room,variants[selected])){
+  if(t===1)continue;
+  const x=i%11*28+14,y=Math.floor(i/11)*28+14,w=t===4?26:11,d=t===8?26:11;
+  out+='<rect x="'+(x-w/2)+'" y="'+(y-d/2)+'" width="'+w+'" height="'+d+'" fill="#59615d"/>';
+ }
+ $('plan').innerHTML=out;
+ $('toggle').setAttribute('aria-pressed',enabled);$('toggle').textContent='局部 WFC '+(enabled?'开':'关');
+ $('variant').textContent='室内序号 '+variants[selected];
+}
+function pick(e){
+ const g=e.target.closest('[data-index]');if(!g)return;
+ selected=+g.dataset.index;draw();
+ if(e.type==='keydown')$('floor').querySelector('[data-index="'+selected+'"]').focus();
+}
+function reset(n){
+ seed=Math.max(1,Math.min(2147483647,Math.floor(n)||1));$('seed').value=seed;
+ selected=1;graph=build(seed);variants=graph.nodes.map(()=>0);draw();
+}
+$('floor').onclick=pick;
+$('floor').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick(e)}};
+$('next').onclick=()=>reset(seed%2147483647+1);
+$('seed').onchange=e=>reset(+e.target.value);
+$('toggle').onclick=()=>{enabled=!enabled;draw()};
+$('vary').onclick=()=>{enabled=true;variants[selected]++;draw()};
+reset(42);
+</script></html>

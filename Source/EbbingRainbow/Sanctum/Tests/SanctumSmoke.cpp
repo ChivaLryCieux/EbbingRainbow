@@ -1,11 +1,12 @@
 #include "Sanctum/SanctumGameMode.h"
+#include "Sanctum/SanctumCatalog.h"
 
 #if !UE_BUILD_SHIPPING
 #include "Components/StaticMeshComponent.h"
 #include "Core/ERLog.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
-#include "Hall/HallFirstPersonCharacter.h"
+#include "Legacy/Hall/HallFirstPersonCharacter.h"
 #include "NavigationPath.h"
 #include "NavigationSystem.h"
 #include "NavigationData.h"
@@ -140,6 +141,10 @@ void ASanctumGameMode::Smoke()
 	if (!Hero || !Nav || !Door || Door->GetCollisionEnabled()==ECollisionEnabled::NoCollision ||
 		Floor.Locate(Hero->GetActorLocation())!=0)
 		return Fail(TEXT("player, entry or nav system"));
+	FString CatalogErr;
+	if (!FSanctumCatalog::Get().Validate(CatalogErr))
+		return Fail(FString::Printf(TEXT("catalog %s"),*CatalogErr));
+	UE_LOG(LogERWFC,Log,TEXT("[Sanctum] catalog PASS source=%s"),*FSanctumCatalog::Get().GetSourceSummary());
 	int32 Counts[3]={};
 	TSet<int32> BridgeLayouts, CryptLayouts, GalleryLayouts, Spirals;
 	TSet<int32> Assemblies[int32(EHall::Count)];

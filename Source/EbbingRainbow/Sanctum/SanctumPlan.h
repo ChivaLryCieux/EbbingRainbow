@@ -42,7 +42,7 @@ namespace ER::Sanctum
 		FVector Center() const { return FVector(Cell.X*Pitch,Cell.Y*Pitch,0); }
 		bool Open(int32 D) const { return (Doors & (1<<D)) != 0; }
 		bool Encounter() const { return Role == ERole::Seal || Role == ERole::Trial || Role == ERole::Exit; }
-		bool HasAisle() const { return Hall==EHall::Abbey || Hall==EHall::Crypt || Hall==EHall::Towers; }
+		bool HasAisle() const;
 		int32 FocalWall() const;
 		FVector InteriorPoint(FVector Local, int32 QuarterTurn = 0) const;
 		const TCHAR* Name() const;

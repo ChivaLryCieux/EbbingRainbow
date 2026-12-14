@@ -52,7 +52,7 @@ public class EbbingRainbow : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });
 
-		// 单一包含根: 所有 #include 用模块相对路径 ("Battle/Units/BattleUnit.h"),
+		// 单一包含根: 所有 #include 用模块相对路径 ("Sanctum/SanctumGameMode.h"),
 		// 不再维护目录白名单, 避免同名头文件歧义
 		PublicIncludePaths.Add("EbbingRainbow");
 

@@ -1,7 +1,8 @@
-# 🗺️ 未来规划（Roadmap）
+# 🗺️ 历史规划归档（Roadmap）
 
-> 归属《虹不我与》。通用规范（UI 美学、路径约定、构建命令）见根目录 `README.md` 与 `AGENTS.md`。
-> 各玩法的当前状态见 `Docs/Gameplay_*.md`；军团特效升级方案见 [Design_LegionVFXUpgrade.md](Design_LegionVFXUpgrade.md)。
+> **状态：历史旧案资料（已归档）。** 当前项目唯一开发主线为「无天穹」（`Sanctum/`），详见 [`README.md`](../README.md) 与旧案总档案 [`Legacy_Prototypes.md`](Legacy_Prototypes.md)。
+>
+> 以下保留大兵团银河战役与多玩法时期的进展记录供参考。军团特效升级方案见 [Design_LegionVFXUpgrade.md](Design_LegionVFXUpgrade.md)。
 
 ## 大兵团银河战役（当前主线 · 近期进展与规划）
 

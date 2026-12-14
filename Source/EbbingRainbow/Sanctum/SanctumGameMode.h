@@ -7,6 +7,7 @@
 #include "SanctumGameMode.generated.h"
 
 class UInputMappingContext;
+class ULegionDeployScreen;
 class UStaticMeshComponent;
 
 UCLASS()
@@ -30,12 +31,14 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Warning;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Relics;
 	UPROPERTY() TArray<TObjectPtr<UInputMappingContext>> Inputs;
+	UPROPERTY() TObjectPtr<ULegionDeployScreen> DeployScreen;
 
-	int32 Current = INDEX_NONE, Active = INDEX_NONE, Focus = INDEX_NONE;
+	int32 Current = INDEX_NONE, Active = INDEX_NONE, Focus = INDEX_NONE, HoveredReward = INDEX_NONE;
 	float Clock = 0, RingTime = 0, Hurt = 0, Feedback = 0, NoticeTime = 0;
 	FVector Impact = FVector::ZeroVector;
 	FString Notice;
 	bool bMap = false;
+	bool bEntered = false;
 	TArray<int32> Integrity;
 	void Build();
 	void SetDoor();
@@ -43,6 +46,10 @@ private:
 	void UpdateTrial(APlayerController* PC, float Dt);
 	void Message(const FString& Text);
 	void PauseMovement(bool bPaused);
+	void SetRewardInput(APlayerController* PC, bool bActive);
+	static int32 HitTestRewardCard(float MouseX, float MouseY, float ViewW, float ViewH);
+	void MountTransitScreen();
+	void ReturnToHall();
 	bool NearRelic(const APawn* Pawn) const;
 	bool TakeRelic(const APawn* Pawn);
 #if !UE_BUILD_SHIPPING

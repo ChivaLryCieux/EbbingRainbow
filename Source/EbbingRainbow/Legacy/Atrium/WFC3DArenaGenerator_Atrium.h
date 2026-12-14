@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "WFC/WFC3DArenaGeneratorBase.h"
+#include "Legacy/WFC/WFC3DArenaGeneratorBase.h"
 #include "Legacy/Atrium/WFCArchTypes.h"
 #include "WFC3DArenaGenerator_Atrium.generated.h"
 

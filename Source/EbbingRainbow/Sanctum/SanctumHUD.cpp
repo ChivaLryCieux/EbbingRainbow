@@ -1,166 +1,486 @@
 #include "Sanctum/SanctumGameMode.h"
+#include "Sanctum/SanctumCatalog.h"
+#include "CanvasItem.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/Canvas.h"
 #include "Engine/Font.h"
 #include "Engine/World.h"
-#include "Components/StaticMeshComponent.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "UI/Common/ERUIStatics.h"
 
 void ASanctumHUD::DrawHUD()
 {
 	Super::DrawHUD();
 	using namespace ER::Sanctum;
-	auto* G=GetWorld()->GetAuthGameMode<ASanctumGameMode>();
-	if (!Canvas || !G || !G->Stage || !PlayerOwner || !PlayerOwner->GetPawn()) return;
-	if (!Typeface) Typeface=LoadObject<UFont>(nullptr,TEXT("/Game/UI/Fonts/F_ERUI_Composite.F_ERUI_Composite"));
-	const auto& Floor=G->Floor;
-	const auto& Run=G->Run;
-	const float W=Canvas->SizeX,H=Canvas->SizeY,S=FMath::Min(W/1520.f,H/870.f);
-	const float X=W*.5f,Y=H*.5f;
-	const FLinearColor Chalk(.93f,.94f,.88f), Ash(.57f,.62f,.59f), Gold(1,.67f,.29f), Mint(.45f,.96f,.85f), Panel(.009f,.012f,.014f,.85f);
-	auto Text=[&](const FString& T,float U,float V,float Size,FLinearColor Color,bool Centered=false)
+	auto* G = GetWorld()->GetAuthGameMode<ASanctumGameMode>();
+	if (!Canvas || !G || !G->Stage || !G->bEntered || !PlayerOwner || !PlayerOwner->GetPawn()) return;
+	if (!Typeface) Typeface = LoadObject<UFont>(nullptr, TEXT("/Game/UI/Fonts/F_ERUI_Composite.F_ERUI_Composite"));
+
+	const auto& Floor = G->Floor;
+	const auto& Run = G->Run;
+	const float W = Canvas->SizeX, H = Canvas->SizeY, S = FMath::Min(W / 1520.f, H / 870.f);
+	const float X = W * .5f, Y = H * .5f;
+	const float Time = GetWorld()->GetTimeSeconds();
+
+	const FLinearColor White(0.99f, 0.99f, 0.98f, 1.0f);
+	const FLinearColor WhiteDim(0.92f, 0.92f, 0.90f, 0.62f);
+	const FLinearColor WhiteGhost(0.92f, 0.92f, 0.90f, 0.28f);
+	const FLinearColor Gold(0.96f, 0.56f, 0.04f, 1.0f);
+	const FLinearColor Danger(0.84f, 0.05f, 0.03f, 1.0f);
+	const FLinearColor PureInk(0.006f, 0.007f, 0.009f, 1.0f);
+	const FLinearColor Obsidian(0.012f, 0.014f, 0.018f, 0.92f);
+
+	auto ShadowOf = [](FLinearColor C, float Mult = 0.86f)
 	{
-		float TW,TH;
-		GetTextSize(T,TW,TH,Typeface,1.f);
-		const float Scale=S*Size/FMath::Max(1.f,TH);
-		if (Centered) U-=TW*Scale*.5f;
-		DrawText(T,FLinearColor(0,0,0,.7f),U+S,V+S,Typeface,Scale);
-		DrawText(T,Color,U,V,Typeface,Scale);
+		return FLinearColor(0.f, 0.f, 0.f, FMath::Clamp(C.A * Mult, 0.f, 0.92f));
 	};
-	auto Diamond=[&](float U,float V,float R,FLinearColor Color)
+
+	auto MakeFont = [&](float Size)
 	{
-		for (int32 I : {-1,1}) for (int32 J : {-1,1})
-			DrawLine(U+I*R,V,U,V+J*R,Color,1.7f*S);
+		const int32 FontPt = FMath::Max(8, FMath::RoundToInt(Size * S * 0.75f));
+		return ERUI::FontBold(FontPt);
 	};
-	const int32 I=G->Current;
-	const FRoom* Room=Floor.Rooms.IsValidIndex(I) ? &Floor.Rooms[I] : nullptr;
-	const bool bPlaying=!Run.bWon && Run.Vigor>0 && !Run.bReward;
-	DrawRect(Panel,32*S,32*S,303*S,86*S);
-	DrawRect(Mint,32*S,32*S,3*S,86*S);
-	Text(FString::Printf(TEXT("无天穹   /   %s"),Room ? Room->Name() : TEXT("连接廊")),51*S,41*S,25,Chalk);
-	Text(FString::Printf(TEXT("印记  %d / 2      共鸣  %02d      Tab  地图"),Run.Seals,Run.Pressure),51*S,82*S,17,Gold);
-	DrawRect(Panel,32*S,H-100*S,303*S,65*S);
-	Text(FString::Printf(TEXT("生命   %d / %d     ·     强化  %d"),Run.Vigor,Run.Capacity,Run.Power+Run.Haste+Run.Vitality),49*S,H-92*S,19,Chalk);
-	DrawRect(Ash,50*S,H-54*S,265*S,4*S);
-	DrawRect(Mint,50*S,H-54*S,265*S*Run.Vigor/Run.Capacity,4*S);
+
+	auto MeasureText = [&](const FString& T, const FSlateFontInfo& FontInfo) -> FVector2D
+	{
+		if (T.IsEmpty()) return FVector2D::ZeroVector;
+		if (FSlateApplication::IsInitialized() && FSlateApplication::Get().GetRenderer())
+		{
+			return FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(T, FontInfo);
+		}
+		return FVector2D(float(T.Len()) * float(FontInfo.Size), float(FontInfo.Size));
+	};
+
+	auto DrawResonantText = [&](const FString& T, float U, float V, float Size, FLinearColor Color,
+		bool Centered = false, bool bShadow = true)
+	{
+		if (T.IsEmpty()) return;
+		const FSlateFontInfo FontInfo = MakeFont(Size);
+		const FVector2D Measured = MeasureText(T, FontInfo);
+		if (Centered) U -= Measured.X * .5f;
+		const FVector2D Pos(FMath::RoundToFloat(U), FMath::RoundToFloat(V));
+		FCanvasTextItem Item(Pos, FText::FromString(T), FontInfo, Color);
+		Item.Scale = FVector2D(1.f, 1.f);
+		if (bShadow)
+		{
+			const float OX = (Size > 60.f ? 4.0f : (Size > 22.f ? 2.5f : 1.5f)) * S;
+			const float OY = (Size > 60.f ? 5.5f : (Size > 22.f ? 3.5f : 2.0f)) * S;
+			Item.EnableShadow(ShadowOf(Color, 0.88f), FVector2D(OX, OY));
+		}
+		Canvas->DrawItem(Item);
+	};
+
+	auto DrawShadowRect = [&](float RX, float RY, float RW, float RH, FLinearColor Color, bool bShadow = true)
+	{
+		if (bShadow)
+		{
+			DrawRect(ShadowOf(Color, 0.80f), RX + 1.5f * S, RY + 2.0f * S, RW, RH);
+		}
+		DrawRect(Color, RX, RY, RW, RH);
+	};
+
+	auto DrawShadowLine = [&](float X1, float Y1, float X2, float Y2, FLinearColor Color, float Thick, bool bShadow = true)
+	{
+		if (bShadow)
+		{
+			const float OX = 1.5f * S, OY = 2.0f * S;
+			DrawLine(X1 + OX, Y1 + OY, X2 + OX, Y2 + OY, ShadowOf(Color, 0.80f), Thick);
+		}
+		DrawLine(X1, Y1, X2, Y2, Color, Thick);
+	};
+
+	auto DrawBoxOutline = [&](float BX, float BY, float BW, float BH, FLinearColor Color, float Thick, bool bShadow = true)
+	{
+		DrawShadowLine(BX, BY, BX + BW, BY, Color, Thick, bShadow);
+		DrawShadowLine(BX + BW, BY, BX + BW, BY + BH, Color, Thick, bShadow);
+		DrawShadowLine(BX + BW, BY + BH, BX, BY + BH, Color, Thick, bShadow);
+		DrawShadowLine(BX, BY + BH, BX, BY, Color, Thick, bShadow);
+	};
+
+	auto DrawDiamond = [&](float CX, float CY, float R, FLinearColor Color, float Thick, bool bFilled, bool bShadow = true)
+	{
+		if (bFilled)
+		{
+			const float Step = FMath::Max(1.f, S);
+			if (bShadow)
+			{
+				const float OX = 1.5f * S, OY = 2.0f * S;
+				const FLinearColor Sh = ShadowOf(Color, 0.82f);
+				for (float Dy = -R; Dy <= R; Dy += Step)
+				{
+					const float Half = FMath::Max(0.5f, R - FMath::Abs(Dy));
+					DrawRect(Sh, CX + OX - Half, CY + OY + Dy, Half * 2.f, Step + 0.5f);
+				}
+			}
+			for (float Dy = -R; Dy <= R; Dy += Step)
+			{
+				const float Half = FMath::Max(0.5f, R - FMath::Abs(Dy));
+				DrawRect(Color, CX - Half, CY + Dy, Half * 2.f, Step + 0.5f);
+			}
+			return;
+		}
+		for (int32 DirX : {-1, 1})
+		{
+			for (int32 DirY : {-1, 1})
+			{
+				DrawShadowLine(CX + DirX * R, CY, CX, CY + DirY * R, Color, Thick, bShadow);
+			}
+		}
+	};
+
+	auto DrawCrossIcon = [&](float CX, float CY, float R, FLinearColor Color, float Thick, bool bShadow = true)
+	{
+		const float Arm = Thick * .5f;
+		DrawShadowRect(CX - Arm, CY - R, Thick, R * 2.f, Color, bShadow);
+		DrawShadowRect(CX - R, CY - Arm, R * 2.f, Thick, Color, bShadow);
+	};
+
+	auto DrawBarsIcon = [&](float CX, float CY, float R, FLinearColor Color, float Thick, bool bShadow = true)
+	{
+		const float Step = R * 0.72f;
+		const float Heights[3] = { R * 0.9f, R * 1.4f, R * 1.9f };
+		for (int32 K = 0; K < 3; ++K)
+		{
+			const float BX = CX + (K - 1) * Step - Thick * .5f;
+			DrawShadowRect(BX, CY + R - Heights[K], Thick, Heights[K], Color, bShadow);
+		}
+	};
+
+	auto DrawGateIcon = [&](float CX, float CY, float R, FLinearColor Color, bool bUnlocked, bool bShadow = true)
+	{
+		const float GW = R * 1.55f, GH = R * 2.0f;
+		DrawBoxOutline(CX - GW * .5f, CY - GH * .5f, GW, GH, Color, 1.8f * S, bShadow);
+		if (bUnlocked)
+		{
+			DrawDiamond(CX, CY, R * 0.48f, Color, 1.5f * S, true, bShadow);
+		}
+		else
+		{
+			DrawShadowLine(CX - GW * .32f, CY, CX + GW * .32f, CY, Color, 1.8f * S, bShadow);
+		}
+	};
+
+	const int32 I = G->Current;
+	const FRoom* Room = Floor.Rooms.IsValidIndex(I) ? &Floor.Rooms[I] : nullptr;
+	const bool bPlaying = !Run.bWon && Run.Vigor > 0 && !Run.bReward;
 
 	if (bPlaying && !G->bMap)
 	{
-		Diamond(X,Y,(G->Feedback>0 ? 13 : 7)*S,G->Focus>=0 ? Gold : Chalk);
-		DrawRect(Chalk,X-S,Y-S,2*S,2*S);
-		if (G->Hurt>0) DrawRect(FLinearColor(.64f,.05f,.01f,G->Hurt*.47f),0,0,W,H);
-		FString Prompt;
-		bool bDanger=false;
-		if (G->Active>=0 && I==G->Active)
+		// 1. 左上角：2 枚纯几何印记徽记 + 共鸣压力竖刻度条（无暗盒、无文字）
+		for (int32 K = 0; K < 2; ++K)
 		{
-			bDanger=G->RingTime<0;
-			int32 Left=0;
-			for (int32 K=0;K<G->Integrity.Num();++K)
+			const float SX = 58.f * S + K * 32.f * S;
+			const float SY = 50.f * S;
+			const bool bHave = K < Run.Seals;
+			if (bHave)
 			{
-				if (G->Integrity[K]<=0) continue;
-				++Left;
-				const FVector P=Project(G->Cores[K]->GetComponentLocation()+FVector(0,0,215));
-				if (P.Z<=0 || P.X<20 || P.X>W-20 || P.Y<10 || P.Y>H-10) continue;
-				for (int32 J=0;J<G->Integrity[K];++J)
-					DrawRect(Gold,P.X+(J-G->Integrity[K]*.5f)*9*S,P.Y,7*S,4*S);
+				DrawDiamond(SX, SY, 11.f * S, Gold, 1.6f * S, false);
+				DrawDiamond(SX, SY, 6.2f * S, Gold, 1.2f * S, true);
 			}
-			Prompt=FString::Printf(TEXT("浮印  %d    /    %s"),Left,bDanger ? TEXT("移出共鸣环") : TEXT("瞄准浮印  ·  按住左键"));
-			if (bDanger)
+			else
 			{
-				const FVector Here=PlayerOwner->GetPawn()->GetActorLocation();
-				if (FVector::Dist2D(Here,G->Impact)>375+17*Run.Pressure)
-					Prompt=TEXT("已离开共鸣环   /   保持移动");
+				DrawDiamond(SX, SY, 10.f * S, WhiteDim, 1.7f * S, false);
+			}
+		}
+		const int32 Ticks = FMath::Min(Run.Pressure, 8);
+		for (int32 K = 0; K < Ticks; ++K)
+		{
+			DrawShadowRect(122.f * S + K * 6.f * S, 43.f * S, 2.f * S, 14.f * S, Gold);
+		}
+
+		// 2. 左下角：无底盒纯白巨字生命数字 + 细血条 + 已获取遗物微图标
+		const float Ratio = FMath::Clamp(float(Run.Vigor) / float(FMath::Max(1, Run.Capacity)), 0.f, 1.f);
+		const FLinearColor HPColor = (Ratio < 0.35f) ? Danger : White;
+		const float BaseX = 48.f * S;
+		const float BarY = H - 52.f * S;
+		const float BarW = 224.f * S;
+
+		const FString VigorStr = FString::Printf(TEXT("%d"), Run.Vigor);
+		const FString CapStr = FString::Printf(TEXT("/ %d"), Run.Capacity);
+		const FVector2D VigorSize = MeasureText(VigorStr, MakeFont(44));
+		const FVector2D CapSize = MeasureText(CapStr, MakeFont(16));
+		DrawResonantText(VigorStr, BaseX, BarY - VigorSize.Y - 2.f * S, 44, HPColor);
+		DrawResonantText(CapStr, BaseX + VigorSize.X + 10.f * S, BarY - CapSize.Y - 8.f * S, 16, WhiteDim);
+
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.58f), BaseX + 1.5f * S, BarY + 2.f * S, BarW, 4.f * S);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), BaseX, BarY, BarW, 4.f * S);
+		DrawRect(HPColor, BaseX, BarY, BarW * Ratio, 4.f * S);
+
+		float RelicX = BaseX + 7.f * S;
+		const float RelicY = BarY + 17.f * S;
+		auto DrawRelicStat = [&](int32 Kind, int32 Count)
+		{
+			if (Count <= 0) return;
+			if (Kind == 0) DrawDiamond(RelicX, RelicY, 5.5f * S, Gold, 1.5f * S, false);
+			else if (Kind == 1) DrawBarsIcon(RelicX, RelicY, 5.5f * S, Gold, 2.0f * S);
+			else DrawCrossIcon(RelicX, RelicY, 5.5f * S, White, 2.0f * S);
+			const FString NumStr = FString::Printf(TEXT("%d"), Count);
+			DrawResonantText(NumStr, RelicX + 11.f * S, RelicY - 8.f * S, 14, WhiteDim);
+			RelicX += 38.f * S;
+		};
+		DrawRelicStat(0, Run.Power);
+		DrawRelicStat(1, Run.Haste);
+		DrawRelicStat(2, Run.Vitality);
+
+		// 3. 中心准星 + 受击全屏泛红
+		const float CrossR = (G->Feedback > 0 ? 13.f : (G->Focus >= 0 ? 10.f : 6.5f)) * S;
+		const FLinearColor CrossCol = (G->Focus >= 0) ? Gold : White;
+		DrawDiamond(X, Y, CrossR, CrossCol, 1.7f * S, false);
+		DrawShadowRect(X - 1.2f * S, Y - 1.2f * S, 2.4f * S, 2.4f * S, CrossCol);
+		if (G->Hurt > 0)
+		{
+			DrawRect(FLinearColor(0.84f, 0.05f, 0.03f, G->Hurt * 0.40f), 0.f, 0.f, W, H);
+		}
+
+		// 4. 试炼进行中：顶部中央浮印菱形点阵 + 3D 浮印分段血格 + 共鸣环向外脱逃箭号
+		if (G->Active >= 0 && I == G->Active)
+		{
+			const int32 TotalCores = G->Integrity.Num();
+			const float DotSpacing = 26.f * S;
+			const float StartDotX = X - (TotalCores - 1) * DotSpacing * .5f;
+			for (int32 K = 0; K < TotalCores; ++K)
+			{
+				const bool bAlive = G->Integrity[K] > 0;
+				const float DX = StartDotX + K * DotSpacing;
+				if (bAlive)
+				{
+					DrawDiamond(DX, 44.f * S, 6.5f * S, Gold, 1.5f * S, true);
+					const FVector P = Project(G->Cores[K]->GetComponentLocation() + FVector(0, 0, 215));
+					if (P.Z > 0 && P.X >= 20 && P.X <= W - 20 && P.Y >= 10 && P.Y <= H - 10)
+					{
+						for (int32 J = 0; J < G->Integrity[K]; ++J)
+						{
+							DrawShadowRect(P.X + (J - G->Integrity[K] * .5f) * 9.f * S, P.Y, 7.f * S, 4.f * S, Gold);
+						}
+					}
+				}
 				else
-					for (int32 J : {-1,1}) DrawRect(Gold,X+J*124*S,Y-26*S,3*S,52*S);
+				{
+					DrawDiamond(DX, 44.f * S, 4.5f * S, WhiteGhost, 1.3f * S, false);
+				}
+			}
+
+			if (G->RingTime < 0)
+			{
+				const FVector Here = PlayerOwner->GetPawn()->GetActorLocation();
+				if (FVector::Dist2D(Here, G->Impact) <= 375.f + 17.f * Run.Pressure)
+				{
+					// 同屏唯一呼吸脉冲提示：向外撤离共鸣环
+					const float Pulse = 0.62f + 0.38f * FMath::Sin(Time * 9.0f);
+					const float Spread = (118.f + 10.f * FMath::Sin(Time * 9.0f)) * S;
+					const FLinearColor WarnCol(Danger.R, Danger.G, Danger.B, Pulse);
+					const float Tip = 18.f * S;
+					DrawShadowLine(X - Spread - Tip, Y, X - Spread, Y - Tip, WarnCol, 2.8f * S);
+					DrawShadowLine(X - Spread - Tip, Y, X - Spread, Y + Tip, WarnCol, 2.8f * S);
+					DrawShadowLine(X + Spread + Tip, Y, X + Spread, Y - Tip, WarnCol, 2.8f * S);
+					DrawShadowLine(X + Spread + Tip, Y, X + Spread, Y + Tip, WarnCol, 2.8f * S);
+				}
 			}
 		}
-		else if (G->Active>=0) Prompt=FString::Printf(TEXT("折返 %s 完成试炼"),Floor.Rooms[G->Active].Name());
-		else if (Room && Room->Encounter() && !Run.Done(I))
-			Prompt=I==Floor.Exit ? TEXT("E   唤醒终门") : Room->Role==ERole::Seal ? TEXT("E   开始印记试炼") : TEXT("E   可选试炼   /   获取遗物");
-		else if (Room && Room->Role==ERole::Rest && !Run.Done(I)) Prompt=TEXT("E   银树祝福   /   恢复全部生命");
-		else if (G->NoticeTime>0) Prompt=G->Notice;
-		else if (I==0) Prompt=TEXT("WASD   移动      Shift   疾跑      空格   跳跃");
-		else if (I==1 || (Room && Room->Role==ERole::Merge))
-			Prompt=Run.Seals ? TEXT("沿金色标记前往终门") : TEXT("完成任意一处印记试炼   /   Tab 查看路线");
-		if (G->NearRelic(PlayerOwner->GetPawn())) Prompt=TEXT("E   取走藏室遗物");
-		if (!Prompt.IsEmpty())
-		{
-			DrawRect(Panel,X-244*S,H-107*S,488*S,48*S);
-			Text(Prompt,X,H-94*S,20,bDanger ? Gold : Chalk,true);
-		}
-		if (Room && G->Active<0)
+
+		// 5. 世界空间门洞方向引导（纯几何图标，仅标出目标方向）
+		if (Room && G->Active < 0)
 		{
 			for (auto E : Floor.Links)
 			{
-				if (E.X!=I && E.Y!=I) continue;
-				const int32 J=I==E.X ? E.Y : E.X;
-				const FRoom& Next=Floor.Rooms[J];
-				const FVector D=(Next.Center()-Room->Center()).GetSafeNormal();
-				const FVector P=Project(Room->Center()+D*(Room->Half-132)+FVector(0,0,615));
-				if (P.Z<=0 || P.X<90*S || P.X>W-90*S || P.Y<42*S || P.Y>H-120*S) continue;
-				const bool bGoal=J==Floor.Exit || (Next.Role==ERole::Seal && !Run.Done(J));
-				const TCHAR* Name=J==Floor.Exit && !Run.Seals ? TEXT("终门 · 封闭") : bGoal && J!=Floor.Exit ? TEXT("印记试炼") : Next.Name();
-				DrawRect(Panel,P.X-66*S,P.Y-4*S,132*S,29*S);
-				Text(Name,P.X,P.Y,16,bGoal ? Gold : Chalk,true);
+				if (E.X != I && E.Y != I) continue;
+				const int32 J = (I == E.X) ? E.Y : E.X;
+				const FRoom& Next = Floor.Rooms[J];
+				const bool bExit = (J == Floor.Exit);
+				const bool bSeal = (Next.Role == ERole::Seal && !Run.Done(J));
+				if (!bExit && !bSeal) continue;
+
+				const FVector D = (Next.Center() - Room->Center()).GetSafeNormal();
+				const FVector P = Project(Room->Center() + D * (Room->Half - 132.f) + FVector(0, 0, 615.f));
+				if (P.Z <= 0 || P.X < 64.f * S || P.X > W - 64.f * S || P.Y < 42.f * S || P.Y > H - 120.f * S) continue;
+
+				if (bExit)
+				{
+					DrawGateIcon(P.X, P.Y, 10.f * S, Run.Seals > 0 ? Gold : WhiteDim, Run.Seals > 0);
+				}
+				else
+				{
+					DrawDiamond(P.X, P.Y, 10.f * S, Gold, 1.8f * S, false);
+					DrawDiamond(P.X, P.Y, 5.2f * S, Gold, 1.2f * S, true);
+				}
+			}
+		}
+		else if (G->Active >= 0 && I != G->Active && Room)
+		{
+			const FVector D = (Floor.Rooms[G->Active].Center() - Room->Center()).GetSafeNormal();
+			const FVector P = Project(Room->Center() + D * (Room->Half - 132.f) + FVector(0, 0, 615.f));
+			if (P.Z > 0 && P.X >= 64.f * S && P.X <= W - 64.f * S && P.Y >= 42.f * S && P.Y <= H - 120.f * S)
+			{
+				DrawDiamond(P.X, P.Y, 10.f * S, Gold, 1.8f * S, false);
+			}
+		}
+
+		// 6. 上下文可交互键帽 [ E ] + 对应几何图标（无底盒、无说明文）
+		enum class EInteractKind : uint8 { None, Seal, Exit, Trial, Rest, Relic };
+		EInteractKind Interact = EInteractKind::None;
+		if (G->NearRelic(PlayerOwner->GetPawn()))
+		{
+			Interact = EInteractKind::Relic;
+		}
+		else if (G->Active < 0 && Room && !Run.Done(I))
+		{
+			if (I == Floor.Exit && Run.Seals > 0) Interact = EInteractKind::Exit;
+			else if (Room->Encounter() && I != Floor.Exit)
+				Interact = (Room->Role == ERole::Seal) ? EInteractKind::Seal : EInteractKind::Trial;
+			else if (Room->Role == ERole::Rest)
+				Interact = EInteractKind::Rest;
+		}
+
+		if (Interact != EInteractKind::None)
+		{
+			const float KeySz = 32.f * S;
+			const float IconCenterY = H - 96.f * S;
+			const float KeyLeft = X - 30.f * S;
+			DrawBoxOutline(KeyLeft, IconCenterY - KeySz * .5f, KeySz, KeySz, White, 1.7f * S);
+			DrawResonantText(TEXT("E"), KeyLeft + KeySz * .5f, IconCenterY - 12.f * S, 18, White, true);
+
+			const float SymX = X + 24.f * S;
+			if (Interact == EInteractKind::Seal)
+			{
+				DrawDiamond(SymX, IconCenterY, 10.f * S, Gold, 1.7f * S, false);
+				DrawDiamond(SymX, IconCenterY, 5.2f * S, Gold, 1.2f * S, true);
+			}
+			else if (Interact == EInteractKind::Exit)
+			{
+				DrawGateIcon(SymX, IconCenterY, 10.f * S, Gold, true);
+			}
+			else if (Interact == EInteractKind::Rest)
+			{
+				DrawCrossIcon(SymX, IconCenterY, 9.5f * S, White, 2.4f * S);
+			}
+			else
+			{
+				DrawDiamond(SymX, IconCenterY, 9.f * S, White, 1.7f * S, false);
 			}
 		}
 	}
 	else if (bPlaying)
 	{
-		DrawRect(Panel,X-455*S,Y-345*S,910*S,690*S);
-		Text(FString::Printf(TEXT("楼层   /   %d"),Floor.Seed),X,Y-318*S,24,Chalk,true);
+		// Tab 极简拓扑图（纯墨半透底幕 + 几何图标节点）
+		DrawRect(FLinearColor(PureInk.R, PureInk.G, PureInk.B, 0.84f), 0.f, 0.f, W, H);
+		DrawResonantText(FString::Printf(TEXT("#%d"), Floor.Seed), W - 48.f * S, 36.f * S, 16, WhiteDim);
+
 		FBox Bounds(ForceInit);
-		for (const FRoom& R : Floor.Rooms) Bounds+=R.Center();
-		auto MapPosition=[&](FVector P)
+		for (const FRoom& R : Floor.Rooms) Bounds += R.Center();
+		auto MapPosition = [&](FVector P)
 		{
-			const FVector Delta=(P-Bounds.GetCenter())/Pitch;
-			return FVector2D(X+Delta.Y*165*S,Y-Delta.X*122*S);
+			const FVector Delta = (P - Bounds.GetCenter()) / Pitch;
+			return FVector2D(X + Delta.Y * 165.f * S, Y - Delta.X * 122.f * S);
 		};
 		for (auto E : Floor.Links)
 		{
-			auto A=MapPosition(Floor.Rooms[E.X].Center()), B=MapPosition(Floor.Rooms[E.Y].Center());
-			DrawLine(A.X,A.Y,B.X,B.Y,Ash,2*S);
+			const auto A = MapPosition(Floor.Rooms[E.X].Center()), B = MapPosition(Floor.Rooms[E.Y].Center());
+			DrawLine(A.X, A.Y, B.X, B.Y, WhiteGhost, 1.8f * S);
 		}
-		for (int32 J=0;J<Floor.Rooms.Num();++J)
+		for (int32 J = 0; J < Floor.Rooms.Num(); ++J)
 		{
-			const auto& R=Floor.Rooms[J];
-			auto P=MapPosition(R.Center());
-			const FLinearColor Color=I==J ? Mint : Run.Done(J) ? Ash : (R.Role==ERole::Seal || J==Floor.Exit ? Gold : Chalk);
-			DrawRect(Color,P.X-62*S,P.Y-25*S,124*S,50*S);
-			DrawRect(FLinearColor(.023f,.032f,.035f),P.X-61*S,P.Y-24*S,122*S,48*S);
-			Text(R.Name(),P.X,P.Y-21*S,17,Color,true);
-			const TCHAR* Kind=J==G->Active ? TEXT("进行中") : Run.Done(J) ? TEXT("已完成") :
-				R.Role==ERole::Seal ? TEXT("印记") : J==Floor.Exit ? (Run.Seals ? TEXT("开启") : TEXT("封闭")) :
-				R.Role==ERole::Trial ? TEXT("遗物") : R.Role==ERole::Rest ? TEXT("恢复") :
-				Run.Visited&(1u<<J) ? TEXT("已探索") : TEXT("未探索");
-			Text(Kind,P.X,P.Y+3*S,14,Color,true);
+			const auto& R = Floor.Rooms[J];
+			const auto P = MapPosition(R.Center());
+			const bool bCur = (I == J);
+			const bool bDone = Run.Done(J);
+			const bool bKey = (R.Role == ERole::Seal || J == Floor.Exit);
+			const FLinearColor BoxCol = bCur ? White : (bDone ? WhiteGhost : (bKey ? Gold : WhiteDim));
+			const float BoxSz = 36.f * S;
+			DrawRect(Obsidian, P.X - BoxSz * .5f, P.Y - BoxSz * .5f, BoxSz, BoxSz);
+			DrawBoxOutline(P.X - BoxSz * .5f, P.Y - BoxSz * .5f, BoxSz, BoxSz, BoxCol, bCur ? 2.2f * S : 1.4f * S, false);
+
+			if (J == Floor.Exit)
+			{
+				DrawGateIcon(P.X, P.Y, 7.5f * S, bDone ? WhiteGhost : (Run.Seals > 0 ? Gold : WhiteDim), Run.Seals > 0, false);
+			}
+			else if (R.Role == ERole::Seal)
+			{
+				DrawDiamond(P.X, P.Y, 7.5f * S, bDone ? WhiteGhost : Gold, 1.6f * S, !bDone, false);
+			}
+			else if (R.Role == ERole::Trial)
+			{
+				DrawDiamond(P.X, P.Y, 6.5f * S, bDone ? WhiteGhost : White, 1.5f * S, false, false);
+			}
+			else if (R.Role == ERole::Rest)
+			{
+				DrawCrossIcon(P.X, P.Y, 6.5f * S, bDone ? WhiteGhost : White, 1.8f * S, false);
+			}
+			else if (Run.Visited & (1u << J))
+			{
+				DrawRect(WhiteDim, P.X - 2.f * S, P.Y - 2.f * S, 4.f * S, 4.f * S);
+			}
 		}
-		const auto Pos=MapPosition(PlayerOwner->GetPawn()->GetActorLocation());
-		const FVector Facing=PlayerOwner->GetControlRotation().Vector().GetSafeNormal2D();
-		Diamond(Pos.X,Pos.Y,6*S,Mint);
-		DrawLine(Pos.X,Pos.Y,Pos.X+Facing.Y*23*S,Pos.Y-Facing.X*23*S,Mint,3*S);
-		Text(TEXT("浅绿标记为当前位置     /     金色标记为印记与终门"),X,Y+290*S,17,Ash,true);
+
+		const auto Pos = MapPosition(PlayerOwner->GetPawn()->GetActorLocation());
+		const FVector Facing = PlayerOwner->GetControlRotation().Vector().GetSafeNormal2D();
+		DrawDiamond(Pos.X, Pos.Y, 6.f * S, White, 1.5f * S, true, false);
+		DrawLine(Pos.X, Pos.Y, Pos.X + Facing.Y * 22.f * S, Pos.Y - Facing.X * 22.f * S, White, 2.5f * S);
+
+		DrawResonantText(TEXT("H   返回大厅"), X, H - 56.f * S, 16, WhiteDim, true);
 	}
 	else
 	{
-		DrawRect(FLinearColor(.007f,.011f,.013f,.91f),0,0,W,H);
+		DrawRect(FLinearColor(PureInk.R, PureInk.G, PureInk.B, 0.88f), 0.f, 0.f, W, H);
 		if (Run.bReward)
 		{
-			Text(TEXT("回响留存   /   选择一件遗物"),X,Y-142*S,34,Chalk,true);
-			const TCHAR* Names[]={TEXT("棱镜"),TEXT("急拍"),TEXT("白枝")};
-			const TCHAR* Effects[]={TEXT("每次消解强度 +1"),TEXT("消解频率 +32% 基础值"),TEXT("生命上限 +30，恢复 55")};
-			for (int32 K=0;K<3;++K)
+			DrawResonantText(TEXT("选择遗物"), X, Y - 132.f * S, 32, White, true);
+			const FSanctumCatalog& Catalog = FSanctumCatalog::Get();
+			for (int32 K = 0; K < 3; ++K)
 			{
-				const float U=X+(K-1)*318*S;
-				DrawRect(FLinearColor(.037f,.05f,.054f),U-147*S,Y-54*S,294*S,161*S);
-				DrawRect(Gold,U-147*S,Y-54*S,294*S,2*S);
-				Text(FString::Printf(TEXT("[ %d ]   %s"),K+1,Names[K]),U,Y-19*S,25,Chalk,true);
-				Text(Effects[K],U,Y+34*S,18,Ash,true);
+				const FSanctumRelicRow& Relic = Catalog.GetRelic(K + 1);
+				const float U = X + (K - 1) * 318.f * S;
+				const float CardL = U - 147.f * S, CardT = Y - 54.f * S, CardW = 294.f * S, CardH = 161.f * S;
+				const bool bHover = (K == G->HoveredReward);
+				const FLinearColor Fill = bHover ? White : Obsidian;
+				const FLinearColor Ink = bHover ? PureInk : White;
+				const FLinearColor SubInk = bHover ? FLinearColor(0.14f, 0.14f, 0.16f, 0.88f) : WhiteDim;
+				const bool bWhiteIcon = (Relic.IconKind == TEXT("Cross"));
+				const FLinearColor SymCol = bHover ? PureInk : (bWhiteIcon ? White : Gold);
+
+				DrawRect(Fill, CardL, CardT, CardW, CardH);
+				DrawBoxOutline(CardL, CardT, CardW, CardH, bHover ? White : WhiteGhost, 1.2f * S, false);
+				DrawRect(Gold, CardL, CardT, CardW, (bHover ? 4.f : 2.f) * S);
+
+				DrawResonantText(FString::Printf(TEXT("%d"), K + 1), CardL + 14.f * S, CardT + 12.f * S, 13, SubInk, false, false);
+
+				const float SymY = CardT + 40.f * S;
+				if (Relic.IconKind == TEXT("Diamond"))
+				{
+					DrawDiamond(U, SymY, 13.f * S, SymCol, 1.8f * S, false, false);
+					DrawDiamond(U, SymY, 6.5f * S, SymCol, 1.2f * S, true, false);
+				}
+				else if (Relic.IconKind == TEXT("Bars"))
+				{
+					DrawBarsIcon(U, SymY, 11.f * S, SymCol, 3.0f * S, false);
+				}
+				else
+				{
+					DrawCrossIcon(U, SymY, 12.f * S, SymCol, 3.2f * S, false);
+				}
+
+				DrawResonantText(Relic.DisplayName, U, CardT + 72.f * S, 24, Ink, true, !bHover);
+				DrawResonantText(Relic.ShortEffect, U, CardT + 114.f * S, 16, SubInk, true, false);
 			}
 		}
 		else
 		{
-			Text(Run.bWon ? TEXT("终门已开") : TEXT("回响消散"),X,Y-86*S,53,Chalk,true);
-			Text(FString::Printf(TEXT("种子  %d      印记  %d / 2      共鸣  %d"),Floor.Seed,Run.Seals,Run.Pressure),X,Y+5*S,21,Gold,true);
-			Text(TEXT("R   重试本层          N   新的一层"),X,Y+86*S,21,Ash,true);
+			DrawResonantText(Run.bWon ? TEXT("终门已开") : TEXT("回响消散"), X, Y - 118.f * S, 84, White, true);
+			for (int32 K = 0; K < 2; ++K)
+			{
+				const float SX = X + (K == 0 ? -20.f : 20.f) * S;
+				const float SY = Y + 12.f * S;
+				if (K < Run.Seals)
+				{
+					DrawDiamond(SX, SY, 12.f * S, Gold, 1.8f * S, false);
+					DrawDiamond(SX, SY, 6.5f * S, Gold, 1.2f * S, true);
+				}
+				else
+				{
+					DrawDiamond(SX, SY, 11.f * S, WhiteGhost, 1.6f * S, false);
+				}
+			}
+			DrawResonantText(TEXT("R  重试          N  新层          H  大厅"), X, Y + 86.f * S, 19, WhiteDim, true);
 		}
 	}
 }

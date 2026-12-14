@@ -1,5 +1,6 @@
 #include "Sanctum/SanctumGameMode.h"
-#include "Hall/HallFirstPersonCharacter.h"
+#include "Sanctum/SanctumCatalog.h"
+#include "Legacy/Hall/HallFirstPersonCharacter.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/ERLog.h"
@@ -9,6 +10,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "InputMappingContext.h"
 #include "Kismet/GameplayStatics.h"
+#include "Legacy/Legion/UI/LegionDeployScreen.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "TimerManager.h"
@@ -35,8 +37,6 @@ void ASanctumGameMode::StartPlay()
 	Super::StartPlay();
 	APlayerController* PC=GetWorld()->GetFirstPlayerController();
 	if (!PC) return;
-	PC->SetInputMode(FInputModeGameOnly());
-	PC->bShowMouseCursor=false;
 	if (auto* Sub=ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()))
 	{
 		for (const TCHAR* Path : {TEXT("/Game/Input/IMC_Default.IMC_Default"),TEXT("/Game/Input/IMC_MouseLook.IMC_MouseLook")})
@@ -66,7 +66,40 @@ void ASanctumGameMode::StartPlay()
 	}
 	UE_LOG(LogERWFC,Log,TEXT("[Sanctum] Seed=%d rooms=%d links=%d pawn=%s"),
 		Seed,Floor.Rooms.Num(),Floor.Links.Num(),*GetNameSafe(PC->GetPawn()));
-	Message(TEXT("沿白光进入圣殿   /   按住 Tab 查看楼层"));
+	const bool bSkipDeploy=
+#if !UE_BUILD_SHIPPING
+		FParse::Param(FCommandLine::Get(),TEXT("SanctumSmoke")) ||
+		FParse::Param(FCommandLine::Get(),TEXT("SanctumInputSmoke")) ||
+		FParse::Param(FCommandLine::Get(),TEXT("NoDeployScreen"));
+#else
+		false;
+#endif
+	if (!bSkipDeploy)
+	{
+		if (ULegionDeployScreen* Screen=CreateWidget<ULegionDeployScreen>(PC,ULegionDeployScreen::StaticClass()))
+		{
+			DeployScreen=Screen;
+			bEntered=false;
+			Screen->SetupSanctumLoading();
+			Screen->AddToViewport(500);
+			PauseMovement(true);
+			PC->bShowMouseCursor=true;
+			PC->bEnableClickEvents=true;
+			PC->bEnableMouseOverEvents=true;
+			PC->CurrentMouseCursor=EMouseCursor::Default;
+			FInputModeUIOnly Mode;
+			Mode.SetWidgetToFocus(Screen->TakeWidget());
+			Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+			PC->SetInputMode(Mode);
+		}
+	}
+	if (!DeployScreen)
+	{
+		bEntered=true;
+		PC->SetInputMode(FInputModeGameOnly());
+		PC->bShowMouseCursor=false;
+		Message(TEXT("沿白光进入圣殿   /   按住 Tab 查看楼层"));
+	}
 #if !UE_BUILD_SHIPPING
 	if (FParse::Param(FCommandLine::Get(),TEXT("SanctumSmoke")))
 		GetWorldTimerManager().SetTimerForNextTick(this,&ASanctumGameMode::Smoke);
@@ -78,10 +111,77 @@ void ASanctumGameMode::StartPlay()
 
 void ASanctumGameMode::EndPlay(const EEndPlayReason::Type Reason)
 {
+	if (DeployScreen)
+	{
+		DeployScreen->RemoveFromParent();
+		DeployScreen=nullptr;
+	}
 	if (auto* PC=GetWorld()->GetFirstPlayerController())
 		if (auto* Sub=ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()))
 			for (auto Context : Inputs) Sub->RemoveMappingContext(Context);
 	Super::EndPlay(Reason);
+}
+
+int32 ASanctumGameMode::HitTestRewardCard(float MouseX, float MouseY, float ViewW, float ViewH)
+{
+	if (ViewW <= 0.f || ViewH <= 0.f) return INDEX_NONE;
+	const float S = FMath::Min(ViewW / 1520.f, ViewH / 870.f);
+	const float X = ViewW * .5f, Y = ViewH * .5f;
+	for (int32 K = 0; K < 3; ++K)
+	{
+		const float U = X + (K - 1) * 318.f * S;
+		if (MouseX >= U - 147.f * S && MouseX <= U + 147.f * S &&
+			MouseY >= Y - 54.f * S && MouseY <= Y + 107.f * S)
+			return K;
+	}
+	return INDEX_NONE;
+}
+
+void ASanctumGameMode::SetRewardInput(APlayerController* PC, bool bActive)
+{
+	HoveredReward = INDEX_NONE;
+	if (!PC) return;
+	if (bActive)
+	{
+		PC->bShowMouseCursor = true;
+		PC->bEnableClickEvents = true;
+		PC->bEnableMouseOverEvents = true;
+		PC->CurrentMouseCursor = EMouseCursor::Default;
+		FInputModeGameAndUI Mode;
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		Mode.SetHideCursorDuringCapture(false);
+		PC->SetInputMode(Mode);
+	}
+	else
+	{
+		PC->bShowMouseCursor = false;
+		PC->bEnableClickEvents = false;
+		PC->bEnableMouseOverEvents = false;
+		PC->CurrentMouseCursor = EMouseCursor::Default;
+		PC->SetInputMode(FInputModeGameOnly());
+	}
+}
+
+void ASanctumGameMode::MountTransitScreen()
+{
+	if (APlayerController* PC=GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+	{
+		if (ULegionDeployScreen* Screen=CreateWidget<ULegionDeployScreen>(PC,ULegionDeployScreen::StaticClass()))
+		{
+			Screen->SetupSanctumTransit();
+			Screen->AddToViewport(999);
+		}
+	}
+}
+
+void ASanctumGameMode::ReturnToHall()
+{
+	if (DeployScreen)
+	{
+		DeployScreen->RemoveFromParent();
+		DeployScreen=nullptr;
+	}
+	UGameplayStatics::OpenLevel(this,TEXT("/Game/Battle/Maps/Lvl_Hall"),true,TEXT("DirectFP=1"));
 }
 
 void ASanctumGameMode::PauseMovement(bool bPaused)
@@ -113,10 +213,16 @@ void ASanctumGameMode::Encounter(int32 Id)
 		(Id==Floor.Exit && !Run.Seals) || Run.bReward || Run.bWon || Run.Vigor<=0) return;
 	Active=Id;
 	++Run.Pressure;
+	const auto& Cat=ER::Sanctum::FSanctumCatalog::Get();
+	const FSanctumEnemyRow* SealSpec=Cat.FindEnemy(TEXT("FloatingSeal"));
+	const FSanctumEnemyRow* RingSpec=Cat.FindEnemy(TEXT("ResonanceRing"));
+	const int32 BaseCoreHP=SealSpec ? FMath::Max(1,SealSpec->BaseIntegrity) : 3;
+	const int32 BaseBudget=FMath::Max(1,Cat.GetRoom(Floor.Rooms[Id].Hall).EncounterBudgetBase);
 	const bool bFinal=Id==Floor.Exit;
-	Integrity.Init((bFinal ? 5 : 3)+Run.Pressure/2,bFinal ? 6 : FMath::Min(5,3+Run.Pressure/2));
+	Integrity.Init((bFinal ? BaseCoreHP+2 : BaseCoreHP)+Run.Pressure/2,
+		bFinal ? 6 : FMath::Min(5,BaseBudget+Run.Pressure/2));
 	Clock=0;
-	RingTime=1.3f;
+	RingTime=RingSpec ? FMath::Max(.4f,RingSpec->CadenceSeconds) : 1.3f;
 	Focus=INDEX_NONE;
 	for (int32 J=0;J<Cores.Num();++J) Cores[J]->SetVisibility(J<Integrity.Num());
 	Message(TEXT("按住左键消解浮印   /   离开琥珀色圆环"));
@@ -124,11 +230,15 @@ void ASanctumGameMode::Encounter(int32 Id)
 
 void ASanctumGameMode::UpdateTrial(APlayerController* PC,float Dt)
 {
+	const auto& Cat=ER::Sanctum::FSanctumCatalog::Get();
+	const FSanctumEnemyRow* SealSpec=Cat.FindEnemy(TEXT("FloatingSeal"));
+	const FSanctumEnemyRow* RingSpec=Cat.FindEnemy(TEXT("ResonanceRing"));
+	const float BaseCadence=RingSpec ? FMath::Max(.4f,RingSpec->CadenceSeconds) : 1.3f;
 	const bool bInside=Current==Active;
 	if (!bInside)
 	{
 		for (auto& Mark : Warning) Mark->SetVisibility(false);
-		RingTime=1.3f;
+		RingTime=BaseCadence;
 		Focus=INDEX_NONE;
 		return;
 	}
@@ -157,7 +267,8 @@ void ASanctumGameMode::UpdateTrial(APlayerController* PC,float Dt)
 	}
 	if (Focus>=0 && Feedback<=0 && PC->IsInputKeyDown(EKeys::LeftMouseButton))
 	{
-		Feedback=.27f/(1+.32f*Run.Haste);
+		const float CoreCadence=SealSpec ? FMath::Max(.05f,SealSpec->CadenceSeconds) : .27f;
+		Feedback=CoreCadence/(1+.32f*Run.Haste);
 		Integrity[Focus]-=1+Run.Power;
 		if (Integrity[Focus]<=0)
 		{
@@ -170,6 +281,7 @@ void ASanctumGameMode::UpdateTrial(APlayerController* PC,float Dt)
 				Active=INDEX_NONE;
 				for (auto& Mark : Warning) Mark->SetVisibility(false);
 				PauseMovement(true);
+				if (Run.bReward) SetRewardInput(PC,true);
 				return;
 			}
 		}
@@ -184,7 +296,8 @@ void ASanctumGameMode::UpdateTrial(APlayerController* PC,float Dt)
 	{
 		if (FVector::Dist2D(Here,Impact)<Radius)
 		{
-			Run.Vigor=FMath::Max(0,Run.Vigor-12-Run.Pressure*2);
+			const int32 BaseDmg=RingSpec ? FMath::Max(1,RingSpec->BaseDamage) : 12;
+			Run.Vigor=FMath::Max(0,Run.Vigor-BaseDmg-Run.Pressure*2);
 			Hurt=.5f;
 			if (!Run.Vigor) PauseMovement(true);
 		}
@@ -221,8 +334,8 @@ bool ASanctumGameMode::TakeRelic(const APawn* Pawn)
 	const int32 Option=ER::Sanctum::PlanTowerGallery(Floor.Rooms[Current]).Relic;
 	if (!Run.Recover(Current,Option)) return false;
 	Relics[Current]->SetVisibility(false);
-	const TCHAR* Names[]={TEXT("棱镜"),TEXT("急拍"),TEXT("白枝")};
-	Message(FString::Printf(TEXT("藏室遗物  /  已取得%s"),Names[Option-1]));
+	const FString& RelicName=ER::Sanctum::FSanctumCatalog::Get().GetRelic(Option).DisplayName;
+	Message(FString::Printf(TEXT("藏室遗物  /  已取得%s"),*RelicName));
 	return true;
 }
 
@@ -232,32 +345,75 @@ void ASanctumGameMode::Tick(float Dt)
 	using namespace ER::Sanctum;
 	auto* PC=GetWorld()->GetFirstPlayerController();
 	if (!PC || !PC->GetPawn() || !Stage) return;
+	if (!bEntered)
+	{
+		if (DeployScreen && DeployScreen->IsInViewport())
+		{
+			DeployScreen->TickSanctumLoading(Dt);
+			return;
+		}
+		DeployScreen=nullptr;
+		bEntered=true;
+		PauseMovement(false);
+		PC->bShowMouseCursor=false;
+		PC->bEnableClickEvents=false;
+		PC->bEnableMouseOverEvents=false;
+		PC->SetInputMode(FInputModeGameOnly());
+		Message(TEXT("沿白光进入圣殿   /   按住 Tab 查看楼层"));
+	}
 	bMap=PC->IsInputKeyDown(EKeys::Tab);
 	NoticeTime-=Dt;
 	Hurt-=Dt;
 	Feedback-=Dt;
 	if (Run.bWon || Run.Vigor<=0)
 	{
+		if (PC->WasInputKeyJustPressed(EKeys::H) || PC->WasInputKeyJustPressed(EKeys::Escape))
+		{
+			ReturnToHall();
+			return;
+		}
 		const bool bNew=PC->WasInputKeyJustPressed(EKeys::N);
 		if (bNew || PC->WasInputKeyJustPressed(EKeys::R))
 		{
+			MountTransitScreen();
 			const int32 Seed=bNew ? 1+int32(FPlatformTime::Cycles()&0x3fffffff) : Floor.Seed;
 			UGameplayStatics::OpenLevel(this,TEXT("/Game/Battle/Maps/Lvl_Sanctum"),true,FString::Printf(TEXT("SanctumSeed=%d"),Seed));
 		}
 		return;
 	}
+	if (bMap && !Run.bReward && PC->WasInputKeyJustPressed(EKeys::H))
+	{
+		ReturnToHall();
+		return;
+	}
 	if (Run.bReward)
 	{
-		int32 Option=1;
-		for (auto Key : {EKeys::One,EKeys::Two,EKeys::Three})
+		int32 VW=0,VH=0;
+		float MX=0.f,MY=0.f;
+		PC->GetViewportSize(VW,VH);
+		const bool bHasMouse=PC->GetMousePosition(MX,MY);
+		HoveredReward=bHasMouse ? HitTestRewardCard(MX,MY,float(VW),float(VH)) : INDEX_NONE;
+		PC->CurrentMouseCursor=(HoveredReward!=INDEX_NONE) ? EMouseCursor::Hand : EMouseCursor::Default;
+
+		int32 Chosen=0;
+		if (HoveredReward!=INDEX_NONE && PC->WasInputKeyJustPressed(EKeys::LeftMouseButton))
 		{
-			if (PC->WasInputKeyJustPressed(Key) && Run.Choose(Option))
+			Chosen=HoveredReward+1;
+		}
+		else
+		{
+			int32 Option=1;
+			for (auto Key : {EKeys::One,EKeys::Two,EKeys::Three})
 			{
-				PauseMovement(false);
-				Message(Run.Seals ? TEXT("终门已开启   /   可折返寻找另一枚印记") : TEXT("强化已生效   /   继续寻找印记"));
-				break;
+				if (PC->WasInputKeyJustPressed(Key)) { Chosen=Option; break; }
+				++Option;
 			}
-			++Option;
+		}
+		if (Chosen>0 && Run.Choose(Chosen))
+		{
+			SetRewardInput(PC,false);
+			PauseMovement(false);
+			Message(Run.Seals ? TEXT("终门已开启   /   可折返寻找另一枚印记") : TEXT("强化已生效   /   继续寻找印记"));
 		}
 		return;
 	}
