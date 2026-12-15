@@ -8,6 +8,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Materials/Material.h"
+#include "ProceduralMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "Legacy/Hall/HallFirstPersonCharacter.h"
 #include "NavigationPath.h"
@@ -97,7 +98,18 @@ static bool CheckArt(AActor* Stage,const FFloor& Floor)
 		const int32 Segments=PlanInterior(Room.DetailSeed).StairSteps/12;
 		if (Arcs[I]!=(1u<<Segments)-1) return false;
 	}
-	return Discs==3 && Sculptures==1 && StoneBatches>=2 && Calyces==3 && Tetrahedra>Calyces && Grips>0;
+	TInlineComponentArray<UProceduralMeshComponent*> Posters(Stage);
+	int32 PosterCount = 0;
+	for (const auto* Poster : Posters)
+	{
+		if (!Poster || !Poster->ComponentHasTag(TEXT("SanctumGiantPoster"))) continue;
+		if (Poster->IsCollisionEnabled() || Poster->CanEverAffectNavigation()) return false;
+		if (!Poster->GetMaterial(0)) return false;
+		const int32 RoomIdx = Floor.Locate(Poster->GetComponentLocation());
+		if (!Floor.Rooms.IsValidIndex(RoomIdx)) return false;
+		++PosterCount;
+	}
+	return Discs==3 && Sculptures==1 && StoneBatches>=2 && Calyces==3 && Tetrahedra>Calyces && Grips>0 && PosterCount==1;
 }
 
 static bool CheckState(const FFloor& F)

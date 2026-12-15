@@ -14,6 +14,9 @@
 #include "Legacy/RelicDeck/RelicDeckMatch.h"
 #include "Legacy/RelicDeck/RelicGoBoardActor.h"
 #include "Legacy/RelicDeck/RelicPillarActor.h"
+#include "Sanctum/SanctumDispatchActor.h"
+#include "Sanctum/SanctumDispatchPanel.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Misc/CommandLine.h"
@@ -302,6 +305,86 @@ void AHallHUD::BeginPlay()
 			}, 0.30f, false);
 		}
 	}
+	if (FParse::Param(FCommandLine::Get(), TEXT("SanctumDispatchSmoke")))
+	{
+		if (UWorld* World = GetWorld())
+		{
+			TWeakObjectPtr<AHallHUD> Self(this);
+			FTimerHandle CheckTimer;
+			World->GetTimerManager().SetTimer(CheckTimer, [Self]()
+			{
+				if (!Self.IsValid()) { return; }
+				UWorld* W = Self->GetWorld();
+				AHallPlayerController* HallPC = Cast<AHallPlayerController>(Self->GetOwningPlayerController());
+				if (!W || !HallPC)
+				{
+					UE_LOG(LogERHall, Error, TEXT("[SanctumDispatchSmoke] FAIL missing world or HallPlayerController"));
+					FPlatformMisc::RequestExit(false);
+					return;
+				}
+
+				HallPC->EnterFirstPerson();
+
+				ASanctumDispatchActor* DispatchActor = nullptr;
+				for (TActorIterator<ASanctumDispatchActor> It(W); It; ++It)
+				{
+					DispatchActor = *It;
+					break;
+				}
+
+				UTexture2D* PortraitTex = DispatchActor ? DispatchActor->ResolvePortraitTexture() : nullptr;
+				const int32 TexW = PortraitTex ? (PortraitTex->GetSizeX() > 0 ? PortraitTex->GetSizeX() : PortraitTex->GetImportedSize().X) : 0;
+				const int32 TexH = PortraitTex ? (PortraitTex->GetSizeY() > 0 ? PortraitTex->GetSizeY() : PortraitTex->GetImportedSize().Y) : 0;
+
+				bool bCandidateOk = false;
+				bool bPromptOk = false;
+				if (DispatchActor && HallPC->GetPawn())
+				{
+					const FVector TargetCenter = DispatchActor->GetActorLocation() + FVector(0.0f, 0.0f, DispatchActor->PlaceholderSize.Z * 0.5f);
+					const FVector StandLoc = DispatchActor->GetActorLocation() + DispatchActor->GetActorForwardVector() * 200.0f + FVector(0.0f, 0.0f, 92.0f);
+					HallPC->GetPawn()->SetActorLocation(StandLoc, false, nullptr, ETeleportType::TeleportPhysics);
+
+					FVector EyeLoc = FVector::ZeroVector;
+					FRotator EyeRot = FRotator::ZeroRotator;
+					HallPC->GetPlayerViewPoint(EyeLoc, EyeRot);
+					const FRotator LookRot = (TargetCenter - EyeLoc).Rotation();
+					HallPC->SetControlRotation(LookRot);
+
+					float DistSq = 0.0f;
+					bCandidateOk = DispatchActor->IsInteractionCandidate(EyeLoc, LookRot.Vector(), DistSq);
+					bPromptOk = !DispatchActor->GetInteractionPrompt().IsEmpty();
+
+					DispatchActor->Interact(HallPC);
+				}
+
+				USanctumDispatchPanel* Panel = Self->GetSanctumDispatchPanel();
+				const bool bOpenedOk = Self->IsSanctumDispatchPanelOpen()
+					&& HallPC->IsAnyHallPanelOpen()
+					&& HallPC->bShowMouseCursor
+					&& Panel != nullptr
+					&& Panel->HasValidLayout()
+					&& Panel->GetBoundPortraitTexture() != nullptr;
+
+				Self->CloseSanctumDispatchPanel();
+				const bool bClosedOk = !Self->IsSanctumDispatchPanelOpen()
+					&& !HallPC->IsAnyHallPanelOpen()
+					&& !HallPC->bShowMouseCursor;
+
+				if (DispatchActor && PortraitTex && TexW > 0 && TexH > 0 && bCandidateOk && bPromptOk && bOpenedOk && bClosedOk)
+				{
+					UE_LOG(LogERHall, Log, TEXT("[SanctumDispatchSmoke] PASS portrait=%dx%d candidate=%d opened=%d closed=%d"),
+						TexW, TexH, (int32)bCandidateOk, (int32)bOpenedOk, (int32)bClosedOk);
+				}
+				else
+				{
+					UE_LOG(LogERHall, Error, TEXT("[SanctumDispatchSmoke] FAIL actor=%d tex=%dx%d candidate=%d prompt=%d opened=%d closed=%d"),
+						DispatchActor != nullptr, TexW, TexH, (int32)bCandidateOk, (int32)bPromptOk, (int32)bOpenedOk, (int32)bClosedOk);
+				}
+
+				FPlatformMisc::RequestExit(false);
+			}, 0.15f, false);
+		}
+	}
 #endif
 }
 
@@ -508,6 +591,88 @@ void AHallHUD::HandleRelicDeckPanelClosed()
 		ApplyPanelInputMode(false);
 	}
 	UE_LOG(LogERHall, Log, TEXT("[Hall] RelicDeck Panel closed."));
+}
+
+void AHallHUD::OpenSanctumDispatchPanel(ASanctumDispatchActor* SourceActor)
+{
+	APlayerController* PC = GetOwningPlayerController();
+	if (!PC) { return; }
+
+	if (!SanctumDispatchPanel)
+	{
+		SanctumDispatchPanel = CreateWidget<USanctumDispatchPanel>(PC, USanctumDispatchPanel::StaticClass());
+		if (!SanctumDispatchPanel)
+		{
+			UE_LOG(LogERHall, Error, TEXT("[Hall] Failed to create SanctumDispatchPanel."));
+			return;
+		}
+		SanctumDispatchPanel->OnPanelClosed.AddUniqueDynamic(this, &AHallHUD::HandleSanctumDispatchClosed);
+		SanctumDispatchPanel->OnDepartConfirmed.AddUniqueDynamic(this, &AHallHUD::HandleSanctumDispatchConfirmed);
+		SanctumDispatchPanel->AddToViewport(35);
+	}
+
+	if (SanctumDispatchPanel->IsPanelOpen())
+	{
+		return;
+	}
+
+	if (SourceActor)
+	{
+		SanctumDispatchPanel->ConfigureFromActor(SourceActor);
+	}
+
+	bCursorWasVisibleBeforePanel = PC->bShowMouseCursor;
+	if (HallWidget)
+	{
+		HallWidget->SetDiegeticFocusMode(true);
+	}
+	ApplyPanelInputMode(true);
+	SanctumDispatchPanel->OpenPanel();
+	UE_LOG(LogERHall, Log, TEXT("[Hall] Sanctum Dispatch Panel opened."));
+}
+
+void AHallHUD::CloseSanctumDispatchPanel()
+{
+	if (!SanctumDispatchPanel || !SanctumDispatchPanel->IsPanelOpen())
+	{
+		return;
+	}
+
+	SanctumDispatchPanel->ClosePanel();
+	ApplyPanelInputMode(false);
+	if (HallWidget)
+	{
+		HallWidget->SetDiegeticFocusMode(false);
+	}
+}
+
+bool AHallHUD::IsSanctumDispatchPanelOpen() const
+{
+	return SanctumDispatchPanel && SanctumDispatchPanel->IsPanelOpen();
+}
+
+void AHallHUD::HandleSanctumDispatchClosed()
+{
+	if (AHallPlayerController* HallPC = Cast<AHallPlayerController>(GetOwningPlayerController()))
+	{
+		if (!HallPC->IsAnyHallPanelOpen())
+		{
+			ApplyPanelInputMode(false);
+			if (HallWidget)
+			{
+				HallWidget->SetDiegeticFocusMode(false);
+			}
+		}
+	}
+	UE_LOG(LogERHall, Log, TEXT("[Hall] Sanctum Dispatch Panel closed."));
+}
+
+void AHallHUD::HandleSanctumDispatchConfirmed()
+{
+	if (AHallPlayerController* HallPC = Cast<AHallPlayerController>(GetOwningPlayerController()))
+	{
+		HallPC->RequestLaunchSanctum();
+	}
 }
 
 void AHallHUD::ApplyPanelInputMode(bool bPanelOpen)

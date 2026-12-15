@@ -11,6 +11,7 @@
 #include "Legacy/Hall/HallResourceMachine.h"
 #include "Legacy/Hall/HallStockpileActor.h"
 #include "Legacy/RelicDeck/RelicGoBoardActor.h"
+#include "Sanctum/SanctumDispatchActor.h"
 #include "Legacy/DroneSystem/RecycleStashSubsystem.h"
 #include "Legacy/DroneSystem/RecycleUpgradeSubsystem.h"
 #include "Legacy/Hall/HallHUD.h"
@@ -155,6 +156,38 @@ void AHallGameMode::StartPlay()
 				SpawnedBoard->bShowPedestalTable = true;
 				SpawnedBoard->FinishSpawning(SpawnTM);
 				UE_LOG(LogERHall, Log, TEXT("[Hall] 3D RelicGoBoard fallback spawned at %s"), *Candidate.ToString());
+			}
+		}
+
+		// 若大厅未手动摆放无天穹出击接驳占位台, 在玩家出生点正前方地面兜底生成一台
+		bool bHasSanctumDispatch = false;
+		for (TActorIterator<ASanctumDispatchActor> It(World); It; ++It)
+		{
+			bHasSanctumDispatch = true;
+			break;
+		}
+		if (!bHasSanctumDispatch)
+		{
+			const FVector StartLoc = StartTransform.GetLocation();
+			FVector Candidate = StartLoc + Forward * 340.0f;
+			FHitResult WallHit;
+			FCollisionQueryParams WallParams(SCENE_QUERY_STAT(HallSanctumDispatchWall), false);
+			if (World->LineTraceSingleByChannel(WallHit, StartLoc + FVector(0.0f, 0.0f, 90.0f), Candidate + FVector(0.0f, 0.0f, 90.0f), ECC_WorldStatic, WallParams))
+			{
+				Candidate = WallHit.ImpactPoint - (Candidate - StartLoc).GetSafeNormal2D() * 90.0f;
+			}
+			FHitResult FloorHit;
+			FCollisionQueryParams FloorParams(SCENE_QUERY_STAT(HallSanctumDispatchGround), false);
+			if (World->LineTraceSingleByChannel(FloorHit, Candidate + FVector(0.0f, 0.0f, 220.0f), Candidate - FVector(0.0f, 0.0f, 1200.0f), ECC_WorldStatic, FloorParams))
+			{
+				Candidate = FloorHit.ImpactPoint;
+			}
+			const FRotator FacingRot = (StartLoc - Candidate).GetSafeNormal2D().Rotation();
+			FActorSpawnParameters SpawnParams;
+			SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			if (ASanctumDispatchActor* SpawnedDispatch = World->SpawnActor<ASanctumDispatchActor>(Candidate, FacingRot, SpawnParams))
+			{
+				UE_LOG(LogERHall, Log, TEXT("[Hall] SanctumDispatch fallback spawned at %s"), *Candidate.ToString());
 			}
 		}
 	}

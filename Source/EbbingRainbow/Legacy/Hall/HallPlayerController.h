@@ -11,6 +11,7 @@ class AHallDiegeticScreenActor;
 class AHallPhysicsPickup;
 class AHallResourceMachine;
 class ARelicGoBoardActor;
+class ASanctumDispatchActor;
 class UInputMappingContext;
 class UPhysicsHandleComponent;
 class UWidgetInteractionComponent;
@@ -65,7 +66,7 @@ public:
 
 	/**
 	 * 执行无天穹出击流程 (挂接静态加载过渡屏并跳转 Lvl_Sanctum)。
-	 * 供大厅第一人称快捷键 R 调用。
+	 * 供大厅无天穹接驳面板「出发」按钮调用。
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Hall")
 	void RequestLaunchSanctum();
@@ -100,7 +101,6 @@ private:
 	void OnBoardSandboxPreset();
 	void OnMouseWheelUp();
 	void OnMouseWheelDown();
-	void OnLaunchSanctum();
 	void OnOpenRelicDeckPrototype();
 
 	void ApplyTitleInputMode();
@@ -134,6 +134,7 @@ private:
 	TWeakObjectPtr<AHallDiegeticScreenActor> ActiveScreen;
 	TWeakObjectPtr<ARelicGoBoardActor> FocusedGoBoard;
 	TWeakObjectPtr<ARelicGoBoardActor> ActiveGoBoard;
+	TWeakObjectPtr<ASanctumDispatchActor> FocusedDispatchActor;
 	TWeakObjectPtr<AHallPhysicsPickup> FocusedPickup;
 	TWeakObjectPtr<AHallResourceMachine> FocusedMachine;
 	TWeakObjectPtr<AHallPhysicsPickup> HeldPickup;

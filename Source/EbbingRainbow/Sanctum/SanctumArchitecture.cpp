@@ -7,9 +7,11 @@
 #include "Engine/CollisionProfile.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "ProceduralMeshComponent.h"
 #include "Core/ERLog.h"
 
 namespace ER::Sanctum
@@ -23,6 +25,99 @@ enum EFinish
 	Halo, Sun, Nucleus, Grip, Wire, Shoe, HelixL, HelixR, Spindle, TreadCap, Sector, SectorL, Tetra, Calyx, Count
 };
 const FLinearColor Cool(.67f,.84f,1.f), Warm(1.f,.79f,.53f);
+
+struct FPosterWall
+{
+	int32 RoomIndex = INDEX_NONE;
+	int32 WallDir = 0;
+};
+
+static FPosterWall SelectPosterWall(const FFloor& Floor)
+{
+	auto WrapDir = [](int32 D) -> int32
+	{
+		return ((D % 4) + 4) % 4;
+	};
+
+	TArray<FPosterWall> Preferred;
+	TArray<FPosterWall> Fallback;
+
+	for (int32 RoomIdx = 0; RoomIdx < Floor.Rooms.Num(); ++RoomIdx)
+	{
+		const FRoom& R = Floor.Rooms[RoomIdx];
+		if (R.Hall == EHall::Arrival)
+		{
+			continue;
+		}
+
+		const FInterior Interior = PlanInterior(R.DetailSeed);
+		const FRoomAssembly Assembly = PlanAssembly(R);
+		const FTowerGallery Gallery = (R.Hall == EHall::Towers) ? PlanTowerGallery(R) : FTowerGallery{};
+		const int32 Focal = R.FocalWall();
+
+		for (int32 Dir = 0; Dir < 4; ++Dir)
+		{
+			if (R.Open(Dir))
+			{
+				continue;
+			}
+			Fallback.Add({ RoomIdx, Dir });
+
+			bool bOccupied = false;
+			if ((R.Hall == EHall::Hollow || R.Hall == EHall::Gate) && Dir == Focal)
+			{
+				bOccupied = true;
+			}
+			else if (R.Hall == EHall::Abbey && Dir == WrapDir(Focal + Interior.GallerySide))
+			{
+				bOccupied = true;
+			}
+			else if (R.Hall == EHall::Towers)
+			{
+				const int32 TowerWall = WrapDir(FMath::RoundToInt((Focal * 90.0 + Gallery.Yaw) / 90.0));
+				if (Dir == TowerWall)
+				{
+					bOccupied = true;
+				}
+			}
+			else if (R.Hall == EHall::Garden)
+			{
+				if (Dir == WrapDir(Focal + 1) || Dir == WrapDir(Focal + 3))
+				{
+					bOccupied = true;
+				}
+			}
+			else if (R.Hall == EHall::Archive)
+			{
+				if (Dir == WrapDir(Focal + Assembly.Turn + 1) || Dir == WrapDir(Focal + Assembly.Turn + 3))
+				{
+					bOccupied = true;
+				}
+			}
+			else if (R.Hall == EHall::Theatre)
+			{
+				const int32 BackWall = WrapDir(Focal + Assembly.Turn + (Assembly.Side > 0 ? 0 : 2));
+				if (Dir == BackWall || (Assembly.bSecondCrossing && Dir == WrapDir(BackWall + 2)))
+				{
+					bOccupied = true;
+				}
+			}
+
+			if (!bOccupied)
+			{
+				Preferred.Add({ RoomIdx, Dir });
+			}
+		}
+	}
+
+	const TArray<FPosterWall>& Pool = !Preferred.IsEmpty() ? Preferred : Fallback;
+	if (Pool.IsEmpty())
+	{
+		return {};
+	}
+	FRandomStream PosterRng(Floor.Seed ^ 0x5A1C70B);
+	return Pool[PosterRng.RandRange(0, Pool.Num() - 1)];
+}
 
 struct FMonolithSpawn
 {
@@ -1410,7 +1505,7 @@ struct FConstruction
 		Light({A*.55,0,FMath::Min(1340.,H*.62)},bWater ? Cool : Warm,bSunlit ? 3.7f : 2.35f,A*.97);
 	}
 
-	void ObliqueSpires(const FRoom& R)
+	void ObliqueSpires(const FRoom& R, int32 PosterLocalSide = INDEX_NONE)
 	{
 		if (R.Height<2200) return;
 		FRandomStream SpireRng(R.DetailSeed ^ 0x9B3C17);
@@ -1418,6 +1513,18 @@ struct FConstruction
 		const bool bEclipseWall=(R.Hall==EHall::Hollow || R.Hall==EHall::Gate);
 		const double MinTipZ=(R.Hall==EHall::Towers || R.Hall==EHall::Abbey || R.Hall==EHall::Archive || R.Hall==EHall::Hollow)
 			? 1420.0 : 1120.0;
+
+		auto PickSafeWallSide=[&](int32 Side) -> int32
+		{
+			for (int32 Attempt=0; Attempt<4; ++Attempt)
+			{
+				const int32 Candidate=(Side+Attempt)%4;
+				if (bEclipseWall && Candidate==0) continue;
+				if (Candidate==PosterLocalSide) continue;
+				return Candidate;
+			}
+			return Side;
+		};
 
 		auto PlaceSpire=[&](FVector Anchor,FVector Dir,double Length,double WidthScale,bool bWarmTip,double Spin)
 		{
@@ -1443,7 +1550,7 @@ struct FConstruction
 			FVector Anchor;
 			if (bTopEdge)
 			{
-				const int32 Side=bEclipseWall ? SpireRng.RandRange(1,3) : SpireRng.RandRange(0,3);
+				const int32 Side=PickSafeWallSide(bEclipseWall ? SpireRng.RandRange(1,3) : SpireRng.RandRange(0,3));
 				const double Yaw=Side*90.0;
 				const FVector Inward=FRotator(0,Yaw+180.0,0).Vector();
 				const FVector Tangent=FRotator(0,Yaw+90.0,0).Vector();
@@ -1468,8 +1575,7 @@ struct FConstruction
 		const int32 MajorCount=SpireRng.RandRange(1,2);
 		for (int32 J=0;J<MajorCount;++J)
 		{
-			int32 Side=SpireRng.RandRange(0,3);
-			if (bEclipseWall && Side==0) Side=SpireRng.RandRange(1,3);
+			int32 Side=PickSafeWallSide(bEclipseWall ? SpireRng.RandRange(1,3) : SpireRng.RandRange(0,3));
 			const double Yaw=Side*90.0;
 			const FVector Inward=FRotator(0,Yaw+180.0,0).Vector();
 			const FVector Tangent=FRotator(0,Yaw+90.0,0).Vector();
@@ -1492,8 +1598,7 @@ struct FConstruction
 			if (Mode==0)
 			{
 				// Wall-mounted cantilevered spires extending sideways.
-				int32 Side=SpireRng.RandRange(0,3);
-				if (bEclipseWall && Side==0) Side=SpireRng.RandRange(1,3);
+				int32 Side=PickSafeWallSide(bEclipseWall ? SpireRng.RandRange(1,3) : SpireRng.RandRange(0,3));
 				const double Yaw=Side*90.0;
 				const FVector Inward=FRotator(0,Yaw+180.0,0).Vector();
 				const FVector Tangent=FRotator(0,Yaw+90.0,0).Vector();
@@ -1509,8 +1614,7 @@ struct FConstruction
 			else if (Mode==1)
 			{
 				// Top horizontal edges piercing diagonally.
-				int32 Side=SpireRng.RandRange(0,3);
-				if (bEclipseWall && Side==0) Side=SpireRng.RandRange(1,3);
+				int32 Side=PickSafeWallSide(bEclipseWall ? SpireRng.RandRange(1,3) : SpireRng.RandRange(0,3));
 				const double Yaw=Side*90.0;
 				const FVector Inward=FRotator(0,Yaw+180.0,0).Vector();
 				const FVector Tangent=FRotator(0,Yaw+90.0,0).Vector();
@@ -1797,7 +1901,115 @@ struct FConstruction
 		Light(Pos+FVector(0,0,-Scale*42.0),bWarm ? Warm : FLinearColor(.88f,.95f,1.f),4.4f,2600.f);
 	}
 
-	void Room(const FRoom& R)
+	void GiantPoster(const FRoom& R, int32 RoomIndex, int32 WallDir)
+	{
+		if (!Owner) { return; }
+
+		Frame(R.Center(), WallDir * 90.0);
+		const double A = R.Half;
+
+		UTexture2D* PortraitTex = LoadObject<UTexture2D>(
+			nullptr, TEXT("/Game/UI/Textures/T_UI_SanctumDispatchPortrait.T_UI_SanctumDispatchPortrait"));
+		UMaterialInterface* PosterBaseMat = LoadObject<UMaterialInterface>(
+			nullptr, TEXT("/Game/Sanctum/Art/M_SanctumPoster.M_SanctumPoster"));
+
+		double Aspect = 1456.0 / 816.0;
+		if (PortraitTex)
+		{
+			const int32 TexW = PortraitTex->GetSizeX() > 0 ? PortraitTex->GetSizeX() : PortraitTex->GetImportedSize().X;
+			const int32 TexH = PortraitTex->GetSizeY() > 0 ? PortraitTex->GetSizeY() : PortraitTex->GetImportedSize().Y;
+			if (TexW > 0 && TexH > 0)
+			{
+				Aspect = double(TexW) / double(TexH);
+			}
+		}
+
+		const double Width = FMath::Min(2400.0, double(R.Half) * 0.64);
+		const double Height = Width / Aspect;
+		const double MinCenterZ = 480.0 + Height * 0.5;
+		const double MaxCenterZ = FMath::Max(MinCenterZ, double(R.Height) - 480.0 - Height * 0.5);
+		const double CenterZ = FMath::Clamp(520.0 + Height * 0.55, MinCenterZ, MaxCenterZ);
+
+		const double HalfW = Width * 0.5;
+		const double HalfH = Height * 0.5;
+
+		// Monumental basalt frame & brass trim mounted flush on the concrete wall
+		Box(Ink, A - 10.0, 0.0, CenterZ, 20.0, Width + 110.0, Height + 110.0);
+		for (int32 S : {-1, 1})
+		{
+			Box(Metal, A - 22.0, 0.0, CenterZ + S * (HalfH + 10.0), 8.0, Width + 28.0, 12.0);
+			Box(Metal, A - 22.0, S * (HalfW + 10.0), CenterZ, 8.0, 12.0, Height + 28.0);
+		}
+		// Top architectural light valence hood
+		Box(Onyx, A - 46.0, 0.0, CenterZ + HalfH + 76.0, 72.0, Width + 90.0, 36.0);
+		Box(Lamp, A - 54.0, 0.0, CenterZ + HalfH + 54.0, 18.0, Width + 20.0, 8.0);
+
+		// Warm-neutral gallery wall wash so the portrait stays legible through volumetric fog
+		for (int32 S : {-1, 1})
+		{
+			Light(FVector(A - 360.0, S * Width * 0.28, CenterZ + HalfH * 0.32),
+				FLinearColor(0.98f, 0.92f, 0.84f), 3.2f, 1800.0f, false);
+		}
+
+		UProceduralMeshComponent* CanvasMesh = NewObject<UProceduralMeshComponent>(Owner);
+		CanvasMesh->SetupAttachment(Owner->GetRootComponent());
+		CanvasMesh->SetWorldLocationAndRotation(World(FVector(A - 22.0, 0.0, CenterZ)), Basis);
+		CanvasMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+		CanvasMesh->SetCanEverAffectNavigation(false);
+		CanvasMesh->SetCastShadow(false);
+		CanvasMesh->ComponentTags.Add(TEXT("SanctumGiantPoster"));
+
+		TArray<FVector> Verts;
+		Verts.Reserve(4);
+		Verts.Add(FVector(0.0, +HalfW, -HalfH)); // Bottom-Right (viewer +Y)
+		Verts.Add(FVector(0.0, +HalfW, +HalfH)); // Top-Right
+		Verts.Add(FVector(0.0, -HalfW, +HalfH)); // Top-Left (viewer -Y)
+		Verts.Add(FVector(0.0, -HalfW, -HalfH)); // Bottom-Left
+
+		const TArray<int32> Tris = { 0, 1, 3, 1, 2, 3 };
+		const TArray<FVector> Norms = {
+			FVector(-1.0, 0.0, 0.0),
+			FVector(-1.0, 0.0, 0.0),
+			FVector(-1.0, 0.0, 0.0),
+			FVector(-1.0, 0.0, 0.0)
+		};
+		const TArray<FVector2D> UVs = {
+			FVector2D(1.0, 1.0),
+			FVector2D(1.0, 0.0),
+			FVector2D(0.0, 0.0),
+			FVector2D(0.0, 1.0)
+		};
+		const TArray<FProcMeshTangent> Tangents = {
+			FProcMeshTangent(0.0f, 1.0f, 0.0f),
+			FProcMeshTangent(0.0f, 1.0f, 0.0f),
+			FProcMeshTangent(0.0f, 1.0f, 0.0f),
+			FProcMeshTangent(0.0f, 1.0f, 0.0f)
+		};
+
+		CanvasMesh->CreateMeshSection(0, Verts, Tris, Norms, UVs, TArray<FColor>(), Tangents, false);
+
+		if (PosterBaseMat)
+		{
+			if (UMaterialInstanceDynamic* PosterMID = UMaterialInstanceDynamic::Create(PosterBaseMat, Owner))
+			{
+				if (PortraitTex)
+				{
+					PosterMID->SetTextureParameterValue(TEXT("PosterTexture"), PortraitTex);
+				}
+				CanvasMesh->SetMaterial(0, PosterMID);
+			}
+		}
+		else
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Sanctum] Missing /Game/Sanctum/Art/M_SanctumPoster"));
+		}
+
+		CanvasMesh->RegisterComponent();
+		UE_LOG(LogERWFC, Log, TEXT("[Sanctum] Giant poster room=%d (%s) wall=%d size=%.0fx%.0fcm centerZ=%.0f"),
+			RoomIndex, R.Name(), WallDir, Width, Height, CenterZ);
+	}
+
+	void Room(const FRoom& R, int32 RoomIndex = INDEX_NONE, int32 PosterWallDir = INDEX_NONE)
 	{
 		FRandomStream Detail(R.DetailSeed);
 		Extent=R.Half;
@@ -1959,9 +2171,16 @@ struct FConstruction
 			Procession();
 		}
 		Frame(R.Center(),R.FocalWall()*90);
-		ObliqueSpires(R);
+		const int32 PosterLocalSide = (PosterWallDir != INDEX_NONE)
+			? (((PosterWallDir - R.FocalWall()) % 4 + 4) % 4)
+			: INDEX_NONE;
+		ObliqueSpires(R, PosterLocalSide);
 		RuinedMegastructures(R,Interior,Assembly);
 		FloatingTetraMonolith(R);
+		if (PosterWallDir != INDEX_NONE)
+		{
+			GiantPoster(R, RoomIndex, PosterWallDir);
+		}
 	}
 };
 }
@@ -1988,7 +2207,12 @@ void ASanctumGameMode::Build()
 	Root->RegisterComponent();
 	FConstruction B(Stage);
 	B.Atmosphere();
-	for (const FRoom& R : Floor.Rooms) B.Room(R);
+	const FPosterWall PosterWall = SelectPosterWall(Floor);
+	for (int32 RoomIdx = 0; RoomIdx < Floor.Rooms.Num(); ++RoomIdx)
+	{
+		const int32 PosterDir = (RoomIdx == PosterWall.RoomIndex) ? PosterWall.WallDir : INDEX_NONE;
+		B.Room(Floor.Rooms[RoomIdx], RoomIdx, PosterDir);
+	}
 	for (const FIntPoint& E : Floor.Links) B.Hallway(Floor.Rooms[E.X],Floor.Rooms[E.Y]);
 	B.Flush();
 	Monoliths.Reset();

@@ -7,10 +7,12 @@
 #include "HallHUD.generated.h"
 
 class ARelicGoBoardActor;
+class ASanctumDispatchActor;
 class UERHallHUD;
 class UERGalaCommandPanel;
 class UERPersonnelPanel;
 class UERRelicDeckPanel;
+class USanctumDispatchPanel;
 class UUserWidget;
 
 /**
@@ -74,6 +76,19 @@ public:
 
 	bool IsPointerOverRelicDeckHUD() const;
 
+	/** 打开无天穹出击接驳电影画幅面板 (走近占位体按 E) */
+	UFUNCTION(BlueprintCallable, Category = "Hall|Sanctum")
+	void OpenSanctumDispatchPanel(ASanctumDispatchActor* SourceActor = nullptr);
+
+	UFUNCTION(BlueprintCallable, Category = "Hall|Sanctum")
+	void CloseSanctumDispatchPanel();
+
+	UFUNCTION(BlueprintPure, Category = "Hall|Sanctum")
+	bool IsSanctumDispatchPanelOpen() const;
+
+	UFUNCTION(BlueprintPure, Category = "Hall|Sanctum")
+	USanctumDispatchPanel* GetSanctumDispatchPanel() const { return SanctumDispatchPanel; }
+
 private:
 	UFUNCTION()
 	void HandlePersonnelPanelClosed();
@@ -83,6 +98,12 @@ private:
 
 	UFUNCTION()
 	void HandleRelicDeckPanelClosed();
+
+	UFUNCTION()
+	void HandleSanctumDispatchClosed();
+
+	UFUNCTION()
+	void HandleSanctumDispatchConfirmed();
 
 	/** 面板打开时强制释放光标; 关闭时恢复到打开前的输入状态 */
 	void ApplyPanelInputMode(bool bPanelOpen);
@@ -98,6 +119,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UERRelicDeckPanel> RelicDeckPanel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USanctumDispatchPanel> SanctumDispatchPanel;
 
 	/** 打开面板前的光标状态 (关闭时精确还原) */
 	bool bCursorWasVisibleBeforePanel = true;

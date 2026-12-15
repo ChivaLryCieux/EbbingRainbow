@@ -22,6 +22,7 @@
 #include "InputMappingContext.h"
 #include "PhysicsEngine/PhysicsHandleComponent.h"
 #include "Legacy/RelicDeck/RelicGoBoardActor.h"
+#include "Sanctum/SanctumDispatchActor.h"
 #include "Components/BoxComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Legacy/UI/Hall/ERHallHUD.h"
@@ -138,7 +139,6 @@ void AHallPlayerController::SetupInputComponent()
 	InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &AHallPlayerController::OnBoardSandboxPreset);
 	InputComponent->BindKey(EKeys::MouseScrollUp, IE_Pressed, this, &AHallPlayerController::OnMouseWheelUp);
 	InputComponent->BindKey(EKeys::MouseScrollDown, IE_Pressed, this, &AHallPlayerController::OnMouseWheelDown);
-	InputComponent->BindKey(EKeys::R, IE_Pressed, this, &AHallPlayerController::OnLaunchSanctum);
 	InputComponent->BindKey(EKeys::L, IE_Pressed, this, &AHallPlayerController::OnOpenRelicDeckPrototype);
 }
 
@@ -150,7 +150,10 @@ bool AHallPlayerController::IsAnyHallPanelOpen() const
 	}
 	if (const AHallHUD* HallHUD = Cast<AHallHUD>(GetHUD()))
 	{
-		return HallHUD->IsGalacticPanelOpen() || HallHUD->IsPersonnelPanelOpen() || HallHUD->IsRelicDeckPanelOpen();
+		return HallHUD->IsGalacticPanelOpen()
+			|| HallHUD->IsPersonnelPanelOpen()
+			|| HallHUD->IsRelicDeckPanelOpen()
+			|| HallHUD->IsSanctumDispatchPanelOpen();
 	}
 	return false;
 }
@@ -206,6 +209,10 @@ void AHallPlayerController::ReturnToTitleMenu()
 	ClearInteractionFocus();
 	if (AHallHUD* HallHUD = Cast<AHallHUD>(GetHUD()))
 	{
+		if (HallHUD->IsSanctumDispatchPanelOpen())
+		{
+			HallHUD->CloseSanctumDispatchPanel();
+		}
 		if (UERHallHUD* HallWidget = HallHUD->GetHallWidget())
 		{
 			HallWidget->ShowTitleMenu();
@@ -326,6 +333,11 @@ void AHallPlayerController::ExitDiegeticGoBoard()
 
 	if (AHallHUD* HallHUD = Cast<AHallHUD>(GetHUD()))
 	{
+		if (HallHUD->IsSanctumDispatchPanelOpen())
+		{
+			HallHUD->CloseSanctumDispatchPanel();
+			return;
+		}
 		if (HallHUD->IsRelicDeckPanelOpen())
 		{
 			HallHUD->CloseRelicDeckPanel();
@@ -515,7 +527,20 @@ void AHallPlayerController::UpdateInteractionFocus(float DeltaTime)
 		}
 	}
 
-	// Console / Screen / GoBoard 三类交互台之间按距离取最近者
+	ASanctumDispatchActor* BestDispatch = nullptr;
+	float BestDispatchDistanceSq = TNumericLimits<float>::Max();
+	for (TActorIterator<ASanctumDispatchActor> It(World); It; ++It)
+	{
+		ASanctumDispatchActor* DispatchActor = *It;
+		float DistanceSq = 0.0f;
+		if (DispatchActor && DispatchActor->IsInteractionCandidate(ViewLocation, ViewForward, DistanceSq) && DistanceSq < BestDispatchDistanceSq)
+		{
+			BestDispatch = DispatchActor;
+			BestDispatchDistanceSq = DistanceSq;
+		}
+	}
+
+	// Console / Screen / GoBoard / SanctumDispatch 四类交互台之间按距离取最近者
 	float BestStationDistSq = BestConsole ? BestConsoleDistanceSq : TNumericLimits<float>::Max();
 	if (BestScreen && BestScreenDistanceSq < BestStationDistSq)
 	{
@@ -530,10 +555,21 @@ void AHallPlayerController::UpdateInteractionFocus(float DeltaTime)
 	{
 		BestConsole = nullptr;
 		BestScreen = nullptr;
+		BestStationDistSq = BestGoBoardDistanceSq;
 	}
 	else
 	{
 		BestGoBoard = nullptr;
+	}
+	if (BestDispatch && BestDispatchDistanceSq < BestStationDistSq)
+	{
+		BestConsole = nullptr;
+		BestScreen = nullptr;
+		BestGoBoard = nullptr;
+	}
+	else
+	{
+		BestDispatch = nullptr;
 	}
 
 	AHallResourceMachine* BestMachine = nullptr;
@@ -589,6 +625,7 @@ void AHallPlayerController::UpdateInteractionFocus(float DeltaTime)
 	FocusedConsole = BestConsole;
 	FocusedScreen = BestScreen;
 	FocusedGoBoard = BestGoBoard;
+	FocusedDispatchActor = BestDispatch;
 	FocusedMachine = BestMachine;
 	FocusedPickup = BestPickup;
 
@@ -625,6 +662,10 @@ void AHallPlayerController::UpdateInteractionFocus(float DeltaTime)
 	{
 		Prompt = BestGoBoard->GetInteractionPrompt();
 	}
+	else if (BestDispatch)
+	{
+		Prompt = BestDispatch->GetInteractionPrompt();
+	}
 	else if (BestScreen)
 	{
 		Prompt = BestScreen->GetInteractionPrompt();
@@ -654,6 +695,7 @@ void AHallPlayerController::ClearInteractionFocus()
 	FocusedConsole = nullptr;
 	FocusedScreen = nullptr;
 	FocusedGoBoard = nullptr;
+	FocusedDispatchActor = nullptr;
 	FocusedPickup = nullptr;
 	FocusedMachine = nullptr;
 	if (bLastPromptVisible)
@@ -797,6 +839,11 @@ void AHallPlayerController::OnKeyEscape()
 	// 面板优先吃掉 Esc: 先关面板, 再谈标题/观景切换。
 	if (AHallHUD* HallHUD = Cast<AHallHUD>(GetHUD()))
 	{
+		if (HallHUD->IsSanctumDispatchPanelOpen())
+		{
+			HallHUD->CloseSanctumDispatchPanel();
+			return;
+		}
 		if (HallHUD->IsRelicDeckPanelOpen())
 		{
 			HallHUD->CloseRelicDeckPanel();
@@ -858,6 +905,11 @@ void AHallPlayerController::OnKeyInteract()
 	if (ARelicGoBoardActor* GoBoard = FocusedGoBoard.Get())
 	{
 		EnterDiegeticGoBoard(GoBoard);
+		return;
+	}
+	if (ASanctumDispatchActor* DispatchActor = FocusedDispatchActor.Get())
+	{
+		DispatchActor->Interact(this);
 		return;
 	}
 	if (AHallDiegeticScreenActor* Screen = FocusedScreen.Get())
@@ -956,13 +1008,6 @@ void AHallPlayerController::OnMouseWheelDown()
 	{
 		WidgetInteractor->ScrollWheel(-1.0f);
 	}
-}
-
-void AHallPlayerController::OnLaunchSanctum()
-{
-	// 主线「无天穹」箱庭入口: 先盖上静态过渡屏, 进入关卡后由同一页面等待就绪并由玩家确认进入。
-	if (!bFirstPersonActive || bShowMouseCursor || IsAnyHallPanelOpen()) { return; }
-	RequestLaunchSanctum();
 }
 
 void AHallPlayerController::RequestLaunchSanctum()
