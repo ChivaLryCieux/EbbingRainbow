@@ -1,10 +1,13 @@
 #include "Sanctum/SanctumGameMode.h"
+#include "Components/ExponentialHeightFogComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Engine/CollisionProfile.h"
+#include "Engine/ExponentialHeightFog.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Core/ERLog.h"
 
@@ -12,8 +15,26 @@ namespace ER::Sanctum
 {
 namespace
 {
-enum EFinish { Slab, Onyx, Stone, Collider, Ink, Metal, Lamp, Amber, Ice, Water, Oculus, Arcade, Tower, Rib, Tree, Vault, Lantern, Votive, Clepsydra, Flowers, Count };
-const FLinearColor Cool(.62f,.82f,1.f), Warm(1.f,.72f,.42f);
+enum EFinish
+{
+	Slab, Onyx, Stone, Collider, Guard, Paving, Ink, Porcelain, Metal, Lamp, Amber, Ice, Water,
+	Oculus, Arcade, Tower, Rib, Tree, Vault, Lantern, Votive, Clepsydra, Flowers,
+	Halo, Sun, Nucleus, Grip, Wire, Shoe, HelixL, HelixR, Spindle, TreadCap, Sector, SectorL, Tetra, Calyx, Count
+};
+const FLinearColor Cool(.67f,.84f,1.f), Warm(1.f,.79f,.53f);
+
+struct FMonolithSpawn
+{
+	FVector WorldPos = FVector::ZeroVector;
+	double WorldYaw = 0.0;
+	double Scale = 20.0;
+	float BobAmp = 48.0f;
+	float BobSpeed = 0.72f;
+	float YawSpeed = 4.0f;
+	float TiltAmp = 1.6f;
+	float Phase = 0.0f;
+	TArray<FTransform> SatelliteLocalTransforms;
+};
 
 struct FConstruction
 {
@@ -21,6 +42,10 @@ struct FConstruction
 	TArray<FTransform> Parts[Count];
 	UStaticMesh* Mesh[Count] = {};
 	UMaterialInterface* Mat[Count] = {};
+	static constexpr int32 FirTreeCount = 8;
+	UStaticMesh* FirMeshes[FirTreeCount] = {};
+	TArray<FTransform> FirParts[FirTreeCount];
+	TArray<FMonolithSpawn> MonolithSpawns;
 	FVector Origin = FVector::ZeroVector;
 	FQuat Basis = FQuat::Identity;
 
@@ -29,6 +54,8 @@ struct FConstruction
 		auto* Cube = LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cube.Cube"));
 		auto* Concrete = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/WFC/Temple/M_TemplePrecast.M_TemplePrecast"));
 		auto* Inlay = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/WFC/Temple/M_TempleInlay.M_TempleInlay"));
+		auto* Ashlar = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Sanctum/Art/M_SanctumAshlar.M_SanctumAshlar"));
+		auto* Corona = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Sanctum/Art/M_SanctumCorona.M_SanctumCorona"));
 		auto* Glow = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Voxel/Materials/M_Voxel_Glow.M_Voxel_Glow"));
 		for (int32 I=0; I<Oculus; ++I) Mesh[I] = Cube;
 		auto* WaterMaterial=UMaterialInstanceDynamic::Create(Inlay,Owner);
@@ -37,14 +64,37 @@ struct FConstruction
 		WaterMaterial->SetScalarParameterValue(TEXT("Roughness"),.19f);
 		WaterMaterial->SetScalarParameterValue(TEXT("Ripple"),.08f);
 		Mat[Water]=WaterMaterial;
-		for (int32 I : {Slab,Onyx,Stone,Ink,Metal})
+		for (int32 I : {Slab,Stone,Metal})
 		{
 			auto* M = UMaterialInstanceDynamic::Create(I==Metal ? Inlay : Concrete,Owner);
-			const bool bDark = I==Ink || I==Onyx;
-			M->SetVectorParameterValue(TEXT("Tint"),bDark ? FLinearColor(.034f,.038f,.042f) :
-				I==Metal ? FLinearColor(.29f,.22f,.15f) : FLinearColor(.56f,.55f,.51f));
+			M->SetVectorParameterValue(TEXT("Tint"),I==Metal ? FLinearColor(.56f,.37f,.16f) :
+				I==Slab ? FLinearColor(.53f,.555f,.565f) : FLinearColor(.73f,.735f,.705f));
 			Mat[I]=M;
 		}
+		Mat[Porcelain]=Mat[Stone]; // Non-blocking white relief.
+		auto StoneFinish=[&](EFinish Id,FLinearColor Tone,float Roughness)
+		{
+			auto* M=UMaterialInstanceDynamic::Create(Ashlar ? Ashlar : Concrete,Owner);
+			M->SetVectorParameterValue(TEXT("Tint"),Tone);
+			M->SetScalarParameterValue(TEXT("Roughness"),Roughness);
+			Mat[Id]=M;
+		};
+		StoneFinish(Onyx,{.026f,.031f,.043f},.35f);
+		StoneFinish(Ink,{.012f,.016f,.024f},.44f);
+		StoneFinish(Paving,{.061f,.074f,.093f},.29f);
+		Mesh[Halo]=Mesh[Sun]=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane.Plane"));
+		Mesh[Nucleus]=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Sanctum/Art/frac_03/StaticMeshes/frac_03.frac_03"));
+		Mat[Nucleus]=Mat[Metal];
+		if (Corona && Ashlar)
+		{
+			for (int32 I : {Halo,Sun})
+			{
+				auto* M=UMaterialInstanceDynamic::Create(Corona,Owner);
+				M->SetVectorParameterValue(TEXT("Radiance"),I==Halo ? FLinearColor(.86f,1.13f,1.21f) : FLinearColor(2.f,1.18f,.42f));
+				Mat[I]=M;
+			}
+		}
+		else UE_LOG(LogERWFC,Error,TEXT("[Sanctum] Missing Sanctum art materials"));
 		for (int32 I : {Lamp,Amber,Ice})
 		{
 			auto* M = UMaterialInstanceDynamic::Create(Glow,Owner);
@@ -60,6 +110,20 @@ struct FConstruction
 		for (int32 I=0; I<int32(UE_ARRAY_COUNT(Names)); ++I)
 			Mesh[Oculus+I]=LoadObject<UStaticMesh>(nullptr,*FString::Printf(TEXT("/Game/WFC/Temple/SM_Temple%s.SM_Temple%s"),Names[I],Names[I]));
 		Mesh[Flowers]=LoadObject<UStaticMesh>(nullptr,TEXT("/Game/Foliage/Foliage/Flower/SM_Flower_02.SM_Flower_02"));
+		const TCHAR* Details[]={TEXT("Grip"),TEXT("Wire"),TEXT("Shoe"),TEXT("HelixL"),TEXT("HelixR"),
+			TEXT("Spindle"),TEXT("Tread"),TEXT("Sector"),TEXT("SectorL"),TEXT("Tetra"),TEXT("Calyx")};
+		static_assert(UE_ARRAY_COUNT(Details)==Count-Grip);
+		for (int32 I=Grip; I<Count; ++I)
+		{
+			const FString Name=FString(TEXT("SM_Sanctum"))+Details[I-Grip];
+			Mesh[I]=LoadObject<UStaticMesh>(nullptr,*FString::Printf(
+				TEXT("/Game/Sanctum/Art/%s/StaticMeshes/%s.%s"),*Name,*Name,*Name));
+		}
+		for (int32 I=0; I<FirTreeCount; ++I)
+		{
+			FirMeshes[I]=LoadObject<UStaticMesh>(nullptr,*FString::Printf(
+				TEXT("/Game/Foliage/Tree/SM_Fir_Tree_%02d.SM_Fir_Tree_%02d"),I+1,I+1));
+		}
 	}
 
 	void Frame(FVector P,double Yaw=0)
@@ -81,6 +145,11 @@ struct FConstruction
 			FVector(FVector::Distance(From,To),Width,96)*.01);
 	}
 	// Local coordinates always point at the focal wall or down the corridor.
+	void OrientedBox(EFinish M,FVector P,FVector Size,const FQuat& LocalRot)
+	{
+		check(Size.GetMin()>0);
+		Parts[M].Emplace(Basis*LocalRot,World(P),M<Oculus ? Size*.01 : Size);
+	}
 	void Box(EFinish M,double X,double Y,double Z,double L,double W,double H)
 	{
 		Part(M,{X,Y,Z},{L,W,H});
@@ -92,22 +161,47 @@ struct FConstruction
 		for (int32 S : {-1,1})
 			Part(Collider,P+Rot.RotateVector({S*258.*Scale.X,0,520.*Scale.Z}),{80.*Scale.X,124.*Scale.Y,1040.*Scale.Z},Yaw);
 	}
+	void Atmosphere()
+	{
+		if (UWorld* World = Owner ? Owner->GetWorld() : nullptr)
+		{
+			for (TActorIterator<AExponentialHeightFog> It(World); It; ++It)
+			{
+				return;
+			}
+		}
+		auto* Fog=NewObject<UExponentialHeightFogComponent>(Owner);
+		Fog->SetupAttachment(Owner->GetRootComponent());
+		Fog->SetFogDensity(.029f);
+		Fog->SetFogHeightFalloff(.055f);
+		Fog->SetFogInscatteringColor({.13f,.17f,.23f});
+		Fog->SetFogMaxOpacity(.32f);
+		Fog->SetStartDistance(550);
+		Fog->SetVolumetricFog(true);
+		Fog->SetVolumetricFogDistance(8500);
+		Fog->SetVolumetricFogExtinctionScale(.64f);
+		Fog->SetVolumetricFogScatteringDistribution(.35f);
+		Fog->RegisterComponent();
+	}
 	void Light(FVector P,FLinearColor Color,float Power,float Radius,bool bKey=false)
 	{
 		UPointLightComponent* L;
 		if (bKey)
 		{
 			auto* Spot=NewObject<USpotLightComponent>(Owner);
-			Spot->SetInnerConeAngle(24);
-			Spot->SetOuterConeAngle(57);
+			Spot->SetInnerConeAngle(16);
+			Spot->SetOuterConeAngle(43);
+			Spot->SetSourceRadius(42);
+			Spot->SetCastVolumetricShadow(true);
 			L=Spot;
 		}
 		else L=NewObject<UPointLightComponent>(Owner);
 		L->SetupAttachment(Owner->GetRootComponent());
 		L->SetMobility(EComponentMobility::Movable);
 		L->SetRelativeLocation(World(P));
-		L->SetRelativeRotation(Basis*FRotator(-77,180,0).Quaternion());
+		if (bKey) L->SetRelativeRotation(Basis*(-P).Rotation().Quaternion());
 		L->SetCastShadows(bKey);
+		L->SetVolumetricScatteringIntensity(bKey ? 1.45f : .065f);
 		L->SetUseInverseSquaredFalloff(false);
 		L->SetLightFalloffExponent(2);
 		L->SetLightColor(Color);
@@ -125,18 +219,35 @@ struct FConstruction
 			C->SetupAttachment(Owner->GetRootComponent());
 			C->SetStaticMesh(Mesh[I]);
 			if (Mat[I]) C->SetMaterial(0,Mat[I]);
-			const bool bSolid=I==Slab || I==Onyx || I==Stone || I==Collider;
-			const bool bNav=I==Slab || I==Onyx || I==Collider;
+			if (I>=Grip)
+			{
+				C->SetMaterialByName(TEXT("Ivory"),Mat[Porcelain]);
+				C->SetMaterialByName(TEXT("Aurum"),Mat[Metal]);
+				C->SetMaterialByName(TEXT("Basalt"),Mat[Ink]);
+			}
+			const bool bNav=I==Slab || I==Onyx || I==Collider || I==Paving;
+			const bool bSolid=bNav || I==Stone || I==Guard;
 			C->SetCollisionProfileName(bSolid ? UCollisionProfile::BlockAll_ProfileName : UCollisionProfile::NoCollision_ProfileName);
 			C->SetCanEverAffectNavigation(bNav);
-			if (I==Collider)
+			if (I==Collider || I==Guard)
 			{
 				C->SetVisibility(false);
 				C->SetHiddenInGame(true);
 				C->SetCastShadow(false);
 			}
-			else if (I>=Lamp && I<=Ice) C->SetCastShadow(false);
+			else if ((I>=Lamp && I<=Ice) || I==Halo || I==Sun) C->SetCastShadow(false);
 			C->AddInstances(Parts[I],false,false,false);
+			C->RegisterComponent();
+		}
+		for (int32 I=0; I<FirTreeCount; ++I)
+		{
+			if (FirParts[I].IsEmpty() || !FirMeshes[I]) continue;
+			auto* C=NewObject<UInstancedStaticMeshComponent>(Owner);
+			C->SetupAttachment(Owner->GetRootComponent());
+			C->SetStaticMesh(FirMeshes[I]);
+			C->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+			C->SetCanEverAffectNavigation(false);
+			C->AddInstances(FirParts[I],false,false,false);
 			C->RegisterComponent();
 		}
 	}
@@ -156,24 +267,80 @@ struct FConstruction
 		return C;
 	}
 
+	// Small luminaires sit in a stepped plinth, outside the line of travel.
+	void Footlight(double X,double Y)
+	{
+		Box(Porcelain,X,Y,1,82,82,2);
+		Box(Ink,X,Y,5,56,56,6);
+		Box(Metal,X,Y,9,48,48,2);
+		Box(Porcelain,X,Y,17,44,44,14);
+		Box(Lamp,X,Y,34,21,21,20);
+	}
+
 	void Hallway(const FRoom& A,const FRoom& B)
 	{
 		const FVector Axis=(B.Center()-A.Center()).GetSafeNormal();
 		Frame(A.Center()+Axis*A.Half,Axis.Rotation().Yaw);
 		const double L=Pitch-A.Half-B.Half;
-		Box(Slab,L/2,0,-50,L,840,100);
+		Box(Paving,L/2,0,-50,L,840,100);
 		Box(Onyx,L/2,0,490,L,840,100);
-		Box(Lamp,L/2,0,437,L-110,15,5);
+		const int32 Bays=FMath::Max(3,FMath::RoundToInt(L/410.));
+		const double Span=L/Bays;
+		const bool bGold=B.Hall==EHall::Gate;
+		const bool bGallery=B.Hall==EHall::Garden || B.Hall==EHall::Abbey;
+		// A single broad pool at the midpoint, with a darker bay at each mouth.
+		Box(Lamp,L/2,0,435,Span*.84,bGallery ? 390 : 196,8);
+		for (int32 J=1; J<Bays; ++J)
+		{
+			const double X=J*Span;
+			Box(Porcelain,X,0,417,38,602,44);
+			Box(Metal,X,0,393,8,578,4);
+			for (int32 S : {-1,1})
+			{
+				Box(Stone,X,S*305,220,36,30,440);
+				Box(Porcelain,X,S*284,219,22,12,388);
+				if (J==1 || J==Bays-1)
+				{
+					Box(bGold ? Metal : Ice,X,S*276,215,10,5,378);
+					Footlight(X,S*235);
+				}
+			}
+		}
 		for (int32 S : {-1,1})
 		{
 			Box(Slab,L/2,370*S,220,L,100,440);
 			Box(Ink,L/2,316*S,112,L,9,224);
 			Box(Metal,L/2,312*S,227,L,10,6);
-			Box(Ice,L/2,301*S,18,L,6,4);
-			for (int32 J=1;J<L/380.;++J)
-				Box(Stone,J*380,S*305,220,36,30,440);
+			Box(bGold ? Metal : Ice,L/2,309*S,18,L,6,4);
+			Box(Porcelain,L/2,180*S,.55,L,9,1.1);
+			Box(Metal,L/2,169*S,.55,L,2,1.1);
+			Box(Ink,L/2,241*S,415,L,60,48);
+			Box(Lamp,L/2,215*S,388,L-110,6,6);
 		}
-		Light({L/2,0,343},Cool,2.2f,L*.64f);
+		Light({L/2,0,343},bGold ? Warm : Cool,bGallery ? 3.2f : 2.4f,L*.59f);
+	}
+
+	// The fine cuts occupy only one side of each pier. Mirror the massing
+	// as a pair and vary the cut pattern without consuming any layout RNG.
+	void Relief(double X,double Y,int32 Side,double H,FRandomStream& Cuts)
+	{
+		const double Drop=H*Cuts.FRandRange(.43f,.80f);
+		Box(Porcelain,X-34,Y+Side*99,H-Drop/2,68,80,Drop);
+		Box(Ink,X-40,Y+Side*144,H-Drop*.47,31,10,Drop*.94);
+		Box(Metal,X-68,Y+Side*82,H-Drop+12,6,42,8);
+		for (int32 K=0;K<4;++K)
+		{
+			const double Length=Drop*Cuts.FRandRange(.16f,.74f);
+			const double Base=H-Drop+Cuts.RandRange(24,136);
+			const double Face=X-73-K*3;
+			const double V=Y+Side*(72+K*16);
+			Box(Porcelain,Face,V,Base+Length/2,12+K*6,13,Length);
+			if (K%2==0)
+			{
+				Box(Ink,Face-7-K*3,V,Base+Length*.37,3,3,Length*.72);
+				Box(Metal,Face-9-K*3,V,Base+10,3,7,14);
+			}
+		}
 	}
 
 	void Envelope(const FRoom& R)
@@ -184,6 +351,7 @@ struct FConstruction
 		for (int32 D=0;D<4;++D)
 		{
 			Frame(R.Center(),D*90);
+			FRandomStream Cuts(R.DetailSeed ^ (0x3151A+D*7919));
 			if (!R.Open(D)) Box(Slab,A+60,0,H/2,120,2*A+120,H);
 			else
 			{
@@ -192,15 +360,23 @@ struct FConstruction
 				{
 					Box(Slab,A+60,S*(A+60+DoorHalf)/2,H/2,120,A+60-DoorHalf,H);
 					Box(Onyx,A-58,S*393,270,116,146,540);
-					Box(Ice,A-118,S*339,212,6,9,417);
+					Box(Ice,A-118,S*330,220,6,9,440);
+					Box(Metal,A-119,S*349,236,7,4,472);
+					Box(Porcelain,A-127,S*437,259,24,41,518);
+					Box(Ink,A-122,S*394,80,14,36,160);
+					for (int32 J=0;J<3;++J)
+						Box(Metal,A-132,S*394,170+J*10,7,28,4);
 				}
 				Box(Onyx,A-58,0,490,116,640,100);
-				Box(Lamp,A-121,0,465,8,420,9);
-				Box(Metal,A-80,0,1,145,630,2);
+				Box(Ice,A-118,0,444,6,669,8);
+				Box(Metal,A-119,0,474,7,702,4);
+				Box(Porcelain,A-135,0,527,54,932,24);
+				Box(Metal,A-80,0,.6,145,630,1.2);
+				Box(Ink,A-81,0,1.55,105,614,.7);
 			}
 			// A continuous shadow line, coffered ceiling and fine transverse joints.
 			Box(Ink,A-22,0,H-160,48,2*A,320);
-			Box(Lamp,A-53,0,H-306,16,2*A-160,9);
+			Box(Lamp,A-53,0,H-306,16,A*.76,9);
 			for (int32 S : {-1,1})
 			{
 				Box(Ink,A-10,S*(A+520)/2,52,22,A-520,104);
@@ -209,9 +385,59 @@ struct FConstruction
 					const double Y=S*(A-225-J*(A-1140)/3);
 					Box(Stone,A-69,Y,H/2,138,116,H);
 					Box(Ink,A-140,Y,H*.53,8,22,H*.88);
+					if (J==1 && H>2000) Relief(A-138,Y,S,H-320,Cuts);
 				}
 			}
 		}
+	}
+
+	// A rail is measured between two deck points. Each sweep has its own
+	// origin so the grip and both brass cords meet the same vertical posts.
+	TSet<FIntVector> EndPosts;
+
+	void Balustrade(FVector A,FVector B,bool bDeck=false)
+	{
+		const FVector Delta=B-A;
+		const double Length=Delta.Size();
+		const FQuat Slope=Delta.Rotation().Quaternion();
+		auto Sweep=[&](EFinish Id,double Z)
+		{
+			Parts[Id].Emplace(Basis*Slope,World(A+FVector(0,0,Z)),FVector(Length*.01,1,1));
+		};
+		Sweep(Grip,102);
+		Sweep(Wire,75);
+		Sweep(Wire,33);
+		Sweep(Shoe,bDeck ? -12 : 0);
+		const int32 Bays=FMath::Max(1,FMath::RoundToInt(Delta.Size2D()/164.));
+		for (int32 J=0;J<=Bays;++J)
+		{
+			const FVector Joint=A+Delta*(double(J)/Bays);
+			// A flight and the adjoining bridge share one turned post.
+			bool bShared=false;
+			if (J==0 || J==Bays)
+			{
+				const FVector P=World(Joint);
+				EndPosts.Add(FIntVector(FMath::RoundToInt(P.X),FMath::RoundToInt(P.Y),FMath::RoundToInt(P.Z)),&bShared);
+			}
+			if (!bShared) Part(Spindle,Joint,{1,1,1});
+			if (J==Bays || Length<90) continue;
+			for (int32 K : {1,2})
+			{
+				const FVector Stile=Joint+Delta*(K/(3.*Bays));
+				Parts[Wire].Emplace(Basis*FRotator(90,0,0).Quaternion(),World(Stile),FVector(.97,1,1));
+			}
+		}
+		if (!bDeck)
+			Parts[Guard].Emplace(Basis*Slope,World((A+B)*.5+FVector(0,0,102)),FVector(Length,14,12)*.01);
+	}
+
+	// Preserve the original rectangular walk surface below the rounded nosing.
+	void StepBlock(FVector Top,double Run,double Width,double Depth,double Yaw,double Rise)
+	{
+		Part(Collider,Top-FVector(0,0,Depth*.5),{Run,Width,Depth},Yaw);
+		Part(TreadCap,Top,{Run/40.,Width/100.,Rise/20.},Yaw);
+		if (Depth>Rise)
+			Part(Porcelain,Top-FVector(0,0,(Depth+Rise)*.5),{Run,Width,Depth-Rise},Yaw);
 	}
 
 	// Stairs measured from the low end. A 20 cm riser, flat landings at both ends.
@@ -220,18 +446,274 @@ struct FConstruction
 		for (int32 J=0; J<Steps; ++J)
 		{
 			const double X=Start.X+Direction*(J+.5)*Tread;
-			Box(Slab,X,Start.Y,Start.Z+(J+1)*10,Tread,Width,(J+1)*20);
-			if (J%5==0) Box(Metal,X,Start.Y,Start.Z+(J+1)*20+1,6,Width-12,2);
+			const double Rise=(J+1)*20.;
+			StepBlock({X,Start.Y,Start.Z+Rise},Tread,Width,Rise,Direction>0 ? 0 : 180,20);
+		}
+		if (Start.Z<0) return; // The lower stairs share their crosscut with the crypt ribs.
+		for (int32 S : {-1,1})
+		{
+			const FVector Foot=Start+FVector(0,S*(Width/2-7),0);
+			const FVector Run(Direction*Steps*Tread,0,Steps*20.);
+			Balustrade(Foot,Foot+Run);
+			// Two fine chased lines follow the slope on the exposed cheek.
+			for (double Drop : {42.,54.})
+			{
+				const double Fraction=Drop/Run.Z;
+				const FVector Inset=Foot+Run*Fraction+FVector(0,S*7.,-Drop);
+				Parts[Wire].Emplace(Basis*Run.Rotation().Quaternion(),World(Inset),
+					FVector(Run.Size()*(1-Fraction)*.01,.82,.82));
+			}
 		}
 	}
 
-	void Sunken(const FInterior& Plan,bool bBridge)
+	void PerlinFloor(const FRoom& R,const FInterior& Interior,const FRoomAssembly& Assembly,bool bDark,bool bHasSunkenPit)
+	{
+		FRandomStream TerrainRng(R.DetailSeed ^ 0x5F1004);
+		const double A=R.Half;
+		const int32 Cells=FMath::Clamp(FMath::RoundToInt((2.0*A)/340.0),16,24);
+		const double Step=(2.0*A)/Cells;
+		const EFinish Finish=bDark ? Paving : Slab;
+
+		// Watertight subfloor below maximum depression so no seam can ever expose the void.
+		const double CollarOuter=1300.0+Step*1.25;
+		if (!bHasSunkenPit)
+		{
+			Box(Finish,0,0,-210,2*A,2*A,120);
+		}
+		else
+		{
+			const double CollarW=CollarOuter-1300.0;
+			const double CollarMid=(CollarOuter+1300.0)*0.5;
+			for (int32 S : {-1,1})
+			{
+				Box(Slab,S*CollarMid,0,-300,CollarW,2.0*CollarOuter,600);
+				Box(Slab,0,S*CollarMid,-300,2600,CollarW,600);
+				Box(Slab,S*(A+1300.)*.5,0,-210,A-1300.,2*A,120);
+				Box(Slab,0,S*(A+1300.)*.5,-210,2600,A-1300.,120);
+			}
+		}
+
+		// Per-room randomized relief severity: calm swells, rolling steps, or dramatic topography.
+		const float Severity=TerrainRng.FRand();
+		double Amp=40.0, Wavelength=1800.0, Oct2Weight=0.2;
+		if (R.Hall==EHall::Arrival)
+		{
+			Amp=TerrainRng.FRandRange(20.f,48.f);
+			Wavelength=TerrainRng.FRandRange(1650.f,2350.f);
+			Oct2Weight=0.2;
+		}
+		else if (Severity<0.25f)
+		{
+			Amp=TerrainRng.FRandRange(22.f,44.f);
+			Wavelength=TerrainRng.FRandRange(2200.f,2900.f);
+			Oct2Weight=0.15;
+		}
+		else if (Severity<0.70f)
+		{
+			Amp=TerrainRng.FRandRange(50.f,88.f);
+			Wavelength=TerrainRng.FRandRange(1500.f,2150.f);
+			Oct2Weight=0.28;
+		}
+		else
+		{
+			Amp=TerrainRng.FRandRange(94.f,145.f);
+			Wavelength=TerrainRng.FRandRange(1150.f,1650.f);
+			Oct2Weight=0.38;
+		}
+
+		const double OffX=TerrainRng.FRandRange(-500.f,500.f);
+		const double OffY=TerrainRng.FRandRange(-500.f,500.f);
+		const double Theta=TerrainRng.FRandRange(0.f,float(2.0*PI));
+		const double CosT=FMath::Cos(Theta), SinT=FMath::Sin(Theta);
+		const double Bias=TerrainRng.FRandRange(-0.15f,0.25f)*Amp;
+
+		const FTowerGallery Gallery=R.Hall==EHall::Towers ? PlanTowerGallery(R) : FTowerGallery{};
+		const FVector TowerFoot=R.Hall==EHall::Towers
+			? FRotator(0,Gallery.Yaw,0).RotateVector(FVector(2610.0,385.0*Gallery.Hand,0.0))
+			: FVector::ZeroVector;
+		const FVector Chapel=SideChapel(R,Assembly.Side);
+
+		auto Smooth=[](double E0,double E1,double V) -> double
+		{
+			return FMath::SmoothStep(E0,E1,V);
+		};
+		auto Rot2D=[](double X,double Y,int32 QuarterTurns,double& OX,double& OY)
+		{
+			switch ((QuarterTurns%4+4)%4)
+			{
+			case 0: OX=X; OY=Y; break;
+			case 1: OX=Y; OY=-X; break;
+			case 2: OX=-X; OY=-Y; break;
+			default: OX=-Y; OY=X; break;
+			}
+		};
+
+		auto CalcMask=[&](double X,double Y) -> double
+		{
+			double M=1.0;
+			M*=Smooth(0.0,420.0,A-580.0-FMath::Max(FMath::Abs(X),FMath::Abs(Y)));
+			for (int32 D=0;D<4;++D)
+			{
+				if (!R.Open(D)) continue;
+				const int32 LD=(D-R.FocalWall()+4)%4;
+				const FVector2D DoorPos(LD==0 ? A : LD==2 ? -A : 0.0,LD==1 ? A : LD==3 ? -A : 0.0);
+				M*=Smooth(580.0,1180.0,FVector2D::Distance(FVector2D(X,Y),DoorPos));
+			}
+			M*=Smooth(540.0,960.0,FVector2D::Distance(FVector2D(X,Y),FVector2D(Chapel.X,Chapel.Y)));
+			M*=Smooth(260.0,560.0,FVector2D::Distance(FVector2D(X,Y),FVector2D(0.0,-850.0)));
+
+			if (R.Hall==EHall::Arrival)
+			{
+				M*=Smooth(540.0,880.0,FMath::Abs(Y));
+				M*=Smooth(450.0,850.0,FVector2D::Distance(FVector2D(X,Y),FVector2D(-1800.0,0.0)));
+			}
+			else if (bHasSunkenPit)
+			{
+				M*=Smooth(CollarOuter+40.0,CollarOuter+520.0,FMath::Max(FMath::Abs(X),FMath::Abs(Y)));
+				if (R.Hall==EHall::Hollow)
+				{
+					double UX,UY;
+					Rot2D(X,Y,Interior.UpperAxis,UX,UY);
+					auto MaskBridge=[&](int32 Lane)
+					{
+						if (FMath::Abs(UX)>1150.0 && FMath::Abs(UX)<2750.0)
+							M*=Smooth(380.0,720.0,FMath::Abs(UY-Lane*650.0));
+					};
+					MaskBridge(Interior.UpperLane);
+					if (Interior.bTwinBridges) MaskBridge(-Interior.UpperLane);
+				}
+			}
+			else if (R.Hall==EHall::Towers)
+			{
+				M*=Smooth(960.0,1380.0,FMath::Sqrt(X*X+Y*Y));
+				if (Gallery.HasStair())
+					M*=Smooth(520.0,960.0,FVector2D::Distance(FVector2D(X,Y),FVector2D(TowerFoot.X,TowerFoot.Y)));
+			}
+			else if (R.Hall==EHall::Abbey)
+			{
+				double GX,GY;
+				Rot2D(X,Y,Interior.GallerySide,GX,GY);
+				M*=Smooth(500.0,860.0,FVector2D::Distance(FVector2D(GX,GY),FVector2D(170.0,0.0)));
+				M*=Smooth(0.0,420.0,1580.0-GX);
+				if (GX>-780.0)
+					M*=Smooth(0.0,360.0,1080.0-FMath::Abs(GY));
+			}
+			else if (R.Hall==EHall::Garden)
+			{
+				M*=Smooth(500.0,860.0,FMath::Sqrt(X*X+Y*Y));
+				if (FMath::Abs(X)<1920.0)
+					M*=Smooth(420.0,740.0,FMath::Abs(FMath::Abs(Y)-1050.0));
+				M*=Smooth(0.0,420.0,1520.0-Y*Assembly.Side);
+			}
+			else if (R.Hall==EHall::Archive)
+			{
+				double TX,TY;
+				Rot2D(X,Y,Assembly.Turn,TX,TY);
+				M*=Smooth(0.0,380.0,1080.0-FMath::Abs(TY));
+				M*=Smooth(860.0,1220.0,FMath::Sqrt(X*X+Y*Y));
+			}
+			else if (R.Hall==EHall::Theatre)
+			{
+				double TX,TY;
+				Rot2D(X,Y,Assembly.Turn,TX,TY);
+				M*=Smooth(0.0,340.0,820.0-FMath::Abs(TY));
+				M*=Smooth(0.0,420.0,1700.0-FMath::Abs(TX));
+				M*=Smooth(860.0,1220.0,FMath::Sqrt(X*X+Y*Y));
+			}
+			else if (R.Hall==EHall::Gate)
+			{
+				M*=Smooth(0.0,420.0,X-(-A+700.0));
+				M*=Smooth(0.0,420.0,(A-1280.0)-X);
+				M*=Smooth(860.0,1220.0,FVector2D::Distance(FVector2D(X,Y),FVector2D(-380.0,0.0)));
+			}
+			return M;
+		};
+
+		TArray<double> HGrid;
+		TArray<bool> Pinned;
+		HGrid.Init(0.0,Cells*Cells);
+		Pinned.Init(false,Cells*Cells);
+
+		for (int32 Iy=0;Iy<Cells;++Iy)
+		{
+			for (int32 Ix=0;Ix<Cells;++Ix)
+			{
+				const int32 Idx=Iy*Cells+Ix;
+				const double Cx=-A+(Ix+0.5)*Step;
+				const double Cy=-A+(Iy+0.5)*Step;
+				if (bHasSunkenPit && FMath::Abs(Cx)<1300.0+Step*0.5 && FMath::Abs(Cy)<1300.0+Step*0.5)
+				{
+					Pinned[Idx]=true;
+					continue;
+				}
+				const double M=CalcMask(Cx,Cy);
+				if (M<=0.001)
+				{
+					Pinned[Idx]=true;
+					continue;
+				}
+				const double RX=Cx*CosT-Cy*SinT;
+				const double RY=Cx*SinT+Cy*CosT;
+				const double N1=FMath::PerlinNoise2D(FVector2D(RX/Wavelength+OffX,RY/Wavelength+OffY));
+				const double N2=Oct2Weight>0.0
+					? FMath::PerlinNoise2D(FVector2D((RX*2.13)/Wavelength+OffX+37.1,(RY*2.13)/Wavelength+OffY-19.7))
+					: 0.0;
+				const double Raw=((N1+Oct2Weight*N2)/(1.0+Oct2Weight))*Amp+Bias;
+				HGrid[Idx]=FMath::Clamp(Raw*M,-105.0,115.0);
+			}
+		}
+
+		// Clamp step delta <= 22 cm across adjacent tiles so Recast NavMesh & player movement stay seamless.
+		constexpr double MaxStepDelta=22.0;
+		for (int32 Pass=0;Pass<8;++Pass)
+		{
+			for (int32 Iy=0;Iy<Cells;++Iy)
+			{
+				for (int32 Ix=0;Ix<Cells;++Ix)
+				{
+					const int32 Idx=Iy*Cells+Ix;
+					if (Pinned[Idx]) continue;
+					double HVal=HGrid[Idx];
+					const int32 DX[4]={1,-1,0,0}, DY[4]={0,0,1,-1};
+					for (int32 K=0;K<4;++K)
+					{
+						const int32 Nx=Ix+DX[K], Ny=Iy+DY[K];
+						if (Nx<0 || Nx>=Cells || Ny<0 || Ny>=Cells) continue;
+						const double NVal=HGrid[Ny*Cells+Nx];
+						HVal=FMath::Clamp(HVal,NVal-MaxStepDelta,NVal+MaxStepDelta);
+					}
+					HGrid[Idx]=HVal;
+				}
+			}
+		}
+
+		for (int32 Iy=0;Iy<Cells;++Iy)
+		{
+			for (int32 Ix=0;Ix<Cells;++Ix)
+			{
+				const int32 Idx=Iy*Cells+Ix;
+				const double Cx=-A+(Ix+0.5)*Step;
+				const double Cy=-A+(Iy+0.5)*Step;
+				if (bHasSunkenPit && FMath::Abs(Cx)<1300.0+Step*0.5 && FMath::Abs(Cy)<1300.0+Step*0.5)
+					continue;
+				const double Top=HGrid[Idx];
+				const double Base=-160.0;
+				const double Thick=FMath::Max(40.0,Top-Base);
+				Box(Finish,Cx,Cy,Base+Thick*0.5,Step+1.0,Step+1.0,Thick);
+				if (!Pinned[Idx] && Top>36.0 && ((Ix+Iy)%3==0))
+				{
+					Box(bDark ? Metal : Ink,Cx,Cy,Top+0.8,Step*0.72,8.0,1.6);
+				}
+			}
+		}
+	}
+
+	void Sunken(const FRoom& R,const FInterior& Plan,const FRoomAssembly& Assembly,bool bBridge)
 	{
 		const FQuat RoomBasis=Basis;
+		PerlinFloor(R,Plan,Assembly,false,true);
 		for (int32 S : {-1,1})
 		{
-			Box(Slab,S*(Extent+1300)/2,0,-300,Extent-1300,2*Extent,600);
-			Box(Slab,0,S*(Extent+1300)/2,-300,2600,Extent-1300,600);
 			Box(Ice,0,S*1297,-54,2530,6,14);
 			if (!bBridge)
 			{
@@ -253,8 +735,8 @@ struct FConstruction
 				for (int32 S : {-1,1})
 				{
 					Flight({S*2500.,Y,0},-S,30,40,600);
-					Box(Onyx,0,Y+S*293,643,2600,20,86);
-					Box(Metal,0,Y+S*290,689,2600,15,6);
+					Box(Collider,0,Y+S*293,643,2600,20,86);
+					Balustrade({-1300,Y+S*293,600},{1300,Y+S*293,600},true);
 					Box(Lamp,0,Y+S*295,520,2590,12,12);
 				}
 				Box(Slab,0,Y,552,2600,600,96);
@@ -289,12 +771,17 @@ struct FConstruction
 			const FVector P=StairPoint(Plan,J);
 			const double Yaw=Plan.StairTurn*90.+Plan.StairHand*J*6.;
 			const FVector Radial=FVector(P.X,P.Y,0).GetSafeNormal();
-			Part(Slab,P-FVector(0,0,42),{304,94,84},Yaw);
-			Part(Ink,P+Radial*142-FVector(0,0,46),{30,91,69},Yaw);
-			Part(Metal,P+FVector(0,0,1),{295,8,2},Yaw);
-			Part(Stone,P+Radial*148+FVector(0,0,102),{27,94,26},Yaw);
-			if (J%4==0) Part(Metal,P+Radial*146+FVector(0,0,52),{19,22,104},Yaw);
-			if (J%6==0) Part(Ice,P+Radial*152-FVector(0,0,41),{5,40,14},Yaw);
+			Part(Collider,P-FVector(0,0,42),{304,94,84},Yaw);
+			Part(Guard,P+Radial*148+FVector(0,0,102),{27,94,26},Yaw);
+			Part(Plan.StairHand>0 ? Sector : SectorL,{0,0,P.Z},{1,1,1},Yaw);
+			// The mesh sweeps from half a tread before the first centre to
+			// half a tread after the twelfth. Its pitch is 216 cm per 72°.
+			if (J%12==0)
+				Part(Plan.StairHand>0 ? HelixR : HelixL,{0,0,J*18.},{1,1,1},Yaw);
+			const FVector Seat=P+Radial*148;
+			if (J%3==0 || J==Plan.StairSteps-1) Part(Spindle,Seat,{1,1,1},Yaw);
+			else Parts[Wire].Emplace(Basis*FRotator(90,Yaw,0).Quaternion(),World(Seat),FVector(.97,1,1));
+			if (J%6==0) Part(Ice,P+Radial*160-FVector(0,0,41),{4,16,5},Yaw);
 		}
 		const FVector End=StairPoint(Plan,Plan.StairSteps-1);
 		const FVector Axis=End.GetSafeNormal2D();
@@ -308,11 +795,11 @@ struct FConstruction
 		Part(Lantern,{0,0,Top},{1,1,1});
 		Part(Ice,{0,0,Top+189},{82,82,152},45);
 		Light({0,0,Top+218},Warm,5.9f,2420);
-		for (int32 S : {-1,1})
-		{
-			const FVector Offset=FRotator(0,Yaw,0).RotateVector({0,S*162.,0});
-			Part(Metal,Axis*824+Forward*145+Offset+FVector(0,0,Top+94),{192,18,18},Yaw);
-		}
+		const FVector Landing(0,0,Top);
+		const double HalfPitch=UE_DOUBLE_PI/60;
+		const FVector LastGrip=(Axis*FMath::Cos(HalfPitch)+Forward*FMath::Sin(HalfPitch))*708;
+		Balustrade(Landing+LastGrip+FVector(0,0,9),Landing+Axis*926-Forward*16,true);
+		Balustrade(Landing+Axis*728+Forward*304,Landing+Axis*926+Forward*304,true);
 	}
 
 	void UpperGallery(const FRoom& Room,const FTowerGallery& Gallery)
@@ -330,8 +817,8 @@ struct FConstruction
 		};
 		auto Rail=[&](double X0,double X1,double Y)
 		{
-			Block(Onyx,(X0+X1)/2,Y,Z+50,X1-X0,25,100);
-			Block(Metal,(X0+X1)/2,Y,Z+104,X1-X0,34,8);
+			Block(Collider,(X0+X1)/2,Y,Z+50,X1-X0,25,100);
+			Balustrade({X0,Gallery.Hand*Y,Z},{X1,Gallery.Hand*Y,Z},true);
 		};
 
 		// The narrow segment mates to the last spiral landing at X=926.
@@ -345,7 +832,8 @@ struct FConstruction
 			Rail(926,1420,-16);
 			Rail(1420,1970,-802);
 			Rail(1800,1970,-412);
-			Block(Onyx,1790,-47,Z+50,25,708,100);
+			Block(Collider,1790,-47,Z+50,25,708,100);
+			Balustrade({1790,-401*Gallery.Hand,Z},{1790,307*Gallery.Hand,Z},true);
 			Part(Vault,{1483,-640*Gallery.Hand,Z-112},{1.08,1.06,.72},90);
 		}
 		else
@@ -356,7 +844,8 @@ struct FConstruction
 			Part(Vault,{1448,145*Gallery.Hand,Z-112},{1.04,.83,.74});
 		}
 		Deck(1970,2795,TerraceEdge,385,Z);
-		Block(Onyx,2785,(TerraceEdge+385)/2,Z+53,24,385-TerraceEdge,106);
+		Block(Collider,2785,(TerraceEdge+385)/2,Z+53,24,385-TerraceEdge,106);
+		Balustrade({2785,TerraceEdge*Gallery.Hand,Z},{2785,385*Gallery.Hand,Z},true);
 		for (int32 X : {2020,2750})
 		{
 			Block(Onyx,X,210,Z+245,92,98,490);
@@ -379,16 +868,24 @@ struct FConstruction
 			{
 				const double Y=385+(Step+.5)*Tread;
 				const double Down=(Step+1)*18.;
-				Block(Slab,FirstX,Y,Z-Down-56,Width,Tread,112);
-				Block(Slab,SecondX,385+Run-(Step+.5)*Tread,Z*.5-Down-56,Width,Tread,112);
+				StepBlock({FirstX,Y*Gallery.Hand,Z-Down},Tread,Width,112,-90*Gallery.Hand,18);
+				StepBlock({SecondX,(770+Run-Y)*Gallery.Hand,Z*.5-Down},Tread,Width,112,90*Gallery.Hand,18);
 				if (Step%6==0)
 				{
 					Block(Ice,FirstX-169,Y,Z-Down+9,6,26,15);
 					Block(Lamp,SecondX+169,770+Run-Y,Z*.5-Down+9,6,26,15);
 				}
 			}
+			for (int32 S : {-1,1})
+			{
+				const double Left=FirstX+S*171, Right=SecondX+S*171;
+				Balustrade({Left,385*Gallery.Hand,Z},{Left,(385+Run)*Gallery.Hand,Z*.5});
+				Balustrade({Right,385*Gallery.Hand,0},{Right,(385+Run)*Gallery.Hand,Z*.5});
+			}
 			Deck(2030,2790,385+Run,385+Run+TurnDepth,Z*.5);
-			Block(Onyx,2410,385+Run+TurnDepth-12,Z*.5+52,760,22,104);
+			const double EndY=385+Run+TurnDepth-12;
+			Block(Collider,2410,EndY,Z*.5+52,760,22,104);
+			Balustrade({2030,EndY*Gallery.Hand,Z*.5},{2790,EndY*Gallery.Hand,Z*.5},true);
 			Block(Stone,2410,385+Run+TurnDepth*.5,Z*.25-56,545,200,Z*.5);
 			Rail(1970,2030,378);
 		}
@@ -418,12 +915,31 @@ struct FConstruction
 		Light({2230,160*Gallery.Hand,Z+490},Cool,3.9f,1260);
 	}
 
-	void Grove(double X,double Y,double Scale,FRandomStream& Rng)
+	void Grove(double X,double Y,double Scale,FRandomStream& Rng,int32 TreeSeed)
 	{
 		Box(Onyx,X,Y,39,640,640,78);
 		Box(Metal,X,Y,80,610,610,4);
 		Box(Ink,X,Y,83,580,580,5);
-		Part(Tree,{X,Y,83},FVector(Scale),Rng.FRandRange(0,360));
+		const double Yaw=Rng.FRandRange(0,360);
+		TArray<int32,TInlineAllocator<FirTreeCount>> Valid;
+		for (int32 I=0; I<FirTreeCount; ++I)
+			if (FirMeshes[I]) Valid.Add(I);
+		if (!Valid.IsEmpty())
+		{
+			FRandomStream TreeRng(TreeSeed ^ 0x4F127E);
+			const int32 Pick=Valid[TreeRng.RandRange(0,Valid.Num()-1)];
+			const FBox Bounds=FirMeshes[Pick]->GetBoundingBox();
+			const double AboveGroundH=FMath::Max(Bounds.Max.Z,100.0);
+			const double S=(Scale*960.0)/AboveGroundH;
+			const FQuat Q(FVector::UpVector,FMath::DegreesToRadians(Yaw));
+			// SM_Fir_Tree_01..08 have their ground-line pivot at Z=0 with roots extending below Z=0.
+			// Sink the pivot 25 cm below the planter top (Z=83) so all roots stay hidden inside/below the planter.
+			FirParts[Pick].Emplace(Basis*Q,World(FVector(X,Y,58.0)),FVector(S));
+		}
+		else
+		{
+			Part(Tree,{X,Y,83},FVector(Scale),Yaw);
+		}
 		Box(Collider,X,Y,83+220*Scale,90*Scale,90*Scale,440*Scale);
 		if (Mesh[Flowers])
 		{
@@ -588,7 +1104,7 @@ struct FConstruction
 				for (int32 J=0;J<24;++J)
 				{
 					const double Rise=(J+1)*20.;
-					Box(Slab,S*1050,Bank*(1000+(J+.5)*40),-480+Rise*.5,842,40,Rise);
+					StepBlock({S*1050.,Bank*(1000+(J+.5)*40),-480+Rise},40,842,Rise,Bank*90,20);
 				}
 			}
 			const double Cross=-S*Assembly.Side*620.;
@@ -613,6 +1129,16 @@ struct FConstruction
 		Box(Lamp,0,Tunnel,-117,552,21,8);
 		Box(Stone,0,-Tunnel,1320,976,414,154);
 		Part(Clepsydra,{0,-Tunnel,1395},{1.14,1.44,1.51});
+		// A bright pendulum on the clock axis reflected in the two channels.
+		Box(Metal,0,-Tunnel,1704,7,7,530);
+		Part(Ice,{0,-Tunnel,2158},{71,71,106},45);
+		for (int32 S : {-1,1})
+		{
+			Box(Ink,S*417,-Tunnel,1976,55,118,1156);
+			Box(Metal,S*417,-Tunnel,2556,63,127,16);
+			for (int32 J=0;J<9;++J)
+				Box(J%4==0 ? Ice : Metal,S*417,-Tunnel,1620+J*90,63,126,J%4==0 ? 10 : 4);
+		}
 		Light({0,Tunnel,-302},Warm,2.7f,645);
 	}
 
@@ -621,8 +1147,8 @@ struct FConstruction
 		Box(Slab,Side*1050,Y,-53,960,434,106);
 		for (int32 Edge : {-1,1})
 		{
-			Box(Onyx,Side*1050,Y+Edge*205,47,960,23,94);
-			Box(Metal,Side*1050,Y+Edge*205,97,958,28,6);
+			Box(Collider,Side*1050,Y+Edge*205,47,960,23,94);
+			Balustrade({Side*570.,Y+Edge*205,0},{Side*1530.,Y+Edge*205,0},true);
 		}
 	}
 
@@ -635,7 +1161,8 @@ struct FConstruction
 			Flight({Side*Assembly.Side*2640.,Side*1500.,0},-Side*Assembly.Side,Assembly.StoreySteps,Tread,540);
 			Box(Slab,0,Side*1500,Z-58,2640,590,116);
 			Box(Slab,-Side*Assembly.Side*1650.,Side*1500,Z-58,660,590,116);
-			Box(Onyx,0,Side*1783,Z+52,2638,23,104);
+			Box(Collider,0,Side*1783,Z+52,2638,23,104);
+			Balustrade({-1319,Side*1783.,Z},{1319,Side*1783.,Z},true);
 			Box(Lamp,0,Side*1770,Z-113,2590,14,13);
 			for (int32 Bay=-2;Bay<=2;++Bay)
 			{
@@ -647,6 +1174,16 @@ struct FConstruction
 				{
 					Part(Votive,{X+345,Side*2650.,0},{.72,.77,.46},Side==1 ? 0 : 180);
 					Box(Onyx,X+343,Side*2400,37,461,408,74);
+					// Suspended tablets above the low cabinets, lit along one edge.
+					for (int32 J=-1;J<=1;++J)
+					{
+						const double V=X+345+J*148;
+						const double Drop=654+((Bay+2+J*J+Assembly.Turn)%4)*102;
+						Box(Ink,V,Side*2280,1860-Drop/2,134,82,Drop);
+						Box(Metal,V,Side*2236,1880-Drop,118,7,7);
+						Box(J==0 ? Lamp : Porcelain,V+44,Side*2237,1840-Drop/2,7,8,Drop-116);
+					}
+					Box(Porcelain,X+345,Side*2280,1885,574,126,52);
 				}
 			}
 			ArcadeWithCollision({0,Side*1800.,Z},{.92,.72,.71});
@@ -657,7 +1194,10 @@ struct FConstruction
 			Box(Slab,X,0,Z-54,578,2410,108);
 			Part(Vault,{X,0,Z-108},{2.4,1.36,.63},90);
 			for (int32 Side : {-1,1})
-				Box(Onyx,X+Side*277,0,Z+52,22,2410,104);
+			{
+				Box(Collider,X+Side*277,0,Z+52,22,2410,104);
+				Balustrade({X+Side*277,-1205,Z},{X+Side*277,1205,Z},true);
+			}
 		};
 		Span(Assembly.Side*710.);
 		if (Assembly.bSecondCrossing) Span(-Assembly.Side*710.);
@@ -707,13 +1247,516 @@ struct FConstruction
 			}
 			Box(Onyx,End*2030,0,1340,155,2380,2680);
 			for (int32 J=-3;J<=3;++J)
+			{
 				Box(Stone,End*1942,J*338,1240,21,88,2480);
-			Box(Lamp,End*1930,0,2220,8,2190,31);
+				const double Drop=735+FMath::Abs(J)*321;
+				Box(Porcelain,End*1886,J*338,2600-Drop/2,102,136,Drop);
+				Box(Metal,End*1886,J*338,2590-Drop,114,148,18);
+				Box(Lamp,End*1831,J*338,2600-Drop*.5,10,8,Drop-62);
+			}
+			Box(Metal,End*1924,0,2604,64,2190,19);
 			Light({End*2280.,0,875},Warm,4.1f,1390);
 		};
 		Backstage(Assembly.Side);
 		if (Assembly.bSecondCrossing) Backstage(-Assembly.Side);
 		Light({0,0,1240},Cool,4.2f,2690);
+	}
+
+	// A single seed, a winding calyx and a trail of small faceted grains.
+	// The sculpture sits on its own turned socket, outside the stair axes.
+	void SeedVessel(FVector P,double Scale,double Yaw)
+	{
+		Part(Spindle,P,{Scale*7,Scale*7,Scale*.47});
+		const FVector Root=P+FVector(0,0,Scale*47);
+		Part(Calyx,Root,FVector(Scale),Yaw);
+		Part(Tetra,Root+FVector(18,0,243)*Scale,FVector(Scale*1.07),Yaw+30);
+		for (int32 J=0;J<13;++J)
+		{
+			const double T=J/12.;
+			const double Angle=FMath::DegreesToRadians(Yaw)+T*4.8;
+			const double R=146-67*T;
+			const FVector Grain(R*FMath::Cos(Angle),R*FMath::Sin(Angle),221+T*291);
+			Part(Tetra,Root+Grain*Scale,FVector(Scale*(.24-.16*T)),Yaw+J*27.);
+		}
+	}
+
+	void Eclipse(const FRoom& R,bool bHollow)
+	{
+		const double Scale=bHollow ? 1.23 : 1.;
+		const double A=R.Half,Z=1800*Scale;
+		// These surfaces all sit in front of the sealed focal wall. The
+		// luminous disc lies behind the stone reveal and the brass dial.
+		for (int32 S : {-1,1}) Box(Stone,A-230,S*680,1950,130,1280,3580);
+		Box(Ink,A-314,0,Z,28,3640*Scale,2*Z);
+		Part(Oculus,{A-780,0,0},{Scale,1,Scale},90);
+		Box(Onyx,A-570,0,110,1120,3660*Scale,220);
+		Box(Metal,A-1135,0,184,10,1600,6);
+		const EFinish Disc=bHollow ? Halo : Sun;
+		Parts[Disc].Emplace(Basis*FRotator(90,0,0).Quaternion(),World({A-360,0,Z}),
+			FVector(22.6*Scale,22.6*Scale,1));
+
+		FRandomStream Orbit(R.DetailSeed ^ 0x6DA871);
+		const double Phase=Orbit.FRandRange(0,2*PI);
+		if (!bHollow && Mesh[Nucleus])
+		{
+			const FBox Bounds=Mesh[Nucleus]->GetBoundingBox();
+			const double Magnification=990./Bounds.GetSize().GetMax();
+			const FQuat Turn(FVector::UpVector,Phase);
+			const FVector Pivot=FVector(A-1060,0,Z)-Turn.RotateVector(Bounds.GetCenter()*Magnification);
+			Part(Nucleus,Pivot,FVector(Magnification),FMath::RadiansToDegrees(Phase));
+		}
+		// At the fork the centre stays empty. The sparse hanging index
+		// marks become a denser, broken astrolabe at the final threshold.
+		const int32 Marks=bHollow ? 12 : 48;
+		for (int32 J=0;J<Marks;++J)
+		{
+			const FQuat Q(FVector::ForwardVector,J*2.*PI/Marks);
+			const double Length=J%3==0 ? 218. : 79.;
+			const FVector Index=FVector(A-830,0,Z)+Q.RotateVector({0,0,(1112.-Length*.5)*Scale});
+			Parts[Metal].Emplace(Basis*Q,World(Index),FVector(.42,.18,Length*.01)*Scale);
+		}
+		if (bHollow)
+		{
+			for (int32 S : {-1,1})
+			{
+				const FVector Foot(A-1470,S*1660.,0);
+				SeedVessel(Foot,2.24,S*38+FMath::RadiansToDegrees(Phase));
+				Box(Collider,Foot.X,Foot.Y,412,198,198,824);
+			}
+		}
+		else
+		{
+			for (int32 J=0;J<72;++J)
+			{
+				const double Angle=Phase+J*2.399963;
+				const double Radius=Orbit.FRandRange(580,865);
+				const double W=Orbit.FRandRange(12,48);
+				const FVector P(A-Orbit.FRandRange(655,1180),FMath::Cos(Angle)*Radius,FMath::Sin(Angle)*Radius);
+				const FQuat Tilt=FQuat(FVector::ForwardVector,Angle+.34)*FQuat(FVector::UpVector,Angle);
+				Parts[Tetra].Emplace(Basis*Tilt,World(P),FVector(.014*W));
+			}
+		}
+		Light({A-1670,420,Z+275},bHollow ? Cool : Warm,bHollow ? 5.f : 8.f,2880);
+	}
+
+	void Procession()
+	{
+		// Keep the original blocking bases. White arches alternate with a
+		// thinner rectangular reveal that traces the shape of the exit.
+		for (int32 S : {-1,1})
+		{
+			Box(Porcelain,0,S*319,.5,5690,62,1);
+			Box(Metal,0,S*273,.6,5690,4,1.2);
+			Box(Metal,0,S*256,.6,5690,2,1.2);
+		}
+		for (int32 J=-3;J<=4;++J)
+		{
+			const double X=J*580.;
+			const bool bArch=J%2!=0;
+			if (bArch) Part(Rib,{X,0,0},{1.36,1,1.4},90);
+			else
+			{
+				Box(Porcelain,X,0,647,54,900,78);
+				Box(Ice,X,0,603,12,774,9);
+			}
+			for (int32 S : {-1,1})
+			{
+				Box(Onyx,X,423*S,163,90,76,326);
+				Box(Metal,X,423*S,329,94,80,6);
+				if (bArch) Footlight(X,319*S);
+				else
+				{
+					Box(Porcelain,X,S*423,470,54,76,276);
+					Box(Ice,X,S*383,306,12,8,603);
+					Box(Ink,X,S*512,537,95,62,733);
+					Box(Metal,X,S*479,453,12,5,554);
+				}
+			}
+		}
+		Light({2280,0,350},Warm,3.7f,1620);
+		Light({-1420,0,376},Cool,2.1f,1250);
+	}
+
+	void LightWell(const FRoom& R)
+	{
+		const double A=R.Half,H=R.Height;
+		const bool bLow=R.Hall==EHall::Arrival;
+		const bool bNight=R.Hall==EHall::Crypt || R.Hall==EHall::Towers || R.Hall==EHall::Theatre;
+		const bool bWater=R.Hall==EHall::Reservoir;
+		const bool bSunlit=R.Hall==EHall::Garden || R.Hall==EHall::Abbey;
+		FRandomStream Sky(R.DetailSeed ^ 0x1F40D);
+		const double Hand=Sky.RandRange(0,1) ? 1. : -1.;
+		const double X=bLow ? -260. : A*Sky.FRandRange(.19f,.34f);
+		const double Y=bLow ? 0 : Hand*A*.28;
+		const double Z=bLow ? 565. : FMath::Min(3650.,H*.79);
+		const FLinearColor Key=bNight ? Cool : bWater ? FLinearColor(.58f,.92f,.96f) :
+			bSunlit ? FLinearColor(1,.88f,.69f) : FLinearColor(.93f,.97f,1.f);
+		if (!bLow)
+		{
+			const double Span=bSunlit ? 1680. : bNight ? 710. : 1230.;
+			Box(Ink,X,Y,H-308,Span+220,520,100);
+			Box(bNight || bWater ? Ice : Lamp,X,Y,H-363,Span,318,12);
+			for (int32 S : {-1,1})
+			{
+				Box(Porcelain,X,Y+S*203,H-373,Span+180,80,162);
+				Box(Metal,X,Y+S*158,H-402,Span,12,12);
+			}
+			for (int32 J=-2;J<=2;++J)
+				Box(Ink,X+J*Span*.19,Y,H-392,20,328,44);
+		}
+		Light({X,Y,Z},Key,bLow ? 5.f : bNight ? 8.5f : 12.f,bLow ? 2380.f : 6500.f,true);
+		Light({-A*.37,-Hand*A*.23,FMath::Min(1460.,H*.57)},Cool,bNight ? 1.65f : 2.6f,A*1.16);
+		Light({A*.55,0,FMath::Min(1340.,H*.62)},bWater ? Cool : Warm,bSunlit ? 3.7f : 2.35f,A*.97);
+	}
+
+	void ObliqueSpires(const FRoom& R)
+	{
+		if (R.Height<2200) return;
+		FRandomStream SpireRng(R.DetailSeed ^ 0x9B3C17);
+		const double A=R.Half, H=R.Height;
+		const bool bEclipseWall=(R.Hall==EHall::Hollow || R.Hall==EHall::Gate);
+		const double MinTipZ=(R.Hall==EHall::Towers || R.Hall==EHall::Abbey || R.Hall==EHall::Archive || R.Hall==EHall::Hollow)
+			? 1420.0 : 1120.0;
+
+		auto PlaceSpire=[&](FVector Anchor,FVector Dir,double Length,double WidthScale,bool bWarmTip,double Spin)
+		{
+			Dir=Dir.GetSafeNormal();
+			const FVector Tip=Anchor+Dir*Length;
+			if (Tip.Z<MinTipZ || Tip.Z>H-100.0) return;
+			if (bEclipseWall && Tip.X>A-1150.0) return;
+			if (R.Hall==EHall::Towers && Tip.Size2D()<920.0) return;
+			const FQuat Rot=FRotationMatrix::MakeFromZ(-Dir).ToQuat()*FQuat(FVector::UpVector,Spin);
+			Parts[Tower].Emplace(Basis*Rot,World(Anchor),FVector(WidthScale,WidthScale,Length/2100.0));
+			Parts[Tetra].Emplace(Basis*Rot,World(Tip+Dir*(58.0*WidthScale)),FVector(WidthScale*1.25));
+			OrientedBox(bWarmTip ? Amber : Ice,Tip+Dir*(14.0*WidthScale),FVector(22.0,22.0,34.0)*WidthScale,Rot);
+		};
+
+		// Power-law exaggerated contrast ("越大的越少"):
+		// 1) Rare Colossal Mega-Spires (2.6x - 4.0x, 0-1 per room)
+		const bool bSpawnColossal=(H>=3800) || (H>=2600 && SpireRng.FRand()<0.45f);
+		if (bSpawnColossal)
+		{
+			const int32 Sx=bEclipseWall ? -1 : (SpireRng.RandRange(0,1) ? 1 : -1);
+			const int32 Sy=SpireRng.RandRange(0,1) ? 1 : -1;
+			const bool bTopEdge=SpireRng.RandRange(0,1)!=0;
+			FVector Anchor;
+			if (bTopEdge)
+			{
+				const int32 Side=bEclipseWall ? SpireRng.RandRange(1,3) : SpireRng.RandRange(0,3);
+				const double Yaw=Side*90.0;
+				const FVector Inward=FRotator(0,Yaw+180.0,0).Vector();
+				const FVector Tangent=FRotator(0,Yaw+90.0,0).Vector();
+				Anchor=(-Inward)*(A-20.0)+Tangent*SpireRng.FRandRange(-float(A*0.62),float(A*0.62))+FVector(0,0,H-20.0);
+			}
+			else
+			{
+				Anchor=FVector(Sx*(A-20.0),Sy*(A-20.0),SpireRng.FRandRange(float(H*0.58),float(H-140.0)));
+			}
+			const FVector ToCenter=FVector(-Anchor.X,-Anchor.Y,0.0).GetSafeNormal();
+			const FVector SideVec=FVector(-ToCenter.Y,ToCenter.X,0.0);
+			const double Pull=SpireRng.FRandRange(1800.f,float(A*0.92));
+			FVector Tip=FVector(Anchor.X,Anchor.Y,0.0)+ToCenter*Pull+SideVec*SpireRng.FRandRange(-850.f,850.f);
+			Tip.Z=SpireRng.FRandRange(FMath::Max(float(MinTipZ+220.0),float(H*0.42)),float(H*0.68));
+			if (bEclipseWall && Tip.X>A-1250.0) Tip.X=A-1350.0;
+			if (R.Hall==EHall::Towers && Tip.Size2D()<1050.0) Tip=Tip.GetSafeNormal2D()*1150.0+FVector(0,0,Tip.Z);
+			const double MegaW=SpireRng.FRandRange(2.60f,4.00f);
+			PlaceSpire(Anchor,Tip-Anchor,(Tip-Anchor).Size(),MegaW,SpireRng.RandRange(0,1)==0,SpireRng.FRandRange(0.f,360.f));
+		}
+
+		// 2) Uncommon Major Hero Spires (1.45x - 2.35x, 1-2 per room)
+		const int32 MajorCount=SpireRng.RandRange(1,2);
+		for (int32 J=0;J<MajorCount;++J)
+		{
+			int32 Side=SpireRng.RandRange(0,3);
+			if (bEclipseWall && Side==0) Side=SpireRng.RandRange(1,3);
+			const double Yaw=Side*90.0;
+			const FVector Inward=FRotator(0,Yaw+180.0,0).Vector();
+			const FVector Tangent=FRotator(0,Yaw+90.0,0).Vector();
+			const bool bEdge=(J%2==0);
+			const FVector Anchor=bEdge
+				? (-Inward)*(A-20.0)+Tangent*SpireRng.FRandRange(-float(A*0.72),float(A*0.72))+FVector(0,0,H-20.0)
+				: (-Inward)*(A-25.0)+Tangent*SpireRng.FRandRange(-float(A*0.70),float(A*0.70))+FVector(0,0,SpireRng.FRandRange(float(H*0.44),float(H-320.0)));
+			const double Sway=SpireRng.FRandRange(-24.f,24.f);
+			const double SpirePitch=bEdge ? -SpireRng.FRandRange(30.f,52.f) : SpireRng.FRandRange(-26.f,8.f);
+			const FVector Dir=FRotator(SpirePitch,Yaw+180.0+Sway,0).Vector();
+			PlaceSpire(Anchor,Dir,SpireRng.FRandRange(1650.f,3100.f),SpireRng.FRandRange(1.45f,2.35f),
+				SpireRng.RandRange(0,2)==0,SpireRng.FRandRange(0.f,360.f));
+		}
+
+		// 3) Abundant Minor Accent Spires (0.35x - 0.95x, 4-8 per room)
+		const int32 MinorCount=SpireRng.RandRange(4,8);
+		for (int32 J=0;J<MinorCount;++J)
+		{
+			const int32 Mode=J%3;
+			if (Mode==0)
+			{
+				// Wall-mounted cantilevered spires extending sideways.
+				int32 Side=SpireRng.RandRange(0,3);
+				if (bEclipseWall && Side==0) Side=SpireRng.RandRange(1,3);
+				const double Yaw=Side*90.0;
+				const FVector Inward=FRotator(0,Yaw+180.0,0).Vector();
+				const FVector Tangent=FRotator(0,Yaw+90.0,0).Vector();
+				const double Along=SpireRng.FRandRange(-float(A*0.75),float(A*0.75));
+				const double AnchorZ=SpireRng.FRandRange(FMath::Max(1250.0f,float(H*0.30)),float(H-420.0));
+				const FVector Anchor=(-Inward)*(A-30.0)+Tangent*Along+FVector(0,0,AnchorZ);
+				const double Sway=SpireRng.FRandRange(-25.f,25.f);
+				const double SpirePitch=SpireRng.FRandRange(-24.f,14.f);
+				const FVector Dir=FRotator(SpirePitch,Yaw+180.0+Sway,0).Vector();
+				PlaceSpire(Anchor,Dir,SpireRng.FRandRange(750.f,1750.f),SpireRng.FRandRange(0.35f,0.92f),
+					SpireRng.RandRange(0,2)==0,SpireRng.FRandRange(0.f,360.f));
+			}
+			else if (Mode==1)
+			{
+				// Top horizontal edges piercing diagonally.
+				int32 Side=SpireRng.RandRange(0,3);
+				if (bEclipseWall && Side==0) Side=SpireRng.RandRange(1,3);
+				const double Yaw=Side*90.0;
+				const FVector Inward=FRotator(0,Yaw+180.0,0).Vector();
+				const FVector Tangent=FRotator(0,Yaw+90.0,0).Vector();
+				const double Along=SpireRng.FRandRange(-float(A*0.75),float(A*0.75));
+				const FVector Anchor=(-Inward)*(A-20.0)+Tangent*Along+FVector(0,0,H-20.0);
+				const double Sway=SpireRng.FRandRange(-22.f,22.f);
+				const double SpirePitch=-SpireRng.FRandRange(34.f,58.f);
+				const FVector Dir=FRotator(SpirePitch,Yaw+180.0+Sway,0).Vector();
+				PlaceSpire(Anchor,Dir,SpireRng.FRandRange(1050.f,1950.f),SpireRng.FRandRange(0.40f,0.95f),
+					SpireRng.RandRange(0,2)==0,SpireRng.FRandRange(0.f,360.f));
+			}
+			else
+			{
+				// Vertical box corners piercing inward.
+				const int32 Sx=bEclipseWall ? -1 : (SpireRng.RandRange(0,1) ? 1 : -1);
+				const int32 Sy=SpireRng.RandRange(0,1) ? 1 : -1;
+				const double AnchorZ=SpireRng.FRandRange(float(H*0.42),float(H-220.0));
+				const FVector Anchor(Sx*(A-25.0),Sy*(A-25.0),AnchorZ);
+				const double DownBias=SpireRng.FRandRange(0.25f,0.85f);
+				const FVector Dir=FVector(-Sx*SpireRng.FRandRange(0.75f,1.15f),-Sy*SpireRng.FRandRange(0.75f,1.15f),-DownBias);
+				PlaceSpire(Anchor,Dir,SpireRng.FRandRange(1150.f,1950.f),SpireRng.FRandRange(0.42f,0.95f),
+					SpireRng.RandRange(0,2)==0,SpireRng.FRandRange(0.f,360.f));
+			}
+		}
+	}
+
+	void RuinedMegastructures(const FRoom& R,const FRoomAssembly& Assembly)
+	{
+		if (R.Hall==EHall::Arrival) return;
+		FRandomStream RuinRng(R.DetailSeed ^ 0xD47A29);
+		const double A=R.Half, H=R.Height;
+		const bool bEclipseWall=(R.Hall==EHall::Hollow || R.Hall==EHall::Gate);
+
+		// A) Massive aerial diagonal megastructure girders crossing upper corners in the fog.
+		if (H>=2600)
+		{
+			const int32 GirderCount=RuinRng.RandRange(3,5);
+			for (int32 J=0;J<GirderCount;++J)
+			{
+				const int32 Sx=bEclipseWall ? -1 : (RuinRng.RandRange(0,1) ? 1 : -1);
+				const int32 Sy=RuinRng.RandRange(0,1) ? 1 : -1;
+				const bool bFlip=RuinRng.RandRange(0,1)!=0;
+				const double SpanA=RuinRng.FRandRange(float(A*0.22),float(A*0.85));
+				const double SpanB=RuinRng.FRandRange(float(A*0.25),float(A*0.88));
+				const FVector P0=bFlip
+					? FVector(Sx*(A-40.0),Sy*(A-SpanA),RuinRng.FRandRange(float(H*0.36),float(H*0.64)))
+					: FVector(Sx*(A-SpanA),Sy*(A-40.0),RuinRng.FRandRange(float(H*0.36),float(H*0.64)));
+				const FVector P1=bFlip
+					? FVector(Sx*(A-SpanB),Sy*(A-40.0),RuinRng.FRandRange(float(H-180.0),float(H-60.0)))
+					: FVector(Sx*(A-40.0),Sy*(A-SpanB),RuinRng.FRandRange(float(H-180.0),float(H-60.0)));
+				if (bEclipseWall && FMath::Max(P0.X,P1.X)>A-1100.0) continue;
+				const FVector Mid=(P0+P1)*0.5;
+				const FVector Dir=(P1-P0).GetSafeNormal();
+				const double Length=(P1-P0).Size();
+				const FQuat Rot=Dir.Rotation().Quaternion();
+				OrientedBox(Ink,Mid,{Length,290.0,380.0},Rot);
+				OrientedBox(Porcelain,Mid+Rot.RotateVector({0,160,0}),{Length*0.94,62.0,260.0},Rot);
+				OrientedBox(Metal,Mid+Rot.RotateVector({0,-150,-172}),{Length*0.96,28.0,26.0},Rot);
+				if (J%2==1)
+				{
+					OrientedBox(RuinRng.RandRange(0,1) ? Ice : Lamp,Mid+Rot.RotateVector({0,-152,40}),{Length*0.42,14.0,22.0},Rot);
+				}
+				else
+				{
+					// Secondary counter-braced diagonal strut for Blackshard-style jagged frame silhouette.
+					const FVector StrutEnd(Mid.X-Sx*620.0,Mid.Y-Sy*620.0,H-50.0);
+					const FVector SMid=(Mid+StrutEnd)*0.5;
+					const FQuat SRot=(StrutEnd-Mid).Rotation().Quaternion();
+					const double SLen=(StrutEnd-Mid).Size();
+					OrientedBox(Ink,SMid,{SLen,175.0,230.0},SRot);
+					OrientedBox(Metal,SMid+SRot.RotateVector({0,94,0}),{SLen*0.92,24.0,24.0},SRot);
+				}
+			}
+		}
+
+		// B) Enlarged collapsed doorframes, leaning broken arches, and angular basalt rubble in safe corners.
+		if (R.Hall==EHall::Theatre || R.Hall==EHall::Reservoir) return;
+
+		const FVector Chapel=SideChapel(R,Assembly.Side);
+		TArray<FIntPoint,TInlineAllocator<4>> Corners;
+		for (int32 Sx : {-1,1})
+		{
+			for (int32 Sy : {-1,1})
+			{
+				if (bEclipseWall && Sx>0) continue;
+				if (R.Hall==EHall::Hollow && Sx<0 && Sy>0) continue;
+				const FVector Corner(Sx*(A-860.0),Sy*(A-860.0),0.0);
+				if (FVector::Dist2D(Corner,Chapel)<1050.0) continue;
+				Corners.Add(FIntPoint(Sx,Sy));
+			}
+		}
+		if (Corners.IsEmpty()) return;
+
+		// Shuffle eligible corners deterministically using RuinRng.
+		for (int32 I=Corners.Num()-1;I>0;--I)
+		{
+			const int32 K=RuinRng.RandRange(0,I);
+			Corners.Swap(I,K);
+		}
+
+		auto ScatterRubble=[&](FVector Base,int32 Count)
+		{
+			for (int32 K=0;K<Count;++K)
+			{
+				const double Ang=RuinRng.FRandRange(0.f,float(2.0*PI));
+				const double Rad=RuinRng.FRandRange(150.f,760.f);
+				const FVector P=Base+FVector(Rad*FMath::Cos(Ang),Rad*FMath::Sin(Ang),RuinRng.FRandRange(-28.f,36.f));
+				const FQuat Q=FRotator(RuinRng.FRandRange(-42.f,42.f),RuinRng.FRandRange(0.f,360.f),RuinRng.FRandRange(-42.f,42.f)).Quaternion();
+				const EFinish Mat=(K%3==0) ? Porcelain : Ink;
+				const double Sx=RuinRng.FRandRange(110.f,380.f);
+				const double Sy=RuinRng.FRandRange(80.f,260.f);
+				const double Sz=RuinRng.FRandRange(55.f,180.f);
+				OrientedBox(Mat,P,{Sx,Sy,Sz},Q);
+				if (K%3==1)
+				{
+					Parts[Tetra].Emplace(Basis*Q,World(P+FVector(0,0,42.0)),FVector(RuinRng.FRandRange(0.65f,1.85f)));
+				}
+			}
+		};
+
+		const int32 PortalCorners=FMath::Min(Corners.Num(),RuinRng.RandRange(1,2));
+		for (int32 CIdx=0;CIdx<PortalCorners;++CIdx)
+		{
+			const int32 Sx=Corners[CIdx].X, Sy=Corners[CIdx].Y;
+			const FVector Anchor(Sx*(A-860.0),Sy*(A-860.0),0.0);
+			const double CornerYaw=FVector(-Sx,-Sy,0.0).Rotation().Yaw;
+			const FQuat TiltRot=FRotator(RuinRng.FRandRange(30.f,60.f),CornerYaw+RuinRng.FRandRange(-28.f,28.f),RuinRng.FRandRange(-22.f,22.f)).Quaternion();
+
+			if (CIdx%2==0)
+			{
+				// Monumental collapsed doorframe resting diagonally into the corner.
+				const double PScale=RuinRng.FRandRange(1.50f,1.85f);
+				const FVector Pivot=Anchor+FVector(0,0,75.0);
+				for (int32 S : {-1,1})
+				{
+					OrientedBox(Ink,Pivot+TiltRot.RotateVector(FVector(0.0,S*270.0,280.0)*PScale),FVector(110.0,125.0,560.0)*PScale,TiltRot);
+					OrientedBox(Porcelain,Pivot+TiltRot.RotateVector(FVector(-38.0,S*300.0,270.0)*PScale),FVector(36.0,145.0,540.0)*PScale,TiltRot);
+					OrientedBox(Metal,Pivot+TiltRot.RotateVector(FVector(-58.0,S*225.0,260.0)*PScale),FVector(10.0,10.0,490.0)*PScale,TiltRot);
+				}
+				OrientedBox(Ink,Pivot+TiltRot.RotateVector(FVector(0.0,0.0,550.0)*PScale),FVector(128.0,680.0,115.0)*PScale,TiltRot);
+				OrientedBox(Porcelain,Pivot+TiltRot.RotateVector(FVector(-42.0,0.0,605.0)*PScale),FVector(64.0,740.0,32.0)*PScale,TiltRot);
+				OrientedBox(RuinRng.RandRange(0,1) ? Ice : Lamp,Pivot+TiltRot.RotateVector(FVector(-66.0,0.0,495.0)*PScale),FVector(10.0,510.0,12.0)*PScale,TiltRot);
+			}
+			else
+			{
+				// Shattered monumental leaning arch rib + displaced keystone block.
+				const double ArchScale=RuinRng.FRandRange(1.45f,2.05f);
+				Parts[Rib].Emplace(Basis*TiltRot,World(Anchor+FVector(0,0,-70.0)),FVector(ArchScale));
+				const FQuat CapRot=TiltRot*FRotator(18.f,24.f,-14.f).Quaternion();
+				OrientedBox(Ink,Anchor+TiltRot.RotateVector({0,0,580.0*ArchScale}),{260.0,460.0,230.0},CapRot);
+				OrientedBox(Porcelain,Anchor+TiltRot.RotateVector({-60.0,0,610.0*ArchScale}),{130.0,510.0,68.0},CapRot);
+			}
+			ScatterRubble(Anchor,RuinRng.RandRange(8,12));
+		}
+		if (Corners.Num()>PortalCorners)
+		{
+			const int32 Sx=Corners[PortalCorners].X, Sy=Corners[PortalCorners].Y;
+			ScatterRubble(FVector(Sx*(A-840.0),Sy*(A-840.0),0.0),RuinRng.RandRange(8,11));
+		}
+	}
+
+	void FloatingTetraMonolith(const FRoom& R)
+	{
+		FVector Pos=FVector::ZeroVector;
+		double Scale=21.0, FloorZ=0.0;
+		bool bShrinePad=false, bWarm=false;
+		FRandomStream MonoRng(R.DetailSeed ^ 0x7E74A1);
+
+		if (R.Hall==EHall::Theatre)
+		{
+			Pos=FVector(0,0,1660);
+			Scale=MonoRng.FRandRange(20.0f,23.6f);
+			bShrinePad=true;
+		}
+		else if (R.Hall==EHall::Archive)
+		{
+			Pos=FVector(0,0,2460);
+			Scale=MonoRng.FRandRange(18.5f,21.8f);
+			bShrinePad=true;
+		}
+		else if (R.Hall==EHall::Crypt)
+		{
+			Pos=FVector(0,0,1840);
+			Scale=MonoRng.FRandRange(17.5f,20.5f);
+			FloorZ=-480.0;
+			bShrinePad=true;
+		}
+		else if (R.Hall==EHall::Hollow)
+		{
+			Pos=FVector(-320,0,3550);
+			Scale=MonoRng.FRandRange(26.0f,30.4f);
+		}
+		else if (R.Hall==EHall::Gate)
+		{
+			Pos=FVector(-380,0,2380);
+			Scale=MonoRng.FRandRange(19.0f,22.4f);
+			bShrinePad=true;
+			bWarm=true;
+		}
+		else return;
+
+		const double LocalYaw=MonoRng.FRandRange(0.f,360.f);
+		FMonolithSpawn Spawn;
+		Spawn.WorldPos=World(Pos);
+		Spawn.WorldYaw=(Basis*FRotator(0,LocalYaw,0).Quaternion()).Rotator().Yaw;
+		Spawn.Scale=Scale;
+		Spawn.BobAmp=float(Scale)*2.4f;
+		Spawn.BobSpeed=MonoRng.FRandRange(0.62f,0.84f);
+		Spawn.YawSpeed=(MonoRng.RandRange(0,1) ? 1.f : -1.f)*MonoRng.FRandRange(3.2f,5.2f);
+		Spawn.TiltAmp=MonoRng.FRandRange(1.4f,2.2f);
+		Spawn.Phase=MonoRng.FRandRange(0.f,float(2.0*PI));
+
+		for (int32 J=0;J<6;++J)
+		{
+			const double Ang=J*(2.0*PI/6.0)+MonoRng.FRandRange(-0.22f,0.22f);
+			const double LocalRad=MonoRng.FRandRange(68.f,92.f);
+			const double LocalZ=MonoRng.FRandRange(18.f,36.f);
+			const FQuat OrbitTilt=FRotator(MonoRng.FRandRange(-28.f,28.f),MonoRng.FRandRange(0.f,360.f),MonoRng.FRandRange(-28.f,28.f)).Quaternion();
+			const double RelScale=MonoRng.FRandRange(0.04f,0.085f);
+			Spawn.SatelliteLocalTransforms.Emplace(OrbitTilt,FVector(LocalRad*FMath::Cos(Ang),LocalRad*FMath::Sin(Ang),LocalZ),FVector(RelScale));
+		}
+		MonolithSpawns.Add(MoveTemp(Spawn));
+
+		if (bShrinePad)
+		{
+			Box(Lamp,Pos.X,Pos.Y,FloorZ+1.5,540,540,3);
+			Box(Ink,Pos.X,Pos.Y,FloorZ+0.8,596,596,1.6);
+			for (int32 S : {-1,1})
+			{
+				Box(Metal,Pos.X,Pos.Y+S*284,FloorZ+1.2,580,8,2.4);
+				Box(Metal,Pos.X+S*284,Pos.Y,FloorZ+1.2,8,580,2.4);
+			}
+			if (R.Hall!=EHall::Crypt)
+			{
+				for (int32 K=0;K<4;++K)
+				{
+					const double Deg=45.0+K*90.0;
+					const double RadAngle=FMath::DegreesToRadians(Deg);
+					const FVector BenchPos(Pos.X+780.0*FMath::Cos(RadAngle),Pos.Y+780.0*FMath::Sin(RadAngle),FloorZ+27.0);
+					const FQuat BenchRot=FRotator(0,Deg+90.0,0).Quaternion();
+					OrientedBox(Porcelain,BenchPos,{320.0,110.0,54.0},BenchRot);
+					OrientedBox(Ink,BenchPos+FVector(0,0,27.8),{296.0,86.0,1.6},BenchRot);
+				}
+			}
+		}
+
+		Light(Pos+FVector(0,0,-Scale*42.0),bWarm ? Warm : FLinearColor(.88f,.95f,1.f),4.4f,2600.f);
 	}
 
 	void Room(const FRoom& R)
@@ -727,25 +1770,23 @@ struct FConstruction
 		const FRoomAssembly Assembly=PlanAssembly(R);
 		const bool bHollow=R.Hall==EHall::Hollow;
 		const bool bCrypt=R.Hall==EHall::Crypt;
-		if (bHollow || bCrypt) Sunken(Interior,bHollow);
+		if (bHollow || bCrypt) Sunken(R,Interior,Assembly,bHollow);
 		else if (R.Hall==EHall::Reservoir)
 		{
 			Frame(R.Center(),(R.FocalWall()+Assembly.Turn)*90);
 			Reservoir(Assembly);
 			Frame(R.Center(),R.FocalWall()*90);
 		}
-		else Box(Slab,0,0,-65,2*A,2*A,130);
+		else
+		{
+			const bool bDark=R.Hall==EHall::Arrival || R.Hall==EHall::Archive || R.Hall==EHall::Gate;
+			PerlinFloor(R,Interior,Assembly,bDark,false);
+		}
 		if (R.HasAisle()) SideAisle(R);
 		FurnishPerimeter(R);
 		Chapel(R,Assembly.Side);
 
-		// Shallow door-side galleries give a human scale under the roof.
-		// A sealed light chamber is backed by concrete, including behind the oculus.
-		const bool bTall=R.Hall!=EHall::Arrival;
-		Light({A*.22,-A*.18,FMath::Min(3050.,H*.77)},bCrypt ? Cool : FLinearColor(1,.91f,.79f),7.8f,
-			bTall ? 6050.f : 3150.f,true);
-		Light({-A*.37,A*.23,FMath::Min(1460.,H*.57)},Cool,2.3f,A*1.13);
-		Light({A*.55,0,FMath::Min(1340.,H*.62)},Warm,2.9f,A*.97);
+		LightWell(R);
 		for (int32 S : {-1,1})
 		{
 			for (int32 K=1;K<=4;++K)
@@ -768,25 +1809,14 @@ struct FConstruction
 		}
 		else if (bHollow || R.Hall==EHall::Gate)
 		{
-			const double Scale=bHollow ? 1.23 : 1.;
-			Box(Ink,A-160,0,2230,40,4720,4460);
-			for (int32 S : {-1,1})
-			{
-				Box(Stone,A-230,S*680,1950,130,1280,3580);
-				Box(Lamp,A-306,S*28,1890,8,30,3520);
-			}
-			Part(Oculus,{A-780,0,0},{Scale,1,Scale},90);
-			// Solid sill and plinth keep the decorative mesh out of playable space.
-			Box(Onyx,A-570,0,110,1120,3660*Scale,220);
-			Box(Amber,A-1135,0,184,10,1600,6);
-			Light({A-1240,150,1990},Warm,5,2550);
+			Eclipse(R,bHollow);
 			for (int32 S : {-1,1})
 				for (int32 J=0;J<3;++J)
 				{
 					const double Top=H-520-J*480;
 					Box(Slab,A-850-J*170,S*(A-470-J*240),Top/2,310,135,Top);
 				}
-			if (bHollow) Grove(-1860,1580,1.18,Detail);
+			if (bHollow) Grove(-1860,1580,1.18,Detail,R.DetailSeed);
 		}
 		else if (R.Hall==EHall::Abbey)
 		{
@@ -804,10 +1834,11 @@ struct FConstruction
 			if (Interior.bCrossGallery)
 			{
 				Box(Slab,1430,0,667,550,2740,106);
-				Box(Onyx,1166,0,770,22,2740,100);
+				Box(Collider,1166,0,770,22,2740,100);
+				Balustrade({1166,-1370,720},{1166,1370,720},true);
 				for (int32 S : {-1,1})
 					Box(Slab,1830,S*1340,667,400,580,106);
-				Box(Ice,1152,0,808,8,2610,12);
+				Box(Ice,1152,0,695,8,2610,8);
 			}
 			for (int32 J=-3;J<=3;++J) ArcadeWithCollision({2630.,J*600.,720},{1,1,1},90);
 			for (int32 J=-2;J<=2;++J)
@@ -817,7 +1848,7 @@ struct FConstruction
 			}
 			Box(Lamp,1880,0,607,22,4090,13);
 			Light({2060,0,1430},Warm,3.8f,2530);
-			Grove(170,0,1.38,Detail);
+			Grove(170,0,1.38,Detail,R.DetailSeed);
 		}
 		else if (R.Hall==EHall::Towers)
 		{
@@ -826,21 +1857,46 @@ struct FConstruction
 			{
 				const double T=Detail.GetInitialSeed()%17*.12 + J*PI/3;
 				const double X=FMath::Cos(T)*2040, Y=FMath::Sin(T)*2040;
-				const double Tip=Detail.RandRange(1840,3320), W=1.16;
+				const bool bMajor=J%3==0;
+				const double Tip=FMath::Max(double(Detail.RandRange(1840,3320)),Interior.StairSteps*18.+770.);
+				const double W=bMajor ? 1.16 : .72;
 				Part(Tower,{X,Y,H},{W,W,(H-Tip)/2100},T*180/PI);
-				Box(Ice,X,Y,Tip-26,24,24,44);
+				Part(Tetra,{X,Y,Tip-78},FVector(bMajor ? 2.7 : 1.6),T*180/PI);
+				Box(Ice,X,Y,Tip-14,19,19,29);
+				// The large hanging towers carry two tiers of smaller prisms.
+				if (bMajor)
+				{
+					for (int32 K=0;K<18;++K)
+					{
+						const double A0=T+K*UE_DOUBLE_PI/9;
+						const bool bLong=K%3==0;
+						const double Radius=bLong ? 204 : 146;
+						const FVector P(X+Radius*FMath::Cos(A0),Y+Radius*FMath::Sin(A0),Tip+(bLong ? 34 : 183));
+						Part(Tetra,P,FVector(bLong ? .72 : .32),K*20.);
+						Parts[Wire].Emplace(Basis*FRotator(90,0,0).Quaternion(),World(P),
+							FVector((H-P.Z)*.01,.83,.83));
+					}
+				}
 			}
 			Light({0,0,570},Cool,3.4f,2700);
 			UpperGallery(R,PlanTowerGallery(R));
 		}
 		else if (R.Hall==EHall::Garden)
 		{
-			Grove(0,0,1.85,Detail);
+			Grove(0,0,1.85,Detail,R.DetailSeed);
 			const double TerraceY=Assembly.Side*2050.;
+			SeedVessel({1290.,-Assembly.Side*1050.,86.},.89,Detail.FRandRange(0,360));
+			Box(Collider,1290,-Assembly.Side*1050,234,84,84,296);
 			for (int32 S : {-1,1})
 			{
 				Box(Onyx,0,S*1050,41,3490,640,82);
 				Box(Metal,0,S*1050,83,3430,580,3);
+				Box(Water,0,S*1050,85,3400,550,3);
+				for (int32 End : {-1,1})
+				{
+					Box(Porcelain,End*1610,S*1050,92,90,478,12);
+					Box(Lamp,End*1610,S*1050,101,21,396,6);
+				}
 				Flight({S*2490.,TerraceY,0},-S,18,42,526);
 				for (int32 J=-2;J<=2;++J)
 					ArcadeWithCollision({J*610.,S*(S==Assembly.Side ? 2350. : 2130.),S==Assembly.Side ? 360. : 0.},
@@ -861,19 +1917,13 @@ struct FConstruction
 		}
 		else if (R.Hall==EHall::Arrival)
 		{
-			// A low processional sequence frames the first doorway.
 			Frame(R.Center());
-			for (int32 J=-3; J<=4; ++J)
-			{
-				Part(Rib,{J*580.,0,0},{1.36,1,1.5},90);
-				for (int32 S : {-1,1})
-				{
-					Box(Onyx,J*580,423*S,163,90,76,326);
-					Box(Lamp,J*580,380*S,116,12,8,180);
-				}
-			}
-			Light({2280,0,350},Warm,3.7f,1620);
+			Procession();
 		}
+		Frame(R.Center(),R.FocalWall()*90);
+		ObliqueSpires(R);
+		RuinedMegastructures(R,Assembly);
+		FloatingTetraMonolith(R);
 	}
 };
 }
@@ -887,9 +1937,55 @@ void ASanctumGameMode::Build()
 	Stage->SetRootComponent(Root);
 	Root->RegisterComponent();
 	FConstruction B(Stage);
+	B.Atmosphere();
 	for (const FRoom& R : Floor.Rooms) B.Room(R);
 	for (const FIntPoint& E : Floor.Links) B.Hallway(Floor.Rooms[E.X],Floor.Rooms[E.Y]);
 	B.Flush();
+	Monoliths.Reset();
+	MonolithAnims.Reset();
+	for (const FMonolithSpawn& Spawn : B.MonolithSpawns)
+	{
+		if (!B.Mesh[Tetra]) continue;
+		auto* Main=NewObject<UStaticMeshComponent>(Stage);
+		Main->SetupAttachment(Root);
+		Main->SetMobility(EComponentMobility::Movable);
+		Main->SetStaticMesh(B.Mesh[Tetra]);
+		Main->SetMaterialByName(TEXT("Ivory"),B.Mat[Porcelain]);
+		Main->SetMaterialByName(TEXT("Aurum"),B.Mat[Metal]);
+		Main->SetMaterialByName(TEXT("Basalt"),B.Mat[Ink]);
+		Main->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+		Main->SetCanEverAffectNavigation(false);
+		Main->SetCastShadow(true);
+		Main->SetWorldTransform(FTransform(FRotator(0,Spawn.WorldYaw,0),Spawn.WorldPos,FVector(Spawn.Scale)));
+		Main->RegisterComponent();
+
+		for (const FTransform& SatLocal : Spawn.SatelliteLocalTransforms)
+		{
+			auto* Sat=NewObject<UStaticMeshComponent>(Stage);
+			Sat->SetupAttachment(Main);
+			Sat->SetMobility(EComponentMobility::Movable);
+			Sat->SetStaticMesh(B.Mesh[Tetra]);
+			Sat->SetMaterialByName(TEXT("Ivory"),B.Mat[Porcelain]);
+			Sat->SetMaterialByName(TEXT("Aurum"),B.Mat[Metal]);
+			Sat->SetMaterialByName(TEXT("Basalt"),B.Mat[Ink]);
+			Sat->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+			Sat->SetCanEverAffectNavigation(false);
+			Sat->SetCastShadow(false);
+			Sat->SetRelativeTransform(SatLocal);
+			Sat->RegisterComponent();
+		}
+
+		FMonolithAnim Anim;
+		Anim.BaseLoc=Spawn.WorldPos;
+		Anim.BaseYaw=float(Spawn.WorldYaw);
+		Anim.BobAmp=Spawn.BobAmp;
+		Anim.BobSpeed=Spawn.BobSpeed;
+		Anim.YawSpeed=Spawn.YawSpeed;
+		Anim.TiltAmp=Spawn.TiltAmp;
+		Anim.Phase=Spawn.Phase;
+		Monoliths.Add(Main);
+		MonolithAnims.Add(Anim);
+	}
 	Relics.Reset(Floor.Rooms.Num());
 	Relics.SetNum(Floor.Rooms.Num());
 	for (int32 I=0;I<Floor.Rooms.Num();++I)

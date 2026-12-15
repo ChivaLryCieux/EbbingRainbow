@@ -2,9 +2,12 @@
 #include "Sanctum/SanctumCatalog.h"
 
 #if !UE_BUILD_SHIPPING
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/ERLog.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Materials/Material.h"
 #include "GameFramework/Character.h"
 #include "Legacy/Hall/HallFirstPersonCharacter.h"
 #include "NavigationPath.h"
@@ -19,6 +22,84 @@
 
 namespace ER::Sanctum
 {
+static bool CheckArt(AActor* Stage,const FFloor& Floor)
+{
+	TInlineComponentArray<UInstancedStaticMeshComponent*> Batches(Stage);
+	int32 Discs=0, Sculptures=0, StoneBatches=0;
+	int32 Calyces=0, Tetrahedra=0, Grips=0;
+	TArray<uint32> Arcs;
+	Arcs.Init(0,Floor.Rooms.Num());
+	for (const auto* Batch : Batches)
+	{
+		const UStaticMesh* Mesh=Batch->GetStaticMesh();
+		if (!Mesh) return false;
+		const bool bSculpture=Mesh->GetFName()==TEXT("frac_03");
+		const FName Name=Mesh->GetFName();
+		const int32 Hand=Name==TEXT("SM_SanctumHelixL") ? -1 : Name==TEXT("SM_SanctumHelixR") ? 1 : 0;
+		if (Name.ToString().StartsWith(TEXT("SM_Sanctum")))
+		{
+			if (Batch->IsCollisionEnabled() || Batch->CanEverAffectNavigation()) return false;
+			if (Name==TEXT("SM_SanctumCalyx")) Calyces+=Batch->GetInstanceCount();
+			if (Name==TEXT("SM_SanctumTetra")) Tetrahedra+=Batch->GetInstanceCount();
+			if (Name==TEXT("SM_SanctumGrip")) Grips+=Batch->GetInstanceCount();
+		}
+		auto* Surface=Batch->GetMaterial(0);
+		const auto* Base=Surface ? Surface->GetMaterial() : nullptr;
+		const bool bDisc=Base && Base->GetFName()==TEXT("M_SanctumCorona");
+		if (Base && Base->GetFName()==TEXT("M_SanctumAshlar") && Batch->IsCollisionEnabled())
+			++StoneBatches;
+		if (!bDisc && !bSculpture && !Hand) continue;
+		if (Batch->IsCollisionEnabled() || Batch->CanEverAffectNavigation()) return false;
+		for (int32 I=0;I<Batch->GetInstanceCount();++I)
+		{
+			FTransform T;
+			if (!Batch->GetInstanceTransform(I,T,true) || !T.IsValid()) return false;
+			const int32 Index=Floor.Locate(T.GetLocation());
+			if (!Floor.Rooms.IsValidIndex(Index)) return false;
+			const FRoom& R=Floor.Rooms[Index];
+			if (Hand)
+			{
+				const FInterior Plan=PlanInterior(R.DetailSeed);
+				const int32 J=FMath::RoundToInt(T.GetLocation().Z/216.);
+				if (R.Hall!=EHall::Towers || Hand!=Plan.StairHand || J<0 || J>=Plan.StairSteps/12 ||
+					(Arcs[Index] & (1u<<J))) return false;
+				// Both ends of each sweep must meet the tread centreline at the
+				// correct height and azimuth, even on a mirrored staircase.
+				for (int32 Step : {0,11})
+				{
+					const double Angle=Hand*Step*UE_DOUBLE_PI/30.;
+					const FVector Sample(560*FMath::Cos(Angle),560*FMath::Sin(Angle),18.*(Step+1));
+					if (!T.TransformPosition(Sample).Equals(R.InteriorPoint(StairPoint(Plan,J*12+Step)),.1)) return false;
+				}
+				Arcs[Index]|=1u<<J;
+			}
+			else if (bSculpture)
+			{
+				if (Index!=Floor.Exit) return false;
+				++Sculptures;
+			}
+			else
+			{
+				if (R.Hall!=EHall::Hollow && R.Hall!=EHall::Gate) return false;
+				const FVector Center=R.InteriorPoint({R.Half-360.,0,R.Hall==EHall::Hollow ? 2214. : 1800.});
+				if (!T.GetLocation().Equals(Center,1.) || !FMath::IsNearlyZero(T.GetRotation().GetUpVector().Z,.001))
+					return false;
+				const int32 Flag=R.Hall==EHall::Hollow ? 1 : 2;
+				if (Discs & Flag) return false;
+				Discs|=Flag;
+			}
+		}
+	}
+	for (int32 I=0;I<Floor.Rooms.Num();++I)
+	{
+		const FRoom& Room=Floor.Rooms[I];
+		if (Room.Hall!=EHall::Towers) continue;
+		const int32 Segments=PlanInterior(Room.DetailSeed).StairSteps/12;
+		if (Arcs[I]!=(1u<<Segments)-1) return false;
+	}
+	return Discs==3 && Sculptures==1 && StoneBatches>=2 && Calyces==3 && Tetrahedra>Calyces && Grips>0;
+}
+
 static bool CheckState(const FFloor& F)
 {
 	if (!F.Check() || F!=Generate(F.Seed)) return false;
@@ -214,6 +295,7 @@ void ASanctumGameMode::Smoke()
 			Floor=Generate(int32(uint32(Initial)+N));
 			Build();
 		}
+		if (!CheckArt(Stage,Floor)) return Fail(FString::Printf(TEXT("seed %d art batches"),Floor.Seed));
 		const auto& Gate=Floor.Rooms[Floor.Exit];
 		const FVector P=Gate.Center()+FVector(-Gate.Half,0,106);
 		const FVector D(250,0,0);

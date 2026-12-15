@@ -53,15 +53,8 @@ void ASanctumGameMode::StartPlay()
 	{
 		auto* Camera=Hero->GetFirstPersonCameraComponent();
 		auto& Post=Camera->PostProcessSettings;
-		Post.bOverride_AutoExposureMinBrightness=Post.bOverride_AutoExposureMaxBrightness=true;
-		Post.AutoExposureMinBrightness=-1.8f;
-		Post.AutoExposureMaxBrightness=2.4f;
-		Post.bOverride_AutoExposureBias=true;
-		Post.AutoExposureBias=0;
 		Post.bOverride_MotionBlurAmount=true;
 		Post.MotionBlurAmount=0;
-		Post.bOverride_BloomIntensity=true;
-		Post.BloomIntensity=.28f;
 		Camera->SetFieldOfView(94.f);
 	}
 	UE_LOG(LogERWFC,Log,TEXT("[Sanctum] Seed=%d rooms=%d links=%d pawn=%s"),
@@ -345,6 +338,20 @@ void ASanctumGameMode::Tick(float Dt)
 	using namespace ER::Sanctum;
 	auto* PC=GetWorld()->GetFirstPlayerController();
 	if (!PC || !PC->GetPawn() || !Stage) return;
+	AmbientClock+=Dt;
+	for (int32 I=0;I<Monoliths.Num();++I)
+	{
+		if (UStaticMeshComponent* Comp=Monoliths[I].Get())
+		{
+			const FMonolithAnim& A=MonolithAnims[I];
+			const float T=AmbientClock*A.BobSpeed+A.Phase;
+			const float BobZ=FMath::Sin(T)*A.BobAmp+FMath::Sin(T*0.5f+1.1f)*(A.BobAmp*0.25f);
+			const float MonolithPitch=FMath::Sin(T*0.63f+0.7f)*A.TiltAmp;
+			const float MonolithRoll=FMath::Cos(T*0.51f+2.0f)*A.TiltAmp;
+			const float MonolithYaw=A.BaseYaw+AmbientClock*A.YawSpeed;
+			Comp->SetWorldLocationAndRotation(A.BaseLoc+FVector(0,0,BobZ),FRotator(MonolithPitch,MonolithYaw,MonolithRoll));
+		}
+	}
 	if (!bEntered)
 	{
 		if (DeployScreen && DeployScreen->IsInViewport())

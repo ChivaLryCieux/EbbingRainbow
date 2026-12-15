@@ -14,7 +14,7 @@
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundWave.h"
 
-namespace
+namespace RecyclePoiPrivate
 {
 	const TCHAR* const EmissiveMatPath = TEXT("/Game/WFCKit/Materials/M_WFC_Emissive.M_WFC_Emissive");
 
@@ -78,14 +78,14 @@ ARecyclePoiActor::ARecyclePoiActor()
 
 UStaticMesh* ARecyclePoiActor::LoadStationMesh(int32 Index)
 {
-	return Index >= 0 && Index < UE_ARRAY_COUNT(Stations)
-		? LoadObject<UStaticMesh>(nullptr,Stations[Index].Path) : nullptr;
+	return Index >= 0 && Index < UE_ARRAY_COUNT(RecyclePoiPrivate::Stations)
+		? LoadObject<UStaticMesh>(nullptr, RecyclePoiPrivate::Stations[Index].Path) : nullptr;
 }
 
 USoundWave* ARecyclePoiActor::LoadStationSound(int32 Index)
 {
-	return Index >= 0 && Index < UE_ARRAY_COUNT(Stations)
-		? LoadObject<USoundWave>(nullptr, Stations[Index].Sound) : nullptr;
+	return Index >= 0 && Index < UE_ARRAY_COUNT(RecyclePoiPrivate::Stations)
+		? LoadObject<USoundWave>(nullptr, RecyclePoiPrivate::Stations[Index].Sound) : nullptr;
 }
 
 bool ARecyclePoiActor::ConfigureStation(int32 Index)
@@ -97,7 +97,7 @@ bool ARecyclePoiActor::ConfigureStation(int32 Index)
 		return false;
 	}
 	StationIndex = Index;
-	PoiKind = Stations[Index].Kind;
+	PoiKind = RecyclePoiPrivate::Stations[Index].Kind;
 	ExclusionRadiusCm = GetExclusionRadiusForKind(PoiKind);
 	Structure->SetStaticMesh(Mesh);
 	DeskObject->SetStaticMesh(nullptr);
@@ -114,11 +114,11 @@ bool ARecyclePoiActor::ConfigureStation(int32 Index)
 	const bool bArchive = PoiKind == ERecyclePoiKind::Bunker07;
 	const bool bCrash = PoiKind == ERecyclePoiKind::WreckageField;
 	PoiLight->SetRelativeLocation(GetLightLocalLocation(PoiKind));
-	PoiLight->SetLightColor(Stations[Index].Light);
+	PoiLight->SetLightColor(RecyclePoiPrivate::Stations[Index].Light);
 	PoiLight->SetAttenuationRadius(GetLightAttenuationRadius(PoiKind));
 	PoiLight->SetIntensity(GetLightBaseIntensity(PoiKind));
 	Porch->SetRelativeLocation(bCrash ? FVector(416,0,205) : bArchive ? FVector(664,0,305) : FVector(363,0,264));
-	Porch->SetLightColor(bCrash || bArchive ? FLinearColor(1,.43f,.13f) : Stations[Index].Light);
+	Porch->SetLightColor(bCrash || bArchive ? FLinearColor(1,.43f,.13f) : RecyclePoiPrivate::Stations[Index].Light);
 	Porch->SetIntensity(bCrash ? 46.f : bArchive ? 250.f : 95.f);
 	return true;
 }
@@ -135,7 +135,7 @@ void ARecyclePoiActor::BeginPlay()
 	PhaseSeed = StationIndex * 1.371f;
 	StationSound = LoadStationSound(StationIndex);
 	NextSoundTime = 0.5f + PhaseSeed;
-	if (UMaterialInterface* EmissiveBase = LoadObject<UMaterialInterface>(nullptr,EmissiveMatPath))
+	if (UMaterialInterface* EmissiveBase = LoadObject<UMaterialInterface>(nullptr, RecyclePoiPrivate::EmissiveMatPath))
 	{
 		FlickerMID = UMaterialInstanceDynamic::Create(EmissiveBase, this);
 		FlickerMID->SetVectorParameterValue(TEXT("EmissiveColor"), PoiLight->GetLightColor());
@@ -165,7 +165,7 @@ void ARecyclePoiActor::UpdateStationSound(float Level)
 	NextSoundTime = ElapsedSeconds + .5f;
 	const URecycleSoundscapeSubsystem* Soundscape = URecycleSoundscapeSubsystem::Get(this);
 	if (!Soundscape || !Soundscape->IsAudioAvailable() || !Soundscape->GetMechanicalAttenuation()) { return; }
-	const FFieldStation& Station = Stations[StationIndex];
+	const RecyclePoiPrivate::FFieldStation& Station = RecyclePoiPrivate::Stations[StationIndex];
 	const FVector Source = GetActorTransform().TransformPosition(Station.Source);
 	const APlayerCameraManager* Listener = UGameplayStatics::GetPlayerCameraManager(this, 0);
 	if (!Listener || FVector::DistSquared(Listener->GetCameraLocation(), Source) > FMath::Square(3000.0)) { return; }

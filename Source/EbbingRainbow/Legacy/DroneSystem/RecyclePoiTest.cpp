@@ -20,7 +20,7 @@ bool FERecycleDay4PoiTest::RunTest(const FString& Parameters)
 		ERecyclePoiKind::Bunker07,
 		ERecyclePoiKind::WreckageField,
 	};
-	TSet<UStaticMesh*> Stations;
+	TSet<UStaticMesh*> StationMeshes;
 	TSet<USoundWave*> Sounds;
 	for (int32 Index = 0; Index < 4; ++Index)
 	{
@@ -33,7 +33,7 @@ bool FERecycleDay4PoiTest::RunTest(const FString& Parameters)
 		}
 		UStaticMesh* Mesh = ARecyclePoiActor::LoadStationMesh(Index);
 		if (!TestNotNull(TEXT("station mesh loads"), Mesh)) { continue; }
-		Stations.Add(Mesh);
+		StationMeshes.Add(Mesh);
 		TestTrue(TEXT("station has a dedicated flicker slot"), Mesh->GetMaterialIndex(TEXT("Signal")) != INDEX_NONE);
 		TestTrue(TEXT("station uses full scale geometry"), Mesh->GetBoundingBox().GetSize().X > 600);
 		TestTrue(TEXT("openings use per-triangle collision"), Mesh->GetBodySetup() &&
@@ -43,7 +43,7 @@ bool FERecycleDay4PoiTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("station material is bound"), Slot.MaterialInterface != nullptr);
 		}
 	}
-	TestEqual(TEXT("four distinct stations"), Stations.Num(), 4);
+	TestEqual(TEXT("four distinct stations"), StationMeshes.Num(), 4);
 	TestEqual(TEXT("four distinct sounds"), Sounds.Num(), 4);
 	for (const ERecyclePoiKind Kind : Kinds)
 	{

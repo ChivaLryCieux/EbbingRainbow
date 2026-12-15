@@ -30,11 +30,23 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Cores;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Warning;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Relics;
+	struct FMonolithAnim
+	{
+		FVector BaseLoc = FVector::ZeroVector;
+		float BaseYaw = 0.f;
+		float BobAmp = 48.f;
+		float BobSpeed = 0.72f;
+		float YawSpeed = 4.0f;
+		float TiltAmp = 1.6f;
+		float Phase = 0.f;
+	};
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Monoliths;
+	TArray<FMonolithAnim> MonolithAnims;
 	UPROPERTY() TArray<TObjectPtr<UInputMappingContext>> Inputs;
 	UPROPERTY() TObjectPtr<ULegionDeployScreen> DeployScreen;
 
 	int32 Current = INDEX_NONE, Active = INDEX_NONE, Focus = INDEX_NONE, HoveredReward = INDEX_NONE;
-	float Clock = 0, RingTime = 0, Hurt = 0, Feedback = 0, NoticeTime = 0;
+	float Clock = 0, RingTime = 0, Hurt = 0, Feedback = 0, NoticeTime = 0, AmbientClock = 0;
 	FVector Impact = FVector::ZeroVector;
 	FString Notice;
 	bool bMap = false;

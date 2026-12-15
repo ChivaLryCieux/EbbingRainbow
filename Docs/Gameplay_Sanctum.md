@@ -1,6 +1,6 @@
 # 无天穹 · 单层原型试玩指南
 
-[设计目标](Design_TempleInterior.md) · [楼层推演](TempleInteriorStudy.html) · [运行时代码](../Source/EbbingRainbow/Sanctum/)
+[设计目标](Design_TempleInterior.md) · [楼层推演](TempleInteriorStudy.html) · [运行时代码](../Source/EbbingRainbow/Sanctum/) · [美术生成与 Blackshard 素材登记](Sanctum_Art.md)
 
 ## 开始一局
 
