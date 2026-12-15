@@ -1,16 +1,22 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Legacy/Legion/FPS/ShooterWeapon.h"
+#include "GameFramework/Actor.h"
 #include "SanctumRifle.generated.h"
 
+class ASanctumCharacter;
+class UAnimInstance;
+class UAnimMontage;
 class UAnimSequence;
 class UPointLightComponent;
 class USceneComponent;
 class UStaticMeshComponent;
 
+/**
+ * 「无天穹」独立全自动步枪（无 Legacy/ShooterWeapon 依赖）。
+ */
 UCLASS()
-class EBBINGRAINBOW_API ASanctumRifle : public AShooterWeapon
+class EBBINGRAINBOW_API ASanctumRifle : public AActor
 {
 	GENERATED_BODY()
 
@@ -19,16 +25,27 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
-	virtual void StartFiring() override;
-	virtual void StopFiring() override;
 
+	void InitWeapon(ASanctumCharacter* InOwner);
+	void StartFiring();
+	void StopFiring();
 	void StartReload();
 
 	bool IsReloading() const { return bReloading; }
 	float GetReloadProgress() const;
+	int32 GetBulletCount() const { return CurrentBullets; }
+	int32 GetMagazineSize() const { return MagazineSize; }
+	const TSubclassOf<UAnimInstance>& GetFirstPersonAnimInstanceClass() const { return FirstPersonAnimInstanceClass; }
+	const TSubclassOf<UAnimInstance>& GetThirdPersonAnimInstanceClass() const { return ThirdPersonAnimInstanceClass; }
 
 private:
 	void FireShot();
+
+	UPROPERTY()
+	TObjectPtr<USceneComponent> FirstPersonPivot;
+
+	UPROPERTY()
+	TObjectPtr<USceneComponent> ThirdPersonPivot;
 
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> RifleFirstPersonMesh;
@@ -43,10 +60,28 @@ private:
 	TObjectPtr<UPointLightComponent> MuzzleFlashLight;
 
 	UPROPERTY()
+	TObjectPtr<UAnimMontage> FiringMontage;
+
+	UPROPERTY()
 	TObjectPtr<UAnimSequence> ReloadAnim;
+
+	UPROPERTY()
+	TSubclassOf<UAnimInstance> FirstPersonAnimInstanceClass;
+
+	UPROPERTY()
+	TSubclassOf<UAnimInstance> ThirdPersonAnimInstanceClass;
+
+	TWeakObjectPtr<ASanctumCharacter> OwnerCharacter;
 
 	FVector BaseRelLoc = FVector(0.f, 16.f, -10.f);
 	FRotator BaseRelRot = FRotator(0.f, 180.f, 0.f);
+
+	int32 MagazineSize = 30;
+	int32 CurrentBullets = 30;
+	bool bFullAuto = true;
+	bool bIsFiring = false;
+	float RefireRate = 0.115f;
+	float FiringRecoil = -0.22f;
 
 	float ReloadDuration = 1.65f;
 	float EffectiveReloadDuration = 1.65f;

@@ -3,6 +3,7 @@
 #include "Sanctum/SanctumCatalog.h"
 #include "Sanctum/SanctumCharacter.h"
 #include "Sanctum/SanctumEnemy.h"
+#include "Sanctum/SanctumLoadingScreen.h"
 #include "Camera/CameraComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -14,7 +15,8 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "InputMappingContext.h"
 #include "Kismet/GameplayStatics.h"
-#include "Legacy/Legion/UI/LegionDeployScreen.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "TimerManager.h"
@@ -59,7 +61,7 @@ void ASanctumGameMode::StartPlay()
 			}
 		}
 	}
-	if (auto* Hero=Cast<AHallFirstPersonCharacter>(PC->GetPawn()))
+	if (auto* Hero=Cast<ASanctumCharacter>(PC->GetPawn()))
 	{
 		auto* Camera=Hero->GetFirstPersonCameraComponent();
 		auto& Post=Camera->PostProcessSettings;
@@ -79,11 +81,11 @@ void ASanctumGameMode::StartPlay()
 #endif
 	if (!bSkipDeploy)
 	{
-		if (ULegionDeployScreen* Screen=CreateWidget<ULegionDeployScreen>(PC,ULegionDeployScreen::StaticClass()))
+		if (USanctumLoadingScreen* Screen=CreateWidget<USanctumLoadingScreen>(PC,USanctumLoadingScreen::StaticClass()))
 		{
 			DeployScreen=Screen;
 			bEntered=false;
-			Screen->SetupSanctumLoading();
+			Screen->SetupLoading();
 			Screen->AddToViewport(500);
 			PauseMovement(true);
 			PC->bShowMouseCursor=true;
@@ -121,13 +123,8 @@ void ASanctumGameMode::EndPlay(const EEndPlayReason::Type Reason)
 		if (Drone) Drone->Destroy();
 	}
 	Drones.Reset();
-	if (UWorld* World = GetWorld())
-	{
-		for (TActorIterator<ASanctumProjectile> It(World); It; ++It)
-		{
-			It->Destroy();
-		}
-	}
+	DestroyAllProjectiles();
+	SharedProjectileMaterials.Reset();
 	if (DeployScreen)
 	{
 		DeployScreen->RemoveFromParent();
@@ -137,6 +134,126 @@ void ASanctumGameMode::EndPlay(const EEndPlayReason::Type Reason)
 		if (auto* Sub=ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()))
 			for (auto Context : Inputs) Sub->RemoveMappingContext(Context);
 	Super::EndPlay(Reason);
+}
+
+ASanctumProjectile* ASanctumGameMode::AcquireProjectile(const FVector& Location, const FRotator& Rotation)
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return nullptr;
+	}
+
+	while (!FreeProjectiles.IsEmpty())
+	{
+		ASanctumProjectile* Recycled = FreeProjectiles.Pop().Get();
+		if (IsValid(Recycled))
+		{
+			Recycled->SetActorLocationAndRotation(Location, Rotation, false, nullptr, ETeleportType::TeleportPhysics);
+			return Recycled;
+		}
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	SpawnParams.Owner = this;
+	ASanctumProjectile* Spawned = World->SpawnActor<ASanctumProjectile>(Location, Rotation, SpawnParams);
+	if (Spawned && AllProjectiles.Num() < MaxPooledProjectiles)
+	{
+		AllProjectiles.Add(Spawned);
+	}
+	return Spawned;
+}
+
+void ASanctumGameMode::ReleaseProjectile(ASanctumProjectile* Projectile)
+{
+	if (!IsValid(Projectile))
+	{
+		return;
+	}
+	if (AllProjectiles.Contains(Projectile))
+	{
+		if (!FreeProjectiles.Contains(Projectile))
+		{
+			FreeProjectiles.Add(Projectile);
+		}
+	}
+	else
+	{
+		Projectile->Destroy();
+	}
+}
+
+void ASanctumGameMode::DeactivateAllProjectiles()
+{
+	for (int32 I = AllProjectiles.Num() - 1; I >= 0; --I)
+	{
+		if (ASanctumProjectile* Proj = AllProjectiles[I].Get())
+		{
+			if (Proj->IsPoolActive())
+			{
+				Proj->Deactivate();
+			}
+		}
+		else
+		{
+			AllProjectiles.RemoveAtSwap(I);
+		}
+	}
+	FreeProjectiles.RemoveAll([](const TObjectPtr<ASanctumProjectile>& Ptr) { return !IsValid(Ptr.Get()); });
+}
+
+void ASanctumGameMode::DestroyAllProjectiles()
+{
+	for (const TObjectPtr<ASanctumProjectile>& ProjPtr : AllProjectiles)
+	{
+		if (ASanctumProjectile* Proj = ProjPtr.Get())
+		{
+			Proj->Destroy();
+		}
+	}
+	AllProjectiles.Reset();
+	FreeProjectiles.Reset();
+	if (UWorld* World = GetWorld())
+	{
+		for (TActorIterator<ASanctumProjectile> It(World); It; ++It)
+		{
+			It->Destroy();
+		}
+	}
+}
+
+UMaterialInstanceDynamic* ASanctumGameMode::GetSharedProjectileMaterial(const FLinearColor& Color, float EmissiveStrength)
+{
+	const uint32 Key =
+		(uint32(FMath::Clamp(FMath::RoundToInt(Color.R * 255.f), 0, 255))) |
+		(uint32(FMath::Clamp(FMath::RoundToInt(Color.G * 255.f), 0, 255)) << 8) |
+		(uint32(FMath::Clamp(FMath::RoundToInt(Color.B * 255.f), 0, 255)) << 16) |
+		(uint32(FMath::Clamp(FMath::RoundToInt(EmissiveStrength * 10.f), 0, 255)) << 24);
+
+	if (TObjectPtr<UMaterialInstanceDynamic>* Found = SharedProjectileMaterials.Find(Key))
+	{
+		if (UMaterialInstanceDynamic* Existing = Found->Get())
+		{
+			return Existing;
+		}
+	}
+
+	UMaterialInterface* GlowBase = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/Materials/M_Voxel_Glow.M_Voxel_Glow"));
+	if (!GlowBase)
+	{
+		return nullptr;
+	}
+	UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(GlowBase, this);
+	if (MID)
+	{
+		MID->SetVectorParameterValue(TEXT("ColorA"), Color);
+		MID->SetVectorParameterValue(TEXT("ColorB"), Color);
+		MID->SetScalarParameterValue(TEXT("EmissiveStrength"), EmissiveStrength);
+		MID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f);
+		SharedProjectileMaterials.Add(Key, MID);
+	}
+	return MID;
 }
 
 bool ASanctumGameMode::IsCombatActive() const
@@ -310,9 +427,9 @@ void ASanctumGameMode::MountTransitScreen()
 {
 	if (APlayerController* PC=GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
 	{
-		if (ULegionDeployScreen* Screen=CreateWidget<ULegionDeployScreen>(PC,ULegionDeployScreen::StaticClass()))
+		if (USanctumLoadingScreen* Screen=CreateWidget<USanctumLoadingScreen>(PC,USanctumLoadingScreen::StaticClass()))
 		{
-			Screen->SetupSanctumTransit();
+			Screen->SetupTransit();
 			Screen->AddToViewport(999);
 		}
 	}
@@ -401,13 +518,8 @@ void ASanctumGameMode::Encounter(int32 Id)
 
 void ASanctumGameMode::SpawnCoreOrb(const FVector& Origin, const FVector& Dir, float Speed, float Radius, float Damage)
 {
-	UWorld* World = GetWorld();
-	if (!World) return;
 	const FVector SpawnPos = Origin + Dir * 145.f;
-	FActorSpawnParameters SpawnParams;
-	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	SpawnParams.Owner = this;
-	if (ASanctumProjectile* Orb = World->SpawnActor<ASanctumProjectile>(SpawnPos, Dir.Rotation(), SpawnParams))
+	if (ASanctumProjectile* Orb = AcquireProjectile(SpawnPos, Dir.Rotation()))
 	{
 		const float Vis = (Radius / 50.f) * 1.05f;
 		Orb->InitProjectile(
@@ -726,7 +838,7 @@ void ASanctumGameMode::Tick(float Dt)
 	{
 		if (DeployScreen && DeployScreen->IsInViewport())
 		{
-			DeployScreen->TickSanctumLoading(Dt);
+			DeployScreen->TickLoading(Dt);
 			return;
 		}
 		DeployScreen=nullptr;

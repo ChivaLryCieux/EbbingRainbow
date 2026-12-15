@@ -2,6 +2,7 @@
 #include "Sanctum/SanctumAudio.h"
 #include "Sanctum/SanctumCatalog.h"
 #include "Sanctum/SanctumGameMode.h"
+#include "Core/ERCollisionChannels.h"
 #include "Animation/AnimSequence.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -30,7 +31,7 @@ namespace
 ASanctumProjectile::ASanctumProjectile()
 {
 	PrimaryActorTick.bCanEverTick = true;
-	PrimaryActorTick.bStartWithTickEnabled = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 
 	Collision = CreateDefaultSubobject<USphereComponent>(TEXT("Collision"));
 	RootComponent = Collision;
@@ -61,12 +62,15 @@ void ASanctumProjectile::InitProjectile(
 	float InLifeSeconds)
 {
 	Shooter = InShooter;
+	bActive = true;
 	bFromPlayer = bInFromPlayer;
 	Velocity = InVelocity;
 	Damage = InDamage;
 	Radius = FMath::Max(4.f, InRadius);
 	LifeRemaining = FMath::Max(0.2f, InLifeSeconds);
 
+	SetActorHiddenInGame(false);
+	SetActorTickEnabled(true);
 	Collision->SetSphereRadius(Radius);
 	if (!Velocity.IsNearlyZero())
 	{
@@ -74,7 +78,15 @@ void ASanctumProjectile::InitProjectile(
 	}
 	Visual->SetRelativeScale3D(VisualScale);
 
-	if (UMaterialInterface* GlowBase = LoadObject<UMaterialInterface>(nullptr, GGlowMatPath))
+	UWorld* World = GetWorld();
+	if (auto* GM = World ? World->GetAuthGameMode<ASanctumGameMode>() : nullptr)
+	{
+		if (UMaterialInstanceDynamic* SharedMID = GM->GetSharedProjectileMaterial(Color, EmissiveStrength))
+		{
+			Visual->SetMaterial(0, SharedMID);
+		}
+	}
+	else if (UMaterialInterface* GlowBase = LoadObject<UMaterialInterface>(nullptr, GGlowMatPath))
 	{
 		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(GlowBase, this);
 		MID->SetVectorParameterValue(TEXT("ColorA"), Color);
@@ -85,21 +97,48 @@ void ASanctumProjectile::InitProjectile(
 	}
 }
 
+void ASanctumProjectile::Deactivate()
+{
+	if (!bActive)
+	{
+		return;
+	}
+	bActive = false;
+	Shooter.Reset();
+	Velocity = FVector::ZeroVector;
+	SetActorHiddenInGame(true);
+	SetActorTickEnabled(false);
+
+	UWorld* World = GetWorld();
+	if (auto* GM = World ? World->GetAuthGameMode<ASanctumGameMode>() : nullptr)
+	{
+		GM->ReleaseProjectile(this);
+	}
+	else
+	{
+		Destroy();
+	}
+}
+
 void ASanctumProjectile::Tick(float Dt)
 {
 	Super::Tick(Dt);
+	if (!bActive)
+	{
+		return;
+	}
 
 	LifeRemaining -= Dt;
 	if (LifeRemaining <= 0.f || Velocity.IsNearlyZero())
 	{
-		Destroy();
+		Deactivate();
 		return;
 	}
 
 	UWorld* World = GetWorld();
 	if (!World)
 	{
-		Destroy();
+		Deactivate();
 		return;
 	}
 
@@ -112,23 +151,11 @@ void ASanctumProjectile::Tick(float Dt)
 	{
 		Params.AddIgnoredActor(Shooter.Get());
 	}
-	if (GM)
-	{
-		for (const TObjectPtr<ASanctumDrone>& DronePtr : GM->GetDrones())
-		{
-			if (ASanctumDrone* Drone = DronePtr.Get())
-			{
-				if (!bFromPlayer || Drone->IsDead())
-				{
-					Params.AddIgnoredActor(Drone);
-				}
-			}
-		}
-	}
 
+	const ECollisionChannel TraceChannel = bFromPlayer ? ECC_Visibility : ER_TRACE_BATTLELOS;
 	FHitResult Hit;
 	const bool bBlocked = World->SweepSingleByChannel(
-		Hit, Current, Next, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(Radius), Params);
+		Hit, Current, Next, FQuat::Identity, TraceChannel, FCollisionShape::MakeSphere(Radius), Params);
 
 	const FVector EndPos = bBlocked ? Hit.ImpactPoint : Next;
 
@@ -137,7 +164,7 @@ void ASanctumProjectile::Tick(float Dt)
 		// Allow rifle shots to also shatter active floating trial cores along the swept path.
 		if (GM->TryHitTrialCore(Current, EndPos, FMath::Max(1, FMath::RoundToInt(Damage / 12.f))))
 		{
-			Destroy();
+			Deactivate();
 			return;
 		}
 	}
@@ -156,7 +183,7 @@ void ASanctumProjectile::Tick(float Dt)
 				if (FVector::DistSquared(SegPt, CapPt) <= FMath::Square(Radius + 34.f))
 				{
 					GM->ApplyPlayerDamage(FMath::Max(1, FMath::RoundToInt(Damage)));
-					Destroy();
+					Deactivate();
 					return;
 				}
 			}
@@ -179,7 +206,7 @@ void ASanctumProjectile::Tick(float Dt)
 				}
 			}
 		}
-		Destroy();
+		Deactivate();
 		return;
 	}
 
@@ -200,6 +227,7 @@ ASanctumDrone::ASanctumDrone()
 	BodySphere->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 	BodySphere->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
 	BodySphere->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
+	BodySphere->SetCollisionResponseToChannel(ER_TRACE_BATTLELOS, ECR_Ignore);
 	BodySphere->SetCanEverAffectNavigation(false);
 
 	ConceptMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("ConceptMesh"));
@@ -459,6 +487,8 @@ void ASanctumDrone::EnterRagdoll(const FVector& HitDir)
 		BodySphere->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
 		BodySphere->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
 		BodySphere->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+		BodySphere->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
+		BodySphere->SetCollisionResponseToChannel(ER_TRACE_BATTLELOS, ECR_Ignore);
 		BodySphere->SetPhysMaterialOverride(BouncePhysMat);
 		BodySphere->SetLinearDamping(0.28f);
 		BodySphere->SetAngularDamping(0.32f);
@@ -500,10 +530,16 @@ void ASanctumDrone::SpawnOrb(const FVector& Dir, float Speed, float ProjRadius, 
 		return;
 	}
 	const FVector SpawnPos = GetActorLocation() + Dir * (BodySphere->GetScaledSphereRadius() + 26.f);
-	FActorSpawnParameters SpawnParams;
-	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	SpawnParams.Owner = this;
-	if (ASanctumProjectile* Orb = World->SpawnActor<ASanctumProjectile>(SpawnPos, Dir.Rotation(), SpawnParams))
+	ASanctumGameMode* GM = World->GetAuthGameMode<ASanctumGameMode>();
+	ASanctumProjectile* Orb = GM ? GM->AcquireProjectile(SpawnPos, Dir.Rotation()) : nullptr;
+	if (!Orb && !GM)
+	{
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		SpawnParams.Owner = this;
+		Orb = World->SpawnActor<ASanctumProjectile>(SpawnPos, Dir.Rotation(), SpawnParams);
+	}
+	if (Orb)
 	{
 		const FLinearColor OrbCol = (Kind == EDroneKind::Concept)
 			? FLinearColor(1.f, 0.34f, 0.06f)

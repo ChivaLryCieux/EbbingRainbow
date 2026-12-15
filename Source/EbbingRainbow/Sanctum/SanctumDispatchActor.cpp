@@ -8,8 +8,7 @@
 #include "Core/ERLog.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
-#include "Legacy/Hall/HallHUD.h"
-#include "Legacy/Hall/HallPlayerController.h"
+#include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
@@ -104,18 +103,13 @@ void ASanctumDispatchActor::ApplyPlaceholderTransformAndMaterial()
 	}
 }
 
-void ASanctumDispatchActor::Interact(AHallPlayerController* RequestingController)
+void ASanctumDispatchActor::Interact(APlayerController* RequestingController)
 {
 	if (!RequestingController)
 	{
 		return;
 	}
-	if (AHallHUD* HallHUD = Cast<AHallHUD>(RequestingController->GetHUD()))
-	{
-		HallHUD->OpenSanctumDispatchPanel(this);
-		return;
-	}
-	UE_LOG(LogERHall, Warning, TEXT("[SanctumDispatch] Interact ignored: owning HUD is not AHallHUD."));
+	OnInteractRequested.Broadcast(this, RequestingController);
 }
 
 bool ASanctumDispatchActor::IsInteractionCandidate(const FVector& ViewLocation, const FVector& ViewForward, float& OutDistanceSq) const

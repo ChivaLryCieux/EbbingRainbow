@@ -23,6 +23,7 @@
 #include "PhysicsEngine/PhysicsHandleComponent.h"
 #include "Legacy/RelicDeck/RelicGoBoardActor.h"
 #include "Sanctum/SanctumDispatchActor.h"
+#include "Sanctum/SanctumLoadingScreen.h"
 #include "Components/BoxComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Legacy/UI/Hall/ERHallHUD.h"
@@ -910,6 +911,10 @@ void AHallPlayerController::OnKeyInteract()
 	if (ASanctumDispatchActor* DispatchActor = FocusedDispatchActor.Get())
 	{
 		DispatchActor->Interact(this);
+		if (AHallHUD* HallHUD = Cast<AHallHUD>(GetHUD()))
+		{
+			HallHUD->OpenSanctumDispatchPanel(DispatchActor);
+		}
 		return;
 	}
 	if (AHallDiegeticScreenActor* Screen = FocusedScreen.Get())
@@ -1012,9 +1017,9 @@ void AHallPlayerController::OnMouseWheelDown()
 
 void AHallPlayerController::RequestLaunchSanctum()
 {
-	if (ULegionDeployScreen* Screen = CreateWidget<ULegionDeployScreen>(this, ULegionDeployScreen::StaticClass()))
+	if (USanctumLoadingScreen* Screen = CreateWidget<USanctumLoadingScreen>(this, USanctumLoadingScreen::StaticClass()))
 	{
-		Screen->SetupSanctumTransit();
+		Screen->SetupTransit();
 		Screen->AddToViewport(999);
 	}
 	UGameplayStatics::OpenLevel(this, FName(TEXT("/Game/Battle/Maps/Lvl_Sanctum")));

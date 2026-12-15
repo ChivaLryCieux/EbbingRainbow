@@ -1,5 +1,6 @@
 #include "Sanctum/SanctumGameMode.h"
 #include "Sanctum/SanctumCatalog.h"
+#include "Sanctum/SanctumCharacter.h"
 
 #if !UE_BUILD_SHIPPING
 #include "Components/InstancedStaticMeshComponent.h"
@@ -10,7 +11,6 @@
 #include "Materials/Material.h"
 #include "ProceduralMeshComponent.h"
 #include "GameFramework/Character.h"
-#include "Legacy/Hall/HallFirstPersonCharacter.h"
 #include "NavigationPath.h"
 #include "NavigationSystem.h"
 #include "NavigationData.h"
@@ -142,7 +142,7 @@ void ASanctumGameMode::InputSmoke(int32 Step,int32 Frames)
 {
 	using namespace ER::Sanctum;
 	auto* PC=GetWorld()->GetFirstPlayerController();
-	auto* Hero=PC ? Cast<AHallFirstPersonCharacter>(PC->GetPawn()) : nullptr;
+	auto* Hero=PC ? Cast<ASanctumCharacter>(PC->GetPawn()) : nullptr;
 	if (!Hero || Frames>1700 || Run.Vigor<=0)
 	{
 		UE_LOG(LogERWFC,Error,TEXT("[Sanctum] Input FAIL step=%d room=%d active=%d hp=%d focus=%d frames=%d"),
@@ -254,7 +254,7 @@ void ASanctumGameMode::Smoke()
 	using namespace ER::Sanctum;
 	UWorld* World=GetWorld();
 	auto* PC=World->GetFirstPlayerController();
-	auto* Hero=PC ? Cast<AHallFirstPersonCharacter>(PC->GetPawn()) : nullptr;
+	auto* Hero=PC ? Cast<ASanctumCharacter>(PC->GetPawn()) : nullptr;
 	auto* Nav=FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
 	auto Fail=[](const FString& Reason)
 	{

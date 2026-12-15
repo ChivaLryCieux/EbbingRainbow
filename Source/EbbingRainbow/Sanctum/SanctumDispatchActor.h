@@ -6,12 +6,17 @@
 #include "GameFramework/Actor.h"
 #include "SanctumDispatchActor.generated.h"
 
-class AHallPlayerController;
+class APlayerController;
 class UMaterialInterface;
 class USceneComponent;
 class USphereComponent;
 class UStaticMeshComponent;
 class UTexture2D;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(
+	FOnSanctumDispatchInteract,
+	ASanctumDispatchActor*, SourceActor,
+	APlayerController*, RequestingController);
 
 /**
  * Hall -> Sanctum dispatch terminal placeholder actor.
@@ -28,9 +33,12 @@ public:
 
 	virtual void OnConstruction(const FTransform& Transform) override;
 
-	/** Trigger interaction from the Hall player controller (opens dispatch HUD). */
+	/** Trigger interaction from the Hall player controller (broadcasts OnInteractRequested). */
 	UFUNCTION(BlueprintCallable, Category = "Sanctum|Dispatch")
-	void Interact(AHallPlayerController* RequestingController);
+	void Interact(APlayerController* RequestingController);
+
+	UPROPERTY(BlueprintAssignable, Category = "Sanctum|Dispatch")
+	FOnSanctumDispatchInteract OnInteractRequested;
 
 	/** Check whether the player viewpoint is within range and roughly facing this actor. */
 	bool IsInteractionCandidate(const FVector& ViewLocation, const FVector& ViewForward, float& OutDistanceSq) const;

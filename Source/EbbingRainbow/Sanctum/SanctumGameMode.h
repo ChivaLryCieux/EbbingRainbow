@@ -7,9 +7,11 @@
 #include "SanctumGameMode.generated.h"
 
 class ASanctumDrone;
+class ASanctumProjectile;
 class UInputMappingContext;
-class ULegionDeployScreen;
+class UMaterialInstanceDynamic;
 class UPointLightComponent;
+class USanctumLoadingScreen;
 class UStaticMeshComponent;
 
 UCLASS()
@@ -18,6 +20,17 @@ class EBBINGRAINBOW_API ASanctumGameMode : public AGameModeBase
 	GENERATED_BODY()
 
 public:
+	struct FMonolithAnim
+	{
+		FVector BaseLoc = FVector::ZeroVector;
+		float BaseYaw = 0.f;
+		float BobAmp = 48.f;
+		float BobSpeed = 0.72f;
+		float YawSpeed = 4.0f;
+		float TiltAmp = 1.6f;
+		float Phase = 0.f;
+	};
+
 	ASanctumGameMode();
 	virtual void StartPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
@@ -28,6 +41,9 @@ public:
 	void ApplyPlayerDamage(int32 Amount);
 	void NotifyHitFeedback();
 	bool TryHitTrialCore(const FVector& SegmentStart, const FVector& SegmentEnd, int32 Damage);
+	ASanctumProjectile* AcquireProjectile(const FVector& Location, const FRotator& Rotation);
+	void ReleaseProjectile(ASanctumProjectile* Projectile);
+	UMaterialInstanceDynamic* GetSharedProjectileMaterial(const FLinearColor& Color, float EmissiveStrength);
 	int32 GetPowerBonus() const { return Run.Power; }
 	int32 GetHasteBonus() const { return Run.Haste; }
 	int32 GetPressure() const { return Run.Pressure; }
@@ -50,6 +66,7 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> TrialKeyLights;
 	TArray<FVector> TrialKeyBaseLocs;
 	UPROPERTY() TArray<TObjectPtr<ASanctumDrone>> Drones;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Monoliths;
 	struct FCoreCombatState
 	{
 		float AttackCooldown = 1.5f;
@@ -69,20 +86,13 @@ private:
 	};
 	TArray<FCoreCombatState> CoreStates;
 	TArray<FCorePendingShot> CorePendingShots;
-	struct FMonolithAnim
-	{
-		FVector BaseLoc = FVector::ZeroVector;
-		float BaseYaw = 0.f;
-		float BobAmp = 48.f;
-		float BobSpeed = 0.72f;
-		float YawSpeed = 4.0f;
-		float TiltAmp = 1.6f;
-		float Phase = 0.f;
-	};
-	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Monoliths;
 	TArray<FMonolithAnim> MonolithAnims;
 	UPROPERTY() TArray<TObjectPtr<UInputMappingContext>> Inputs;
-	UPROPERTY() TObjectPtr<ULegionDeployScreen> DeployScreen;
+	UPROPERTY() TObjectPtr<USanctumLoadingScreen> DeployScreen;
+	static constexpr int32 MaxPooledProjectiles = 192;
+	UPROPERTY(Transient) TArray<TObjectPtr<ASanctumProjectile>> AllProjectiles;
+	TArray<TObjectPtr<ASanctumProjectile>> FreeProjectiles;
+	UPROPERTY(Transient) TMap<uint32, TObjectPtr<UMaterialInstanceDynamic>> SharedProjectileMaterials;
 
 	int32 Current = INDEX_NONE, Active = INDEX_NONE, Focus = INDEX_NONE, HoveredReward = INDEX_NONE;
 	float Clock = 0, RingTime = 0, Hurt = 0, Feedback = 0, NoticeTime = 0, AmbientClock = 0, HitMarkerTime = 0;
@@ -92,6 +102,8 @@ private:
 	bool bEntered = false;
 	TArray<int32> Integrity;
 	void Build();
+	void DeactivateAllProjectiles();
+	void DestroyAllProjectiles();
 	void SetDoor();
 	void Encounter(int32 Id);
 	void UpdateTrial(APlayerController* PC, float Dt);

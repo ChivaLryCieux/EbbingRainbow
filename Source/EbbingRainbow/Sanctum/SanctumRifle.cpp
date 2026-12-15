@@ -1,5 +1,6 @@
 #include "Sanctum/SanctumRifle.h"
 #include "Sanctum/SanctumAudio.h"
+#include "Sanctum/SanctumCharacter.h"
 #include "Sanctum/SanctumEnemy.h"
 #include "Sanctum/SanctumGameMode.h"
 #include "Animation/AnimInstance.h"
@@ -12,8 +13,6 @@
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
-#include "GameFramework/Character.h"
-#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -22,15 +21,14 @@ ASanctumRifle::ASanctumRifle()
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = true;
 
-	bFullAuto = true;
-	MagazineSize = 30;
-	RefireRate = 0.115f;
-	FiringRecoil = -0.22f;
-	AimVariance = 0.f;
-	MuzzleOffset = 10.f;
+	FirstPersonPivot = CreateDefaultSubobject<USceneComponent>(TEXT("FirstPersonPivot"));
+	SetRootComponent(FirstPersonPivot);
+
+	ThirdPersonPivot = CreateDefaultSubobject<USceneComponent>(TEXT("ThirdPersonPivot"));
+	ThirdPersonPivot->SetupAttachment(FirstPersonPivot);
 
 	RifleFirstPersonMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RifleFirstPersonMesh"));
-	RifleFirstPersonMesh->SetupAttachment(GetFirstPersonMesh());
+	RifleFirstPersonMesh->SetupAttachment(FirstPersonPivot);
 	RifleFirstPersonMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 	RifleFirstPersonMesh->SetCanEverAffectNavigation(false);
 	RifleFirstPersonMesh->SetCastShadow(false);
@@ -39,7 +37,7 @@ ASanctumRifle::ASanctumRifle()
 	RifleFirstPersonMesh->SetRelativeLocationAndRotation(BaseRelLoc, BaseRelRot);
 
 	RifleThirdPersonMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RifleThirdPersonMesh"));
-	RifleThirdPersonMesh->SetupAttachment(GetThirdPersonMesh());
+	RifleThirdPersonMesh->SetupAttachment(ThirdPersonPivot);
 	RifleThirdPersonMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 	RifleThirdPersonMesh->SetCanEverAffectNavigation(false);
 	RifleThirdPersonMesh->SetCastShadow(true);
@@ -100,9 +98,35 @@ ASanctumRifle::ASanctumRifle()
 void ASanctumRifle::BeginPlay()
 {
 	Super::BeginPlay();
-	if (WeaponOwner)
+	CurrentBullets = MagazineSize;
+}
+
+void ASanctumRifle::InitWeapon(ASanctumCharacter* InOwner)
+{
+	OwnerCharacter = InOwner;
+	if (!InOwner)
 	{
-		WeaponOwner->UpdateWeaponHUD(CurrentBullets, MagazineSize);
+		return;
+	}
+	SetOwner(InOwner);
+	SetInstigator(InOwner);
+
+	const FAttachmentTransformRules AttachRule(EAttachmentRule::SnapToTarget, false);
+	if (USkeletalMeshComponent* FPMesh = InOwner->GetFirstPersonMesh())
+	{
+		FirstPersonPivot->AttachToComponent(FPMesh, AttachRule, FName("HandGrip_R"));
+		if (FirstPersonAnimInstanceClass)
+		{
+			FPMesh->SetAnimInstanceClass(FirstPersonAnimInstanceClass);
+		}
+	}
+	if (USkeletalMeshComponent* TPMesh = InOwner->GetMesh())
+	{
+		ThirdPersonPivot->AttachToComponent(TPMesh, AttachRule, FName("HandGrip_R"));
+		if (ThirdPersonAnimInstanceClass)
+		{
+			TPMesh->SetAnimInstanceClass(ThirdPersonAnimInstanceClass);
+		}
 	}
 }
 
@@ -152,16 +176,15 @@ void ASanctumRifle::StartReload()
 		Audio->PlaySFX2D(ESanctumSFX::RifleReloadStart, 0.78f);
 	}
 
-	if (ReloadAnim)
+	if (ReloadAnim && OwnerCharacter.IsValid())
 	{
-		if (ACharacter* Char = Cast<ACharacter>(GetOwner()))
+		if (USkeletalMeshComponent* FPArms = OwnerCharacter->GetFirstPersonMesh())
 		{
-			if (USkeletalMeshComponent* FPArms = Cast<USkeletalMeshComponent>(GetFirstPersonMesh()->GetAttachParent()))
+			if (UAnimInstance* Anim = FPArms->GetAnimInstance())
 			{
-				if (UAnimInstance* Anim = FPArms->GetAnimInstance())
-				{
-					Anim->PlaySlotAnimationAsDynamicMontage(ReloadAnim, FName("DefaultSlot"), 0.15f, 0.15f, ReloadAnim->GetPlayLength() / EffectiveReloadDuration);
-				}
+				Anim->PlaySlotAnimationAsDynamicMontage(
+					ReloadAnim, FName("DefaultSlot"), 0.15f, 0.15f,
+					ReloadAnim->GetPlayLength() / EffectiveReloadDuration);
 			}
 		}
 	}
@@ -170,7 +193,8 @@ void ASanctumRifle::StartReload()
 void ASanctumRifle::FireShot()
 {
 	UWorld* World = GetWorld();
-	if (!World || !WeaponOwner)
+	ASanctumCharacter* Hero = OwnerCharacter.Get();
+	if (!World || !Hero)
 	{
 		return;
 	}
@@ -194,7 +218,7 @@ void ASanctumRifle::FireShot()
 	const float ShotDamage = GM ? (24.f + 9.f * float(GM->GetPowerBonus())) : 24.f;
 	FireCooldown = FMath::Max(0.055f, RefireRate / HasteMult);
 
-	const FVector TargetLoc = WeaponOwner->GetWeaponTargetLocation();
+	const FVector TargetLoc = Hero->GetWeaponTargetLocation();
 	const FVector MuzzleLoc = MuzzlePoint ? MuzzlePoint->GetComponentLocation() : GetActorLocation();
 	FVector AimDir = (TargetLoc - MuzzleLoc).GetSafeNormal();
 	if (FVector::DistSquared(MuzzleLoc, TargetLoc) < FMath::Square(120.f))
@@ -208,14 +232,19 @@ void ASanctumRifle::FireShot()
 		}
 	}
 
-	FActorSpawnParameters SpawnParams;
-	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	SpawnParams.Owner = GetOwner();
-	SpawnParams.Instigator = PawnOwner;
-	if (ASanctumProjectile* Bolt = World->SpawnActor<ASanctumProjectile>(MuzzleLoc, AimDir.Rotation(), SpawnParams))
+	ASanctumProjectile* Bolt = GM ? GM->AcquireProjectile(MuzzleLoc, AimDir.Rotation()) : nullptr;
+	if (!Bolt && !GM)
+	{
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		SpawnParams.Owner = Hero;
+		SpawnParams.Instigator = Hero;
+		Bolt = World->SpawnActor<ASanctumProjectile>(MuzzleLoc, AimDir.Rotation(), SpawnParams);
+	}
+	if (Bolt)
 	{
 		Bolt->InitProjectile(
-			GetOwner(),
+			Hero,
 			true,
 			AimDir * 6800.f,
 			ShotDamage,
@@ -226,15 +255,13 @@ void ASanctumRifle::FireShot()
 			3.5f);
 	}
 
-	WeaponOwner->PlayFiringMontage(FiringMontage);
-	WeaponOwner->AddWeaponRecoil(FiringRecoil);
+	Hero->PlayFiringMontage(FiringMontage);
+	Hero->AddWeaponRecoil(FiringRecoil);
 	KickOffset = FMath::Min(8.f, KickOffset + 4.5f);
 	KickPitch = FMath::Min(5.f, KickPitch + 2.4f);
 	MuzzleFlashTimer = 0.045f;
 
 	--CurrentBullets;
-	WeaponOwner->UpdateWeaponHUD(CurrentBullets, MagazineSize);
-
 	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
 	{
 		Audio->PlaySFX2D(ESanctumSFX::RifleShot, 0.72f, FMath::FRandRange(0.95f, 1.05f));
@@ -284,10 +311,6 @@ void ASanctumRifle::Tick(float DeltaSeconds)
 			if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
 			{
 				Audio->PlaySFX2D(ESanctumSFX::RifleReloadDone, 0.82f);
-			}
-			if (WeaponOwner)
-			{
-				WeaponOwner->UpdateWeaponHUD(CurrentBullets, MagazineSize);
 			}
 			if (bIsFiring && bFullAuto)
 			{

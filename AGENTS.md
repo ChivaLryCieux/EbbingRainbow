@@ -68,7 +68,7 @@ python -m steeragents doctor
 
 | 目录 | 职责 |
 | :--- | :--- |
-| `Sanctum/` | **当前唯一主线（无天穹）**：`SanctumCatalog`（CSV/DataTable 唯一真相源目录）、`SanctumPlan`（房间图与双随机流）、`SanctumArchitecture`（10 类箱庭拼装与侧廊局部 WFC）、`SanctumGameMode` / `ASanctumHUD`（实时试炼、遗物与地图 HUD）、`Sanctum/Tests/SanctumSmoke.cpp`（无头烟测） |
+| `Sanctum/` | **当前唯一主线（无天穹）**：`SanctumCatalog`（CSV/DataTable 唯一真相源目录）、`SanctumPlan`（房间图、双随机流与试炼钥匙选点）、`Architecture/`（`FSanctumBuilder` + `FSanctumRoomRegistry` 可扩展房型注册表 + 装饰管线 + 关卡拼装）、`SanctumCharacter` / `SanctumRifle`（独立第一人称角色与自动步枪）、`SanctumEnemy`（弹幕无人机与对象池弹丸）、`SanctumAudio`（程序化 DSP 音效）、`SanctumLoadingScreen`（独立过渡/加载确认屏）、`SanctumDispatchActor` / `SanctumDispatchPanel`（大厅出击面板）、`SanctumGameMode` / `ASanctumHUD`（钥匙试炼、弹幕与地图 HUD）、`Sanctum/Tests/SanctumSmoke.cpp`（无头烟测） |
 | `Core/` | `ERLog` 日志分类、`ERDebug` 开关、`ERAssetCatalog`、`ERCollisionChannels` |
 | `Audio/` | 程序化神性配乐 `ERSacredMusicSubsystem` |
 | `Rendering/` | Painterly 后处理子系统 `PainterlyStyleSubsystem` |
@@ -84,7 +84,9 @@ python -m steeragents doctor
 - **独立入口与随机流**：`/Game/Battle/Maps/Lvl_Sanctum` 使用独立 `ASanctumGameMode`，支持 `?SanctumSeed=<N>` 或命令行 `-SanctumSeed=<N>`。楼层规划流（`SanctumPlan`）与室内细节流（`SanctumArchitecture`）相互独立，保证同一种子确定性复现。
 - **箱庭与局部 WFC**：已实现 10 类封闭箱庭（中空圣殿、悬空修院、倒塔厅、地下回廊、双渠水钟厅、石碑档案馆、回声剧场、银树花园、降临室、终门）与 2×7 格侧廊局部 WFC。未用门洞必须以同厚实体墙封闭，圆孔与顶槽接背室或折光挡板，禁止靠黑雾或单面材质遮漏缝。
 - **碰撞与外观分离**：主要行走面、阶梯、桥梁与藏室墙体由独立实体碰撞承载；装饰性神殿网格（如拱肋、灯笼、壁龛屏）保持外观实例化而不做逐面复杂碰撞。
-- **当前角色借用边界**：`ASanctumGameMode` 当前暂复用 `Legacy/Hall/HallFirstPersonCharacter.h`（挂接 `/Game/Input/IMC_Default` 与 `IMC_MouseLook`）。后续为「无天穹」独立出专属第一人称角色时，再解除对 `Legacy/Hall/` 的 `#include` 依赖。
+- **独立角色与零旧案依赖**：`Sanctum/` 已彻底解除对 `Legacy/` 的全部 `#include` 依赖——拥有独立的 `ASanctumCharacter`（挂接 `/Game/Input/IMC_Default`、`IMC_MouseLook` 与 `IMC_Weapons`）、`ASanctumRifle`、`USanctumLoadingScreen`、`USanctumAudioSubsystem` 与通过委托解耦的 `ASanctumDispatchActor`。
+- **可扩展箱庭生成管线**：`Sanctum/Architecture/` 采用 `FSanctumBuilder` + `FSanctumRoomRegistry`（房型生成器注册表 + 有序装饰 Pass 管线）。新增房型只需注册一条 `FSanctumRoomGenerator`，即可自动复用外壳、侧廊 WFC、壁龛、光井、斜插锥塔、废墟掩体、巨构与海报装饰。
+- **弹丸对象池与碰撞通道**：`ASanctumGameMode` 维护 `ASanctumProjectile` 复用池与共享材质缓存；敌方弹幕沿 `ER_TRACE_BATTLELOS` 扫掠（天然绕开无人机群，无需每帧重建忽略列表）。
 - **神殿外观与关卡脚本**：
   - 建筑模块与银树重建入口为 `Scripts/WFC/model_temple_*.py`、`Scripts/WFC/import_temple_*.py`、`Scripts/WFC/build_temple_*.py`（详参 [`Docs/Gameplay_WFC_Temple.md`](Docs/Gameplay_WFC_Temple.md)）；
   - `Lvl_Sanctum` 宿主地图初始化脚本为 `Scripts/Sanctum/create_sanctum.py`（仅首次创建，已有关卡不可覆盖）。

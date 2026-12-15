@@ -14,7 +14,7 @@
 
 玩法参考 **3D 版《元气骑士》＋第一人称《雨中冒险 2》**。玩家在一座看不到天空的清水混凝土神殿里连续探索、实时战斗。每局重新拼接房间与走廊，每次选择遗物都可能改变下一场战斗的打法。画风目标：绝境北地 / 控制 / Blackshard——静谧、庄严、有神性。
 
-> **当前可玩版本** · 在 UE 中打开 `/Game/Battle/Maps/Lvl_Hall` 从大厅进入第一人称后靠近接驳占位体按 `E` 呼出电影画幅出击面板点击「出发」，或直接打开 `/Game/Battle/Maps/Lvl_Sanctum` 按 Play（也可运行 `Scripts/Sanctum/play_sanctum.ps1`）。沿拱廊进入主殿，左键全自动步枪（`Rifle_1`）射击、`R` 换弹、`Shift` 疾跑、按住 `Tab` 查看楼层、按 `E` 启动试炼；与房间内自主漫游的弹幕无人机（`drone_concept` / `scifi_drone`）周旋，利用带有实体碰撞的倒塌门框与巨构废墟作掩体，在消解浮印与躲避共鸣环的实时战斗中夺取印记与遗物。固定种子 `10` 可在一局中体验双渠水钟厅、石碑档案馆和回声剧场。
+> **当前可玩版本** · 在 UE 中打开 `/Game/Battle/Maps/Lvl_Hall` 从大厅进入第一人称后靠近接驳占位体按 `E` 呼出电影画幅出击面板点击「出发」，或直接打开 `/Game/Battle/Maps/Lvl_Sanctum` 按 Play（也可运行 `Scripts/Sanctum/play_sanctum.ps1`）。沿拱廊进入主殿，左键全自动步枪（`Rifle_1`）射击、`R` 换弹、`Shift` 疾跑、按住 `Tab` 查看楼层；在各箱庭中周旋于 4～6 架自主巡逻的弹幕无人机（`drone_concept` / `scifi_drone`）之间，寻找悬浮的金色立方体「钥匙」靠近按 `E` 取走并激活试炼——在击毁主动发射金色弹幕与地面共鸣光圈的多个金色立方体敌人的同时夺取印记与遗物，配合 18 种程序化战斗/交互音效与动态神性配乐完成整层通关。固定种子 `10` 可在一局中体验双渠水钟厅、石碑档案馆和回声剧场。
 >
 > [试玩指南](Docs/Gameplay_Sanctum.md) · [完整策划案](Docs/Design_TempleInterior.md) · [交互平面推演](Docs/TempleInteriorStudy.html)
 
@@ -28,18 +28,21 @@
 
 ### 一局怎么玩
 
-- **武器与战斗循环。** 玩家默认装备自动步枪（`Rifle_1`，30 发弹匣、后坐力反馈、`R` 手动或空匣自动换弹、`Shift` 疾跑与 FOV 拉升反馈）；各战斗箱庭配置有两类自主漫游、视线索敌、具备蓄能前摇与可躲避**非追踪弹幕**的无人机敌人（敏捷游隼型 `drone_concept` 与重型哨卫型 `scifi_drone`），击倒后触发物理坠落与翻滚残骸效果。
+- **武器与战斗循环。** 玩家默认装备自动步枪（`Rifle_1`，30 发弹匣、后坐力反馈、`R` 手动或空匣自动换弹、`Shift` 疾跑与 FOV 拉升反馈）；每间战斗箱庭配置 **4～6 架**（终门 6 架、中空圣殿/倒塔厅 5 架、其余战斗室 4 架）自主漫游、视线索敌、具备蓄能前摇与可躲避**非追踪弹幕**的无人机敌人（敏捷游隼型 `drone_concept` 与重型哨卫型 `scifi_drone`），击倒后触发物理坠落与翻滚残骸效果。
+- **钥匙试炼与金色立方体敌人。** 每个试炼/印记/终门箱庭内会在确定性可达地标处生成悬浮的金色立方体「钥匙」；靠近按 `E` 取走钥匙后触发试炼，刷出 4～6 个环绕飞行的金色立方体敌人，主动发射水平扇形、扫射弧线与菱形金色弹幕并配合地面共鸣光圈攻击玩家；步枪击破全部金色立方体即可完成试炼并获得遗物/印记。
 - **箱庭与掩体构造。** 地面由柏林噪声连续起伏砖石构成，配以侧壁/顶边斜插锥塔、中央呼吸浮动正四面体巨构以及带实体碰撞的倒塌门框、断拱、斜梁与碎石掩体；每层还会按种子在某间非降临室的封闭墙面上随机生成带玄武岩背框、黄铜压条与洗墙暖灯的巨幅肖像海报（`M_SanctumPoster` + `T_UI_SanctumDispatchPortrait`）。
 - **选路与折返。** 每层生成 7、9 或 11 间箱庭，以封闭走廊双向连接。两条支路各有一枚印记，拿到任意一枚即可开启终门。折返取得第二枚，可多一次强化选择。
-- **遗物叠加。** 主要遭遇结束后从三件遗物中选一件。可叠加消解/步枪伤害（`Power`）、射速与换弹/消解频率（`Haste`）或生命上限（`Vitality`）。后续计划拓展更多武器与技能触发体系。
-- **共鸣压力。** 主动开启试炼会提高后续挑战的压力。驻足看建筑、阅读遗物或原路返回都不会增加压力。
+- **遗物叠加。** 主要遭遇结束后从三件遗物中选一件。可叠加步枪伤害（`Power`）、射速与换弹速率（`Haste`）或生命上限（`Vitality`）。后续计划拓展更多武器与机制流派遗物体系。
+- **共鸣压力。** 取走钥匙开启试炼会提高后续挑战的压力。驻足看建筑、阅读遗物或原路返回都不会增加压力。
 
 ### 开发路线
 
-1. **已实现单层闭环。** 房间图先生成分岔和回环，再按门位拼接封闭箱庭与实体走廊。第一人称角色可以探索、完成试炼、取得遗物、开启终门并折返回访。
-2. **已补齐箱庭空间、电影画幅接驳与基础战斗循环。** 在固定门口、侧廊局部 WFC 与可走连桥/楼梯/藏室的基础上，已接入随机起伏地面、巨构废墟掩体碰撞、随机室壁巨幅肖像海报、大厅→圣殿 `2.39:1` 电影画幅接驳面板（`SanctumDispatchActor` / `SanctumDispatchPanel`，取代原 `R` 快捷跳转）、默认步枪射击/换弹、Shift 疾跑以及两类弹幕无人机 AI 与物理击毁效果。
-3. **后续扩展局内战斗节奏、掉落与肉鸽构筑深度。** 按优先级推进：将「按 E 试炼」与敌人波次打通（击破浮印触发清弹幕/破盾冲击）；新增闪避冲刺（Dash）与右键蓄力棱镜重击（可打断无人机预警）；加入敌人击杀后的物理磁吸碎晶掉落（回血/过载充能/圣殿残片）；将 `DT_SanctumRelics.csv` 扩充为机制流派化的随机三选一遗物池（折射、回弹、冲刺增伤、碎印爆破、高空压制等）；并引入近逼追猎体与高空激光狙击点以放大立体空间战体验。
-4. **可选研究是 NNE 候选评分。** 有足够玩家偏好数据后再评估模型排序的收益。封闭性、门锁和通路由规则校验。
+1. **已完成单层闭环与空间/战斗/架构基础（P3 收束）。**
+   - 房间拓扑、10 类封闭箱庭、2×7 侧廊 WFC、可走连桥/螺旋梯/隐藏藏室、柏林起伏地面与废墟掩体碰撞已落地；
+   - 大厅 `2.39:1` 电影画幅接驳面板（`SanctumDispatchActor` / `SanctumDispatchPanel`）、独立角色与全自动步枪、4～6 架弹幕无人机、金色立方体钥匙试炼（弹幕 + 地面光圈）及 18 种程序化 DSP 音效与动态圣殿配乐已接入；
+   - `Sanctum/` 已完成模块化建筑管线重构（`Sanctum/Architecture/`）、弹丸对象池与 `ER_TRACE_BATTLELOS` 通道优化，并彻底解除对 `Legacy/` 的全部代码依赖。
+2. **下一步扩展局内战斗节奏与肉鸽构筑深度。** 推进方向包括：击破金色立方体触发清弹幕/破盾冲击波与击杀磁吸碎晶掉落；新增闪避冲刺（Dash）与右键蓄力棱镜重击；将 `DT_SanctumRelics.csv` 扩充为机制流派化的随机三选一遗物池（折射、回弹、冲刺增伤、碎印爆破、高空压制等）；并引入近逼追猎体与高空激光狙击点以放大立体空间战体验。
+3. **远期推进多楼层战役、大厅局外循环与可选 NNE 评分。** 在多楼层递进与局外持久化存档跑通并收集足够玩家偏好数据后，再评估 NNE 候选排序模型收益。
 
 ---
 
@@ -58,15 +61,32 @@
 
 ---
 
-## 🛠️ 技术选型与 Source 目录布局
+## 🛠️ 技术架构细节与 Source 目录布局
+
+### 核心架构设计
+
+1. **可扩展箱庭生成管线（`SanctumPlan` + `Sanctum/Architecture/`）**
+   - **双随机流确定性规划**：`SanctumPlan` 先生成双路汇合的 7/9/11 室房间图并做图论可达性自检；楼层拓扑流与单室细节流（`DetailSeed`）完全解耦，保证同一种子 100% 确定性复现。
+   - **注册表驱动的房型与装饰 Pass**：`FSanctumRoomRegistry` 将 10 类箱庭拆分为 `SanctumRooms_Core` / `SanctumRooms_Extended` 的 `FSanctumRoomGenerator` 注册表，并与 `SanctumRoomDecorators` 的有序装饰 Pass（斜插锥塔、废墟掩体、悬浮四面体巨构、巨幅肖像海报）解耦。新增房型只需注册一条 `FSanctumRoomGenerator` 即可自动复用外壳、2×7 侧廊局部 WFC、壁龛与全部装饰 Pass；新增全局环境机制也只需追加一个 `FRoomStageFn`。
+   - **外观与碰撞/导航分离**：`FSanctumBuilder` 将同类几何体合批为 `UInstancedStaticMeshComponent`，仅行走面、阶梯、桥梁与阻挡体生成 `BlockAll` 物理与 Recast 导航，复杂神殿装饰网格保持纯外观实例化。
+2. **弹幕对象池与专用碰撞通道**
+   - `ASanctumGameMode` 维护 192 槽 `ASanctumProjectile` 复用池与按颜色/自发光强度键索引的共享 `UMaterialInstanceDynamic` 缓存，消除高频开火与密集弹幕的 `SpawnActor`/`Destroy` 及动态材质分配开销。
+   - 敌方弹幕统一沿专用通道 `ER_TRACE_BATTLELOS` 扫掠，无人机碰撞体默认对该通道 `ECR_Ignore`（死亡残骸同步关闭 `ECC_Visibility` 阻挡），无需每帧遍历敌方列表重建忽略名单。
+3. **零旧案耦合与数据驱动**
+   - `Sanctum/` 已彻底清零 `#include "Legacy/` 依赖，独立承载 `ASanctumCharacter`、`ASanctumRifle`、`USanctumLoadingScreen` 与通过 `OnInteractRequested` 委托解耦的 `ASanctumDispatchActor`。
+   - `FSanctumCatalog` 支持开发期热读 `Content/Sanctum/Data/DT_Sanctum*.csv` 与打包期 `UDataTable` 兜底；`Config/DefaultGame.ini` 仅保留主线与入口大厅所需烹饪目录。
+4. **程序化声景与动态配乐**
+   - `USanctumAudioSubsystem` 开局在内存中按 D Dorian 调性预合成 18 种 16-bit PCM 音效（枪械、命中、钥匙圣钟、立方体蓄能/发弹/碎裂、光圈预警/引爆、无人机预警/开火/击毁、遗物与通关和弦），通过 `USoundWaveProcedural` 播放 2D/空间音效并在无声/无头环境下自动静默；`UERSacredMusicSubsystem` 的 `Sanctum` 情景根据试炼、交战与终门状态实时插值混音。
+5. **自动化无头烟测**
+   - `Sanctum/Tests/SanctumSmoke.cpp` 负责两级回归：10,000 组纯数据规划校验 + 100 层真实世界碰撞/Recast 跨层导航与钥匙校验（`-Samples 100`），以及模拟移动、拾取钥匙、射击击破、选遗物与通关的输入闭环验证（`-InputTest`）。
 
 | 模块 | 技术方案 | 优势说明 |
 |---|---|---|
 | **游戏引擎** | Unreal Engine 5.8 | 现代渲染管线、Lumen 动态全局光照、Substrate 材质系统 |
-| **无天穹生成** | 确定性房间图、实例化建筑模块与局部 WFC | 运行时拼接封闭楼层，支持种子复现与室内纵向变体 |
-| **无天穹操作与验证** | 第一人称角色、Enhanced Input、Recast | 复用现有输入栈，验证走廊、门锁和跨层通路 |
-| **HUD 与界面基础** | `ASanctumHUD` + 公共 UMG / Slate 图元 | 实时地图、目标与结算，通用图元与弹簧动效沉淀于 `UI/` |
-| **视听表现** | 程序化 DSP 配乐 + Painterly 后处理 | 零第三方版权配乐与可控冷峻画风 |
+| **无天穹生成** | `SanctumPlan` + `FSanctumRoomRegistry` + 局部 WFC | 运行时模块化拼接封闭楼层，支持种子复现、房型注册扩展与独立装饰 Pass |
+| **第一人称战斗** | `ASanctumCharacter` / `ASanctumRifle` / 对象池弹丸 | 零旧案依赖的独立 FPS 栈，结合 `ER_TRACE_BATTLELOS` 高效弹幕扫掠 |
+| **HUD 与界面基础** | `ASanctumHUD` + `USanctumLoadingScreen` + 公共 UMG / Slate 图元 | 实时地图、钥匙/目标与结算，通用图元与弹簧动效沉淀于 `UI/` |
+| **视听表现** | `USanctumAudioSubsystem` + `UERSacredMusicSubsystem` + Painterly 后处理 | 100% 原创程序化 DSP 音效与配乐，可控冷峻建筑画风 |
 
 ### Source 目录布局
 
@@ -74,7 +94,7 @@
 
 | 目录 | 职责 |
 | :--- | :--- |
-| `Sanctum/` | **当前唯一主线（无天穹）**：楼层规划（`SanctumPlan`）、建筑拼装（`SanctumArchitecture`）、数据总表（`SanctumCatalog`）、大厅接驳占位体与电影画幅出击面板（`SanctumDispatchActor`、`SanctumDispatchPanel`）、角色与步枪（`SanctumCharacter`、`SanctumRifle`）、弹幕无人机与弹丸（`SanctumEnemy`）、局内循环/HUD（`SanctumGameMode`、`ASanctumHUD`）与自动烟测（`Sanctum/Tests/SanctumSmoke.cpp`） |
+| `Sanctum/` | **当前唯一主线（无天穹）**：楼层规划（`SanctumPlan`）、可扩展建筑管线（`Architecture/`：`SanctumBuilder`、`SanctumRoomRegistry`、`SanctumRooms_Core`、`SanctumRooms_Extended`、`SanctumRoomDecorators`、`SanctumStageBuilder`）、数据总表（`SanctumCatalog`）、独立角色与步枪（`SanctumCharacter`、`SanctumRifle`）、弹幕无人机与对象池弹丸（`SanctumEnemy`）、程序化音效（`SanctumAudio`）、独立过渡加载屏（`SanctumLoadingScreen`）、大厅接驳台与电影画幅出击面板（`SanctumDispatchActor`、`SanctumDispatchPanel`）、局内循环/HUD（`SanctumGameMode`、`ASanctumHUD`）与无头烟测（`Tests/SanctumSmoke.cpp`） |
 | `Core/` | 日志分类 `ERLog`、调试开关 `ERDebug`、资产目录 `ERAssetCatalog`、碰撞通道 `ERCollisionChannels` |
 | `Audio/` | 程序化神性配乐子系统 `ERSacredMusicSubsystem` |
 | `Rendering/` | Painterly 后处理子系统 `PainterlyStyleSubsystem` |

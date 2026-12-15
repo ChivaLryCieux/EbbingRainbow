@@ -37,6 +37,8 @@ public:
 		float InLifeSeconds);
 
 	virtual void Tick(float DeltaSeconds) override;
+	void Deactivate();
+	bool IsPoolActive() const { return bActive; }
 
 private:
 	UPROPERTY()
@@ -47,6 +49,7 @@ private:
 
 	TWeakObjectPtr<AActor> Shooter;
 	FVector Velocity = FVector::ZeroVector;
+	bool bActive = false;
 	bool bFromPlayer = false;
 	float Damage = 10.f;
 	float Radius = 14.f;
