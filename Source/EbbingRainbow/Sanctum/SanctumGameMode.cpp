@@ -1,9 +1,11 @@
 #include "Sanctum/SanctumGameMode.h"
 #include "Sanctum/SanctumCatalog.h"
-#include "Legacy/Hall/HallFirstPersonCharacter.h"
+#include "Sanctum/SanctumCharacter.h"
+#include "Sanctum/SanctumEnemy.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/ERLog.h"
+#include "EngineUtils.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
@@ -17,7 +19,7 @@
 
 ASanctumGameMode::ASanctumGameMode()
 {
-	DefaultPawnClass = AHallFirstPersonCharacter::StaticClass();
+	DefaultPawnClass = ASanctumCharacter::StaticClass();
 	HUDClass = ASanctumHUD::StaticClass();
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = true;
@@ -39,12 +41,18 @@ void ASanctumGameMode::StartPlay()
 	if (!PC) return;
 	if (auto* Sub=ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()))
 	{
-		for (const TCHAR* Path : {TEXT("/Game/Input/IMC_Default.IMC_Default"),TEXT("/Game/Input/IMC_MouseLook.IMC_MouseLook")})
+		struct FInputSpec { const TCHAR* Path; int32 Priority; };
+		const FInputSpec Specs[] = {
+			{TEXT("/Game/Input/IMC_Default.IMC_Default"), 0},
+			{TEXT("/Game/Input/IMC_MouseLook.IMC_MouseLook"), 0},
+			{TEXT("/Game/Variant_Shooter/Input/IMC_Weapons.IMC_Weapons"), 1}
+		};
+		for (const FInputSpec& Spec : Specs)
 		{
-			auto* MC=LoadObject<UInputMappingContext>(nullptr,Path);
+			auto* MC=LoadObject<UInputMappingContext>(nullptr,Spec.Path);
 			if (MC && !Sub->HasMappingContext(MC))
 			{
-				Sub->AddMappingContext(MC,0);
+				Sub->AddMappingContext(MC,Spec.Priority);
 				Inputs.Add(MC);
 			}
 		}
@@ -91,7 +99,7 @@ void ASanctumGameMode::StartPlay()
 		bEntered=true;
 		PC->SetInputMode(FInputModeGameOnly());
 		PC->bShowMouseCursor=false;
-		Message(TEXT("沿白光进入圣殿   /   按住 Tab 查看楼层"));
+		Message(TEXT("左键射击  /  R 换弹  /  按住 Tab 查看楼层"));
 	}
 #if !UE_BUILD_SHIPPING
 	if (FParse::Param(FCommandLine::Get(),TEXT("SanctumSmoke")))
@@ -104,6 +112,18 @@ void ASanctumGameMode::StartPlay()
 
 void ASanctumGameMode::EndPlay(const EEndPlayReason::Type Reason)
 {
+	for (auto& Drone : Drones)
+	{
+		if (Drone) Drone->Destroy();
+	}
+	Drones.Reset();
+	if (UWorld* World = GetWorld())
+	{
+		for (TActorIterator<ASanctumProjectile> It(World); It; ++It)
+		{
+			It->Destroy();
+		}
+	}
 	if (DeployScreen)
 	{
 		DeployScreen->RemoveFromParent();
@@ -113,6 +133,68 @@ void ASanctumGameMode::EndPlay(const EEndPlayReason::Type Reason)
 		if (auto* Sub=ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()))
 			for (auto Context : Inputs) Sub->RemoveMappingContext(Context);
 	Super::EndPlay(Reason);
+}
+
+bool ASanctumGameMode::IsCombatActive() const
+{
+	return bEntered && !Run.bReward && !Run.bWon && Run.Vigor > 0 && !bMap && Stage != nullptr;
+}
+
+bool ASanctumGameMode::IsAutomatedSmoke() const
+{
+#if !UE_BUILD_SHIPPING
+	return FParse::Param(FCommandLine::Get(), TEXT("SanctumSmoke")) ||
+		FParse::Param(FCommandLine::Get(), TEXT("SanctumInputSmoke"));
+#else
+	return false;
+#endif
+}
+
+void ASanctumGameMode::ApplyPlayerDamage(int32 Amount)
+{
+	if (!IsCombatActive() || Amount <= 0) return;
+	Run.Vigor = FMath::Max(0, Run.Vigor - Amount);
+	Hurt = 0.5f;
+	if (!Run.Vigor)
+	{
+		PauseMovement(true);
+	}
+}
+
+void ASanctumGameMode::NotifyHitFeedback()
+{
+	HitMarkerTime = 0.14f;
+	Feedback = 0.14f;
+}
+
+bool ASanctumGameMode::TryHitTrialCore(const FVector& SegmentStart, const FVector& SegmentEnd, int32 Damage)
+{
+	if (Active == INDEX_NONE || Current != Active) return false;
+	for (int32 J = 0; J < Integrity.Num(); ++J)
+	{
+		if (Integrity[J] <= 0 || !Cores.IsValidIndex(J) || !Cores[J]) continue;
+		const float DistSq = FMath::PointDistToSegmentSquared(Cores[J]->GetComponentLocation(), SegmentStart, SegmentEnd);
+		if (DistSq > FMath::Square(115.f)) continue;
+
+		Integrity[J] -= FMath::Max(1, Damage);
+		NotifyHitFeedback();
+		if (Integrity[J] <= 0)
+		{
+			Cores[J]->SetVisibility(false);
+			if (Focus == J) Focus = INDEX_NONE;
+			if (!Integrity.ContainsByPredicate([](int32 N){ return N > 0; }))
+			{
+				Run.Finish(Floor, Active);
+				SetDoor();
+				Active = INDEX_NONE;
+				for (auto& Mark : Warning) Mark->SetVisibility(false);
+				PauseMovement(true);
+				if (Run.bReward) SetRewardInput(GetWorld()->GetFirstPlayerController(), true);
+			}
+		}
+		return true;
+	}
+	return false;
 }
 
 int32 ASanctumGameMode::HitTestRewardCard(float MouseX, float MouseY, float ViewW, float ViewH)
@@ -136,6 +218,10 @@ void ASanctumGameMode::SetRewardInput(APlayerController* PC, bool bActive)
 	if (!PC) return;
 	if (bActive)
 	{
+		if (auto* Hero = Cast<ASanctumCharacter>(PC->GetPawn()))
+		{
+			Hero->DoStopFiring();
+		}
 		PC->bShowMouseCursor = true;
 		PC->bEnableClickEvents = true;
 		PC->bEnableMouseOverEvents = true;
@@ -181,6 +267,10 @@ void ASanctumGameMode::PauseMovement(bool bPaused)
 {
 	if (auto* PC=GetWorld()->GetFirstPlayerController())
 	{
+		if (bPaused)
+		{
+			if (auto* Hero=Cast<ASanctumCharacter>(PC->GetPawn())) Hero->DoStopFiring();
+		}
 		PC->SetIgnoreMoveInput(bPaused);
 		PC->SetIgnoreLookInput(bPaused);
 		if (bPaused && PC->GetCharacter()) PC->GetCharacter()->GetCharacterMovement()->StopMovementImmediately();
@@ -366,12 +456,13 @@ void ASanctumGameMode::Tick(float Dt)
 		PC->bEnableClickEvents=false;
 		PC->bEnableMouseOverEvents=false;
 		PC->SetInputMode(FInputModeGameOnly());
-		Message(TEXT("沿白光进入圣殿   /   按住 Tab 查看楼层"));
+		Message(TEXT("左键射击  /  R 换弹  /  按住 Tab 查看楼层"));
 	}
 	bMap=PC->IsInputKeyDown(EKeys::Tab);
 	NoticeTime-=Dt;
 	Hurt-=Dt;
 	Feedback-=Dt;
+	HitMarkerTime=FMath::Max(0.f,HitMarkerTime-Dt);
 	if (Run.bWon || Run.Vigor<=0)
 	{
 		if (PC->WasInputKeyJustPressed(EKeys::H) || PC->WasInputKeyJustPressed(EKeys::Escape))
@@ -423,6 +514,10 @@ void ASanctumGameMode::Tick(float Dt)
 			Message(Run.Seals ? TEXT("终门已开启   /   可折返寻找另一枚印记") : TEXT("强化已生效   /   继续寻找印记"));
 		}
 		return;
+	}
+	if (IsCombatActive() && PC->WasInputKeyJustPressed(EKeys::R))
+	{
+		if (auto* Hero=Cast<ASanctumCharacter>(PC->GetPawn())) Hero->DoReload();
 	}
 	Current=Floor.Locate(PC->GetPawn()->GetActorLocation());
 	if (Current>=0)

@@ -264,7 +264,7 @@ protected:
 	AShooterWeapon* FindWeaponOfType(TSubclassOf<AShooterWeapon> WeaponClass) const;
 
 	/** 军团侧开火许可: 地图开着 / 光标呼出 / 结算锁定时不打 */
-	bool CanFireWeapon() const;
+	virtual bool CanFireWeapon() const;
 
 	/** 接驳屏或战终结算锁定期间彻底屏蔽第一人称移动/转向/跳跃/疾跑/切枪 */
 	bool IsCommanderInputBlocked() const;

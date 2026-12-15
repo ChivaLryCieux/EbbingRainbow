@@ -1,0 +1,295 @@
+#include "Sanctum/SanctumRifle.h"
+#include "Sanctum/SanctumEnemy.h"
+#include "Sanctum/SanctumGameMode.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SceneComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/CollisionProfile.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "UObject/ConstructorHelpers.h"
+
+ASanctumRifle::ASanctumRifle()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = true;
+
+	bFullAuto = true;
+	MagazineSize = 30;
+	RefireRate = 0.115f;
+	FiringRecoil = -0.22f;
+	AimVariance = 0.f;
+	MuzzleOffset = 10.f;
+
+	RifleFirstPersonMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RifleFirstPersonMesh"));
+	RifleFirstPersonMesh->SetupAttachment(GetFirstPersonMesh());
+	RifleFirstPersonMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	RifleFirstPersonMesh->SetCanEverAffectNavigation(false);
+	RifleFirstPersonMesh->SetCastShadow(false);
+	RifleFirstPersonMesh->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+	RifleFirstPersonMesh->bOnlyOwnerSee = true;
+	RifleFirstPersonMesh->SetRelativeLocationAndRotation(BaseRelLoc, BaseRelRot);
+
+	RifleThirdPersonMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("RifleThirdPersonMesh"));
+	RifleThirdPersonMesh->SetupAttachment(GetThirdPersonMesh());
+	RifleThirdPersonMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	RifleThirdPersonMesh->SetCanEverAffectNavigation(false);
+	RifleThirdPersonMesh->SetCastShadow(true);
+	RifleThirdPersonMesh->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::WorldSpaceRepresentation);
+	RifleThirdPersonMesh->bOwnerNoSee = true;
+	RifleThirdPersonMesh->SetRelativeLocationAndRotation(BaseRelLoc, BaseRelRot);
+
+	// Verified Rifle_1 barrel tip lies at local (0, -46.5, 20.5).
+	MuzzlePoint = CreateDefaultSubobject<USceneComponent>(TEXT("MuzzlePoint"));
+	MuzzlePoint->SetupAttachment(RifleFirstPersonMesh);
+	MuzzlePoint->SetRelativeLocation(FVector(0.f, -46.5f, 20.5f));
+
+	MuzzleFlashLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("MuzzleFlashLight"));
+	MuzzleFlashLight->SetupAttachment(MuzzlePoint);
+	MuzzleFlashLight->SetMobility(EComponentMobility::Movable);
+	MuzzleFlashLight->SetCastShadows(false);
+	MuzzleFlashLight->SetLightColor(FLinearColor(1.f, 0.88f, 0.62f));
+	MuzzleFlashLight->SetIntensity(0.f);
+	MuzzleFlashLight->SetAttenuationRadius(360.f);
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> RifleFinder(
+		TEXT("/Game/Fab/FPS_Guns_4K_-_Rifle_1/Rifle_1.Rifle_1"));
+	if (RifleFinder.Succeeded())
+	{
+		RifleFirstPersonMesh->SetStaticMesh(RifleFinder.Object);
+		RifleThirdPersonMesh->SetStaticMesh(RifleFinder.Object);
+	}
+
+	static ConstructorHelpers::FClassFinder<UAnimInstance> FpAnimFinder(
+		TEXT("/Game/Variant_Shooter/Anims/ABP_FP_Weapon"));
+	if (FpAnimFinder.Succeeded())
+	{
+		FirstPersonAnimInstanceClass = FpAnimFinder.Class;
+	}
+
+	static ConstructorHelpers::FClassFinder<UAnimInstance> TpAnimFinder(
+		TEXT("/Game/Variant_Shooter/Anims/ABP_TP_Rifle"));
+	if (TpAnimFinder.Succeeded())
+	{
+		ThirdPersonAnimInstanceClass = TpAnimFinder.Class;
+	}
+
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> ShootMontageFinder(
+		TEXT("/Game/Variant_Shooter/Anims/FP_Rifle_Shoot_Montage.FP_Rifle_Shoot_Montage"));
+	if (ShootMontageFinder.Succeeded())
+	{
+		FiringMontage = ShootMontageFinder.Object;
+	}
+
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> ReloadFinder(
+		TEXT("/Game/Characters/Mannequins/Anims/Rifle/MM_Rifle_Reload.MM_Rifle_Reload"));
+	if (ReloadFinder.Succeeded())
+	{
+		ReloadAnim = ReloadFinder.Object;
+	}
+}
+
+void ASanctumRifle::BeginPlay()
+{
+	Super::BeginPlay();
+	if (WeaponOwner)
+	{
+		WeaponOwner->UpdateWeaponHUD(CurrentBullets, MagazineSize);
+	}
+}
+
+float ASanctumRifle::GetReloadProgress() const
+{
+	if (!bReloading || EffectiveReloadDuration <= 0.f)
+	{
+		return 0.f;
+	}
+	return FMath::Clamp(ReloadElapsed / EffectiveReloadDuration, 0.f, 1.f);
+}
+
+void ASanctumRifle::StartFiring()
+{
+	bIsFiring = true;
+	if (!bReloading && FireCooldown <= 0.f)
+	{
+		FireShot();
+	}
+}
+
+void ASanctumRifle::StopFiring()
+{
+	bIsFiring = false;
+}
+
+void ASanctumRifle::StartReload()
+{
+	if (bReloading || CurrentBullets >= MagazineSize)
+	{
+		return;
+	}
+	bReloading = true;
+	ReloadElapsed = 0.f;
+	float HasteMult = 1.f;
+	if (UWorld* World = GetWorld())
+	{
+		if (auto* GM = World->GetAuthGameMode<ASanctumGameMode>())
+		{
+			HasteMult = 1.f + 0.18f * float(GM->GetHasteBonus());
+		}
+	}
+	EffectiveReloadDuration = FMath::Max(0.45f, ReloadDuration / HasteMult);
+
+	if (ReloadAnim)
+	{
+		if (ACharacter* Char = Cast<ACharacter>(GetOwner()))
+		{
+			if (USkeletalMeshComponent* FPArms = Cast<USkeletalMeshComponent>(GetFirstPersonMesh()->GetAttachParent()))
+			{
+				if (UAnimInstance* Anim = FPArms->GetAnimInstance())
+				{
+					Anim->PlaySlotAnimationAsDynamicMontage(ReloadAnim, FName("DefaultSlot"), 0.15f, 0.15f, ReloadAnim->GetPlayLength() / EffectiveReloadDuration);
+				}
+			}
+		}
+	}
+}
+
+void ASanctumRifle::FireShot()
+{
+	UWorld* World = GetWorld();
+	if (!World || !WeaponOwner)
+	{
+		return;
+	}
+	if (bReloading)
+	{
+		return;
+	}
+	if (CurrentBullets <= 0)
+	{
+		StartReload();
+		return;
+	}
+
+	auto* GM = World->GetAuthGameMode<ASanctumGameMode>();
+	if (GM && !GM->IsCombatActive())
+	{
+		return;
+	}
+
+	const float HasteMult = GM ? (1.f + 0.18f * float(GM->GetHasteBonus())) : 1.f;
+	const float ShotDamage = GM ? (24.f + 9.f * float(GM->GetPowerBonus())) : 24.f;
+	FireCooldown = FMath::Max(0.055f, RefireRate / HasteMult);
+
+	const FVector TargetLoc = WeaponOwner->GetWeaponTargetLocation();
+	const FVector MuzzleLoc = MuzzlePoint ? MuzzlePoint->GetComponentLocation() : GetActorLocation();
+	FVector AimDir = (TargetLoc - MuzzleLoc).GetSafeNormal();
+	if (FVector::DistSquared(MuzzleLoc, TargetLoc) < FMath::Square(120.f))
+	{
+		if (APlayerController* PC = World->GetFirstPlayerController())
+		{
+			FVector Eye;
+			FRotator EyeRot;
+			PC->GetPlayerViewPoint(Eye, EyeRot);
+			AimDir = EyeRot.Vector();
+		}
+	}
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	SpawnParams.Owner = GetOwner();
+	SpawnParams.Instigator = PawnOwner;
+	if (ASanctumProjectile* Bolt = World->SpawnActor<ASanctumProjectile>(MuzzleLoc, AimDir.Rotation(), SpawnParams))
+	{
+		Bolt->InitProjectile(
+			GetOwner(),
+			true,
+			AimDir * 6800.f,
+			ShotDamage,
+			10.f,
+			FLinearColor(1.f, 0.88f, 0.54f),
+			7.f,
+			FVector(0.48f, 0.08f, 0.08f),
+			3.5f);
+	}
+
+	WeaponOwner->PlayFiringMontage(FiringMontage);
+	WeaponOwner->AddWeaponRecoil(FiringRecoil);
+	KickOffset = FMath::Min(8.f, KickOffset + 4.5f);
+	KickPitch = FMath::Min(5.f, KickPitch + 2.4f);
+	MuzzleFlashTimer = 0.045f;
+
+	--CurrentBullets;
+	WeaponOwner->UpdateWeaponHUD(CurrentBullets, MagazineSize);
+
+	if (CurrentBullets <= 0)
+	{
+		StartReload();
+	}
+}
+
+void ASanctumRifle::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (FireCooldown > 0.f)
+	{
+		FireCooldown = FMath::Max(0.f, FireCooldown - DeltaSeconds);
+	}
+
+	if (MuzzleFlashTimer > 0.f)
+	{
+		MuzzleFlashTimer = FMath::Max(0.f, MuzzleFlashTimer - DeltaSeconds);
+		MuzzleFlashLight->SetIntensity(MuzzleFlashTimer > 0.f ? 8.f : 0.f);
+	}
+	else if (MuzzleFlashLight->Intensity > 0.f)
+	{
+		MuzzleFlashLight->SetIntensity(0.f);
+	}
+
+	FVector ReloadOffset = FVector::ZeroVector;
+	FRotator ReloadRot = FRotator::ZeroRotator;
+
+	if (bReloading)
+	{
+		ReloadElapsed += DeltaSeconds;
+		const float Alpha = GetReloadProgress();
+		const float Dip = FMath::Sin(Alpha * PI);
+		ReloadOffset = FVector(0.f, -2.f * Dip, -14.f * Dip);
+		ReloadRot = FRotator(28.f * Dip, 0.f, -24.f * Dip);
+
+		if (ReloadElapsed >= EffectiveReloadDuration)
+		{
+			bReloading = false;
+			ReloadElapsed = 0.f;
+			CurrentBullets = MagazineSize;
+			if (WeaponOwner)
+			{
+				WeaponOwner->UpdateWeaponHUD(CurrentBullets, MagazineSize);
+			}
+			if (bIsFiring && bFullAuto)
+			{
+				FireShot();
+			}
+		}
+	}
+	else if (bIsFiring && bFullAuto && FireCooldown <= 0.f)
+	{
+		FireShot();
+	}
+
+	KickOffset = FMath::FInterpTo(KickOffset, 0.f, DeltaSeconds, 18.f);
+	KickPitch = FMath::FInterpTo(KickPitch, 0.f, DeltaSeconds, 18.f);
+
+	// Since RifleFirstPersonMesh is rotated 180 deg around Z, local +Y is backward toward the camera.
+	const FVector FinalLoc = BaseRelLoc + FVector(0.f, KickOffset, 0.f) + ReloadOffset;
+	const FRotator FinalRot = BaseRelRot + FRotator(-KickPitch, 0.f, 0.f) + ReloadRot;
+	RifleFirstPersonMesh->SetRelativeLocationAndRotation(FinalLoc, FinalRot);
+}

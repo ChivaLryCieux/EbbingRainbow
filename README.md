@@ -14,7 +14,7 @@
 
 玩法参考 **3D 版《元气骑士》＋第一人称《雨中冒险 2》**。玩家在一座看不到天空的清水混凝土神殿里连续探索、实时战斗。每局重新拼接房间与走廊，每次选择遗物都可能改变下一场战斗的打法。画风目标：绝境北地 / 控制 / Blackshard——静谧、庄严、有神性。
 
-> **当前可玩版本** · 在 UE 中打开 `/Game/Battle/Maps/Lvl_Sanctum`，按 Play（或运行 `Scripts/Sanctum/play_sanctum.ps1`）。沿拱廊进入主殿，按住 `Tab` 找到印记厅，按 `E` 启动试炼。当前试炼采用消解浮印与躲避共鸣环的实时玩法。固定种子 `10` 可在一局中体验双渠水钟厅、石碑档案馆和回声剧场。
+> **当前可玩版本** · 在 UE 中打开 `/Game/Battle/Maps/Lvl_Sanctum`，按 Play（或运行 `Scripts/Sanctum/play_sanctum.ps1`）。沿拱廊进入主殿，左键全自动步枪（`Rifle_1`）射击、`R` 换弹、`Shift` 疾跑、按住 `Tab` 查看楼层、按 `E` 启动试炼；与房间内自主漫游的弹幕无人机（`drone_concept` / `scifi_drone`）周旋，利用带有实体碰撞的倒塌门框与巨构废墟作掩体，在消解浮印与躲避共鸣环的实时战斗中夺取印记与遗物。固定种子 `10` 可在一局中体验双渠水钟厅、石碑档案馆和回声剧场。
 >
 > [试玩指南](Docs/Gameplay_Sanctum.md) · [完整策划案](Docs/Design_TempleInterior.md) · [交互平面推演](Docs/TempleInteriorStudy.html)
 
@@ -28,15 +28,17 @@
 
 ### 一局怎么玩
 
+- **武器与战斗循环。** 玩家默认装备自动步枪（`Rifle_1`，30 发弹匣、后坐力反馈、`R` 手动或空匣自动换弹、`Shift` 疾跑与 FOV 拉升反馈）；各战斗箱庭配置有两类自主漫游、视线索敌、具备蓄能前摇与可躲避**非追踪弹幕**的无人机敌人（敏捷游隼型 `drone_concept` 与重型哨卫型 `scifi_drone`），击倒后触发物理坠落与翻滚残骸效果。
+- **箱庭与掩体构造。** 地面由柏林噪声连续起伏砖石构成，配以侧壁/顶边斜插锥塔、中央呼吸浮动正四面体巨构以及带实体碰撞的倒塌门框、断拱、斜梁与碎石掩体。
 - **选路与折返。** 每层生成 7、9 或 11 间箱庭，以封闭走廊双向连接。两条支路各有一枚印记，拿到任意一枚即可开启终门。折返取得第二枚，可多一次强化选择。
-- **遗物叠加。** 主要遭遇结束后从三件遗物中选一件。首版可叠加消解强度、消解频率或生命上限。后续计划尝试疾行积能、离地释放和落地回能的组合。
+- **遗物叠加。** 主要遭遇结束后从三件遗物中选一件。可叠加消解/步枪伤害（`Power`）、射速与换弹/消解频率（`Haste`）或生命上限（`Vitality`）。后续计划拓展更多武器与技能触发体系。
 - **共鸣压力。** 主动开启试炼会提高后续挑战的压力。驻足看建筑、阅读遗物或原路返回都不会增加压力。
 
 ### 开发路线
 
 1. **已实现单层闭环。** 房间图先生成分岔和回环，再按门位拼接封闭箱庭与实体走廊。第一人称角色可以探索、完成试炼、取得遗物、开启终门并折返回访。
-2. **当前重点是丰富箱庭与纵向探索。** 固定门口和必经通路，在侧廊使用局部 WFC，在室内生成可走的桥梁、楼梯、夹层与藏室。扩充房型和地编时，逐批验证同一种子可复现、不同种子走法有差异。
-3. **后续完善遭遇和成长。** 在浮印原型的基础上验证敌人行为、遗物组合与跨层推进。根据实机游玩调整探索、战斗和回访的节奏。
+2. **已补齐箱庭空间与核心战斗循环。** 在固定门口、侧廊局部 WFC 与可走连桥/楼梯/藏室的基础上，已接入随机起伏地面、巨构废墟掩体碰撞、默认步枪射击/换弹、Shift 疾跑以及两类弹幕无人机 AI 与物理击毁效果。
+3. **后续扩展武器、技能与构筑深度。** 在现有战斗基盘上扩充技能系统/多样化武器与敌人类型、深化遗物触发组合，并完善跨层推进节奏。
 4. **可选研究是 NNE 候选评分。** 有足够玩家偏好数据后再评估模型排序的收益。封闭性、门锁和通路由规则校验。
 
 ---
@@ -72,7 +74,7 @@
 
 | 目录 | 职责 |
 | :--- | :--- |
-| `Sanctum/` | **当前唯一主线（无天穹）**：楼层规划（`SanctumPlan`）、建筑拼装（`SanctumArchitecture`）、局内循环（`SanctumGameMode`）、HUD 与自动烟测（`Sanctum/Tests/SanctumSmoke.cpp`） |
+| `Sanctum/` | **当前唯一主线（无天穹）**：楼层规划（`SanctumPlan`）、建筑拼装（`SanctumArchitecture`）、数据总表（`SanctumCatalog`）、角色与步枪（`SanctumCharacter`、`SanctumRifle`）、弹幕无人机与弹丸（`SanctumEnemy`）、局内循环/HUD（`SanctumGameMode`、`ASanctumHUD`）与自动烟测（`Sanctum/Tests/SanctumSmoke.cpp`） |
 | `Core/` | 日志分类 `ERLog`、调试开关 `ERDebug`、资产目录 `ERAssetCatalog`、碰撞通道 `ERCollisionChannels` |
 | `Audio/` | 程序化神性配乐子系统 `ERSacredMusicSubsystem` |
 | `Rendering/` | Painterly 后处理子系统 `PainterlyStyleSubsystem` |
@@ -93,11 +95,12 @@
 
 ## 🛠️ 跨设备 Clone 与环境补齐说明
 
-1. **Git LFS 拉取**：本项目资产均由 Git LFS 管理，克隆前请先安装 `git-lfs`，拉取后执行：
+1. **Git LFS 拉取**：本项目资产（包括无天穹主线战斗依赖的三套 Fab 资产：`Content/Fab/Drone_Concept`、`Content/Fab/Sci_Fi_Drone` 与已配好 `M_Rifle1_PBR` 4K 材质的 `Content/Fab/FPS_Guns_4K_-_Rifle_1`）均由 Git LFS 管理，克隆前请先安装 `git-lfs`，拉取后执行：
    ```powershell
    git lfs install
    git lfs pull
    ```
+   （若后续重新从 Fab 导入覆盖了 `Rifle_1`，可运行 `Scripts/Sanctum/fix_rifle1_materials.py` 一键重连 4K PBR 贴图与法线属性。）
 2. **外部插件 `SteerAgents`**：
    - `EbbingRainbow.uproject` 启用了独立仓库插件 `SteerAgents`（通过目录联接 `Plugins/SteerAgents -> <SteerAgents 仓库>` 挂载，未随本仓提交）。
    - 新设备克隆后，可先克隆 `SteerAgents`（到工程根目录 `SteerAgents/` 或父目录同级），再运行一键交接脚本自动检查并完成环境变量、`Plugins/SteerAgents` 联接、`EditorSettings.ini` 与 Python 客户端配置：

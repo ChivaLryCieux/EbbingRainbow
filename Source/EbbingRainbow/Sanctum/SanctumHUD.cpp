@@ -1,5 +1,8 @@
 #include "Sanctum/SanctumGameMode.h"
 #include "Sanctum/SanctumCatalog.h"
+#include "Sanctum/SanctumCharacter.h"
+#include "Sanctum/SanctumEnemy.h"
+#include "Sanctum/SanctumRifle.h"
 #include "CanvasItem.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Canvas.h"
@@ -223,14 +226,77 @@ void ASanctumHUD::DrawHUD()
 		DrawRelicStat(1, Run.Haste);
 		DrawRelicStat(2, Run.Vitality);
 
-		// 3. 中心准星 + 受击全屏泛红
-		const float CrossR = (G->Feedback > 0 ? 13.f : (G->Focus >= 0 ? 10.f : 6.5f)) * S;
-		const FLinearColor CrossCol = (G->Focus >= 0) ? Gold : White;
+		// 3. 中心准星 + 命中十字 + 受击全屏泛红
+		const float CrossR = (G->HitMarkerTime > 0 ? 14.f : (G->Feedback > 0 ? 13.f : (G->Focus >= 0 ? 10.f : 6.5f))) * S;
+		const FLinearColor CrossCol = (G->Focus >= 0 || G->HitMarkerTime > 0) ? Gold : White;
 		DrawDiamond(X, Y, CrossR, CrossCol, 1.7f * S, false);
 		DrawShadowRect(X - 1.2f * S, Y - 1.2f * S, 2.4f * S, 2.4f * S, CrossCol);
+		if (G->HitMarkerTime > 0)
+		{
+			const float TIn = 7.f * S, TOut = 15.f * S;
+			for (int32 SX : {-1, 1})
+			{
+				for (int32 SY : {-1, 1})
+				{
+					DrawShadowLine(X + SX * TIn, Y + SY * TIn, X + SX * TOut, Y + SY * TOut, Gold, 2.2f * S);
+				}
+			}
+		}
 		if (G->Hurt > 0)
 		{
 			DrawRect(FLinearColor(0.84f, 0.05f, 0.03f, G->Hurt * 0.40f), 0.f, 0.f, W, H);
+		}
+
+		// 3.5 右下角步枪弹匣 / 换弹状态
+		if (const auto* Hero = Cast<ASanctumCharacter>(PlayerOwner->GetPawn()))
+		{
+			if (const ASanctumRifle* Rifle = Hero->GetSanctumRifle())
+			{
+				const float RightX = W - 48.f * S;
+				const float AmmoBarY = H - 52.f * S;
+				if (Rifle->IsReloading())
+				{
+					const FString RelStr = TEXT("RELOAD");
+					const FVector2D RelSz = MeasureText(RelStr, MakeFont(22));
+					DrawResonantText(RelStr, RightX - RelSz.X, AmmoBarY - RelSz.Y - 6.f * S, 22, Gold);
+					const float ProgW = 140.f * S;
+					DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.50f), RightX - ProgW, AmmoBarY, ProgW, 4.f * S);
+					DrawRect(Gold, RightX - ProgW, AmmoBarY, ProgW * Rifle->GetReloadProgress(), 4.f * S);
+				}
+				else
+				{
+					const int32 Cur = Rifle->GetBulletCount();
+					const int32 Max = FMath::Max(1, Rifle->GetMagazineSize());
+					const FLinearColor AmmoCol = (Cur <= 6) ? Danger : White;
+					const FString CurStr = FString::Printf(TEXT("%d"), Cur);
+					const FString MaxStr = FString::Printf(TEXT("/ %d"), Max);
+					const FVector2D CurSz = MeasureText(CurStr, MakeFont(44));
+					const FVector2D MaxSz = MeasureText(MaxStr, MakeFont(16));
+					const float TotalW = CurSz.X + 10.f * S + MaxSz.X;
+					DrawResonantText(CurStr, RightX - TotalW, AmmoBarY - CurSz.Y - 2.f * S, 44, AmmoCol);
+					DrawResonantText(MaxStr, RightX - MaxSz.X, AmmoBarY - MaxSz.Y - 8.f * S, 16, WhiteDim);
+					if (Cur <= 6)
+					{
+						const FString HintStr = TEXT("[R]");
+						const FVector2D HintSz = MeasureText(HintStr, MakeFont(14));
+						DrawResonantText(HintStr, RightX - HintSz.X, AmmoBarY + 8.f * S, 14, Gold);
+					}
+				}
+			}
+		}
+
+		// 3.6 无人机头顶简洁血条
+		for (const TObjectPtr<ASanctumDrone>& DronePtr : G->GetDrones())
+		{
+			const ASanctumDrone* Drone = DronePtr.Get();
+			if (!Drone || Drone->GetHP() <= 0.f) continue;
+			if (Drone->GetRoomIndex() != I && !Drone->IsEngaged() && Drone->GetHP() >= Drone->GetMaxHP()) continue;
+			const FVector P = Project(Drone->GetActorLocation() + FVector(0.f, 0.f, 145.f));
+			if (P.Z <= 0.f || P.X < 24.f * S || P.X > W - 24.f * S || P.Y < 20.f * S || P.Y > H - 20.f * S) continue;
+			const float BW = 68.f * S, BH = 5.f * S;
+			const float RatioD = FMath::Clamp(Drone->GetHP() / FMath::Max(1.f, Drone->GetMaxHP()), 0.f, 1.f);
+			DrawRect(Obsidian, P.X - BW * .5f, P.Y, BW, BH);
+			DrawRect(Drone->GetKind() == EDroneKind::SciFi ? Danger : Gold, P.X - BW * .5f, P.Y, BW * RatioD, BH);
 		}
 
 		// 4. 试炼进行中：顶部中央浮印菱形点阵 + 3D 浮印分段血格 + 共鸣环向外脱逃箭号

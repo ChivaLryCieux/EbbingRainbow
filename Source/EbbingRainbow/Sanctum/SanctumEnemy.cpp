@@ -1,0 +1,961 @@
+#include "Sanctum/SanctumEnemy.h"
+#include "Sanctum/SanctumCatalog.h"
+#include "Sanctum/SanctumGameMode.h"
+#include "Animation/AnimSequence.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/SphereComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/CollisionProfile.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+
+namespace
+{
+	constexpr TCHAR GConceptMeshPath[] = TEXT("/Game/Fab/Drone_Concept/drone_concept_500_followers_celebration/SkeletalMeshes/Object_12.Object_12");
+	constexpr TCHAR GConceptAnimPath[] = TEXT("/Game/Fab/Drone_Concept/drone_concept_500_followers_celebration/SkeletalMeshes/drone_concept_500_followers_celebration_Anim.drone_concept_500_followers_celebration_Anim");
+	constexpr TCHAR GSciFiMeshPath[] = TEXT("/Game/Fab/Sci_Fi_Drone/sci_fi_drone/StaticMeshes/sci_fi_drone.sci_fi_drone");
+	constexpr TCHAR GGlowMatPath[] = TEXT("/Game/Voxel/Materials/M_Voxel_Glow.M_Voxel_Glow");
+	constexpr TCHAR GSphereMeshPath[] = TEXT("/Engine/BasicShapes/Sphere.Sphere");
+}
+
+ASanctumProjectile::ASanctumProjectile()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = true;
+
+	Collision = CreateDefaultSubobject<USphereComponent>(TEXT("Collision"));
+	RootComponent = Collision;
+	Collision->InitSphereRadius(14.f);
+	Collision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Collision->SetCanEverAffectNavigation(false);
+
+	Visual = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Visual"));
+	Visual->SetupAttachment(RootComponent);
+	Visual->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	Visual->SetCanEverAffectNavigation(false);
+	Visual->SetCastShadow(false);
+	if (UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, GSphereMeshPath))
+	{
+		Visual->SetStaticMesh(Sphere);
+	}
+}
+
+void ASanctumProjectile::InitProjectile(
+	AActor* InShooter,
+	bool bInFromPlayer,
+	const FVector& InVelocity,
+	float InDamage,
+	float InRadius,
+	const FLinearColor& Color,
+	float EmissiveStrength,
+	const FVector& VisualScale,
+	float InLifeSeconds)
+{
+	Shooter = InShooter;
+	bFromPlayer = bInFromPlayer;
+	Velocity = InVelocity;
+	Damage = InDamage;
+	Radius = FMath::Max(4.f, InRadius);
+	LifeRemaining = FMath::Max(0.2f, InLifeSeconds);
+
+	Collision->SetSphereRadius(Radius);
+	if (!Velocity.IsNearlyZero())
+	{
+		SetActorRotation(Velocity.Rotation());
+	}
+	Visual->SetRelativeScale3D(VisualScale);
+
+	if (UMaterialInterface* GlowBase = LoadObject<UMaterialInterface>(nullptr, GGlowMatPath))
+	{
+		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(GlowBase, this);
+		MID->SetVectorParameterValue(TEXT("ColorA"), Color);
+		MID->SetVectorParameterValue(TEXT("ColorB"), Color);
+		MID->SetScalarParameterValue(TEXT("EmissiveStrength"), EmissiveStrength);
+		MID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f);
+		Visual->SetMaterial(0, MID);
+	}
+}
+
+void ASanctumProjectile::Tick(float Dt)
+{
+	Super::Tick(Dt);
+
+	LifeRemaining -= Dt;
+	if (LifeRemaining <= 0.f || Velocity.IsNearlyZero())
+	{
+		Destroy();
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		Destroy();
+		return;
+	}
+
+	auto* GM = World->GetAuthGameMode<ASanctumGameMode>();
+	const FVector Current = GetActorLocation();
+	const FVector Next = Current + Velocity * Dt;
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(SanctumProjSweep), false, this);
+	if (Shooter.IsValid())
+	{
+		Params.AddIgnoredActor(Shooter.Get());
+	}
+	if (GM)
+	{
+		for (const TObjectPtr<ASanctumDrone>& DronePtr : GM->GetDrones())
+		{
+			if (ASanctumDrone* Drone = DronePtr.Get())
+			{
+				if (!bFromPlayer || Drone->IsDead())
+				{
+					Params.AddIgnoredActor(Drone);
+				}
+			}
+		}
+	}
+
+	FHitResult Hit;
+	const bool bBlocked = World->SweepSingleByChannel(
+		Hit, Current, Next, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(Radius), Params);
+
+	const FVector EndPos = bBlocked ? Hit.ImpactPoint : Next;
+
+	if (bFromPlayer && GM)
+	{
+		// Allow rifle shots to also shatter active floating trial cores along the swept path.
+		if (GM->TryHitTrialCore(Current, EndPos, FMath::Max(1, FMath::RoundToInt(Damage / 12.f))))
+		{
+			Destroy();
+			return;
+		}
+	}
+
+	if (!bFromPlayer && GM)
+	{
+		if (APlayerController* PC = World->GetFirstPlayerController())
+		{
+			if (APawn* PlayerPawn = PC->GetPawn())
+			{
+				const FVector PlayerPos = PlayerPawn->GetActorLocation();
+				FVector SegPt, CapPt;
+				FMath::SegmentDistToSegment(
+					Current, EndPos, PlayerPos - FVector(0.f, 0.f, 62.f), PlayerPos + FVector(0.f, 0.f, 62.f),
+					SegPt, CapPt);
+				if (FVector::DistSquared(SegPt, CapPt) <= FMath::Square(Radius + 34.f))
+				{
+					GM->ApplyPlayerDamage(FMath::Max(1, FMath::RoundToInt(Damage)));
+					Destroy();
+					return;
+				}
+			}
+		}
+	}
+
+	if (bBlocked)
+	{
+		if (bFromPlayer)
+		{
+			if (ASanctumDrone* HitDrone = Cast<ASanctumDrone>(Hit.GetActor()))
+			{
+				if (!HitDrone->IsDead())
+				{
+					HitDrone->ApplyDroneDamage(Damage, Velocity.GetSafeNormal());
+					if (GM)
+					{
+						GM->NotifyHitFeedback();
+					}
+				}
+			}
+		}
+		Destroy();
+		return;
+	}
+
+	SetActorLocation(Next);
+}
+
+ASanctumDrone::ASanctumDrone()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = true;
+
+	BodySphere = CreateDefaultSubobject<USphereComponent>(TEXT("BodySphere"));
+	RootComponent = BodySphere;
+	BodySphere->InitSphereRadius(112.f);
+	BodySphere->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	BodySphere->SetCollisionObjectType(ECC_WorldDynamic);
+	BodySphere->SetCollisionResponseToAllChannels(ECR_Ignore);
+	BodySphere->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	BodySphere->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+	BodySphere->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
+	BodySphere->SetCanEverAffectNavigation(false);
+
+	ConceptMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("ConceptMesh"));
+	ConceptMesh->SetupAttachment(RootComponent);
+	ConceptMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	ConceptMesh->SetCanEverAffectNavigation(false);
+	ConceptMesh->SetCastShadow(true);
+	ConceptMesh->SetVisibility(false);
+
+	SciFiMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SciFiMesh"));
+	SciFiMesh->SetupAttachment(RootComponent);
+	SciFiMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	SciFiMesh->SetCanEverAffectNavigation(false);
+	SciFiMesh->SetCastShadow(true);
+	SciFiMesh->SetVisibility(false);
+
+	GlowLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("GlowLight"));
+	GlowLight->SetupAttachment(RootComponent);
+	GlowLight->SetMobility(EComponentMobility::Movable);
+	GlowLight->SetCastShadows(false);
+	GlowLight->SetUseInverseSquaredFalloff(false);
+	GlowLight->SetLightFalloffExponent(2.f);
+	GlowLight->SetIntensity(3.2f);
+	GlowLight->SetAttenuationRadius(520.f);
+}
+
+void ASanctumDrone::InitDrone(
+	EDroneKind InKind,
+	const FVector& InRoomCenter,
+	float InRoomHalf,
+	float InRoomHeight,
+	int32 InRoomIndex,
+	int32 InSeed,
+	int32 InPressure)
+{
+	Kind = InKind;
+	RoomCenter = InRoomCenter;
+	RoomHalf = InRoomHalf;
+	RoomHeight = InRoomHeight;
+	RoomIndex = InRoomIndex;
+	Rng.Initialize(InSeed);
+	HoverPhase = Rng.FRandRange(0.f, float(2.0 * PI));
+	StrafeSign = Rng.RandRange(0, 1) ? 1.f : -1.f;
+	StrafeFlipTimer = Rng.FRandRange(2.2f, 4.4f);
+	AttackCooldown = Rng.FRandRange(1.0f, 2.0f);
+
+	const auto& Cat = ER::Sanctum::FSanctumCatalog::Get();
+	const FSanctumEnemyRow* Row = Cat.FindEnemy(Kind == EDroneKind::Concept ? TEXT("DroneConcept") : TEXT("SciFiDrone"));
+	const float BaseHP = Row ? float(FMath::Max(30, Row->BaseIntegrity)) : (Kind == EDroneKind::Concept ? 90.f : 165.f);
+	MaxHP = BaseHP + float(InPressure) * 12.f;
+	HP = MaxHP;
+
+	if (Kind == EDroneKind::Concept)
+	{
+		BodySphere->SetSphereRadius(112.f);
+		if (USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, GConceptMeshPath))
+		{
+			ConceptMesh->SetSkeletalMesh(Mesh);
+			const FBoxSphereBounds B = Mesh->GetBounds();
+			const float Scale = 210.f / FMath::Max(1.f, 2.f * float(B.BoxExtent.GetMax()));
+			ConceptMesh->SetRelativeScale3D(FVector(Scale));
+			ConceptMesh->SetRelativeLocation(-B.Origin * Scale);
+			ConceptMesh->SetVisibility(true);
+			if (UAnimSequence* Anim = LoadObject<UAnimSequence>(nullptr, GConceptAnimPath))
+			{
+				ConceptMesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+				ConceptMesh->PlayAnimation(Anim, true);
+			}
+		}
+		SciFiMesh->SetVisibility(false);
+		BaseGlowColor = FLinearColor(1.f, 0.38f, 0.08f);
+		BaseLightIntensity = 3.2f;
+	}
+	else
+	{
+		BodySphere->SetSphereRadius(142.f);
+		if (UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, GSciFiMeshPath))
+		{
+			SciFiMesh->SetStaticMesh(Mesh);
+			const FBox B = Mesh->GetBoundingBox();
+			const float Scale = 270.f / FMath::Max(1.f, float(B.GetSize().GetMax()));
+			SciFiMesh->SetRelativeScale3D(FVector(Scale));
+			SciFiMesh->SetRelativeLocation(-B.GetCenter() * Scale);
+			SciFiMesh->SetVisibility(true);
+		}
+		ConceptMesh->SetVisibility(false);
+		BaseGlowColor = FLinearColor(1.f, 0.12f, 0.28f);
+		BaseLightIntensity = 3.8f;
+	}
+
+	GlowLight->SetLightColor(BaseGlowColor);
+	GlowLight->SetIntensity(BaseLightIntensity);
+
+	PickRoamTarget();
+}
+
+void ASanctumDrone::QueryFloorCeiling(const FVector& Pos, float& OutFloorZ, float& OutCeilZ) const
+{
+	OutFloorZ = float(RoomCenter.Z);
+	OutCeilZ = float(RoomCenter.Z) + RoomHeight;
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	const float ProbeR = FMath::Max(40.f, BodySphere->GetScaledSphereRadius() * 0.7f);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(DroneFloorCeil), false, this);
+	FHitResult Hit;
+	const FVector TopProbe(Pos.X, Pos.Y, FMath::Max(Pos.Z + 140.f, float(RoomCenter.Z) + 420.f));
+	const FVector BotProbe(Pos.X, Pos.Y, float(RoomCenter.Z) - 700.f);
+	if (World->SweepSingleByChannel(Hit, TopProbe, BotProbe, FQuat::Identity, ECC_WorldStatic, FCollisionShape::MakeSphere(ProbeR), Params))
+	{
+		OutFloorZ = Hit.Location.Z - ProbeR;
+	}
+	const FVector CeilStart(Pos.X, Pos.Y, FMath::Max(OutFloorZ + 100.f, Pos.Z));
+	const FVector CeilEnd(Pos.X, Pos.Y, float(RoomCenter.Z) + RoomHeight - 120.f);
+	if (CeilEnd.Z > CeilStart.Z &&
+		World->SweepSingleByChannel(Hit, CeilStart, CeilEnd, FQuat::Identity, ECC_WorldStatic, FCollisionShape::MakeSphere(ProbeR), Params))
+	{
+		OutCeilZ = Hit.Location.Z + ProbeR;
+	}
+}
+
+bool ASanctumDrone::IsPointClear(const FVector& Point, float ExtraMargin) const
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return true;
+	}
+	const float R = BodySphere->GetScaledSphereRadius() + ExtraMargin;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(DroneClear), false, this);
+	const FCollisionShape Shape = FCollisionShape::MakeSphere(R);
+	if (World->OverlapBlockingTestByChannel(Point, FQuat::Identity, ECC_WorldStatic, Shape, Params) ||
+		World->OverlapBlockingTestByChannel(Point, FQuat::Identity, ECC_WorldDynamic, Shape, Params))
+	{
+		return false;
+	}
+	if (auto* GM = World->GetAuthGameMode<ASanctumGameMode>())
+	{
+		for (const TObjectPtr<UStaticMeshComponent>& MonoPtr : GM->GetMonoliths())
+		{
+			if (const UStaticMeshComponent* Mono = MonoPtr.Get())
+			{
+				const float SafeDist = Mono->Bounds.SphereRadius + R + 70.f;
+				if (FVector::DistSquared(Point, Mono->GetComponentLocation()) < FMath::Square(SafeDist))
+				{
+					return false;
+				}
+			}
+		}
+	}
+	return true;
+}
+
+void ASanctumDrone::PickRoamTarget()
+{
+	const float Span = FMath::Max(600.f, RoomHalf - 760.f);
+	const float BodyR = BodySphere->GetScaledSphereRadius();
+	FVector BestFallback = RoomCenter + FVector(0.f, 0.f, 360.f);
+
+	for (int32 Attempt = 0; Attempt < 8; ++Attempt)
+	{
+		const float CandX = float(RoomCenter.X) + Rng.FRandRange(-Span, Span);
+		const float CandY = float(RoomCenter.Y) + Rng.FRandRange(-Span, Span);
+		float FloorZ = 0.f, CeilZ = 0.f;
+		QueryFloorCeiling(FVector(CandX, CandY, float(RoomCenter.Z) + 480.f), FloorZ, CeilZ);
+		const float MinZ = FloorZ + BodyR + 90.f;
+		const float MaxZ = FMath::Max(MinZ + 40.f, FMath::Min(CeilZ - BodyR - 90.f, float(RoomCenter.Z) + FMath::Min(820.f, RoomHeight - 360.f)));
+		const FVector Candidate(CandX, CandY, Rng.FRandRange(MinZ, MaxZ));
+		BestFallback = Candidate;
+		if (IsPointClear(Candidate, 35.f))
+		{
+			RoamTarget = Candidate;
+			RoamTimer = Rng.FRandRange(2.8f, 5.2f);
+			return;
+		}
+	}
+
+	RoamTarget = BestFallback;
+	RoamTimer = Rng.FRandRange(1.8f, 3.2f);
+}
+
+void ASanctumDrone::EnterRagdoll(const FVector& HitDir)
+{
+	if (bDead)
+	{
+		return;
+	}
+	bDead = true;
+	bEngaged = false;
+	bTelegraphing = false;
+	PendingShots.Reset();
+	DeathTimer = 7.5f;
+	HitFlashTimer = 0.f;
+
+	BouncePhysMat = NewObject<UPhysicalMaterial>(this);
+	BouncePhysMat->Restitution = 0.42f;
+	BouncePhysMat->Friction = 0.58f;
+	BouncePhysMat->RaiseMassToPower = 0.f;
+
+	const FVector LaunchVel = Velocity * 0.45f + HitDir.GetSafeNormal() * 520.f + FVector(0.f, 0.f, 240.f);
+	const FVector SpinDeg(
+		Rng.FRandRange(-420.f, 420.f),
+		Rng.FRandRange(-420.f, 420.f),
+		Rng.FRandRange(-320.f, 320.f));
+
+	const bool bHasConceptRagdoll = (Kind == EDroneKind::Concept) &&
+		ConceptMesh &&
+		ConceptMesh->GetPhysicsAsset() &&
+		ConceptMesh->GetPhysicsAsset()->SkeletalBodySetups.Num() > 0;
+
+	if (bHasConceptRagdoll)
+	{
+		ConceptMesh->Stop();
+		ConceptMesh->bPauseAnims = true;
+		BodySphere->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		ConceptMesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+		if (GlowLight)
+		{
+			GlowLight->AttachToComponent(ConceptMesh, FAttachmentTransformRules::KeepWorldTransform);
+		}
+		bRagdollDetached = true;
+		RagdollInitialScale = ConceptMesh->GetComponentScale();
+
+		ConceptMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		ConceptMesh->SetCollisionObjectType(ECC_PhysicsBody);
+		ConceptMesh->SetCollisionResponseToAllChannels(ECR_Ignore);
+		ConceptMesh->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+		ConceptMesh->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
+		ConceptMesh->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+		ConceptMesh->SetPhysMaterialOverride(BouncePhysMat);
+		ConceptMesh->SetSimulatePhysics(true);
+		ConceptMesh->SetAllBodiesSimulatePhysics(true);
+		ConceptMesh->SetAllBodiesPhysicsBlendWeight(1.0f);
+		ConceptMesh->SetEnableGravity(true);
+		ConceptMesh->bBlendPhysics = true;
+		ConceptMesh->WakeAllRigidBodies();
+		ConceptMesh->SetAllPhysicsLinearVelocity(LaunchVel);
+		ConceptMesh->SetAllPhysicsAngularVelocityInDegrees(SpinDeg);
+	}
+	else
+	{
+		if (ConceptMesh)
+		{
+			ConceptMesh->Stop();
+			ConceptMesh->bPauseAnims = true;
+		}
+		BodySphere->SetSphereRadius(Kind == EDroneKind::SciFi ? 90.f : 72.f);
+		RagdollInitialScale = (Kind == EDroneKind::SciFi && SciFiMesh)
+			? SciFiMesh->GetRelativeScale3D()
+			: (ConceptMesh ? ConceptMesh->GetRelativeScale3D() : FVector::OneVector);
+
+		BodySphere->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		BodySphere->SetCollisionObjectType(ECC_PhysicsBody);
+		BodySphere->SetCollisionResponseToAllChannels(ECR_Ignore);
+		BodySphere->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+		BodySphere->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
+		BodySphere->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+		BodySphere->SetPhysMaterialOverride(BouncePhysMat);
+		BodySphere->SetLinearDamping(0.28f);
+		BodySphere->SetAngularDamping(0.32f);
+		BodySphere->SetEnableGravity(true);
+		BodySphere->SetSimulatePhysics(true);
+		BodySphere->WakeRigidBody();
+		BodySphere->SetPhysicsLinearVelocity(LaunchVel);
+		BodySphere->SetPhysicsAngularVelocityInDegrees(SpinDeg);
+	}
+}
+
+void ASanctumDrone::ApplyDroneDamage(float Amount, const FVector& HitDir)
+{
+	if (bDead || HP <= 0.f)
+	{
+		return;
+	}
+	HP -= Amount;
+	bEngaged = true;
+	LostSightTimer = 0.f;
+	HitFlashTimer = 0.14f;
+	KnockbackVel += HitDir.GetSafeNormal() * (Kind == EDroneKind::Concept ? 380.f : 220.f);
+
+	if (HP <= 0.f)
+	{
+		EnterRagdoll(HitDir);
+	}
+}
+
+void ASanctumDrone::SpawnOrb(const FVector& Dir, float Speed, float ProjRadius, float ProjDamage)
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	const FVector SpawnPos = GetActorLocation() + Dir * (BodySphere->GetScaledSphereRadius() + 26.f);
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	SpawnParams.Owner = this;
+	if (ASanctumProjectile* Orb = World->SpawnActor<ASanctumProjectile>(SpawnPos, Dir.Rotation(), SpawnParams))
+	{
+		const FLinearColor OrbCol = (Kind == EDroneKind::Concept)
+			? FLinearColor(1.f, 0.34f, 0.06f)
+			: FLinearColor(1.f, 0.08f, 0.24f);
+		const float Vis = (ProjRadius / 50.f) * 1.1f;
+		Orb->InitProjectile(this, false, Dir * Speed, ProjDamage, ProjRadius, OrbCol, 6.f, FVector(Vis), 5.5f);
+	}
+}
+
+void ASanctumDrone::FireBarrage(const FVector& AimDir)
+{
+	const FRotator BaseRot = AimDir.Rotation();
+	const int32 Pattern = PatternToggle++ & 1;
+
+	if (Kind == EDroneKind::Concept)
+	{
+		const float Spd = 1520.f;
+		const float Dmg = 8.f;
+		const float Rad = 20.f;
+		if (Pattern == 0)
+		{
+			// 2 waves of 3-orb horizontal fan (10 deg spacing) - strictly non-homing.
+			for (int32 Wave = 0; Wave < 2; ++Wave)
+			{
+				const float Delay = Wave * 0.26f;
+				const float YawOffset = (Wave == 1) ? 5.f : 0.f;
+				for (float YawStep : {-10.f, 0.f, 10.f})
+				{
+					FPendingShot Shot;
+					Shot.Delay = Delay;
+					Shot.Dir = (BaseRot + FRotator(0.f, YawStep + YawOffset, 0.f)).Vector();
+					Shot.Speed = Spd;
+					Shot.ProjRadius = Rad;
+					Shot.ProjDamage = Dmg;
+					PendingShots.Add(Shot);
+				}
+			}
+		}
+		else
+		{
+			// 5-orb sweeping arc staggered across time.
+			const float Sweeps[5] = {-18.f, -9.f, 0.f, 9.f, 18.f};
+			const float DirSign = (StrafeSign > 0.f) ? 1.f : -1.f;
+			for (int32 K = 0; K < 5; ++K)
+			{
+				FPendingShot Shot;
+				Shot.Delay = K * 0.09f;
+				Shot.Dir = (BaseRot + FRotator(0.f, Sweeps[K] * DirSign, 0.f)).Vector();
+				Shot.Speed = 1460.f;
+				Shot.ProjRadius = Rad;
+				Shot.ProjDamage = Dmg;
+				PendingShots.Add(Shot);
+			}
+		}
+	}
+	else
+	{
+		const float Spd = 1240.f;
+		const float Dmg = 11.f;
+		const float Rad = 26.f;
+		if (Pattern == 0)
+		{
+			// 5-orb cross/diamond volley (dodgeable by side-step or ducking/jumping).
+			const FVector2D Offsets[5] = {{0.f, 0.f}, {-11.f, 0.f}, {11.f, 0.f}, {0.f, 8.f}, {0.f, -8.f}};
+			for (const FVector2D& Off : Offsets)
+			{
+				FPendingShot Shot;
+				Shot.Delay = 0.f;
+				Shot.Dir = (BaseRot + FRotator(Off.Y, Off.X, 0.f)).Vector();
+				Shot.Speed = Spd;
+				Shot.ProjRadius = Rad;
+				Shot.ProjDamage = Dmg;
+				PendingShots.Add(Shot);
+			}
+		}
+		else
+		{
+			// 7-orb wide undulating curtain.
+			for (int32 K = -3; K <= 3; ++K)
+			{
+				const float YawStep = float(K) * 8.f;
+				const float PitchWave = (K % 2 == 0) ? 3.5f : -3.5f;
+				FPendingShot Shot;
+				Shot.Delay = 0.f;
+				Shot.Dir = (BaseRot + FRotator(PitchWave, YawStep, 0.f)).Vector();
+				Shot.Speed = 1180.f;
+				Shot.ProjRadius = Rad;
+				Shot.ProjDamage = Dmg;
+				PendingShots.Add(Shot);
+			}
+		}
+	}
+}
+
+void ASanctumDrone::Tick(float Dt)
+{
+	Super::Tick(Dt);
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	if (bDead)
+	{
+		DeathTimer -= Dt;
+		if (GlowLight)
+		{
+			if (DeathTimer > 6.1f)
+			{
+				const float SparkAlpha = FMath::Clamp((DeathTimer - 6.1f) / 1.4f, 0.f, 1.f);
+				const float Flicker = 0.5f + 0.5f * FMath::Sin(World->GetTimeSeconds() * 38.f);
+				GlowLight->SetLightColor(FLinearColor(1.f, 0.42f, 0.08f));
+				GlowLight->SetIntensity(BaseLightIntensity * 4.f * SparkAlpha * Flicker);
+			}
+			else if (GlowLight->Intensity > 0.f)
+			{
+				GlowLight->SetIntensity(0.f);
+			}
+		}
+
+		if (DeathTimer < 1.0f && DeathTimer > 0.f)
+		{
+			const float ShrinkAlpha = FMath::Clamp(DeathTimer, 0.02f, 1.0f);
+			if (bRagdollDetached && ConceptMesh)
+			{
+				if (ConceptMesh->IsSimulatingPhysics())
+				{
+					ConceptMesh->SetAllBodiesSimulatePhysics(false);
+					ConceptMesh->SetSimulatePhysics(false);
+					ConceptMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				}
+				ConceptMesh->SetWorldScale3D(RagdollInitialScale * ShrinkAlpha);
+			}
+			else
+			{
+				if (BodySphere->IsSimulatingPhysics())
+				{
+					BodySphere->SetSimulatePhysics(false);
+					BodySphere->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				}
+				if (Kind == EDroneKind::SciFi && SciFiMesh)
+				{
+					SciFiMesh->SetRelativeScale3D(RagdollInitialScale * ShrinkAlpha);
+				}
+				else if (ConceptMesh)
+				{
+					ConceptMesh->SetRelativeScale3D(RagdollInitialScale * ShrinkAlpha);
+				}
+			}
+		}
+
+		if (DeathTimer <= 0.f)
+		{
+			Destroy();
+		}
+		return;
+	}
+
+	auto* GM = World->GetAuthGameMode<ASanctumGameMode>();
+
+	// Light flash & telegraph intensity feedback
+	if (HitFlashTimer > 0.f)
+	{
+		HitFlashTimer = FMath::Max(0.f, HitFlashTimer - Dt);
+		GlowLight->SetLightColor(FLinearColor::White);
+		GlowLight->SetIntensity(BaseLightIntensity * 4.5f);
+	}
+	else if (bTelegraphing)
+	{
+		GlowLight->SetLightColor(FLinearColor(1.f, 0.15f, 0.05f));
+		GlowLight->SetIntensity(BaseLightIntensity * 3.4f);
+	}
+	else
+	{
+		GlowLight->SetLightColor(BaseGlowColor);
+		GlowLight->SetIntensity(BaseLightIntensity);
+	}
+
+	// Drain any queued staggered barrage shots (each uses its pre-baked non-homing direction)
+	for (int32 I = PendingShots.Num() - 1; I >= 0; --I)
+	{
+		PendingShots[I].Delay -= Dt;
+		if (PendingShots[I].Delay <= 0.f)
+		{
+			if (GM && GM->IsCombatActive() && !GM->IsAutomatedSmoke())
+			{
+				SpawnOrb(PendingShots[I].Dir, PendingShots[I].Speed, PendingShots[I].ProjRadius, PendingShots[I].ProjDamage);
+			}
+			PendingShots.RemoveAtSwap(I);
+		}
+	}
+
+	if (!GM || !GM->IsCombatActive())
+	{
+		return;
+	}
+
+	const float TimeSec = World->GetTimeSeconds();
+	const float HoverBob = FMath::Sin(TimeSec * 2.4f + HoverPhase) * 28.f * Dt;
+
+	APawn* PlayerPawn = nullptr;
+	if (APlayerController* PC = World->GetFirstPlayerController())
+	{
+		PlayerPawn = PC->GetPawn();
+	}
+
+	const FVector Pos = GetActorLocation();
+	const float BodyRadius = BodySphere->GetScaledSphereRadius();
+	float LocalFloorZ = float(RoomCenter.Z);
+	float LocalCeilZ = float(RoomCenter.Z) + RoomHeight;
+	QueryFloorCeiling(Pos, LocalFloorZ, LocalCeilZ);
+	const float MinFlyZ = LocalFloorZ + BodyRadius + 65.f;
+	const float MaxFlyZ = FMath::Max(
+		MinFlyZ + 20.f,
+		FMath::Min(LocalCeilZ - BodyRadius - 65.f, float(RoomCenter.Z) + FMath::Min(900.f, RoomHeight - 320.f)));
+
+	bool bHasLOS = false;
+	float PlayerDist = MAX_flt;
+	FVector ToPlayer = FVector::ForwardVector;
+
+	if (PlayerPawn && !GM->IsAutomatedSmoke())
+	{
+		const FVector PlayerAim = PlayerPawn->GetActorLocation() + FVector(0.f, 0.f, 48.f);
+		ToPlayer = PlayerAim - Pos;
+		PlayerDist = ToPlayer.Size();
+		if (PlayerDist <= 4200.f)
+		{
+			FCollisionQueryParams LOSParams(SCENE_QUERY_STAT(DroneLOS), false, this);
+			LOSParams.AddIgnoredActor(PlayerPawn);
+			bHasLOS = !World->LineTraceTestByChannel(Pos, PlayerAim, ECC_Visibility, LOSParams);
+		}
+	}
+
+	if (!bEngaged)
+	{
+		if (bHasLOS && PlayerDist <= 3400.f)
+		{
+			bEngaged = true;
+			LostSightTimer = 0.f;
+			AttackCooldown = Rng.FRandRange(0.75f, 1.4f);
+		}
+	}
+	else
+	{
+		if (bHasLOS && PlayerDist <= 4400.f)
+		{
+			LostSightTimer = 0.f;
+		}
+		else
+		{
+			LostSightTimer += Dt;
+			if (LostSightTimer > 5.0f)
+			{
+				bEngaged = false;
+				bTelegraphing = false;
+				PickRoamTarget();
+			}
+		}
+	}
+
+	FVector DesiredVel = FVector::ZeroVector;
+	FRotator DesiredRot = GetActorRotation();
+
+	if (!bEngaged)
+	{
+		RoamTimer -= Dt;
+		const FVector Delta = RoamTarget - Pos;
+		if (RoamTimer <= 0.f || Delta.SizeSquared() < FMath::Square(210.f))
+		{
+			PickRoamTarget();
+		}
+		const FVector Dir = (RoamTarget - Pos).GetSafeNormal();
+		const float RoamSpeed = (Kind == EDroneKind::Concept) ? 340.f : 260.f;
+		DesiredVel = Dir * RoamSpeed;
+		if (!Dir.IsNearlyZero())
+		{
+			DesiredRot = FRotator(0.f, Dir.Rotation().Yaw, 0.f);
+		}
+	}
+	else if (PlayerPawn)
+	{
+		const FVector PlayerAim = PlayerPawn->GetActorLocation() + FVector(0.f, 0.f, 48.f);
+		const FVector AimDir = (PlayerAim - Pos).GetSafeNormal();
+		DesiredRot = FRotator(FMath::Clamp(AimDir.Rotation().Pitch, -24.f, 24.f), AimDir.Rotation().Yaw, 0.f);
+
+		StrafeFlipTimer -= Dt;
+		if (StrafeFlipTimer <= 0.f)
+		{
+			StrafeSign = -StrafeSign;
+			StrafeFlipTimer = Rng.FRandRange(2.4f, 4.6f);
+		}
+
+		const FVector FlatToPlayer = FVector(AimDir.X, AimDir.Y, 0.f).GetSafeNormal();
+		const FVector Lateral = FVector(-FlatToPlayer.Y, FlatToPlayer.X, 0.f) * StrafeSign;
+		const float MinRange = (Kind == EDroneKind::Concept) ? 1050.f : 1450.f;
+		const float MaxRange = (Kind == EDroneKind::Concept) ? 1850.f : 2400.f;
+
+		float Radial = 0.f;
+		if (PlayerDist < MinRange) Radial = -1.f;
+		else if (PlayerDist > MaxRange) Radial = 1.f;
+
+		const float TargetZ = FMath::Clamp(PlayerAim.Z + (Kind == EDroneKind::Concept ? 210.f : 280.f), MinFlyZ, MaxFlyZ);
+		const float VertVel = FMath::Clamp((TargetZ - Pos.Z) * 1.4f, -180.f, 180.f);
+		const float StrafeSpeed = (Kind == EDroneKind::Concept) ? 390.f : 280.f;
+		const float MoveFactor = bTelegraphing ? 0.25f : 1.f;
+		DesiredVel = (FlatToPlayer * Radial * 260.f + Lateral * StrafeSpeed) * MoveFactor + FVector(0.f, 0.f, VertVel);
+
+		// Attack state machine
+		if (bTelegraphing)
+		{
+			TelegraphTimer -= Dt;
+			if (TelegraphTimer <= 0.f)
+			{
+				bTelegraphing = false;
+				if (bHasLOS && !GM->IsAutomatedSmoke())
+				{
+					FireBarrage(AimDir);
+				}
+				AttackCooldown = (Kind == EDroneKind::Concept)
+					? Rng.FRandRange(2.0f, 2.7f)
+					: Rng.FRandRange(2.6f, 3.4f);
+			}
+		}
+		else
+		{
+			AttackCooldown -= Dt;
+			if (AttackCooldown <= 0.f && bHasLOS && PlayerDist <= 3400.f)
+			{
+				bTelegraphing = true;
+				TelegraphTimer = 0.45f;
+			}
+		}
+	}
+
+	// Sphere-sweep forward obstacle avoidance + 6-axis proximity cushion
+	FCollisionObjectQueryParams SolidObjParams;
+	SolidObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
+	SolidObjParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+	FCollisionQueryParams SweepParams(SCENE_QUERY_STAT(DroneAvoid), false, this);
+
+	if (!DesiredVel.IsNearlyZero())
+	{
+		const FVector MoveDir = DesiredVel.GetSafeNormal();
+		FHitResult WhiskerHit;
+		if (World->SweepSingleByObjectType(
+				WhiskerHit, Pos, Pos + MoveDir * 360.f, FQuat::Identity, SolidObjParams,
+				FCollisionShape::MakeSphere(BodyRadius + 20.f), SweepParams))
+		{
+			const FVector Slide = FVector::VectorPlaneProject(DesiredVel, WhiskerHit.ImpactNormal);
+			DesiredVel = Slide + WhiskerHit.ImpactNormal * 240.f;
+			if (!bEngaged)
+			{
+				PickRoamTarget();
+			}
+			else
+			{
+				StrafeSign = -StrafeSign;
+			}
+		}
+	}
+
+	static const FVector CushionDirs[6] = {
+		FVector(1.f, 0.f, 0.f), FVector(-1.f, 0.f, 0.f),
+		FVector(0.f, 1.f, 0.f), FVector(0.f, -1.f, 0.f),
+		FVector(0.f, 0.f, 1.f), FVector(0.f, 0.f, -1.f)
+	};
+	for (const FVector& CDir : CushionDirs)
+	{
+		FHitResult CushionHit;
+		if (World->SweepSingleByObjectType(
+				CushionHit, Pos, Pos + CDir * 55.f, FQuat::Identity, SolidObjParams,
+				FCollisionShape::MakeSphere(BodyRadius), SweepParams))
+		{
+			const float Strength = 220.f * (1.f - FMath::Clamp(CushionHit.Time, 0.f, 1.f));
+			DesiredVel += CushionHit.ImpactNormal * FMath::Max(60.f, Strength);
+		}
+	}
+
+	// Monolith repulsion & sibling drone separation
+	for (const TObjectPtr<UStaticMeshComponent>& MonoPtr : GM->GetMonoliths())
+	{
+		if (const UStaticMeshComponent* Mono = MonoPtr.Get())
+		{
+			const FVector Away = Pos - Mono->GetComponentLocation();
+			const float SafeDist = Mono->Bounds.SphereRadius + BodyRadius + 120.f;
+			const float Dist = Away.Size();
+			if (Dist < SafeDist)
+			{
+				const FVector PushDir = (Dist > 1.f) ? (Away / Dist) : FVector::UpVector;
+				DesiredVel += PushDir * FMath::Clamp((SafeDist - Dist) * 3.5f, 120.f, 480.f);
+			}
+		}
+	}
+
+	for (const TObjectPtr<ASanctumDrone>& SiblingPtr : GM->GetDrones())
+	{
+		const ASanctumDrone* Other = SiblingPtr.Get();
+		if (!Other || Other == this || Other->IsDead())
+		{
+			continue;
+		}
+		const FVector Away = Pos - Other->GetActorLocation();
+		const float SafeDist = BodyRadius * 2.f + 120.f;
+		const float Dist = Away.Size();
+		if (Dist < SafeDist)
+		{
+			const FVector PushDir = (Dist > 1.f) ? (Away / Dist) : FVector::RightVector;
+			DesiredVel += PushDir * FMath::Clamp((SafeDist - Dist) * 2.8f, 90.f, 340.f);
+		}
+	}
+
+	Velocity = FMath::VInterpTo(Velocity, DesiredVel, Dt, 4.5f);
+	KnockbackVel = FMath::VInterpTo(KnockbackVel, FVector::ZeroVector, Dt, 7.5f);
+	FVector NextPos = Pos + (Velocity + KnockbackVel) * Dt + FVector(0.f, 0.f, HoverBob);
+
+	const float ClampHalf = FMath::Max(400.f, RoomHalf - 340.f);
+	NextPos.X = FMath::Clamp(NextPos.X, RoomCenter.X - ClampHalf, RoomCenter.X + ClampHalf);
+	NextPos.Y = FMath::Clamp(NextPos.Y, RoomCenter.Y - ClampHalf, RoomCenter.Y + ClampHalf);
+	NextPos.Z = FMath::Clamp(NextPos.Z, MinFlyZ, MaxFlyZ);
+
+	for (const TObjectPtr<UStaticMeshComponent>& MonoPtr : GM->GetMonoliths())
+	{
+		if (const UStaticMeshComponent* Mono = MonoPtr.Get())
+		{
+			const FVector MonoPos = Mono->GetComponentLocation();
+			const float HardDist = Mono->Bounds.SphereRadius + BodyRadius + 30.f;
+			const FVector Delta = NextPos - MonoPos;
+			const float Dist = Delta.Size();
+			if (Dist < HardDist)
+			{
+				const FVector PushDir = (Dist > 1.f) ? (Delta / Dist) : FVector::UpVector;
+				NextPos = MonoPos + PushDir * HardDist;
+			}
+		}
+	}
+
+	FHitResult MoveHit;
+	SetActorLocation(NextPos, true, &MoveHit);
+	if (MoveHit.bStartPenetrating)
+	{
+		const FVector PushOut = MoveHit.ImpactNormal * (MoveHit.PenetrationDepth + 6.f);
+		SetActorLocation(GetActorLocation() + PushOut, false);
+		NextPos = GetActorLocation() + (Velocity + KnockbackVel) * Dt;
+		MoveHit = FHitResult();
+		SetActorLocation(NextPos, true, &MoveHit);
+	}
+	if (MoveHit.bBlockingHit)
+	{
+		Velocity = FVector::VectorPlaneProject(Velocity, MoveHit.ImpactNormal);
+		const FVector Remaining = FVector::VectorPlaneProject(NextPos - GetActorLocation(), MoveHit.ImpactNormal);
+		if (!Remaining.IsNearlyZero(0.1f))
+		{
+			FHitResult SlideHit;
+			SetActorLocation(GetActorLocation() + Remaining, true, &SlideHit);
+		}
+	}
+	SetActorRotation(FMath::RInterpTo(GetActorRotation(), DesiredRot, Dt, 6.5f));
+}

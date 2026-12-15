@@ -1,4 +1,5 @@
 #include "Sanctum/SanctumGameMode.h"
+#include "Sanctum/SanctumEnemy.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -1536,7 +1537,7 @@ struct FConstruction
 		}
 	}
 
-	void RuinedMegastructures(const FRoom& R,const FRoomAssembly& Assembly)
+	void RuinedMegastructures(const FRoom& R,const FInterior& Interior,const FRoomAssembly& Assembly)
 	{
 		if (R.Hall==EHall::Arrival) return;
 		FRandomStream RuinRng(R.DetailSeed ^ 0xD47A29);
@@ -1566,6 +1567,7 @@ struct FConstruction
 				const double Length=(P1-P0).Size();
 				const FQuat Rot=Dir.Rotation().Quaternion();
 				OrientedBox(Ink,Mid,{Length,290.0,380.0},Rot);
+				OrientedBox(Guard,Mid,{Length,290.0,380.0},Rot);
 				OrientedBox(Porcelain,Mid+Rot.RotateVector({0,160,0}),{Length*0.94,62.0,260.0},Rot);
 				OrientedBox(Metal,Mid+Rot.RotateVector({0,-150,-172}),{Length*0.96,28.0,26.0},Rot);
 				if (J%2==1)
@@ -1586,9 +1588,14 @@ struct FConstruction
 		}
 
 		// B) Enlarged collapsed doorframes, leaning broken arches, and angular basalt rubble in safe corners.
-		if (R.Hall==EHall::Theatre || R.Hall==EHall::Reservoir) return;
+		if (R.Hall==EHall::Theatre || R.Hall==EHall::Reservoir || R.Hall==EHall::Archive) return;
 
 		const FVector Chapel=SideChapel(R,Assembly.Side);
+		const FTowerGallery Gallery=R.Hall==EHall::Towers ? PlanTowerGallery(R) : FTowerGallery{};
+		const FVector TowerFoot=R.Hall==EHall::Towers
+			? FRotator(0,Gallery.Yaw,0).RotateVector(FVector(2610.0,385.0*Gallery.Hand,0.0))
+			: FVector::ZeroVector;
+
 		TArray<FIntPoint,TInlineAllocator<4>> Corners;
 		for (int32 Sx : {-1,1})
 		{
@@ -1596,8 +1603,22 @@ struct FConstruction
 			{
 				if (bEclipseWall && Sx>0) continue;
 				if (R.Hall==EHall::Hollow && Sx<0 && Sy>0) continue;
+				if (R.Hall==EHall::Garden && Sy==Assembly.Side) continue;
 				const FVector Corner(Sx*(A-860.0),Sy*(A-860.0),0.0);
 				if (FVector::Dist2D(Corner,Chapel)<1050.0) continue;
+				if (R.Hall==EHall::Towers && Gallery.HasStair() && FVector::Dist2D(Corner,TowerFoot)<1250.0) continue;
+				if (R.Hall==EHall::Abbey)
+				{
+					double GX=Corner.X;
+					switch ((Interior.GallerySide%4+4)%4)
+					{
+					case 0: GX=Corner.X; break;
+					case 1: GX=Corner.Y; break;
+					case 2: GX=-Corner.X; break;
+					default: GX=-Corner.Y; break;
+					}
+					if (GX>800.0) continue;
+				}
 				Corners.Add(FIntPoint(Sx,Sy));
 			}
 		}
@@ -1623,6 +1644,10 @@ struct FConstruction
 				const double Sy=RuinRng.FRandRange(80.f,260.f);
 				const double Sz=RuinRng.FRandRange(55.f,180.f);
 				OrientedBox(Mat,P,{Sx,Sy,Sz},Q);
+				if (Sx>=180.0 || Sz>=85.0)
+				{
+					OrientedBox(Guard,P,{Sx,Sy,Sz},Q);
+				}
 				if (K%3==1)
 				{
 					Parts[Tetra].Emplace(Basis*Q,World(P+FVector(0,0,42.0)),FVector(RuinRng.FRandRange(0.65f,1.85f)));
@@ -1645,11 +1670,17 @@ struct FConstruction
 				const FVector Pivot=Anchor+FVector(0,0,75.0);
 				for (int32 S : {-1,1})
 				{
-					OrientedBox(Ink,Pivot+TiltRot.RotateVector(FVector(0.0,S*270.0,280.0)*PScale),FVector(110.0,125.0,560.0)*PScale,TiltRot);
+					const FVector JambCenter=Pivot+TiltRot.RotateVector(FVector(0.0,S*270.0,280.0)*PScale);
+					const FVector JambSize=FVector(110.0,125.0,560.0)*PScale;
+					OrientedBox(Ink,JambCenter,JambSize,TiltRot);
+					OrientedBox(Guard,JambCenter,JambSize,TiltRot);
 					OrientedBox(Porcelain,Pivot+TiltRot.RotateVector(FVector(-38.0,S*300.0,270.0)*PScale),FVector(36.0,145.0,540.0)*PScale,TiltRot);
 					OrientedBox(Metal,Pivot+TiltRot.RotateVector(FVector(-58.0,S*225.0,260.0)*PScale),FVector(10.0,10.0,490.0)*PScale,TiltRot);
 				}
-				OrientedBox(Ink,Pivot+TiltRot.RotateVector(FVector(0.0,0.0,550.0)*PScale),FVector(128.0,680.0,115.0)*PScale,TiltRot);
+				const FVector LintelCenter=Pivot+TiltRot.RotateVector(FVector(0.0,0.0,550.0)*PScale);
+				const FVector LintelSize=FVector(128.0,680.0,115.0)*PScale;
+				OrientedBox(Ink,LintelCenter,LintelSize,TiltRot);
+				OrientedBox(Guard,LintelCenter,LintelSize,TiltRot);
 				OrientedBox(Porcelain,Pivot+TiltRot.RotateVector(FVector(-42.0,0.0,605.0)*PScale),FVector(64.0,740.0,32.0)*PScale,TiltRot);
 				OrientedBox(RuinRng.RandRange(0,1) ? Ice : Lamp,Pivot+TiltRot.RotateVector(FVector(-66.0,0.0,495.0)*PScale),FVector(10.0,510.0,12.0)*PScale,TiltRot);
 			}
@@ -1658,8 +1689,15 @@ struct FConstruction
 				// Shattered monumental leaning arch rib + displaced keystone block.
 				const double ArchScale=RuinRng.FRandRange(1.45f,2.05f);
 				Parts[Rib].Emplace(Basis*TiltRot,World(Anchor+FVector(0,0,-70.0)),FVector(ArchScale));
+				for (int32 S : {-1,1})
+				{
+					OrientedBox(Guard,Anchor+TiltRot.RotateVector(FVector(0.0,S*295.0*ArchScale,280.0*ArchScale)),
+						FVector(110.0,110.0,560.0)*ArchScale,TiltRot);
+				}
 				const FQuat CapRot=TiltRot*FRotator(18.f,24.f,-14.f).Quaternion();
-				OrientedBox(Ink,Anchor+TiltRot.RotateVector({0,0,580.0*ArchScale}),{260.0,460.0,230.0},CapRot);
+				const FVector CapCenter=Anchor+TiltRot.RotateVector({0,0,580.0*ArchScale});
+				OrientedBox(Ink,CapCenter,{260.0,460.0,230.0},CapRot);
+				OrientedBox(Guard,CapCenter,{260.0,460.0,230.0},CapRot);
 				OrientedBox(Porcelain,Anchor+TiltRot.RotateVector({-60.0,0,610.0*ArchScale}),{130.0,510.0,68.0},CapRot);
 			}
 			ScatterRubble(Anchor,RuinRng.RandRange(8,12));
@@ -1922,7 +1960,7 @@ struct FConstruction
 		}
 		Frame(R.Center(),R.FocalWall()*90);
 		ObliqueSpires(R);
-		RuinedMegastructures(R,Assembly);
+		RuinedMegastructures(R,Interior,Assembly);
 		FloatingTetraMonolith(R);
 	}
 };
@@ -1932,6 +1970,18 @@ struct FConstruction
 void ASanctumGameMode::Build()
 {
 	using namespace ER::Sanctum;
+	for (auto& Drone : Drones)
+	{
+		if (Drone) Drone->Destroy();
+	}
+	Drones.Reset();
+	if (UWorld* World = GetWorld())
+	{
+		for (TActorIterator<ASanctumProjectile> It(World); It; ++It)
+		{
+			It->Destroy();
+		}
+	}
 	Stage=GetWorld()->SpawnActor<AActor>();
 	auto* Root=NewObject<USceneComponent>(Stage);
 	Stage->SetRootComponent(Root);
@@ -2007,4 +2057,125 @@ void ASanctumGameMode::Build()
 	Door->SetVisibility(true);
 	for (int32 J=0;J<6;++J) Cores.Add(B.Movable(Amber));
 	for (int32 J=0;J<32;++J) Warning.Add(B.Movable(Amber));
+
+	if (UWorld* World = GetWorld())
+	{
+		for (int32 RoomIdx = 0; RoomIdx < Floor.Rooms.Num(); ++RoomIdx)
+		{
+			const FRoom& Room = Floor.Rooms[RoomIdx];
+			if (Room.Hall == EHall::Arrival || Room.Hall == EHall::Garden) continue;
+
+			FRandomStream DroneRng(Room.DetailSeed ^ 0xD204E1);
+			const int32 DroneCount = (Room.Hall == EHall::Gate || Room.Hall == EHall::Hollow || Room.Hall == EHall::Towers) ? 3 : 2;
+			TArray<FVector> RoomDronePositions;
+
+			for (int32 DIdx = 0; DIdx < DroneCount; ++DIdx)
+			{
+				const EDroneKind Kind = (DIdx % 2 == 0) ? EDroneKind::Concept : EDroneKind::SciFi;
+				const float CheckRadius = (Kind == EDroneKind::Concept) ? 145.f : 175.f;
+				const float MinRad = (Room.Hall == EHall::Towers) ? 1250.f : 700.f;
+				const float MaxRad = FMath::Max(MinRad + 200.f, float(Room.Half) * 0.45f);
+
+				FVector ChosenPos = Room.InteriorPoint(FVector(MinRad, 0.f, 440.f));
+				bool bFoundClear = false;
+				FVector BestFallback = ChosenPos;
+
+				for (int32 Attempt = 0; Attempt < 16; ++Attempt)
+				{
+					const float Angle = float(DIdx) * (2.f * PI / float(DroneCount)) + float(Attempt) * 0.68f + DroneRng.FRandRange(-0.4f, 0.4f);
+					const float Rad = DroneRng.FRandRange(MinRad, MaxRad);
+					FVector LocalXY(Rad * FMath::Cos(Angle), Rad * FMath::Sin(Angle), 0.f);
+					if (Room.Hall == EHall::Gate && LocalXY.X > float(Room.Half) - 1400.f)
+					{
+						LocalXY.X = float(Room.Half) - 1500.f;
+					}
+
+					const FVector ProbeTop = Room.InteriorPoint(FVector(LocalXY.X, LocalXY.Y, FMath::Min(float(Room.Height) - 340.f, 1150.f)));
+					const FVector ProbeBot = Room.InteriorPoint(FVector(LocalXY.X, LocalXY.Y, -650.f));
+
+					FHitResult FloorHit;
+					float LocalFloorZ = float(Room.Center().Z);
+					if (World->SweepSingleByChannel(
+							FloorHit, ProbeTop, ProbeBot, FQuat::Identity, ECC_WorldStatic,
+							FCollisionShape::MakeSphere(CheckRadius * 0.65f)))
+					{
+						LocalFloorZ = FloorHit.Location.Z - CheckRadius * 0.65f;
+					}
+
+					const FVector CeilStart(ProbeTop.X, ProbeTop.Y, LocalFloorZ + 120.f);
+					const FVector CeilEnd(ProbeTop.X, ProbeTop.Y, float(Room.Center().Z) + float(Room.Height) - 180.f);
+					FHitResult CeilHit;
+					float LocalCeilZ = float(Room.Center().Z) + float(Room.Height);
+					if (World->SweepSingleByChannel(
+							CeilHit, CeilStart, CeilEnd, FQuat::Identity, ECC_WorldStatic,
+							FCollisionShape::MakeSphere(CheckRadius * 0.65f)))
+					{
+						LocalCeilZ = CeilHit.Location.Z + CheckRadius * 0.65f;
+					}
+
+					if (LocalCeilZ - LocalFloorZ < CheckRadius * 2.f + 160.f)
+					{
+						continue;
+					}
+
+					const float MinSafeZ = LocalFloorZ + CheckRadius + 75.f;
+					const float MaxSafeZ = FMath::Max(MinSafeZ + 20.f, LocalCeilZ - CheckRadius - 75.f);
+					const float SpawnZ = FMath::Clamp(LocalFloorZ + DroneRng.FRandRange(240.f, 440.f), MinSafeZ, MaxSafeZ);
+					const FVector Candidate(ProbeTop.X, ProbeTop.Y, SpawnZ);
+					BestFallback = Candidate;
+
+					const FCollisionShape ProbeShape = FCollisionShape::MakeSphere(CheckRadius);
+					if (World->OverlapBlockingTestByChannel(Candidate, FQuat::Identity, ECC_WorldStatic, ProbeShape) ||
+						World->OverlapBlockingTestByChannel(Candidate, FQuat::Identity, ECC_WorldDynamic, ProbeShape))
+					{
+						continue;
+					}
+
+					bool bNearMonolith = false;
+					for (const TObjectPtr<UStaticMeshComponent>& MonoPtr : Monoliths)
+					{
+						if (const UStaticMeshComponent* Mono = MonoPtr.Get())
+						{
+							const float SafeMonoDist = Mono->Bounds.SphereRadius + CheckRadius + 100.f;
+							if (FVector::DistSquared(Candidate, Mono->GetComponentLocation()) < FMath::Square(SafeMonoDist))
+							{
+								bNearMonolith = true;
+								break;
+							}
+						}
+					}
+					if (bNearMonolith) continue;
+
+					bool bNearSibling = false;
+					for (const FVector& PrevPos : RoomDronePositions)
+					{
+						if (FVector::DistSquared(Candidate, PrevPos) < FMath::Square(340.f))
+						{
+							bNearSibling = true;
+							break;
+						}
+					}
+					if (bNearSibling) continue;
+
+					ChosenPos = Candidate;
+					bFoundClear = true;
+					break;
+				}
+
+				if (!bFoundClear)
+				{
+					ChosenPos = BestFallback;
+				}
+				RoomDronePositions.Add(ChosenPos);
+
+				FActorSpawnParameters SpawnParams;
+				SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				if (ASanctumDrone* Drone = World->SpawnActor<ASanctumDrone>(ChosenPos, FRotator::ZeroRotator, SpawnParams))
+				{
+					Drone->InitDrone(Kind, Room.Center(), float(Room.Half), float(Room.Height), RoomIdx, Room.DetailSeed ^ (0x91A0 + DIdx * 131), Run.Pressure);
+					Drones.Add(Drone);
+				}
+			}
+		}
+	}
 }

@@ -138,10 +138,10 @@ public:
 	void DeactivateWeapon();
 
 	/** Start firing this weapon */
-	void StartFiring();
+	virtual void StartFiring();
 
 	/** Stop firing this weapon */
-	void StopFiring();
+	virtual void StopFiring();
 
 protected:
 

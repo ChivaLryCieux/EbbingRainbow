@@ -1,3 +1,5 @@
 ﻿---,DisplayName,Archetype,ThreatCost,BaseIntegrity,BaseDamage,CadenceSeconds,AllowedHalls,ImplementationState,BehaviorNotes
-FloatingSeal,浮印,TargetCore,1,3,0,0.27,Abbey;Towers;Crypt;Reservoir;Archive;Theatre;Gate,Implemented,绕房间中心环轨漂浮，需玩家准星无遮挡持续瞄准左键消解
+FloatingSeal,浮印,TargetCore,1,3,0,0.27,Abbey;Towers;Crypt;Reservoir;Archive;Theatre;Gate,Implemented,绕房间中心环轨漂浮，需玩家准星无遮挡持续瞄准左键消解或射击摧毁
 ResonanceRing,共鸣环,AreaHazard,1,0,12,1.3,Abbey;Towers;Crypt;Reservoir;Archive;Theatre;Gate,Implemented,锁定出现瞬间的玩家脚下位置，延时警示后引爆范围伤害，移出圆环即可躲避
+DroneConcept,游隼机兵,RoamSkirmisher,2,90,8,2.3,Hollow;Abbey;Towers;Crypt;Reservoir;Archive;Theatre;Gate,Implemented,自主漫游并侧移绕飞索敌，发射扇形/扫射非追踪弹幕，可走位或掩体躲避
+SciFiDrone,重型哨卫,HeavySentinel,3,165,11,3.0,Hollow;Abbey;Towers;Crypt;Reservoir;Archive;Theatre;Gate,Implemented,空中重装哨卫，自主巡航并发射十字菱形/波浪宽幅非追踪弹幕

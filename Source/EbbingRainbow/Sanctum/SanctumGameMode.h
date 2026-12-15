@@ -6,6 +6,7 @@
 #include "Sanctum/SanctumPlan.h"
 #include "SanctumGameMode.generated.h"
 
+class ASanctumDrone;
 class UInputMappingContext;
 class ULegionDeployScreen;
 class UStaticMeshComponent;
@@ -21,6 +22,16 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void Tick(float DeltaSeconds) override;
 
+	bool IsCombatActive() const;
+	bool IsAutomatedSmoke() const;
+	void ApplyPlayerDamage(int32 Amount);
+	void NotifyHitFeedback();
+	bool TryHitTrialCore(const FVector& SegmentStart, const FVector& SegmentEnd, int32 Damage);
+	int32 GetPowerBonus() const { return Run.Power; }
+	int32 GetHasteBonus() const { return Run.Haste; }
+	const TArray<TObjectPtr<ASanctumDrone>>& GetDrones() const { return Drones; }
+	const TArray<TObjectPtr<UStaticMeshComponent>>& GetMonoliths() const { return Monoliths; }
+
 private:
 	friend class ASanctumHUD;
 	ER::Sanctum::FFloor Floor;
@@ -30,6 +41,7 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Cores;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Warning;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Relics;
+	UPROPERTY() TArray<TObjectPtr<ASanctumDrone>> Drones;
 	struct FMonolithAnim
 	{
 		FVector BaseLoc = FVector::ZeroVector;
@@ -46,7 +58,7 @@ private:
 	UPROPERTY() TObjectPtr<ULegionDeployScreen> DeployScreen;
 
 	int32 Current = INDEX_NONE, Active = INDEX_NONE, Focus = INDEX_NONE, HoveredReward = INDEX_NONE;
-	float Clock = 0, RingTime = 0, Hurt = 0, Feedback = 0, NoticeTime = 0, AmbientClock = 0;
+	float Clock = 0, RingTime = 0, Hurt = 0, Feedback = 0, NoticeTime = 0, AmbientClock = 0, HitMarkerTime = 0;
 	FVector Impact = FVector::ZeroVector;
 	FString Notice;
 	bool bMap = false;

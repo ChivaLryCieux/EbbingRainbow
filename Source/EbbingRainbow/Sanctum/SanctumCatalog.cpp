@@ -198,6 +198,28 @@ void FSanctumCatalog::InitDefaults()
 		Ring.ImplementationState = TEXT("Implemented");
 		EnemyIds.Add(TEXT("ResonanceRing"));
 		Enemies.Add(Ring);
+
+		FSanctumEnemyRow ConceptDrone;
+		ConceptDrone.DisplayName = TEXT("游隼机兵");
+		ConceptDrone.Archetype = TEXT("RoamSkirmisher");
+		ConceptDrone.ThreatCost = 2;
+		ConceptDrone.BaseIntegrity = 90;
+		ConceptDrone.BaseDamage = 8;
+		ConceptDrone.CadenceSeconds = 2.3f;
+		ConceptDrone.ImplementationState = TEXT("Implemented");
+		EnemyIds.Add(TEXT("DroneConcept"));
+		Enemies.Add(ConceptDrone);
+
+		FSanctumEnemyRow SciFiDrone;
+		SciFiDrone.DisplayName = TEXT("重型哨卫");
+		SciFiDrone.Archetype = TEXT("HeavySentinel");
+		SciFiDrone.ThreatCost = 3;
+		SciFiDrone.BaseIntegrity = 165;
+		SciFiDrone.BaseDamage = 11;
+		SciFiDrone.CadenceSeconds = 3.0f;
+		SciFiDrone.ImplementationState = TEXT("Implemented");
+		EnemyIds.Add(TEXT("SciFiDrone"));
+		Enemies.Add(SciFiDrone);
 	}
 }
 
