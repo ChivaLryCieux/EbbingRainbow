@@ -14,6 +14,7 @@
 #include "GameFramework/Pawn.h"
 #include "HAL/IConsoleManager.h"
 #include "Legacy/Hall/HallGameMode.h"
+#include "Sanctum/SanctumGameMode.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -38,6 +39,7 @@ static const TCHAR* SceneToString(EERSacredMusicScene Scene)
 	switch (Scene)
 	{
 	case EERSacredMusicScene::Hall:    return TEXT("Hall");
+	case EERSacredMusicScene::Sanctum: return TEXT("Sanctum");
 	case EERSacredMusicScene::Recycle: return TEXT("Recycle");
 	case EERSacredMusicScene::Legion:  return TEXT("Legion");
 	case EERSacredMusicScene::Route:   return TEXT("Route");
@@ -97,6 +99,15 @@ void UERSacredMusicSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		TargetExtractVol = 0.0f;
 		ScheduleNextChoirPhrase(18.0f, 32.0f);
 		HarmonicTimer = 3.5f; // 大厅进入 3.5s 后送出一声极轻微的高空泛音
+		break;
+
+	case EERSacredMusicScene::Sanctum:
+		TargetDroneVol = 0.44f;
+		TargetWindVol = 0.0f;
+		TargetThreatVol = 0.0f;
+		TargetExtractVol = 0.0f;
+		ScheduleNextChoirPhrase(18.0f, 34.0f);
+		ScheduleNextHarmonic(22.0f, 40.0f);
 		break;
 
 	case EERSacredMusicScene::Recycle:
@@ -166,6 +177,10 @@ TStatId UERSacredMusicSubsystem::GetStatId() const
 EERSacredMusicScene UERSacredMusicSubsystem::DetectScene(UWorld& InWorld) const
 {
 	const FString MapName = InWorld.GetMapName();
+	if (MapName.Contains(TEXT("Lvl_Sanctum")))
+	{
+		return EERSacredMusicScene::Sanctum;
+	}
 	if (MapName.Contains(TEXT("Lvl_Hall")))
 	{
 		return EERSacredMusicScene::Hall;
@@ -189,6 +204,10 @@ EERSacredMusicScene UERSacredMusicSubsystem::DetectScene(UWorld& InWorld) const
 
 	if (const AGameModeBase* GM = InWorld.GetAuthGameMode())
 	{
+		if (GM->IsA<ASanctumGameMode>())
+		{
+			return EERSacredMusicScene::Sanctum;
+		}
 		if (GM->IsA<AHallGameMode>())
 		{
 			return EERSacredMusicScene::Hall;
@@ -280,6 +299,10 @@ void UERSacredMusicSubsystem::Tick(float DeltaTime)
 	{
 		UpdateRecycleState(*World, DeltaTime);
 	}
+	else if (CurrentScene == EERSacredMusicScene::Sanctum)
+	{
+		UpdateSanctumState(*World, DeltaTime);
+	}
 	else
 	{
 		// 非回收关卡允许调试覆盖 Threat / Extract
@@ -366,6 +389,31 @@ void UERSacredMusicSubsystem::Tick(float DeltaTime)
 			ScheduleNextHarmonic(30.0f, 48.0f);
 		}
 	}
+}
+
+void UERSacredMusicSubsystem::UpdateSanctumState(UWorld& World, float DeltaTime)
+{
+	const ASanctumGameMode* GM = World.GetAuthGameMode<ASanctumGameMode>();
+	if (!GM)
+	{
+		return;
+	}
+
+	const bool bFinalTrial = GM->IsFinalTrialActive();
+	const bool bTrial = GM->IsTrialActive();
+	const bool bEngaged = GM->HasEngagedDrone();
+
+	const float AutoThreat = bFinalTrial ? 1.0f : (bTrial ? 0.80f : (bEngaged ? 0.38f : 0.0f));
+	const float AutoExtract = bFinalTrial ? 0.62f : 0.0f;
+
+	const float DesiredThreat = (DebugThreatOverride >= 0.0f) ? FMath::Clamp(DebugThreatOverride, 0.0f, 1.0f) : AutoThreat;
+	const float DesiredExtract = (DebugExtractOverride >= 0.0f) ? FMath::Clamp(DebugExtractOverride, 0.0f, 1.0f) : AutoExtract;
+
+	ThreatIntensity = FMath::FInterpTo(ThreatIntensity, DesiredThreat, DeltaTime, 1.4f);
+	ExtractIntensity = FMath::FInterpTo(ExtractIntensity, DesiredExtract, DeltaTime, 1.2f);
+	TargetThreatVol = ThreatIntensity * 0.62f;
+	TargetExtractVol = ExtractIntensity * 0.72f;
+	TargetDroneVol = FMath::Lerp(0.44f, 0.56f, ThreatIntensity);
 }
 
 void UERSacredMusicSubsystem::UpdateRecycleState(UWorld& World, float DeltaTime)

@@ -348,6 +348,24 @@ void ASanctumHUD::DrawHUD()
 		// 5. 世界空间门洞方向引导（纯几何图标，仅标出目标方向）
 		if (Room && G->Active < 0)
 		{
+			if (Room->Encounter() && !Run.Done(I) && G->TrialKeys.IsValidIndex(I) && G->TrialKeys[I] && G->TrialKeys[I]->IsVisible())
+			{
+				const FVector KeyP = Project(G->TrialKeys[I]->GetComponentLocation() + FVector(0.f, 0.f, 105.f));
+				if (KeyP.Z > 0.f && KeyP.X >= 32.f * S && KeyP.X <= W - 32.f * S && KeyP.Y >= 24.f * S && KeyP.Y <= H - 24.f * S)
+				{
+					const bool bLockedExit = (I == Floor.Exit && Run.Seals <= 0);
+					if (bLockedExit)
+					{
+						DrawGateIcon(KeyP.X, KeyP.Y, 9.f * S, WhiteDim, false);
+					}
+					else
+					{
+						const float Pulse = 1.f + 0.16f * FMath::Sin(Time * 5.2f);
+						DrawDiamond(KeyP.X, KeyP.Y, 9.5f * S * Pulse, Gold, 1.8f * S, false);
+						DrawDiamond(KeyP.X, KeyP.Y, 4.6f * S, Gold, 1.2f * S, true);
+					}
+				}
+			}
 			for (auto E : Floor.Links)
 			{
 				if (E.X != I && E.Y != I) continue;
@@ -389,13 +407,15 @@ void ASanctumHUD::DrawHUD()
 		{
 			Interact = EInteractKind::Relic;
 		}
-		else if (G->Active < 0 && Room && !Run.Done(I))
+		else if (G->NearTrialKey(PlayerOwner->GetPawn()))
 		{
 			if (I == Floor.Exit && Run.Seals > 0) Interact = EInteractKind::Exit;
-			else if (Room->Encounter() && I != Floor.Exit)
-				Interact = (Room->Role == ERole::Seal) ? EInteractKind::Seal : EInteractKind::Trial;
-			else if (Room->Role == ERole::Rest)
-				Interact = EInteractKind::Rest;
+			else if (Room && Room->Role == ERole::Seal) Interact = EInteractKind::Seal;
+			else Interact = EInteractKind::Trial;
+		}
+		else if (G->Active < 0 && Room && !Run.Done(I) && Room->Role == ERole::Rest)
+		{
+			Interact = EInteractKind::Rest;
 		}
 
 		if (Interact != EInteractKind::None)

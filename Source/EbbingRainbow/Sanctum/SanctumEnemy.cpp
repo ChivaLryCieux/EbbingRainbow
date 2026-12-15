@@ -1,4 +1,5 @@
 #include "Sanctum/SanctumEnemy.h"
+#include "Sanctum/SanctumAudio.h"
 #include "Sanctum/SanctumCatalog.h"
 #include "Sanctum/SanctumGameMode.h"
 #include "Animation/AnimSequence.h"
@@ -483,6 +484,10 @@ void ASanctumDrone::ApplyDroneDamage(float Amount, const FVector& HitDir)
 
 	if (HP <= 0.f)
 	{
+		if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
+		{
+			Audio->PlaySFXAtLocation(ESanctumSFX::DroneDestroy, GetActorLocation(), 0.92f, FMath::FRandRange(0.94f, 1.06f));
+		}
 		EnterRagdoll(HitDir);
 	}
 }
@@ -510,6 +515,10 @@ void ASanctumDrone::SpawnOrb(const FVector& Dir, float Speed, float ProjRadius, 
 
 void ASanctumDrone::FireBarrage(const FVector& AimDir)
 {
+	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
+	{
+		Audio->PlaySFXAtLocation(ESanctumSFX::DroneFire, GetActorLocation(), 0.76f, FMath::FRandRange(0.94f, 1.06f));
+	}
 	const FRotator BaseRot = AimDir.Rotation();
 	const int32 Pattern = PatternToggle++ & 1;
 
@@ -831,6 +840,10 @@ void ASanctumDrone::Tick(float Dt)
 			{
 				bTelegraphing = true;
 				TelegraphTimer = 0.45f;
+				if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
+				{
+					Audio->PlaySFXAtLocation(ESanctumSFX::DroneCharge, GetActorLocation(), 0.70f, FMath::FRandRange(0.94f, 1.06f));
+				}
 			}
 		}
 	}

@@ -16,6 +16,7 @@ UENUM(BlueprintType)
 enum class EERSacredMusicScene : uint8
 {
 	Hall,
+	Sanctum,
 	Recycle,
 	Legion,
 	Route,
@@ -79,6 +80,7 @@ private:
 	EERSacredMusicScene DetectScene(UWorld& InWorld) const;
 	void LoadMusicAssets(UWorld& InWorld);
 	void UpdateRecycleState(UWorld& World, float DeltaTime);
+	void UpdateSanctumState(UWorld& World, float DeltaTime);
 	void UpdateLayerComponent(
 		TObjectPtr<UAudioComponent>& Comp,
 		USoundWave* Asset,

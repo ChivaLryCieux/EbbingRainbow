@@ -9,6 +9,7 @@
 class ASanctumDrone;
 class UInputMappingContext;
 class ULegionDeployScreen;
+class UPointLightComponent;
 class UStaticMeshComponent;
 
 UCLASS()
@@ -29,6 +30,10 @@ public:
 	bool TryHitTrialCore(const FVector& SegmentStart, const FVector& SegmentEnd, int32 Damage);
 	int32 GetPowerBonus() const { return Run.Power; }
 	int32 GetHasteBonus() const { return Run.Haste; }
+	int32 GetPressure() const { return Run.Pressure; }
+	bool IsTrialActive() const { return Active != INDEX_NONE; }
+	bool IsFinalTrialActive() const { return Active != INDEX_NONE && Active == Floor.Exit; }
+	bool HasEngagedDrone() const;
 	const TArray<TObjectPtr<ASanctumDrone>>& GetDrones() const { return Drones; }
 	const TArray<TObjectPtr<UStaticMeshComponent>>& GetMonoliths() const { return Monoliths; }
 
@@ -41,7 +46,29 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Cores;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Warning;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Relics;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> TrialKeys;
+	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> TrialKeyLights;
+	TArray<FVector> TrialKeyBaseLocs;
 	UPROPERTY() TArray<TObjectPtr<ASanctumDrone>> Drones;
+	struct FCoreCombatState
+	{
+		float AttackCooldown = 1.5f;
+		float TelegraphTimer = 0.f;
+		bool bTelegraphing = false;
+		int32 PatternToggle = 0;
+		float HitFlashTimer = 0.f;
+	};
+	struct FCorePendingShot
+	{
+		float Delay = 0.f;
+		int32 CoreIndex = INDEX_NONE;
+		FVector Dir = FVector::ForwardVector;
+		float Speed = 1350.f;
+		float Radius = 22.f;
+		float Damage = 9.f;
+	};
+	TArray<FCoreCombatState> CoreStates;
+	TArray<FCorePendingShot> CorePendingShots;
 	struct FMonolithAnim
 	{
 		FVector BaseLoc = FVector::ZeroVector;
@@ -68,6 +95,9 @@ private:
 	void SetDoor();
 	void Encounter(int32 Id);
 	void UpdateTrial(APlayerController* PC, float Dt);
+	void FireCoreBarrage(int32 CoreIdx, const FVector& AimDir);
+	void SpawnCoreOrb(const FVector& Origin, const FVector& Dir, float Speed, float Radius, float Damage);
+	void CompleteTrial(APlayerController* PC);
 	void Message(const FString& Text);
 	void PauseMovement(bool bPaused);
 	void SetRewardInput(APlayerController* PC, bool bActive);
@@ -76,6 +106,8 @@ private:
 	void ReturnToHall();
 	bool NearRelic(const APawn* Pawn) const;
 	bool TakeRelic(const APawn* Pawn);
+	bool NearTrialKey(const APawn* Pawn) const;
+	bool TryTakeTrialKey(const APawn* Pawn);
 #if !UE_BUILD_SHIPPING
 	void Smoke();
 	void InputSmoke(int32 Step,int32 Frames);

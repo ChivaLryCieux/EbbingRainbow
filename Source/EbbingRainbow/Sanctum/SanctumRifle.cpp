@@ -1,4 +1,5 @@
 #include "Sanctum/SanctumRifle.h"
+#include "Sanctum/SanctumAudio.h"
 #include "Sanctum/SanctumEnemy.h"
 #include "Sanctum/SanctumGameMode.h"
 #include "Animation/AnimInstance.h"
@@ -146,6 +147,11 @@ void ASanctumRifle::StartReload()
 	}
 	EffectiveReloadDuration = FMath::Max(0.45f, ReloadDuration / HasteMult);
 
+	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
+	{
+		Audio->PlaySFX2D(ESanctumSFX::RifleReloadStart, 0.78f);
+	}
+
 	if (ReloadAnim)
 	{
 		if (ACharacter* Char = Cast<ACharacter>(GetOwner()))
@@ -229,6 +235,11 @@ void ASanctumRifle::FireShot()
 	--CurrentBullets;
 	WeaponOwner->UpdateWeaponHUD(CurrentBullets, MagazineSize);
 
+	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
+	{
+		Audio->PlaySFX2D(ESanctumSFX::RifleShot, 0.72f, FMath::FRandRange(0.95f, 1.05f));
+	}
+
 	if (CurrentBullets <= 0)
 	{
 		StartReload();
@@ -270,6 +281,10 @@ void ASanctumRifle::Tick(float DeltaSeconds)
 			bReloading = false;
 			ReloadElapsed = 0.f;
 			CurrentBullets = MagazineSize;
+			if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
+			{
+				Audio->PlaySFX2D(ESanctumSFX::RifleReloadDone, 0.82f);
+			}
 			if (WeaponOwner)
 			{
 				WeaponOwner->UpdateWeaponHUD(CurrentBullets, MagazineSize);

@@ -109,6 +109,60 @@ FVector SideChapel(const FRoom& Room,int32 Side)
 	return {510.-Room.Half,Side*(Room.Half-560.),0};
 }
 
+FVector TrialKeyAnchor(const FRoom& Room)
+{
+	FRandomStream Rng(Room.DetailSeed ^ 0x4E57A1);
+	const FRoomAssembly Assembly = PlanAssembly(Room);
+	const FInterior Interior = PlanInterior(Room.DetailSeed);
+	const FVector Chapel = Room.InteriorPoint(SideChapel(Room, Assembly.Side) + FVector(80, 0, 20));
+	TArray<FVector> Candidates;
+	Candidates.Add(Chapel);
+
+	switch (Room.Hall)
+	{
+	case EHall::Abbey:
+		Candidates.Add(Room.InteriorPoint({2200, 0, 740}, Interior.GallerySide));
+		if (Interior.bCrossGallery)
+		{
+			Candidates.Add(Room.InteriorPoint({1430, 0, 740}, Interior.GallerySide));
+		}
+		break;
+	case EHall::Towers:
+	{
+		const FTowerGallery Gallery = PlanTowerGallery(Room);
+		Candidates.Add(Gallery.Point(Room, {2370, 0, Gallery.Height + 20}));
+		break;
+	}
+	case EHall::Crypt:
+	{
+		const double End = (Rng.RandRange(0, 1) ? 1. : -1.);
+		Candidates.Add(Room.InteriorPoint({End * 250., Interior.LowerLane * 650., -460}, Interior.LowerAxis));
+		break;
+	}
+	case EHall::Reservoir:
+		Candidates.Add(Room.InteriorPoint({0, Assembly.Side * 720., -460}, Assembly.Turn));
+		break;
+	case EHall::Archive:
+	{
+		const double H = Assembly.StoreySteps * 20. + 20.;
+		Candidates.Add(Room.InteriorPoint({Assembly.Side * 710., 0, H}, Assembly.Turn));
+		Candidates.Add(Room.InteriorPoint({0, Assembly.Side * 1500., H}, Assembly.Turn));
+		break;
+	}
+	case EHall::Theatre:
+		Candidates.Add(Room.InteriorPoint({Assembly.Side * 2490., 0, 500}, Assembly.Turn));
+		Candidates.Add(Room.InteriorPoint({700, Assembly.Side * 2435., 500}, Assembly.Turn));
+		break;
+	case EHall::Gate:
+		Candidates.Add(Room.InteriorPoint({-380, 0, 20}));
+		break;
+	default:
+		break;
+	}
+
+	return Candidates[Rng.RandRange(0, Candidates.Num() - 1)];
+}
+
 int32 FRoom::FocalWall() const
 {
 	for (int32 D=0;D<4;++D)

@@ -75,6 +75,7 @@ namespace ER::Sanctum
 
 	FRoomAssembly PlanAssembly(const FRoom& Room);
 	FVector SideChapel(const FRoom& Room,int32 Side);
+	FVector TrialKeyAnchor(const FRoom& Room);
 
 	struct FFloor
 	{

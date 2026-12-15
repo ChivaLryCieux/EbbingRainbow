@@ -2194,6 +2194,14 @@ void ASanctumGameMode::Build()
 		if (Drone) Drone->Destroy();
 	}
 	Drones.Reset();
+	Cores.Reset();
+	Warning.Reset();
+	CoreStates.Reset();
+	CorePendingShots.Reset();
+	TrialKeys.Reset();
+	TrialKeyLights.Reset();
+	TrialKeyBaseLocs.Reset();
+	Relics.Reset();
 	if (UWorld* World = GetWorld())
 	{
 		for (TActorIterator<ASanctumProjectile> It(World); It; ++It)
@@ -2282,6 +2290,47 @@ void ASanctumGameMode::Build()
 	for (int32 J=0;J<6;++J) Cores.Add(B.Movable(Amber));
 	for (int32 J=0;J<32;++J) Warning.Add(B.Movable(Amber));
 
+	TrialKeys.SetNum(Floor.Rooms.Num());
+	TrialKeyLights.SetNum(Floor.Rooms.Num());
+	TrialKeyBaseLocs.Init(FVector::ZeroVector, Floor.Rooms.Num());
+	if (UWorld* World = GetWorld())
+	{
+		for (int32 I = 0; I < Floor.Rooms.Num(); ++I)
+		{
+			const FRoom& Room = Floor.Rooms[I];
+			if (!Room.Encounter()) continue;
+
+			const FVector Anchor = TrialKeyAnchor(Room);
+			FHitResult FloorHit;
+			float FloorZ = float(Anchor.Z) - 20.f;
+			if (World->LineTraceSingleByChannel(
+					FloorHit, Anchor + FVector(0.f, 0.f, 180.f), Anchor - FVector(0.f, 0.f, 240.f), ECC_WorldStatic))
+			{
+				FloorZ = float(FloorHit.ImpactPoint.Z);
+			}
+
+			const FVector KeyLoc(Anchor.X, Anchor.Y, FloorZ + 125.f);
+			UStaticMeshComponent* KeyMesh = B.Movable(Amber);
+			KeyMesh->SetWorldTransform(FTransform(FRotator(28.f, 45.f, 35.f), KeyLoc, FVector(0.58f, 0.58f, 0.58f)));
+			KeyMesh->SetVisibility(true);
+
+			UPointLightComponent* KeyLight = NewObject<UPointLightComponent>(Stage);
+			KeyLight->SetupAttachment(KeyMesh);
+			KeyLight->SetMobility(EComponentMobility::Movable);
+			KeyLight->SetCastShadows(false);
+			KeyLight->SetUseInverseSquaredFalloff(false);
+			KeyLight->SetLightFalloffExponent(2.f);
+			KeyLight->SetLightColor(FLinearColor(1.0f, 0.72f, 0.16f));
+			KeyLight->SetIntensity(4.5f);
+			KeyLight->SetAttenuationRadius(680.f);
+			KeyLight->RegisterComponent();
+
+			TrialKeys[I] = KeyMesh;
+			TrialKeyLights[I] = KeyLight;
+			TrialKeyBaseLocs[I] = KeyLoc;
+		}
+	}
+
 	if (UWorld* World = GetWorld())
 	{
 		for (int32 RoomIdx = 0; RoomIdx < Floor.Rooms.Num(); ++RoomIdx)
@@ -2290,21 +2339,23 @@ void ASanctumGameMode::Build()
 			if (Room.Hall == EHall::Arrival || Room.Hall == EHall::Garden) continue;
 
 			FRandomStream DroneRng(Room.DetailSeed ^ 0xD204E1);
-			const int32 DroneCount = (Room.Hall == EHall::Gate || Room.Hall == EHall::Hollow || Room.Hall == EHall::Towers) ? 3 : 2;
+			const int32 DroneCount = (Room.Hall == EHall::Gate)
+				? 6
+				: ((Room.Hall == EHall::Hollow || Room.Hall == EHall::Towers) ? 5 : 4);
 			TArray<FVector> RoomDronePositions;
 
 			for (int32 DIdx = 0; DIdx < DroneCount; ++DIdx)
 			{
-				const EDroneKind Kind = (DIdx % 2 == 0) ? EDroneKind::Concept : EDroneKind::SciFi;
+				const EDroneKind Kind = (DIdx % 3 == 1) ? EDroneKind::SciFi : EDroneKind::Concept;
 				const float CheckRadius = (Kind == EDroneKind::Concept) ? 145.f : 175.f;
 				const float MinRad = (Room.Hall == EHall::Towers) ? 1250.f : 700.f;
-				const float MaxRad = FMath::Max(MinRad + 200.f, float(Room.Half) * 0.45f);
+				const float MaxRad = FMath::Max(MinRad + 350.f, float(Room.Half) * 0.62f);
 
 				FVector ChosenPos = Room.InteriorPoint(FVector(MinRad, 0.f, 440.f));
 				bool bFoundClear = false;
 				FVector BestFallback = ChosenPos;
 
-				for (int32 Attempt = 0; Attempt < 16; ++Attempt)
+				for (int32 Attempt = 0; Attempt < 24; ++Attempt)
 				{
 					const float Angle = float(DIdx) * (2.f * PI / float(DroneCount)) + float(Attempt) * 0.68f + DroneRng.FRandRange(-0.4f, 0.4f);
 					const float Rad = DroneRng.FRandRange(MinRad, MaxRad);
@@ -2344,7 +2395,7 @@ void ASanctumGameMode::Build()
 
 					const float MinSafeZ = LocalFloorZ + CheckRadius + 75.f;
 					const float MaxSafeZ = FMath::Max(MinSafeZ + 20.f, LocalCeilZ - CheckRadius - 75.f);
-					const float SpawnZ = FMath::Clamp(LocalFloorZ + DroneRng.FRandRange(240.f, 440.f), MinSafeZ, MaxSafeZ);
+					const float SpawnZ = FMath::Clamp(LocalFloorZ + DroneRng.FRandRange(240.f, 620.f), MinSafeZ, MaxSafeZ);
 					const FVector Candidate(ProbeTop.X, ProbeTop.Y, SpawnZ);
 					BestFallback = Candidate;
 
@@ -2373,7 +2424,7 @@ void ASanctumGameMode::Build()
 					bool bNearSibling = false;
 					for (const FVector& PrevPos : RoomDronePositions)
 					{
-						if (FVector::DistSquared(Candidate, PrevPos) < FMath::Square(340.f))
+						if (FVector::DistSquared(Candidate, PrevPos) < FMath::Square(360.f))
 						{
 							bNearSibling = true;
 							break;
