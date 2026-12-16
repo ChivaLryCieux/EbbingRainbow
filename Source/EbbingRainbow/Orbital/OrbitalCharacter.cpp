@@ -22,6 +22,8 @@ AOrbitalCharacter::AOrbitalCharacter(const FObjectInitializer& ObjectInitializer
 
 	if (UCameraComponent* Cam = GetFirstPersonCameraComponent())
 	{
+		// Follow the capsule's translation, but take orientation exclusively from ViewQuat.
+		Cam->SetUsingAbsoluteRotation(true);
 		Cam->bUsePawnControlRotation = false;
 	}
 

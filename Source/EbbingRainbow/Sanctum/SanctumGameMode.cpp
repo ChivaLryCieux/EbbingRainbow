@@ -4,6 +4,7 @@
 #include "Sanctum/SanctumCharacter.h"
 #include "Sanctum/SanctumEnemy.h"
 #include "Sanctum/SanctumLoadingScreen.h"
+#include "Sanctum/SanctumRelicDrop.h"
 #include "Camera/CameraComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -29,6 +30,13 @@ ASanctumGameMode::ASanctumGameMode()
 	PrimaryActorTick.bStartWithTickEnabled = true;
 }
 
+void ASanctumGameMode::BuildFloor(int32 Seed)
+{
+	Floor = ER::Sanctum::Generate(Seed);
+	check(Floor.Check());
+	Build();
+}
+
 void ASanctumGameMode::StartPlay()
 {
 	using namespace ER::Sanctum;
@@ -37,9 +45,9 @@ void ASanctumGameMode::StartPlay()
 	if (!Seed) FParse::Value(FCommandLine::Get(),TEXT("SanctumSeed="),Seed);
 #endif
 	if (!Seed) Seed=FMath::Max(1,int32(FPlatformTime::Cycles()&0x7fffffff));
-	Floor=Generate(Seed);
-	check(Floor.Check());
-	Build();
+	EntryRun = FRun::FromTravel(OptionsString);
+	Run = EntryRun;
+	BuildFloor(Seed);
 	Super::StartPlay();
 	APlayerController* PC=GetWorld()->GetFirstPlayerController();
 	if (!PC) return;
@@ -71,7 +79,7 @@ void ASanctumGameMode::StartPlay()
 	}
 	UE_LOG(LogERWFC,Log,TEXT("[Sanctum] Seed=%d rooms=%d links=%d pawn=%s"),
 		Seed,Floor.Rooms.Num(),Floor.Links.Num(),*GetNameSafe(PC->GetPawn()));
-	const bool bSkipDeploy=
+	const bool bSkipDeploy=Floor.Rooms.IsEmpty() ||
 #if !UE_BUILD_SHIPPING
 		FParse::Param(FCommandLine::Get(),TEXT("SanctumSmoke")) ||
 		FParse::Param(FCommandLine::Get(),TEXT("SanctumInputSmoke")) ||
@@ -106,6 +114,7 @@ void ASanctumGameMode::StartPlay()
 		Message(TEXT("左键射击  /  R 换弹  /  按住 Tab 查看楼层"));
 	}
 #if !UE_BUILD_SHIPPING
+	if (Floor.Rooms.IsEmpty()) return;
 	if (FParse::Param(FCommandLine::Get(),TEXT("SanctumSmoke")))
 		GetWorldTimerManager().SetTimerForNextTick(this,&ASanctumGameMode::Smoke);
 	else if (FParse::Param(FCommandLine::Get(),TEXT("SanctumInputSmoke")) &&
@@ -123,6 +132,7 @@ void ASanctumGameMode::EndPlay(const EEndPlayReason::Type Reason)
 		if (Drone) Drone->Destroy();
 	}
 	Drones.Reset();
+	DestroyAllRelicDrops();
 	DestroyAllProjectiles();
 	SharedProjectileMaterials.Reset();
 	if (DeployScreen)
@@ -223,6 +233,109 @@ void ASanctumGameMode::DestroyAllProjectiles()
 	}
 }
 
+ASanctumRelicDrop* ASanctumGameMode::SpawnRelicDrop(const FVector& Location)
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return nullptr;
+	}
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+	SpawnParams.Owner = this;
+	if (ASanctumRelicDrop* Drop = World->SpawnActor<ASanctumRelicDrop>(Location, FRotator::ZeroRotator, SpawnParams))
+	{
+		Drop->InitDrop(Location);
+		RelicDrops.Add(Drop);
+		return Drop;
+	}
+	return nullptr;
+}
+
+void ASanctumGameMode::DestroyAllRelicDrops()
+{
+	for (const TObjectPtr<ASanctumRelicDrop>& DropPtr : RelicDrops)
+	{
+		if (ASanctumRelicDrop* Drop = DropPtr.Get())
+		{
+			Drop->Destroy();
+		}
+	}
+	RelicDrops.Reset();
+	if (UWorld* World = GetWorld())
+	{
+		for (TActorIterator<ASanctumRelicDrop> It(World); It; ++It)
+		{
+			It->Destroy();
+		}
+	}
+}
+
+ASanctumRelicDrop* ASanctumGameMode::FindNearestRelicDrop(const APawn* Pawn) const
+{
+	if (!Pawn || Run.bReward || Run.bWon || Run.Vigor <= 0)
+	{
+		return nullptr;
+	}
+	const FVector Eye = Pawn->GetPawnViewLocation();
+	const FVector PawnLoc = Pawn->GetActorLocation();
+	const double MaxDistSq = FMath::Square(280.);
+	double BestDistSq = MaxDistSq;
+	ASanctumRelicDrop* BestDrop = nullptr;
+
+	for (const TObjectPtr<ASanctumRelicDrop>& DropPtr : RelicDrops)
+	{
+		ASanctumRelicDrop* Drop = DropPtr.Get();
+		if (!IsValid(Drop))
+		{
+			continue;
+		}
+		const FVector Target = Drop->GetActorLocation();
+		const double DistSq = FVector::DistSquared(PawnLoc, Target);
+		if (DistSq > BestDistSq)
+		{
+			continue;
+		}
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(SanctumRelicDrop), false, Pawn);
+		Params.AddIgnoredActor(Drop);
+		if (GetWorld() && !GetWorld()->LineTraceTestByChannel(Eye, Target, ECC_Visibility, Params))
+		{
+			BestDistSq = DistSq;
+			BestDrop = Drop;
+		}
+	}
+	return BestDrop;
+}
+
+bool ASanctumGameMode::NearRelicDrop(const APawn* Pawn) const
+{
+	return FindNearestRelicDrop(Pawn) != nullptr;
+}
+
+bool ASanctumGameMode::TryOpenRelicDrop(APlayerController* PC)
+{
+	ASanctumRelicDrop* Drop = FindNearestRelicDrop(PC ? PC->GetPawn() : nullptr);
+	if (!Drop)
+	{
+		return false;
+	}
+	RelicDrops.RemoveAll([Drop](const TObjectPtr<ASanctumRelicDrop>& Ptr)
+	{
+		return !IsValid(Ptr.Get()) || Ptr.Get() == Drop;
+	});
+	Drop->Destroy();
+
+	DeactivateAllProjectiles();
+	Run.bReward = true;
+	PauseMovement(true);
+	SetRewardInput(PC, true);
+	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
+	{
+		Audio->PlaySFX2D(ESanctumSFX::RelicPickup, 0.88f);
+	}
+	return true;
+}
+
 UMaterialInstanceDynamic* ASanctumGameMode::GetSharedProjectileMaterial(const FLinearColor& Color, float EmissiveStrength)
 {
 	const uint32 Key =
@@ -311,7 +424,7 @@ void ASanctumGameMode::NotifyHitFeedback()
 	}
 }
 
-void ASanctumGameMode::CompleteTrial(APlayerController* PC)
+void ASanctumGameMode::CompleteTrial(APlayerController* PC, const FVector& LastCoreLoc)
 {
 	const int32 PrevSeals = Run.Seals;
 	CorePendingShots.Reset();
@@ -322,10 +435,15 @@ void ASanctumGameMode::CompleteTrial(APlayerController* PC)
 	{
 		if (Mark) Mark->SetVisibility(false);
 	}
-	PauseMovement(true);
 	if (Run.bReward)
 	{
-		SetRewardInput(PC, true);
+		Run.bReward = false;
+		SpawnRelicDrop(LastCoreLoc);
+		Message(TEXT("试炼完成   /   靠近黑白立方体按 E 选择藏品"));
+	}
+	else if (Run.bWon)
+	{
+		PauseMovement(true);
 	}
 	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
 	{
@@ -371,7 +489,7 @@ bool ASanctumGameMode::TryHitTrialCore(const FVector& SegmentStart, const FVecto
 			if (Focus == J) Focus = INDEX_NONE;
 			if (!Integrity.ContainsByPredicate([](int32 N){ return N > 0; }))
 			{
-				CompleteTrial(GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr);
+				CompleteTrial(GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr, CoreLoc);
 			}
 		}
 		return true;
@@ -855,7 +973,17 @@ void ASanctumGameMode::Tick(float Dt)
 	Hurt-=Dt;
 	Feedback-=Dt;
 	HitMarkerTime=FMath::Max(0.f,HitMarkerTime-Dt);
-	if (Run.bWon || Run.Vigor<=0)
+	if (Run.bWon)
+	{
+		TravelDelay -= Dt;
+		if (TravelDelay <= 0.f)
+		{
+			SetActorTickEnabled(false);
+			UGameplayStatics::OpenLevel(this, TEXT("/Game/Battle/Maps/Lvl_NatureLevel"), true, Run.TravelOptions(Floor.Seed));
+		}
+		return;
+	}
+	if (Run.Vigor<=0)
 	{
 		if (PC->WasInputKeyJustPressed(EKeys::H) || PC->WasInputKeyJustPressed(EKeys::Escape))
 		{
@@ -865,9 +993,9 @@ void ASanctumGameMode::Tick(float Dt)
 		const bool bNew=PC->WasInputKeyJustPressed(EKeys::N);
 		if (bNew || PC->WasInputKeyJustPressed(EKeys::R))
 		{
-			MountTransitScreen();
+			if (!Floor.Rooms.IsEmpty()) MountTransitScreen();
 			const int32 Seed=bNew ? 1+int32(FPlatformTime::Cycles()&0x3fffffff) : Floor.Seed;
-			UGameplayStatics::OpenLevel(this,TEXT("/Game/Battle/Maps/Lvl_Sanctum"),true,FString::Printf(TEXT("SanctumSeed=%d"),Seed));
+			UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this)), true, EntryRun.TravelOptions(Seed));
 		}
 		return;
 	}
@@ -915,6 +1043,16 @@ void ASanctumGameMode::Tick(float Dt)
 	{
 		if (auto* Hero=Cast<ASanctumCharacter>(PC->GetPawn())) Hero->DoReload();
 	}
+	if (IsCombatActive() && PC->WasInputKeyJustPressed(EKeys::E) && TryOpenRelicDrop(PC))
+	{
+		return;
+	}
+	TickFloor(PC, Dt);
+}
+
+void ASanctumGameMode::TickFloor(APlayerController* PC, float Dt)
+{
+	using namespace ER::Sanctum;
 	Current=Floor.Locate(PC->GetPawn()->GetActorLocation());
 	if (Current>=0)
 	{

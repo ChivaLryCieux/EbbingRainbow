@@ -1,5 +1,7 @@
 # 虹不我与 · 07 号黑匣子
 
+> **状态：早期搜打撤原型归档（源码已迁入 `Source/EbbingRainbow/Legacy/DroneSystem/`）**。《虹不我与》现已正式定位为第一人称肉鸽射击游戏（Roguelike FPS），详见根目录 [`README.md`](../README.md) 与早期原型总档案 [`Legacy_Prototypes.md`](Legacy_Prototypes.md)。
+
 回收与股市联合试玩提案　｜　2026-12-12　｜　基于 Day 4 工作区，以下改动均待实施
 
 **想让玩家记住一个声音。** 林子里绞盘忽然收紧，头顶的吊索擦着树梢过去。玩家还没看见门，却知道自己的钱在往哪个方向飞。回到金色大厅，结算机又响了一遍同样的咔哒声。

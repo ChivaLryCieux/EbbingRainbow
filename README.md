@@ -1,132 +1,106 @@
-# Ebbing Rainbow (虹不我与)
+# Ebbing Rainbow（虹不我与）
 
-> **开发主线 · 无天穹**
+> **UE 5.9 第一人称动作肉鸽射击游戏（Roguelike FPS）**
 >
-> UE 5.9 第一人称动作肉鸽。玩家在看不到天空的混凝土巨构中，寻找通路、取得印记、叠加遗物，最后开启终门。
+> **玩法参考**：3D 版 **《元气骑士》** ＋ 第一人称 **《雨中冒险 2》**  
+> **视觉风格**：**《Blackshard》** —— 巨构清水混凝土、高反差黑白建筑语言、克制的室内光槽与虹彩点缀，追求静谧、庄严、有神性的空间气质。
 >
-> 历史原型（战棋、军事指挥、搜打撤、卡牌解谜四个局内玩法旧案与股价系统局外资源旧案）已统一归档至 [`Docs/Legacy_Prototypes.md`](Docs/Legacy_Prototypes.md) 与 `Source/EbbingRainbow/Legacy/`，本文件仅保留当前主线策划与工程指引。
+> **项目演进**：早期围绕同一世界观探索过多种玩法原型（3D WFC 回合制战棋、银河军团即时指挥、无人机搜打撤、9×9 围棋科技考古解谜与银河股市终端）；现已正式收敛并确立为**第一人称动作肉鸽射击**核心循环，早期原型代码与策划档案统一封存于 [`Source/EbbingRainbow/Legacy/`](Source/EbbingRainbow/Legacy/) 与 [`Docs/Legacy_Prototypes.md`](Docs/Legacy_Prototypes.md)。
 
 ---
 
-## 无天穹 · 第一人称封闭箱庭
+## 核心循环：三层连战（圣殿 → 山谷 → 轨道）
 
-**第一人称、封闭巨构、随机箱庭、肉鸽成长**
+在《虹不我与》中，玩家持全自动步枪从封闭圣殿出发，逐层击败弹幕机械与试炼核心、拾取物理掉落的黑白渐变藏品立方体强化构筑，最终穿越山谷与零重力轨道完成整局连战：
 
-玩法参考 **3D 版《元气骑士》＋第一人称《雨中冒险 2》**。玩家在一座看不到天空的清水混凝土神殿里连续探索、实时战斗。每局重新拼接房间与走廊，每次选择遗物都可能改变下一场战斗的打法。画风目标：绝境北地 / 控制 / Blackshard——静谧、庄严、有神性。
+> **快速试玩**  
+> - 在 UE 5.9 编辑器中打开 `/Game/Battle/Maps/Lvl_Hall`（备战大厅），第一人称漫游至接驳台按 `E` 呼出 `2.39:1` 出击面板点击「出发」；或直接打开 `/Game/Battle/Maps/Lvl_Sanctum` 点击 Play（也可运行 [`Scripts/Sanctum/play_sanctum.ps1`](Scripts/Sanctum/play_sanctum.ps1)）。  
+> - 固定种子 `10` 可在一局圣殿中同时体验双渠水钟厅、石碑档案馆与回声剧场；命令行支持 `/Game/Battle/Maps/Lvl_Sanctum?SanctumSeed=10`。  
+> - 详尽键位、规则与无头验证命令见 [`Docs/Gameplay_Sanctum.md`](Docs/Gameplay_Sanctum.md)。
 
-> **当前可玩版本** · 在 UE 中打开 `/Game/Battle/Maps/Lvl_Hall` 从大厅进入第一人称后靠近接驳占位体按 `E` 呼出电影画幅出击面板点击「出发」，或直接打开 `/Game/Battle/Maps/Lvl_Sanctum` 按 Play（也可运行 `Scripts/Sanctum/play_sanctum.ps1`）。沿拱廊进入主殿，左键全自动步枪（`Rifle_1`）射击、`R` 换弹、`Shift` 疾跑、按住 `Tab` 查看楼层；在各箱庭中周旋于 4～6 架自主巡逻的弹幕无人机（`drone_concept` / `scifi_drone`）之间，寻找悬浮的金色立方体「钥匙」靠近按 `E` 取走并激活试炼——在击毁主动发射金色弹幕与地面共鸣光圈的多个金色立方体敌人的同时夺取印记与遗物，配合 18 种程序化战斗/交互音效与动态神性配乐完成整层通关。固定种子 `10` 可在一局中体验双渠水钟厅、石碑档案馆和回声剧场。
->
-> [试玩指南](Docs/Gameplay_Sanctum.md) · [完整策划案](Docs/Design_TempleInterior.md) · [交互平面推演](Docs/TempleInteriorStudy.html)
+### 第一层 · 封闭圣殿箱庭（`Lvl_Sanctum`，`Sanctum/`）
 
-### 从门口仰望，再走上那座桥
+玩家置身于一座看不到天空的巨型清水混凝土神殿，在双路汇合的 **7、9 或 11 间随机箱庭**中探索与交战：
 
-穿过净高 4 米的昏暗拱廊，转角后是一座高达 64 米的**中空圣殿**。圆孔巨墙背后亮着一间封闭灯室，深井对面，一棵银树标出了通往上层的楼梯。几分钟后，玩家站在刚才仰望的连桥上，能回头看见自己进来的那扇小门。
+- **第一人称机动与枪械循环**：装备全自动步枪（`Rifle_1`，30 发弹匣、后坐力反馈、`R` 手动或空匣自动换弹、`Shift` 疾跑与动态 FOV 拉升），在 10 类结构迥异的立体箱庭中穿行。
+- **自主巡逻无人机群**：每间战斗箱庭配置 **4～6 架**（终门 6 架、中空圣殿/倒塔厅 5 架、其余战斗室 4 架）自主漫游、视线索敌的无人机（敏捷游隼型 `drone_concept` 与重型哨卫型 `scifi_drone`），具备蓄能前摇与可走位躲避的**非追踪弹幕**，击毁后触发物理坠落与翻滚残骸。
+- **钥匙试炼与共鸣压力**：每个试炼、印记与终门房间内生成悬浮的金色立方体「钥匙」。靠近按 `E` 取走钥匙即可激活试炼（每次开战会抬升全局共鸣压力 `Pressure`，增强后续遭遇强度；驻足看建筑、选遗物或折返不加压），刷出环绕飞行的金色立方体试炼敌人并发射弹幕与地面共鸣光圈。
+- **物理黑白藏品立方体（`ASanctumRelicDrop`）**：击破试炼最后一个金色核心后，在击败位置掉落一颗**带碰撞与物理模拟、呈柔和黑白渐变呼吸光效的立方体**。靠近按 `E` 即可打开三选一藏品 HUD，叠加步枪伤害（`Power`）、射速与换弹速率（`Haste`）或生命上限与回复（`Vitality`）。
+- **双路印记与隐藏藏室**：两条支路各有一枚印记，拿到任意一枚即可开启终门；折返拿下第二枚可多一次遗物构筑。部分倒塔厅上层高廊藏有隐藏藏室，靠近遗物按 `E` 可直接拾取额外强化；银树花园每局提供一次全额回血。
 
-每座主厅都要有一处**进门时看得见、探索后走得到**的地标。**悬空修院**让上下两层围绕庭院相接，**倒塔厅**让钟塔从黑色顶板垂向地面，**地下回廊**让玩家在高处连廊与下沉水道之间选路。光从顶内反射槽和墙后灯室进入，少量花木与虹彩点亮黑白建筑。
+### 第二层 · 异星山谷（`Lvl_NatureLevel`，`NatureGameMode`）
 
-箱庭库已有 **10 类房间**。灯塔螺旋梯可以接入悬廊、折返楼梯和藏室。双渠水钟厅有坝下横道，石碑档案馆有二层悬桥，回声剧场可以从观众席绕到后台。桥位、楼梯朝向与支路随种子变化。
+穿越终门后自动携带剩余生命、生命上限与全部遗物进入第二层，随机抽取**白昼或黄昏**天气以及相隔至少 50 米的出生点与轨道传送门：
 
-### 一局怎么玩
+- 无人机会在周围空地分批增援，HUD 顶部实时指示传送门方位与距离，按住 `Tab` 查看雷达态势。
+- **击毁第 4 与第 8 架无人机**时，在最后击毁的无人机位置掉落**物理黑白渐变藏品立方体**（靠近按 `E` 打开三选一 HUD）。
+- 击毁全部 8 架无人机后传送门充能变为青色，靠近按 `E` 升空前往第三层。
 
-- **武器与战斗循环。** 玩家默认装备自动步枪（`Rifle_1`，30 发弹匣、后坐力反馈、`R` 手动或空匣自动换弹、`Shift` 疾跑与 FOV 拉升反馈）；每间战斗箱庭配置 **4～6 架**（终门 6 架、中空圣殿/倒塔厅 5 架、其余战斗室 4 架）自主漫游、视线索敌、具备蓄能前摇与可躲避**非追踪弹幕**的无人机敌人（敏捷游隼型 `drone_concept` 与重型哨卫型 `scifi_drone`），击倒后触发物理坠落与翻滚残骸效果。
-- **钥匙试炼与金色立方体敌人。** 每个试炼/印记/终门箱庭内会在确定性可达地标处生成悬浮的金色立方体「钥匙」；靠近按 `E` 取走钥匙后触发试炼，刷出 4～6 个环绕飞行的金色立方体敌人，主动发射水平扇形、扫射弧线与菱形金色弹幕并配合地面共鸣光圈攻击玩家；步枪击破全部金色立方体即可完成试炼并获得遗物/印记。
-- **箱庭与掩体构造。** 地面由柏林噪声连续起伏砖石构成，配以侧壁/顶边斜插锥塔、中央呼吸浮动正四面体巨构以及带实体碰撞的倒塌门框、断拱、斜梁与碎石掩体；每层还会按种子在某间非降临室的封闭墙面上随机生成带玄武岩背框、黄铜压条与洗墙暖灯的巨幅肖像海报（`M_SanctumPoster` + `T_UI_SanctumDispatchPortrait`）。
-- **选路与折返。** 每层生成 7、9 或 11 间箱庭，以封闭走廊双向连接。两条支路各有一枚印记，拿到任意一枚即可开启终门。折返取得第二枚，可多一次强化选择。
-- **遗物叠加。** 主要遭遇结束后从三件遗物中选一件。可叠加步枪伤害（`Power`）、射速与换弹速率（`Haste`）或生命上限（`Vitality`）。后续计划拓展更多武器与机制流派遗物体系。
-- **共鸣压力。** 取走钥匙开启试炼会提高后续挑战的压力。驻足看建筑、阅读遗物或原路返回都不会增加压力。
+### 第三层 · 轨道失重区（`Lvl_Orbital`，`Orbital/`）
 
-### 开发路线
+基于独立 FPS 基础设施拓展的**多向人工重力 ＋ 6DOF 零重力太空飘浮**终局关卡，亦可单独打开 `/Game/Battle/Maps/Lvl_Orbital` 或运行 `Scripts/Orbital/play_orbital.ps1` 自由探索：
 
-1. **已完成单层闭环与空间/战斗/架构基础（P3 收束）。**
-   - 房间拓扑、10 类封闭箱庭、2×7 侧廊 WFC、可走连桥/螺旋梯/隐藏藏室、柏林起伏地面与废墟掩体碰撞已落地；
-   - 大厅 `2.39:1` 电影画幅接驳面板（`SanctumDispatchActor` / `SanctumDispatchPanel`）、独立角色与全自动步枪、4～6 架弹幕无人机、金色立方体钥匙试炼（弹幕 + 地面光圈）及 18 种程序化 DSP 音效与动态圣殿配乐已接入；
-   - `Sanctum/` 已完成模块化建筑管线重构（`Sanctum/Architecture/`）、弹丸对象池与 `ER_TRACE_BATTLELOS` 通道优化，并彻底解除对 `Legacy/` 的全部代码依赖。
-2. **下一步扩展局内战斗节奏与肉鸽构筑深度。** 推进方向包括：击破金色立方体触发清弹幕/破盾冲击波与击杀磁吸碎晶掉落；新增闪避冲刺（Dash）与右键蓄力棱镜重击；将 `DT_SanctumRelics.csv` 扩充为机制流派化的随机三选一遗物池（折射、回弹、冲刺增伤、碎印爆破、高空压制等）；并引入近逼追猎体与高空激光狙击点以放大立体空间战体验。
-3. **远期推进多楼层战役、大厅局外循环与可选 NNE 评分。** 在多楼层递进与局外持久化存档跑通并收集足够玩家偏好数据后，再评估 NNE 候选排序模型收益。
+- **多向人工重力与 6DOF 零重力移动**：
+  - `UOrbitalGravitySubsystem` + `AOrbitalGravityZone` 统一支持 `DirectionalBox`（任意 3D 朝向舱段重力，含 `1.25G ↓`、`90° 侧壁 →`、`180° 倒悬 ↑`）、`SphericalPoint`（Cube-Sphere 程序化可降落微型星球重力井，带高度衰减与大气辉光）及 `CentrifugalRing`（径向离心重力）。
+  - 离舱进入 0G 太空后切换为自定义 `MOVE_Custom (ZeroG)` 全四元数无万向节锁控制，支持三轴喷气推进、360° 滚转、惯性阻尼开关、反向制动与开火牛顿反冲。
+- **终局目标**：沿琥珀色太空路标追击并摧毁全部 **9 个信标核心**（`AOrbitalTargetCore`），连战模式下自动结算并返回大厅 `Lvl_Hall`。
 
----
-
-## 🛰️ 轨道失重实验 Demo · 自定义重力与 6DOF 太空飘浮（`Lvl_Orbital`）
-
-基于「无天穹」独立 FPS 基础设施（`ASanctumCharacter`、`ASanctumRifle`、`ASanctumProjectile`、`USanctumAudioSubsystem` 与 Enhanced Input）拓展的**多向人工重力 + 《星际拓荒》式 6DOF 零重力飘浮实验关卡**，源码位于 `Source/EbbingRainbow/Orbital/`。
-
-> **快速试玩与验证**
-> - 在 UE 编辑器中打开 `/Game/Battle/Maps/Lvl_Orbital` 点击 Play，或在工程根目录运行 `Scripts/Orbital/play_orbital.ps1`。
-> - 无头回归验证：`Scripts/Orbital/orbital_smoke.ps1`（覆盖舱段定向重力、0G 6DOF 俯仰/滚转/推进/制动、步枪击碎核心、Cube-Sphere 星球南北极着陆与高度衰减、`CentrifugalRing` 离心矢量单元测试）。
-> - 材质与空宿主地图初始化脚本：`Scripts/Orbital/create_orbital.py`（生成 `M_OrbitalUnlitTex`、`M_OrbitalRing`、`M_OrbitalPlanetSurface`、`M_OrbitalAtmosphere`、`M_OrbitalSkybox`）。
-
-### 核心系统与机制
-
-- **通用重力场与子系统（`AOrbitalGravityZone` + `UOrbitalGravitySubsystem`）**：
-  - 抽象 `EOrbitalGravityShape` 统一管理三种重力原语，支持优先级仲裁与 `SampleGravity(WorldPoint)` 连续采样：
-    - `DirectionalBox`：任意 3D 旋转朝向的盒体定向重力场，供空间站舱段使用。
-    - `SphericalPoint`：球形点源引力井（含距地高度衰减曲线 `0.30x ~ 1.0x` 与可反转径向），供微型星球与奇点使用。
-    - `CentrifugalRing`：沿局部环轴径向向外的圆环离心重力，已就绪用于后续离心环形空间站。
-- **无万向节锁 6DOF 零重力移动与控制（`AOrbitalCharacter` / `AOrbitalPlayerController` / `UOrbitalMovementComponent`）**：
-  - 绕过世界 Z 轴俯仰角限制，采用全四元数 `ViewQuat` / `BodyQuat` 驱动 360° 自由俯仰、偏航与滚转；进出重力场时自动将角色头顶平滑对齐目标重力反方向（球面跑动高速贴合，舱门进出柔和翻转）。
-  - 舱内沿用 UE 5.9 `SetGravityDirection` 行走/跳跃（空中长按 `Space` 可触发喷气辅助），离舱后切换至自定义 `MOVE_Custom (ZeroG)` 牛顿惯性飘浮模式（含喷气燃料消耗与自动回充、0G 步枪开火牛顿反冲、可开关惯性阻尼）。
-- **太空景观、可降落星球与 HUD**：
-  - **三段不同重力朝向空间站舱段**（`舱段 A` `1.25G ↓`、`舱段 B` `90° 侧壁 1.25G →`、`舱段 C` `180° 倒悬 1.25G ↑`）与断裂环形桁架走廊。
-  - **两颗 Cube-Sphere 程序化可降落微型星球**（`苍穹微星 [1.15G]`、`碎岩低重星 [0.48G]`），带 3D FBM 起伏地形碰撞、生物群落顶点色（`M_OrbitalPlanetSurface`）与球面 `Fresnel` 大气辉光壳（`M_OrbitalAtmosphere`）。
-  - **宇宙天体与天空盒**：接入自定义天空盒贴图 `/Game/space`（`M_OrbitalSkybox`），搭配程序化旋转蓝橙行星、多层行星光环、卫星、远景旋转舰船与 9 个可射击击碎的 `AOrbitalTargetCore`。
-  - **HUD 与程序化声效（`AOrbitalHUD` / `UOrbitalAudioSubsystem`）**：实时重力倍率与距地高度显示、0G 顺向 `PRO` / 逆向 `RET` 速度矢量投影、3D 太空路标、燃料与三轴 RCS 推力指示，以及冷气喷射/重力切换程序化 DSP 音效。
-
-### 操作键位
-
-| 按键 | 重力场内（舱段 / 星球表面） | 0G 太空飘浮（舱外） |
-| :--- | :--- | :--- |
-| `WASD` | 沿当前重力地面移动 | 6DOF 相机空间前后左右喷气 |
-| `Space` / `Ctrl`（`C`） | 跳跃（长按 `Space` 空中喷气辅助） | 上升 / 下降喷气推进 |
-| `Q` / `E` | — | 逆时针 / 顺时针 360° 自由滚转 |
-| `Left Shift` | 疾跑 | 强力喷气加速 |
-| `鼠标右键` / `X` | — | 反向制动（快速归零相对速度） |
-| `鼠标左键` / `R` | 全自动步枪射击 / 换弹 | 射击（带牛顿后坐力反冲）/ 换弹 |
-| `V` / `F` / `H` | 开关 0G 惯性阻尼 / 紧急召回舱段 A / 隐藏操作提示 | 同左 |
+| 按键 | 第一/二层（圣殿 / 山谷） | 第三层（轨道重力场内） | 第三层（0G 太空飘浮） |
+| :--- | :--- | :--- | :--- |
+| `WASD` | 地面移动 | 沿当前重力地面移动 | 6DOF 相机空间前后左右喷气 |
+| `Space` / `Ctrl`（`C`） | 跳跃 / — | 跳跃（长按空中喷气辅助） | 上升 / 下降喷气推进 |
+| `Q` / `E` | — / 交互（钥匙、掉落藏品立方体、藏室、银树、传送门） | — | 逆时针 / 顺时针 360° 滚转 |
+| `Left Shift` | 疾跑（带 FOV 拉升） | 疾跑 | 强力喷气加速 |
+| `鼠标左键` / `R` | 全自动步枪射击 / 换弹 | 同左 | 射击（带牛顿反冲）/ 换弹 |
+| `鼠标右键` / `X` | — | — | 反向制动（快速归零相对速度） |
+| `V` / `F` / `H` | — / — / 地图或失败界面回大厅 | 开关 0G 阻尼 / 召回主舱 / 隐藏提示 | 同左 |
+| `Tab` / `1 2 3` | 按住看拓扑地图与种子 / 选藏品 | — | — |
 
 ---
 
-## 📚 文档导航
+## 文档导航
+
+### 核心主线文档
 
 | 文档 | 内容 |
-|---|---|
-| [`AGENTS.md`](AGENTS.md) | **Agent 必读**：路径约定、编译命令、无天穹烟测、SteerAgents 用法与代码约定 |
-| [`Docs/Design_TempleInterior.md`](Docs/Design_TempleInterior.md) | **主线策划** · 无天穹的玩法、建筑与生成方向 |
-| [`Docs/Gameplay_Sanctum.md`](Docs/Gameplay_Sanctum.md) | **主线试玩** · 入口、操作、箱庭与自动验证 |
-| [`Docs/Sanctum_Catalog.md`](Docs/Sanctum_Catalog.md) | **主线策划总表** · 箱庭/遗物/怪物元信息表与 CSV→DataTable 数据化工作流 |
-| [`Docs/TempleInteriorStudy.html`](Docs/TempleInteriorStudy.html) | 房间图与局部生成概念交互推演 |
-| [`Docs/Audio_SacredMusic.md`](Docs/Audio_SacredMusic.md) | 程序化神性配乐系统（`Audio/ERSacredMusicSubsystem`） |
-| [`Docs/PainterlyStyle.md`](Docs/PainterlyStyle.md) | Painterly 后处理风格说明 |
-| [`Docs/Legacy_Prototypes.md`](Docs/Legacy_Prototypes.md) | **旧案归档**：战棋 / 军事指挥 / 搜打撤 / 卡牌解谜四个局内旧案与股价系统局外旧案（含 UI 规范与源码索引） |
+| :--- | :--- |
+| [`AGENTS.md`](AGENTS.md) | **工程与 Agent 规范**：路径约定、UE 5.9 编译命令、无头烟测、MCP / SteerAgents 工作流与编码避坑清单 |
+| [`Docs/Gameplay_Sanctum.md`](Docs/Gameplay_Sanctum.md) | **三层连战试玩指南**：入口、键位、圣殿箱庭机制、藏品掉落与自动化烟测说明 |
+| [`Docs/Design_TempleInterior.md`](Docs/Design_TempleInterior.md) | **第一层空间设计案**：*Blackshard* 巨构美学、体验目标、封闭箱庭与生成算法原则 |
+| [`Docs/Sanctum_Catalog.md`](Docs/Sanctum_Catalog.md) | **圣殿数据总表**：10 类箱庭 / 遗物 / 怪物池 CSV 源表说明与热重载工作流 |
+| [`Docs/TempleInteriorStudy.html`](Docs/TempleInteriorStudy.html) | **交互式平面推演**：双路楼层连通图与局部 WFC 平面概念推演工具（浏览器直接打开） |
+
+### 专项视听与渲染文档
+
+| 文档 | 内容 |
+| :--- | :--- |
+| [`Docs/Audio_SacredMusic.md`](Docs/Audio_SacredMusic.md) | 原创程序化神性配乐系统（`Audio/ERSacredMusicSubsystem`）与 D Dorian 音色层 |
+| [`Docs/PainterlyStyle.md`](Docs/PainterlyStyle.md) | Painterly 厚涂手绘屏幕空间后处理风格说明 |
+
+### 早期玩法原型归档（已停止迭代）
+
+| 文档 | 内容 |
+| :--- | :--- |
+| [`Docs/Legacy_Prototypes.md`](Docs/Legacy_Prototypes.md) | **早期原型总档案**：4 个局内玩法原型（3D WFC 回合制战棋、银河军团指挥、无人机搜打撤、9×9 围棋解谜）+ 1 个局外系统（银河股市）＋ 旧 UI 美学规范与旧案烟测索引 |
 
 ---
 
-## 🛠️ 技术架构细节与 Source 目录布局
+## 技术架构与代码布局
 
-### 核心架构设计
+### 核心架构特点
 
 1. **可扩展箱庭生成管线（`SanctumPlan` + `Sanctum/Architecture/`）**
-   - **双随机流确定性规划**：`SanctumPlan` 先生成双路汇合的 7/9/11 室房间图并做图论可达性自检；楼层拓扑流与单室细节流（`DetailSeed`）完全解耦，保证同一种子 100% 确定性复现。
-   - **注册表驱动的房型与装饰 Pass**：`FSanctumRoomRegistry` 将 10 类箱庭拆分为 `SanctumRooms_Core` / `SanctumRooms_Extended` 的 `FSanctumRoomGenerator` 注册表，并与 `SanctumRoomDecorators` 的有序装饰 Pass（斜插锥塔、废墟掩体、悬浮四面体巨构、巨幅肖像海报）解耦。新增房型只需注册一条 `FSanctumRoomGenerator` 即可自动复用外壳、2×7 侧廊局部 WFC、壁龛与全部装饰 Pass；新增全局环境机制也只需追加一个 `FRoomStageFn`。
-   - **外观与碰撞/导航分离**：`FSanctumBuilder` 将同类几何体合批为 `UInstancedStaticMeshComponent`，仅行走面、阶梯、桥梁与阻挡体生成 `BlockAll` 物理与 Recast 导航，复杂神殿装饰网格保持纯外观实例化。
-2. **弹幕对象池与专用碰撞通道**
-   - `ASanctumGameMode` 维护 192 槽 `ASanctumProjectile` 复用池与按颜色/自发光强度键索引的共享 `UMaterialInstanceDynamic` 缓存，消除高频开火与密集弹幕的 `SpawnActor`/`Destroy` 及动态材质分配开销。
-   - 敌方弹幕统一沿专用通道 `ER_TRACE_BATTLELOS` 扫掠，无人机碰撞体默认对该通道 `ECR_Ignore`（死亡残骸同步关闭 `ECC_Visibility` 阻挡），无需每帧遍历敌方列表重建忽略名单。
-3. **零旧案耦合与数据驱动**
-   - `Sanctum/` 已彻底清零 `#include "Legacy/` 依赖，独立承载 `ASanctumCharacter`、`ASanctumRifle`、`USanctumLoadingScreen` 与通过 `OnInteractRequested` 委托解耦的 `ASanctumDispatchActor`。
-   - `FSanctumCatalog` 支持开发期热读 `Content/Sanctum/Data/DT_Sanctum*.csv` 与打包期 `UDataTable` 兜底；`Config/DefaultGame.ini` 仅保留主线与入口大厅所需烹饪目录。
-4. **程序化声景与动态配乐**
-   - `USanctumAudioSubsystem` 开局在内存中按 D Dorian 调性预合成 18 种 16-bit PCM 音效（枪械、命中、钥匙圣钟、立方体蓄能/发弹/碎裂、光圈预警/引爆、无人机预警/开火/击毁、遗物与通关和弦），通过 `USoundWaveProcedural` 播放 2D/空间音效并在无声/无头环境下自动静默；`UERSacredMusicSubsystem` 的 `Sanctum` 情景根据试炼、交战与终门状态实时插值混音。
-5. **自动化无头烟测**
-   - `Sanctum/Tests/SanctumSmoke.cpp` 负责两级回归：10,000 组纯数据规划校验 + 100 层真实世界碰撞/Recast 跨层导航与钥匙校验（`-Samples 100`），以及模拟移动、拾取钥匙、射击击破、选遗物与通关的输入闭环验证（`-InputTest`）。
-
-| 模块 | 技术方案 | 优势说明 |
-|---|---|---|
-| **游戏引擎** | Unreal Engine 5.9 | 现代渲染管线、Lumen 动态全局光照、Substrate 材质系统 |
-| **无天穹生成** | `SanctumPlan` + `FSanctumRoomRegistry` + 局部 WFC | 运行时模块化拼接封闭楼层，支持种子复现、房型注册扩展与独立装饰 Pass |
-| **第一人称战斗** | `ASanctumCharacter` / `ASanctumRifle` / 对象池弹丸 | 零旧案依赖的独立 FPS 栈，结合 `ER_TRACE_BATTLELOS` 高效弹幕扫掠 |
-| **自定义重力与 6DOF** | `UOrbitalGravitySubsystem` + `UOrbitalMovementComponent` + 四元数视角 | 支持盒体/球面点源/离心环重力场、无锁 360° 太空喷气飘浮与 Cube-Sphere 微型星球 |
-| **HUD 与界面基础** | `ASanctumHUD` + `USanctumLoadingScreen` + 公共 UMG / Slate 图元 | 实时地图、钥匙/目标与结算，通用图元与弹簧动效沉淀于 `UI/` |
-| **视听表现** | `USanctumAudioSubsystem` + `UERSacredMusicSubsystem` + Painterly 后处理 | 100% 原创程序化 DSP 音效与配乐，可控冷峻建筑画风 |
+   - **双随机流确定性规划**：`SanctumPlan` 生成双路汇合的 7/9/11 室房间图并做图论可达性校验；楼层拓扑流与单室细节流（`DetailSeed`）解耦，保证同一种子 100% 确定性复现。
+   - **注册表驱动的房型与装饰 Pass**：`FSanctumRoomRegistry` 将 10 类箱庭拆分为 `SanctumRooms_Core` / `SanctumRooms_Extended` 的 `FSanctumRoomGenerator` 注册表，并与 `SanctumRoomDecorators` 的有序装饰 Pass（斜插锥塔、废墟掩体、悬浮四面体巨构、巨幅肖像海报）解耦；外观由 `UInstancedStaticMeshComponent` 合批，行走面/阶梯/墙体与装饰细节碰撞分离。
+2. **零 `Legacy/` 耦合的独立 FPS 与对象池战斗栈**
+   - `ASanctumCharacter`、`ASanctumRifle`、`ASanctumRelicDrop`、`USanctumLoadingScreen` 与通过 `OnInteractRequested` 委托解耦的 `ASanctumDispatchActor` 完全独立于 `Legacy/`。
+   - `ASanctumGameMode` 维护 192 槽 `ASanctumProjectile` 复用池与共享 `UMaterialInstanceDynamic` 缓存；敌方弹幕统一沿 `ER_TRACE_BATTLELOS` 扫掠，无人机残骸与掉落藏品立方体不阻挡枪线与敌弹视线。
+3. **数据驱动与跨关继承**
+   - `FSanctumCatalog` 开发期热读 [`Content/Sanctum/Data/DT_Sanctum*.csv`](Content/Sanctum/Data/)，打包期回退 `UDataTable`；`FRun` 通过关卡 Travel 参数在 `Lvl_Sanctum` → `Lvl_NatureLevel` → `Lvl_Orbital` 间传递生命与遗物构筑。
+4. **100% 原创程序化声景与配乐**
+   - `USanctumAudioSubsystem` 与 `UOrbitalAudioSubsystem` 在内存中实时合成 16-bit PCM DSP 战斗、交互与冷气喷射音效；`UERSacredMusicSubsystem` 实时驱动 D Dorian 神性配乐混音，无声或 `-nullrhi` 环境下自动静默。
+5. **多层级无头自动化烟测**
+   - `Sanctum/Tests/SanctumSmoke.cpp`（10,000 组规划校验 + 100 层碰撞/Recast 导航校验 + 输入闭环）、`Sanctum/Tests/CampaignSmoke.cpp`（山谷到轨道连战回大厅闭环）、`Orbital/` 烟测（[`Scripts/Orbital/orbital_smoke.ps1`](Scripts/Orbital/orbital_smoke.ps1) 与 [`Scripts/Orbital/view_smoke.ps1`](Scripts/Orbital/view_smoke.ps1)）。
 
 ### Source 目录布局
 
@@ -134,48 +108,48 @@
 
 | 目录 | 职责 |
 | :--- | :--- |
-| `Sanctum/` | **当前唯一主线（无天穹）**：楼层规划（`SanctumPlan`）、可扩展建筑管线（`Architecture/`：`SanctumBuilder`、`SanctumRoomRegistry`、`SanctumRooms_Core`、`SanctumRooms_Extended`、`SanctumRoomDecorators`、`SanctumStageBuilder`）、数据总表（`SanctumCatalog`）、独立角色与步枪（`SanctumCharacter`、`SanctumRifle`）、弹幕无人机与对象池弹丸（`SanctumEnemy`）、程序化音效（`SanctumAudio`）、独立过渡加载屏（`SanctumLoadingScreen`）、大厅接驳台与电影画幅出击面板（`SanctumDispatchActor`、`SanctumDispatchPanel`）、局内循环/HUD（`SanctumGameMode`、`ASanctumHUD`）与无头烟测（`Tests/SanctumSmoke.cpp`） |
-| `Orbital/` | **轨道失重实验 Demo（`Lvl_Orbital`）**：通用重力场与采样服务（`OrbitalGravityZone`、`OrbitalGravitySubsystem`）、6DOF 零重力移动与四元数第一人称控制（`OrbitalMovementComponent`、`OrbitalPlayerController`、`OrbitalCharacter`）、太空景观/断裂站段/Cube-Sphere 微型星球与目标核心（`OrbitalSceneBuilder`）、程序化喷气与重力音效（`OrbitalAudio`）、HUD 遥测与路标（`OrbitalHUD`）、入口与烟测状态机（`OrbitalGameMode`） |
+| `Sanctum/` | **肉鸽 FPS 主线（第一、二层与通用战斗框架）**：楼层规划（`SanctumPlan`）、建筑管线（`Architecture/`）、数据总表（`SanctumCatalog`）、角色与步枪（`SanctumCharacter`、`SanctumRifle`）、弹幕无人机与对象池弹丸（`SanctumEnemy`）、物理黑白渐变藏品掉落（`SanctumRelicDrop`）、程序化音效（`SanctumAudio`）、过渡加载屏（`SanctumLoadingScreen`）、大厅接驳台（`SanctumDispatchActor`、`SanctumDispatchPanel`）、圣殿/山谷局内循环与 HUD（`SanctumGameMode`、`NatureGameMode`、`ASanctumHUD`）、烟测（`Tests/SanctumSmoke.cpp`、`Tests/CampaignSmoke.cpp`） |
+| `Orbital/` | **第三层 · 轨道失重区（`Lvl_Orbital`）**：通用重力场与采样服务（`OrbitalGravityZone`、`OrbitalGravitySubsystem`）、6DOF 零重力移动与四元数第一人称控制（`OrbitalMovementComponent`、`OrbitalPlayerController`、`OrbitalCharacter`）、太空景观/断裂站段/Cube-Sphere 微型星球与信标核心（`OrbitalSceneBuilder`）、程序化喷气音效（`OrbitalAudio`）、HUD 遥测与路标（`OrbitalHUD`）、入口与烟测状态机（`OrbitalGameMode`） |
 | `Core/` | 日志分类 `ERLog`、调试开关 `ERDebug`、资产目录 `ERAssetCatalog`、碰撞通道 `ERCollisionChannels` |
 | `Audio/` | 程序化神性配乐子系统 `ERSacredMusicSubsystem` |
 | `Rendering/` | Painterly 后处理子系统 `PainterlyStyleSubsystem` |
 | `Environment/` | 动态气象与光影 `LegionWeather` |
 | `UI/` | 公共基础界面层（`Common/`、`Primitives/`、`Motion/`） |
-| `Legacy/` | 历史旧案统一归档（`Battle/`、`Run/`、`WFC/`、`Campaign/`、`Legion/`、`Experimental/`、`DroneSystem/`、`RelicDeck/`、`Stock/`、`Hall/`、`Spine/`、`Atrium/`、`Motorcycle/`、`ThirdPerson/`、`UI/`） |
+| `Legacy/` | 早期玩法原型归档（`Battle/`、`Run/`、`WFC/`、`Campaign/`、`Legion/`、`Experimental/`、`DroneSystem/`、`RelicDeck/`、`Stock/`、`Hall/`、`Spine/`、`Atrium/`、`Motorcycle/`、`ThirdPerson/`、`UI/`） |
 
 ---
 
-## 无天穹美术与空间验收
+## 空间与美术验收基准（*Blackshard* 方向）
 
-- **封闭空间。** 走廊、主厅和上层回廊都应具备完整外壳，门洞、深井和灯室保持明确的内外边界。
-- **建筑尺度。** 从低拱廊进入挑高主厅时能辨认远处地标，沿楼梯、侧龛与连桥探索后能回望入口。
-- **光照与细节。** 用墙后灯室、反射槽和近地刻线指路。坐台、植被与壁龛提供近身参照，黑白混凝土维持整体明度关系。
-- **走法差异。** 用多个种子检查分支、捷径和回访是否真的改变路线，并验证各层通路、印记与终门。
+- **严格封闭室内**：走廊、主厅和上层回廊具备完整外壳，门洞、深井和灯室保持明确的内外边界，所有合法站位均不可见天空或虚空漏缝。
+- **巨构尺度与回望**：从低拱廊进入挑高主厅时能一眼辨认远方地标，沿楼梯、侧龛与连桥探索后能回望来时入口。
+- **黑白材质与克制光效**：清水混凝土、玄武岩/墨黑深槽与金属嵌条建立明度秩序，仅用墙后灯室、反射槽、地板嵌线与少量冷青/暖金微光指引路线与交互。
+- **差异化构筑与走法**：多局种子应切实改变分支、捷径、藏室与室内楼梯桥位；每轮遗物叠加能显著改变交战节奏。
 
 ---
 
-## 🛠️ 跨设备 Clone 与环境补齐说明
+## 跨设备 Clone 与环境配置
 
-1. **Git LFS 拉取**：本项目资产（包括无天穹主线战斗依赖的三套 Fab 资产：`Content/Fab/Drone_Concept`、`Content/Fab/Sci_Fi_Drone` 与已配好 `M_Rifle1_PBR` 4K 材质的 `Content/Fab/FPS_Guns_4K_-_Rifle_1`）均由 Git LFS 管理，克隆前请先安装 `git-lfs`，拉取后执行：
+1. **Git LFS 拉取**：项目资产（包含战斗依赖的 Fab 资产：`Content/Fab/Drone_Concept`、`Content/Fab/Sci_Fi_Drone` 与配好 `M_Rifle1_PBR` 4K 材质的 `Content/Fab/FPS_Guns_4K_-_Rifle_1`）由 Git LFS 管理，克隆后执行：
    ```powershell
    git lfs install
    git lfs pull
    ```
-   （若后续重新从 Fab 导入覆盖了 `Rifle_1`，可运行 `Scripts/Sanctum/fix_rifle1_materials.py` 一键重连 4K PBR 贴图与法线属性。）
+   （若后续重新导入覆盖了 `Rifle_1`，可运行 [`Scripts/Sanctum/fix_rifle1_materials.py`](Scripts/Sanctum/fix_rifle1_materials.py) 重连 4K PBR 贴图与法线属性。）
 2. **外部插件 `SteerAgents`**：
-   - `EbbingRainbow.uproject` 启用了独立仓库插件 `SteerAgents`（通过目录联接 `Plugins/SteerAgents -> <SteerAgents 仓库>` 挂载，未随本仓提交）。
-   - 新设备克隆后，可先克隆 `SteerAgents`（到工程根目录 `SteerAgents/` 或父目录同级），再运行一键交接脚本自动检查并完成环境变量、`Plugins/SteerAgents` 联接、`EditorSettings.ini` 与 Python 客户端配置：
+   - `EbbingRainbow.uproject` 启用了独立插件 `SteerAgents`（通过目录联接 `Plugins/SteerAgents` 挂载，未随本仓提交）。
+   - 新设备克隆后可先克隆 `SteerAgents` 到工程根目录或同级父目录，再运行一键环境脚本完成环境变量、联接、`EditorSettings.ini` 与 Python 客户端配置：
      ```powershell
      powershell -ExecutionPolicy Bypass -File Scripts/Common/setup_machine.ps1 -Apply -InstallPythonClient
      ```
-   - 不需要编辑器自动化工具时，也可在 `EbbingRainbow.uproject` 中临时将其设为 `"Enabled": false`。
-3. **第三方插件 `SpinePlugin`**：源码与所需资产已随仓库提交于 `Plugins/SpinePlugin/`，新设备直接用 UE 5.9 编译即可。
-4. **旧案大厅资产说明**：`Lvl_Hall`（旧案入口大厅）所使用的 `Sci-fi Interior 20` 8K 贴图未入库（需从 Fab 补齐），不影响主线「无天穹」运行。
+   - 不使用编辑器自动化时，也可在 `EbbingRainbow.uproject` 中临时将其设为 `"Enabled": false`。
+3. **第三方插件 `SpinePlugin`**：源码与资产已随仓库提交于 `Plugins/SpinePlugin/`，可直接随 UE 5.9 编译。
+4. **大厅 `Sci-fi Interior 20` 8K 贴图说明**：可选入口大厅 `Lvl_Hall` 使用的 `Sci-fi Interior 20` 45 张 8K 贴图未入库，不影响直接启动 `Lvl_Sanctum` / `Lvl_NatureLevel` / `Lvl_Orbital` 主线战斗。
 
-> 路径约定、构建命令、SteerAgents 操作方式与全部已知坑见 [`AGENTS.md`](AGENTS.md)。
+> 路径约定、编译命令、UE 5.9 诊断工具与编码规范详见 [`AGENTS.md`](AGENTS.md)。
 
 ---
 
-## 📄 许可与合规
+## 版权与合规
 
-- 配乐与声景为 100% 原创程序化 DSP 合成（包含 `/Game/Audio/Music/` 神性配乐与 `/Game/Audio/Recycle/` 声景），零第三方版权、零 AI 生成，无需 Steam AI 内容披露，溯源见 [`Content/Audio/Music/PROVENANCE.md`](Content/Audio/Music/PROVENANCE.md)。
+- 配乐与声景均为 100% 原创程序化 DSP 合成（包含 `/Game/Audio/Music/` 神性配乐与运行时合成的战斗/轨道音效），零第三方版权、零 AI 生成，无需 Steam AI 内容披露，溯源见 [`Content/Audio/Music/PROVENANCE.md`](Content/Audio/Music/PROVENANCE.md)。

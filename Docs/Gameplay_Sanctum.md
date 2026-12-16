@@ -1,10 +1,10 @@
-# 无天穹 · 单层原型试玩指南
+# 《虹不我与》· 三层连战试玩指南
 
-[设计目标](Design_TempleInterior.md) · [楼层推演](TempleInteriorStudy.html) · [运行时代码](../Source/EbbingRainbow/Sanctum/) · [美术生成与 Blackshard 素材登记](Sanctum_Art.md)
+[设计目标](Design_TempleInterior.md) · [数据总表](Sanctum_Catalog.md) · [楼层推演](TempleInteriorStudy.html) · [运行时代码](../Source/EbbingRainbow/Sanctum/)
 
 ## 开始一局
 
-在 UE 5.8 中打开 `/Game/Battle/Maps/Lvl_Sanctum`，选择从默认玩家出生点 Play（或在大厅 `Lvl_Hall` 第一人称漫游下靠近无天穹接驳台按 `E`，呼出电影画幅出击面板点击「出发」进入）。房间在开局时生成，编辑器静态视口只有出生点与导航范围。编译过编辑器目标后，也可在工程根目录启动独立游戏进程。
+在 UE 5.9 中打开 `/Game/Battle/Maps/Lvl_Sanctum`，选择从默认玩家出生点 Play。也可以在大厅 `Lvl_Hall` 第一人称漫游时靠近接驳台按 `E`，点击「出发」。圣殿房间在开局时生成，编辑器静态视口只有出生点与导航范围。编译过编辑器目标后，也可在工程根目录启动独立游戏进程。
 
 ```powershell
 & ./Scripts/Sanctum/play_sanctum.ps1 -Seed 1
@@ -20,22 +20,32 @@
 
 ## 第一趟怎么走
 
-沿低拱廊进入中空圣殿。先登上横桥，再从桥侧的楼梯下到井底，回头看入口。打开地图，找一间标有「印记」的悬空修院或地下回廊。沿实体走廊进入房间，周旋于巡逻的弹幕无人机群之间，寻找房间内悬浮的金色立方体「钥匙」，靠近后按 `E` 取走钥匙即可激活试炼（刷出多个会发射弹幕与地面共鸣环的金色立方体敌人）。两枚印记中拿到一枚就能前往终门，另一枚能多换一次强化。金色标记表示印记或终门，浅绿箭头表示自己和朝向。
+沿低拱廊进入中空圣殿。先登上横桥，再从桥侧的楼梯下到井底，回头看入口。打开地图，找一间标有「印记」的悬空修院或地下回廊。沿实体走廊进入房间，周旋于巡逻的弹幕无人机群之间，寻找房间内悬浮的金色立方体「钥匙」，靠近后按 `E` 取走钥匙即可激活试炼（刷出多个会发射弹幕与地面共鸣环的金色立方体敌人）。击毁全部金色立方体敌人后，会在最后一枚核心碎裂处掉落一颗带物理碰撞的**黑白柔和渐变立方体**，靠近按 `E` 即可打开三选一藏品界面强化本局属性。两枚印记中拿到一枚就能前往终门，另一枚能多换一次强化。金色标记表示印记或终门，白色方块与指针表示自己和朝向。
 
 | 输入 | 作用 |
 | --- | --- |
 | WASD、鼠标 | 移动、观察 |
 | Shift、空格 | 疾跑、跳跃 |
 | 按住 Tab | 查看地图、房间状态和种子，试炼继续计时 |
-| E | 靠近试炼钥匙开启试炼、使用银树祝福或拾取藏室遗物 |
+| E | 靠近试炼钥匙开启试炼、靠近掉落的黑白渐变立方体打开藏品选择、使用银树祝福、拾取藏室遗物或激活山谷传送门 |
 | 鼠标左键 / R | 自动步枪射击（击毁无人机与金色立方体敌人） / 手动换弹 |
-| 1 / 2 / 3（或鼠标点击） | 在奖励页选择棱镜、急拍或白枝 |
-| R / N | 结算或失败后重玩同一种子、开始随机新局 |
-| H（或结算按 Esc） | 在楼层地图或结算界面返回大厅（`Lvl_Hall`） |
+| 1 / 2 / 3（或鼠标点击） | 在藏品选择界面选择棱镜、急拍或白枝 |
+| R / N | 失败后用相同种子或新种子重试当前层，恢复进入该层时的生命和遗物 |
+| H | 在圣殿或山谷的 Tab 地图、失败界面返回大厅（`Lvl_Hall`） |
 
-共鸣环会锁定出现时的脚下位置。移出圆环即可躲避，跳起不免伤。离开试炼室可以暂避，返回后继续消解剩余浮印。一次只能进行一场试炼。银树花园每局能恢复一次全部生命。
+共鸣环会锁定出现时的脚下位置。移出圆环即可躲避，跳起不免伤。离开试炼室可以暂避，返回后继续击毁剩余金色立方体。一次只能进行一场试炼。银树花园每局能恢复一次全部生命。
 
-每次开启新试炼都会增加共鸣，提高后续遭遇的压力。印记厅和可选试炼会给一次三选一奖励。棱镜增加每次消解的强度，急拍提高频率，白枝提高生命上限并恢复生命。遗物在当前一局内叠加。完成终门试炼后结算，本轮不写大厅库存或长期存档。
+每次开启新试炼都会增加共鸣压力，提高后续遭遇强度。印记厅和可选试炼完成后会掉落一颗黑白渐变藏品立方体，靠近按 `E` 进行一次三选一奖励。棱镜增加单次伤害强度，急拍提高攻击频率，白枝提高生命上限并恢复生命。完成终门试炼后自动抵达第二层，保留剩余生命、生命上限和遗物。印记与遭遇进度留在圣殿。
+
+## 第二层 · 山谷
+
+可以直接打开 `/Game/Battle/Maps/Lvl_NatureLevel` 试玩。每局从白昼、黄昏中抽取一种天气，在山谷空地随机选择相隔至少 50 米的出生点和传送门。初始朝向指向传送门。画面上方显示方位和距离，按住 Tab 可查看相对位置，红色菱形代表无人机。
+
+无人机会在附近分批增援。第 4 和第 8 次击毁无人机时会在敌机位置掉落**物理黑白渐变藏品立方体**，靠近按 `E` 可打开三选一强化界面。门环按击毁数亮起，充满后变为青色。靠近充能完成的门环按 `E` 前往轨道。这里没有回收任务、手电筒或夜间潜行。
+
+## 第三层 · 轨道
+
+离开主舱进入失重区，用 WASD 推进，空格 / Ctrl 升降，Q / E 滚转，右键制动，F 召回主舱。琥珀色标记指向最近的未击碎信标。射击摧毁全部 9 个信标核心后自动回大厅。棱镜和急拍继续影响射击。通关不写大厅库存或长期存档。单独打开 `Lvl_Orbital` 可自由探索，不触发连战结算。
 
 ## 空间生成
 
@@ -51,15 +61,24 @@
 - **银树花园。** 树下环路之外，新增一条可以从两端登上的观景游廊，能隔着花池看回地面。种子决定游廊位于庭院哪一侧。
 - **侧龛。** 降临室、中空圣殿、悬空修院、倒塔厅、地下回廊、花园和终门都有可进入的转角小室。位置随种子选侧，侧廊 WFC 会提前给入口留空。
 - 修院、倒塔厅和地下回廊继续使用 2×7 格局部 WFC 组合侧廊的石柱、短墙与拱肋。倒塔厅会先锁定折返楼梯脚下的通行区，再生成周边结构。楼层的门位、印记和通关规则独立于室内求解。
-- [SanctumCharacter.cpp](../Source/EbbingRainbow/Sanctum/SanctumCharacter.cpp) 与 [SanctumRifle.cpp](../Source/EbbingRainbow/Sanctum/SanctumRifle.cpp) 独立承载第一人称移动与自动步枪射击（已彻底解除对 `Legacy/` 的依赖），[SanctumGameMode.cpp](../Source/EbbingRainbow/Sanctum/SanctumGameMode.cpp) 管理钥匙试炼、弹幕对象池、奖励、共鸣、门状态与重开，[SanctumAudio.cpp](../Source/EbbingRainbow/Sanctum/SanctumAudio.cpp) 负责程序化战斗/交互音效，[SanctumHUD.cpp](../Source/EbbingRainbow/Sanctum/SanctumHUD.cpp) 绘制地图、目标与结算。
-- 首版以浮印试炼验证移动、视线与成长，尚无独立敌人 AI、跨层战役、NNE 排名或大厅入口。整层常驻，后续按实机性能再决定是否分区加载。网页推演是早期设计示意，种子与 UE 不一一对应。
+- [SanctumCharacter.cpp](../Source/EbbingRainbow/Sanctum/SanctumCharacter.cpp) 与 [SanctumRifle.cpp](../Source/EbbingRainbow/Sanctum/SanctumRifle.cpp) 独立承载第一人称移动与自动步枪射击（已彻底解除对 `Legacy/` 的依赖）；[SanctumEnemy.cpp](../Source/EbbingRainbow/Sanctum/SanctumEnemy.cpp) 负责巡逻弹幕无人机与对象池弹丸；[SanctumRelicDrop.cpp](../Source/EbbingRainbow/Sanctum/SanctumRelicDrop.cpp) 实现黑白渐变物理掉落藏品立方体；[SanctumGameMode.cpp](../Source/EbbingRainbow/Sanctum/SanctumGameMode.cpp) 与 [NatureGameMode.cpp](../Source/EbbingRainbow/Sanctum/NatureGameMode.cpp) 管理钥匙试炼、山谷遭遇、弹幕对象池、藏品交互、门状态与重开；[SanctumAudio.cpp](../Source/EbbingRainbow/Sanctum/SanctumAudio.cpp) 负责程序化战斗/交互音效；[SanctumHUD.cpp](../Source/EbbingRainbow/Sanctum/SanctumHUD.cpp) 绘制地图、目标、交互提示与结算。
+- 当前已完成独立 FPS 战斗栈、自主巡逻无人机、物理掉落藏品、`Lvl_Hall` 出击接驳面板与三层连战闭环；圣殿整层常驻，局外持久化成长与可选 NNE 候选排序将在后续迭代评估。网页推演是早期设计示意，种子与 UE 不一一对应。
 
 ## 验证
 
 ```powershell
 & ./Scripts/Sanctum/sanctum_smoke.ps1 -Seed 1 -Samples 100
 & ./Scripts/Sanctum/sanctum_smoke.ps1 -Seed 1 -InputTest
+& ./Scripts/Sanctum/campaign_smoke.ps1 -Seed 1
+& ./Scripts/Sanctum/campaign_smoke.ps1 -Seed 8 -NatureOnly
+& ./Scripts/Orbital/view_smoke.ps1
 ```
+
+第一人称镜头固定在角色眼位，动画蓝图 `ABP_FP_Weapon` 和 `ABP_TP_Rifle` 用角色局部空间的俯仰角驱动姿势。换弹复用 `MM_Rifle_Reload`，在第一人称动画槽中播放。双手随蒙太奇权重一起调整，枪身保持挂在右手上。
+
+`view_smoke.ps1` 在三个重力舱段分别以 0°、+35° 和 −35° 俯仰转身一圈，记录双手相对镜头的最大位移，检查手动换弹、回位和打空后自动续射。日志见 `Saved/Logs/OrbitalView.log`。测试在无渲染模式下逐帧计算骨骼，画面遮挡和动作手感仍需在编辑器中检查。
+
+连战烟测会实际切换地图，在山谷模拟瞄准、射击、选遗物和进门。测试用瞬移跳过跑图，从每个轨道核心附近发射测试弹丸，验证命中、结算与回大厅。轨道飞行和第一人称射击由 `Scripts/Orbital/orbital_smoke.ps1` 单独覆盖。
 
 第一条命令检查一万组规划的重放、邻接规则、纵向走法和两条印记路线，再在同一游戏世界逐个重建指定数量的楼层。通过碰撞和 Recast 校验走廊、侧龛、旧房间的上下层，以及水钟厅坝下横道、档案馆悬桥和剧场后台。折返楼梯使用限长路径验证，藏室测试调用遗物交互并检查重复拾取。第二条在无头游戏进程中模拟移动、启动试炼、瞄准、消解、选择遗物与完成终门，房间间的长距离移动用传送跳过。日志在 `Saved/Logs/SanctumSmoke_<种子>.log` 和 `Saved/Logs/SanctumInputSmoke_<种子>.log`。
 

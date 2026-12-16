@@ -3,7 +3,7 @@
 > **生成器更新**　`Lvl_ConcreteArena` 目前默认使用[清水混凝土神殿](Gameplay_WFC_Temple.md)。下文的中庭和体素说明保留为历史记录。
 
 > **状态：历史旧案资料（战棋旧案 / 仅保留参考）。**  
-> 当前项目唯一开发主线为 **「无天穹」（`Sanctum/` + `Lvl_Sanctum`）**，详见 [`README.md`](../README.md) 与旧案总档案 [`Legacy_Prototypes.md`](Legacy_Prototypes.md)。本文档保存早期「3D WFC 程序化战场 + 种子化 DAG 航线图 + 卡牌/AP 4v4 回合制战棋」原型的详细设计与操作说明，相应源码已归档至 `Source/EbbingRainbow/Legacy/`。
+> 当前《虹不我与》已正式定位为**第一人称动作肉鸽射击游戏（Roguelike FPS，`Sanctum/` + `Orbital/`）**，详见 [`README.md`](../README.md) 与早期原型总档案 [`Legacy_Prototypes.md`](Legacy_Prototypes.md)。本文档保存早期「3D WFC 程序化战场 + 种子化 DAG 航线图 + 卡牌/AP 4v4 回合制战棋」原型的详细设计与操作说明，相应源码已归档至 `Source/EbbingRainbow/Legacy/`。
 >
 > 注意：文档中的大厅、航线图、战斗关卡描述反映的是旧原型时期的结构。`Lvl_Hall` 后续已被回收玩法与银河战役主线复用；WFC 技术本身仍可能作为战区建筑/掩体生成工具被其他玩法复用，但旧回合制战棋循环整体按废案处理。
 

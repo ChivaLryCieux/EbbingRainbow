@@ -35,8 +35,9 @@ ASanctumCharacter::ASanctumCharacter(const FObjectInitializer& ObjectInitializer
 	FirstPersonMesh->SetCollisionProfileName(FName("NoCollision"));
 
 	FirstPersonCameraComponent = CreateDefaultSubobject<UCameraComponent>(TEXT("FirstPersonCamera"));
-	FirstPersonCameraComponent->SetupAttachment(FirstPersonMesh, FName("head"));
-	FirstPersonCameraComponent->SetRelativeLocationAndRotation(FVector(-2.8f, 5.89f, 0.0f), FRotator(0.0f, 90.0f, -90.0f));
+	// Match the standing eye socket without inheriting head motion from full-body montages.
+	FirstPersonCameraComponent->SetupAttachment(GetRootComponent());
+	FirstPersonCameraComponent->SetRelativeLocation(FVector(-3.45, 0., BaseEyeHeight));
 	FirstPersonCameraComponent->bUsePawnControlRotation = true;
 	FirstPersonCameraComponent->bEnableFirstPersonFieldOfView = true;
 	FirstPersonCameraComponent->bEnableFirstPersonScale = true;
@@ -117,6 +118,8 @@ void ASanctumCharacter::BeginPlay()
 		}
 	}
 	BindFirstPersonAnimRefs();
+	// The owner uses a full Manny pose. Keep the animated head out of the fixed eye.
+	FirstPersonMesh->HideBoneByName(TEXT("neck_01"), EPhysBodyOp::PBO_None);
 }
 
 void ASanctumCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)

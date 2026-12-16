@@ -1,6 +1,7 @@
 #include "Sanctum/SanctumGameMode.h"
 #include "Sanctum/SanctumCatalog.h"
 #include "Sanctum/SanctumCharacter.h"
+#include "Sanctum/SanctumRelicDrop.h"
 
 #if !UE_BUILD_SHIPPING
 #include "Animation/AnimInstance.h"
@@ -258,14 +259,37 @@ void ASanctumGameMode::InputSmoke(int32 Step,int32 Frames)
 		}
 		else if (Run.bReward && Step==4)
 		{
+			if (PC->IsInputKeyDown(EKeys::E)) Key(EKeys::E,false);
 			Key(EKeys::LeftMouseButton,false);
 			Key(EKeys::One,true);
 			++Step;
+		}
+		else if (Step==4)
+		{
+			if (PC->IsInputKeyDown(EKeys::LeftMouseButton)) Key(EKeys::LeftMouseButton,false);
+			if (RelicDrops.IsEmpty() || !IsValid(RelicDrops[0]))
+			{
+				UE_LOG(LogERWFC,Error,TEXT("[Sanctum] Input FAIL missing relic drop after seal trial"));
+				FPlatformMisc::RequestExit(false);
+				return;
+			}
+			ASanctumRelicDrop* Drop=RelicDrops[0].Get();
+			if (!NearRelicDrop(Hero))
+			{
+				Hero->GetCharacterMovement()->StopMovementImmediately();
+				Hero->SetActorLocation(Drop->GetActorLocation()+FVector(0.f,0.f,145.f),
+					false,nullptr,ETeleportType::TeleportPhysics);
+			}
+			else
+			{
+				Key(EKeys::E,!PC->IsInputKeyDown(EKeys::E));
+			}
 		}
 		else if (Run.bWon && Step==8 && Run.Power==1 && Run.Seals==1 && Run.Pressure==2)
 		{
 			Key(EKeys::LeftMouseButton,false);
 			UE_LOG(LogERWFC,Log,TEXT("[Sanctum] Input PASS movement, key, seal, reward, exit hp=%d frames=%d"),Run.Vigor,Frames);
+			if (FParse::Param(FCommandLine::Get(), TEXT("CampaignSmoke"))) return;
 			FPlatformMisc::RequestExit(false);
 			return;
 		}

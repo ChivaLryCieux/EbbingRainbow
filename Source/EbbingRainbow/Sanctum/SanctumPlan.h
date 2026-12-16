@@ -101,6 +101,9 @@ namespace ER::Sanctum
 		bool Finish(const FFloor& Floor, int32 I);
 		bool Choose(int32 Option);
 		bool Recover(int32 RoomIndex,int32 Option);
+		// Travel carries the build and health only. Encounter state belongs to the old map.
+		FString TravelOptions(int32 Seed) const;
+		static FRun FromTravel(const FString& Options);
 	private:
 		void ApplyRelic(int32 Option);
 	};

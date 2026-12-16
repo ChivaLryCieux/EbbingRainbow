@@ -172,6 +172,48 @@ void AOrbitalHUD::DrawHUD()
 		}
 	}
 
+	// Track one remaining core even across a pole or a full 6DOF roll.
+	if (GM->IsCampaign() && GM->GetStageActor() && Hero->GetFirstPersonCameraComponent())
+	{
+		const FTransform View = Hero->GetFirstPersonCameraComponent()->GetComponentTransform();
+		const AOrbitalTargetCore* Nearest = nullptr;
+		double Best = TNumericLimits<double>::Max();
+		for (const auto& Core : GM->GetStageActor()->GetTargets())
+		{
+			if (!Core || Core->IsShattered()) continue;
+			const double Distance = FVector::Dist(Core->GetActorLocation(), View.GetLocation());
+			if (Distance < Best)
+			{
+				Nearest = Core;
+				Best = Distance;
+			}
+		}
+		if (Nearest)
+		{
+			const FVector P = Nearest->GetActorLocation();
+			const FVector Local = View.InverseTransformPositionNoScale(P);
+			const FVector Screen = Canvas->Project(P);
+			float X = Screen.X, Y = Screen.Y;
+			if (Local.X > 0 && FMath::Abs(X - CX) < W * .4f && FMath::Abs(Y - CY) < H * .34f)
+			{
+				DrawOutline(X - 13*S, Y - 13*S, 26*S, 26*S, Amber, 1.5f*S);
+			}
+			else
+			{
+				FVector2D Dir(Local.Y, -Local.Z);
+				if (!Dir.Normalize()) Dir = FVector2D(1, 0);
+				const FVector2D Tip = FVector2D(CX, CY) + Dir * (H * .30f);
+				const FVector2D Tail = Tip - Dir * (14*S);
+				const FVector2D Wing = FVector2D(-Dir.Y, Dir.X) * (8*S);
+				X = Tip.X;
+				Y = Tip.Y;
+				DrawLine(X, Y, Tail.X + Wing.X, Tail.Y + Wing.Y, Amber, 3*S);
+				DrawLine(X, Y, Tail.X - Wing.X, Tail.Y - Wing.Y, Amber, 3*S);
+			}
+			DrawLabel(FString::Printf(TEXT("信标  %.0f m"), Best * .01), X, Y + 20*S, 14.f, Amber, true);
+		}
+	}
+
 	// 3. Top-Center Gravity & Zone Banner
 	{
 		const float BW = 460.f * S;

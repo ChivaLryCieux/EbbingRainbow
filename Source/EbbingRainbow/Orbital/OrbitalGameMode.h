@@ -33,6 +33,7 @@ public:
 	float GetToastAlpha() const;
 	float GetHitMarkerTimer() const { return HitMarkerTimer; }
 	bool ShouldShowControlsHelp() const { return bShowControlsHelp; }
+	bool IsCampaign() const { return bCampaign; }
 
 private:
 	UPROPERTY()
@@ -46,8 +47,11 @@ private:
 	float ToastDuration = 3.f;
 	float HitMarkerTimer = 0.f;
 	bool bShowControlsHelp = true;
+	bool bCampaign = false;
+	float ReturnDelay = 0.f;
 
 #if !UE_BUILD_SHIPPING
+	void StartViewSmoke();
 	void TickOrbitalSmoke(float DeltaSeconds);
 	bool bSmokeActive = false;
 	int32 SmokePhase = 0;

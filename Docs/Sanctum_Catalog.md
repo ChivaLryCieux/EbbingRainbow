@@ -1,4 +1,4 @@
-# 无天穹 · 箱庭策划总表与数据化工作流
+# 《虹不我与》· 圣殿数据总表与工作流
 
 > **唯一真相源**：[`Content/Sanctum/Data/`](../Content/Sanctum/Data/) 下的三份 CSV 源表与 C++ 目录 [`SanctumCatalog`](../Source/EbbingRainbow/Sanctum/SanctumCatalog.h)。
 >
@@ -25,6 +25,8 @@
 
 ## 二、遗物与道具总表（`DT_SanctumRelics.csv`）
 
+> 试炼与山谷遭遇完成后，将在击败位置掉落物理黑白渐变立方体（`ASanctumRelicDrop`），玩家靠近按 `E` 打开下列三选一藏品 HUD；倒塔厅隐藏藏室则直接在近处按 `E` 拾取对应槽位遗物。
+
 | RowName | 槽位 | 名称 | HUD 短效 | 详细效果 | 图标 | 强度 | 速率 | 活力 | 生命上限 | 回复 | 来源标签 |
 | :--- | :---: | :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | `Prism` | `1` | 棱镜 | `强度 +1` | 每次消解强度 +1 | `Diamond` | +1 | 0 | 0 | 0 | 0 | `TrialReward;Reliquary` |
@@ -37,8 +39,10 @@
 
 | RowName | 名称 | 原型定位 | 威胁预算 | 基础耐久 | 基础伤害 | 节拍 (秒) | 允许房型 | 实现状态 | 行为说明 |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :--- | :---: | :--- |
-| `FloatingSeal` | 浮印 | `TargetCore` | 1 | 3 | 0 | 0.27 | `Abbey;Towers;Crypt;Reservoir;Archive;Theatre;Gate` | `Implemented` | 绕房间中心环轨漂浮，需玩家准星无遮挡持续瞄准左键消解 |
+| `FloatingSeal` | 浮印 | `TargetCore` | 1 | 3 | 0 | 0.27 | `Abbey;Towers;Crypt;Reservoir;Archive;Theatre;Gate` | `Implemented` | 绕房间中心环轨漂浮，主动发射金色弹幕并配合步枪射击摧毁 |
 | `ResonanceRing` | 共鸣环 | `AreaHazard` | 1 | 0 | 12 | 1.30 | `Abbey;Towers;Crypt;Reservoir;Archive;Theatre;Gate` | `Implemented` | 锁定出现瞬间的玩家脚下位置，延时警示后引爆范围伤害，移出圆环即可躲避 |
+| `DroneConcept` | 游隼机兵 | `RoamSkirmisher` | 2 | 90 | 8 | 2.30 | `Hollow;Abbey;Towers;Crypt;Reservoir;Archive;Theatre;Gate` | `Implemented` | 自主漫游并侧移绕飞索敌，发射扇形/扫射非追踪弹幕，可走位或掩体躲避 |
+| `SciFiDrone` | 重型哨卫 | `HeavySentinel` | 3 | 165 | 11 | 3.00 | `Hollow;Abbey;Towers;Crypt;Reservoir;Archive;Theatre;Gate` | `Implemented` | 空中重装哨卫，自主巡航并发射十字菱形/波浪宽幅非追踪弹幕 |
 
 ---
 
@@ -68,6 +72,6 @@
   3. 在 `ASanctumGameMode` 中接入对应 `Archetype` 的生成与 AI 行为，并将 `ImplementationState` 改为 `Implemented`。
 - **新增箱庭房型**：
   1. 在 `SanctumPlan.h` 的 `EHall` 枚举及 `SanctumCatalog.cpp` 的 `GRoomRowNames[]` 中按顺序登记；
-  2. 在 `DT_SanctumRooms.csv` 追加对应行，在 `SanctumArchitecture.cpp` 实现该房型的室内拼装，并在 `SanctumSmoke.cpp` 补充通路与碰撞校验。
+  2. 在 `DT_SanctumRooms.csv` 追加对应行，在 `Architecture/SanctumRooms_Core.cpp` 或 `SanctumRooms_Extended.cpp` 实现房型生成器并向 `FSanctumRoomRegistry` 注册，并在 `SanctumSmoke.cpp` 补充通路与碰撞校验。
 - **扩展遗物池**：
   1. 在 `DT_SanctumRelics.csv` 追加或修改条目（三选一以外的池化扩展时同步放宽 `FSanctumCatalog` 的槽位数量与抽选逻辑）。

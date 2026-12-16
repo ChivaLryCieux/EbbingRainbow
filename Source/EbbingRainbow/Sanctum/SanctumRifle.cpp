@@ -6,6 +6,7 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
+#include "Camera/CameraComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -115,6 +116,8 @@ void ASanctumRifle::InitWeapon(ASanctumCharacter* InOwner)
 	if (USkeletalMeshComponent* FPMesh = InOwner->GetFirstPersonMesh())
 	{
 		FirstPersonPivot->AttachToComponent(FPMesh, AttachRule, FName("HandGrip_R"));
+		FPMesh->RegisterOnBoneTransformsFinalizedDelegate(
+			FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(this, &ASanctumRifle::UpdateReloadPose));
 		if (FirstPersonAnimInstanceClass)
 		{
 			const uint8 PrevUseRefPose = FPMesh->bUseRefPoseOnInitAnim;
@@ -158,6 +161,11 @@ void ASanctumRifle::StopFiring()
 	bIsFiring = false;
 }
 
+void ASanctumRifle::DisableMuzzleLight()
+{
+	MuzzleFlashLight->SetVisibility(false);
+}
+
 void ASanctumRifle::StartReload()
 {
 	if (bReloading || CurrentBullets >= MagazineSize)
@@ -166,7 +174,7 @@ void ASanctumRifle::StartReload()
 	}
 	bReloading = true;
 	ReloadElapsed = 0.f;
-	float HasteMult = 1.f;
+	float HasteMult = 1.f + 0.18f * TravelHaste;
 	if (UWorld* World = GetWorld())
 	{
 		if (auto* GM = World->GetAuthGameMode<ASanctumGameMode>())
@@ -187,12 +195,47 @@ void ASanctumRifle::StartReload()
 		{
 			if (UAnimInstance* Anim = FPArms->GetAnimInstance())
 			{
-				Anim->PlaySlotAnimationAsDynamicMontage(
-					ReloadAnim, FName("DefaultSlot"), 0.15f, 0.15f,
+				// Use the slot actually evaluated by the first-person graph.
+				const FName Slot = FiringMontage && !FiringMontage->SlotAnimTracks.IsEmpty()
+					? FiringMontage->SlotAnimTracks[0].SlotName : FName(TEXT("DefaultSlot"));
+				FAlphaBlendArgs BlendIn(FMath::Min(.18f, EffectiveReloadDuration * .16f));
+				FAlphaBlendArgs BlendOut(FMath::Min(.24f, EffectiveReloadDuration * .20f));
+				BlendIn.BlendOption = BlendOut.BlendOption = EAlphaBlendOption::Cubic;
+				UAnimMontage* Montage = Anim->PlaySlotAnimationAsDynamicMontage_WithBlendArgs(ReloadAnim, Slot, BlendIn, BlendOut,
 					ReloadAnim->GetPlayLength() / EffectiveReloadDuration);
+				if (auto* Instance = Montage ? Anim->GetActiveInstanceForMontage(Montage) : nullptr)
+					ReloadMontageID = Instance->GetInstanceID();
 			}
 		}
 	}
+}
+
+void ASanctumRifle::UpdateReloadPose()
+{
+	if (ReloadMontageID == INDEX_NONE || !OwnerCharacter.IsValid()) return;
+	auto* Arms = OwnerCharacter->GetFirstPersonMesh();
+	auto* Anim = Arms->GetAnimInstance();
+	const auto* Instance = Anim ? Anim->GetMontageInstanceForID(ReloadMontageID) : nullptr;
+	if (!Instance)
+	{
+		Arms->SetRelativeLocationAndRotation(FVector::ZeroVector, FQuat::Identity);
+		ReloadMontageID = INDEX_NONE;
+		return;
+	}
+
+	// The authored reload turns the torso right and replaces the aim offset. Reframe the
+	// entire owner pose around the eye so both hands and the grip stay together at any pitch.
+	const FTransform BodyMesh = OwnerCharacter->GetMesh()->GetRelativeTransform();
+	const auto* Camera = OwnerCharacter->GetFirstPersonCameraComponent();
+	const FVector Eye = Camera->GetRelativeLocation();
+	const FQuat LocalView = OwnerCharacter->GetActorQuat().Inverse() * Camera->GetComponentQuat();
+	const FQuat Turn = LocalView * FRotator(-9., -36., 0.).Quaternion();
+	const float Weight = Instance->GetWeight();
+	const FQuat Rotation = FQuat::Slerp(FQuat::Identity, Turn, Weight);
+	const FVector Offset = LocalView.RotateVector(FVector(1., -4., 10.)) * Weight;
+	const FTransform Framing(Rotation, Eye + Offset - Rotation.RotateVector(Eye));
+	const FTransform Relative = (BodyMesh * Framing).GetRelativeTransform(BodyMesh);
+	Arms->SetRelativeLocationAndRotation(Relative.GetLocation(), Relative.GetRotation());
 }
 
 void ASanctumRifle::FireShot()
@@ -219,8 +262,8 @@ void ASanctumRifle::FireShot()
 		return;
 	}
 
-	const float HasteMult = GM ? (1.f + 0.18f * float(GM->GetHasteBonus())) : 1.f;
-	const float ShotDamage = GM ? (24.f + 9.f * float(GM->GetPowerBonus())) : 24.f;
+	const float HasteMult = 1.f + 0.18f * (GM ? GM->GetHasteBonus() : TravelHaste);
+	const float ShotDamage = 24.f + 9.f * (GM ? GM->GetPowerBonus() : TravelPower);
 	FireCooldown = FMath::Max(0.055f, RefireRate / HasteMult);
 
 	const FVector TargetLoc = Hero->GetWeaponTargetLocation();
@@ -264,7 +307,7 @@ void ASanctumRifle::FireShot()
 	Hero->AddWeaponRecoil(FiringRecoil);
 	KickOffset = FMath::Min(8.f, KickOffset + 4.5f);
 	KickPitch = FMath::Min(5.f, KickPitch + 2.4f);
-	MuzzleFlashTimer = 0.045f;
+	if (MuzzleFlashLight->IsVisible()) MuzzleFlashTimer = 0.045f;
 
 	--CurrentBullets;
 	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
@@ -297,16 +340,9 @@ void ASanctumRifle::Tick(float DeltaSeconds)
 		MuzzleFlashLight->SetIntensity(0.f);
 	}
 
-	FVector ReloadOffset = FVector::ZeroVector;
-	FRotator ReloadRot = FRotator::ZeroRotator;
-
 	if (bReloading)
 	{
 		ReloadElapsed += DeltaSeconds;
-		const float Alpha = GetReloadProgress();
-		const float Dip = FMath::Sin(Alpha * PI);
-		ReloadOffset = FVector(0.f, -2.f * Dip, -14.f * Dip);
-		ReloadRot = FRotator(28.f * Dip, 0.f, -24.f * Dip);
 
 		if (ReloadElapsed >= EffectiveReloadDuration)
 		{
@@ -332,7 +368,7 @@ void ASanctumRifle::Tick(float DeltaSeconds)
 	KickPitch = FMath::FInterpTo(KickPitch, 0.f, DeltaSeconds, 18.f);
 
 	// Since RifleFirstPersonMesh is rotated 180 deg around Z, local +Y is backward toward the camera.
-	const FVector FinalLoc = BaseRelLoc + FVector(0.f, KickOffset, 0.f) + ReloadOffset;
-	const FRotator FinalRot = BaseRelRot + FRotator(-KickPitch, 0.f, 0.f) + ReloadRot;
+	const FVector FinalLoc = BaseRelLoc + FVector(0.f, KickOffset, 0.f);
+	const FRotator FinalRot = BaseRelRot + FRotator(-KickPitch, 0.f, 0.f);
 	RifleFirstPersonMesh->SetRelativeLocationAndRotation(FinalLoc, FinalRot);
 }

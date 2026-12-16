@@ -2,7 +2,7 @@
 
 > 归属《虹不我与》。通用规范（UI 美学、路径约定、构建命令）见根目录 `README.md` 与 `AGENTS.md`。
 
-围绕**「绝境北地 / Control / Blackshard：静谧、庄严、有神性」**的整体基调，工程实装了一套**100% 商业合规**的原创程序化背景音乐与动态混音系统。
+围绕《虹不我与》**「*Blackshard* 式巨构：静谧、庄严、有神性」**的整体视听基调，工程实装了一套**100% 商业合规**的原创程序化背景音乐与动态混音系统。
 
 ## 1. 商业合规与原创合成管线
 
@@ -24,9 +24,9 @@
 
 - **核心实现**：`UERSacredMusicSubsystem`（`UTickableWorldSubsystem`）通过 `UERAssetCatalog` 加载上述 10 条 `USoundWave`，维护 4 条 2D 持续音轨并执行平滑 `FInterpTo` 音量插值与播停滞回；`Config/DefaultGame.ini` 已将 `/Game/Audio/Music` 列入 `DirectoriesToAlwaysCook`。
 - **自动情景适配**：
+  - **`Lvl_Sanctum` / `Lvl_NatureLevel`（圣殿与山谷主线）**：在 `Sanctum` 情景下结合试炼开启、无人机交战与终门进度实时插值混音，营造庄严空灵的圣殿声景与战斗张力；
   - **`Lvl_Hall`（大厅）**：保留管风琴与冷色铺底，关闭风声与紧张层，以 26–55s 大留白随机飘过圣咏与泛音；
-  - **`Lvl_Recycle`（回收山谷）**：开启松林风声与基底，开局约 `4.5s` 送出首段圣咏；物资入库触发泛音点缀（`12s` 冷却）；`35m` 内有敌方无人机逼近时平滑推起 `Threat_Layer` 并轻压圣咏人声；最后 `25s`（或 `45%` 时长）推起 `Extract_Pulse`；结算时淡出紧张层并鸣响收尾钟声；
-  - **`Lvl_Legion` / `Lvl_Route` / 竞技场**：自动切换静谧基底，自然地形关卡叠加轻量户外风声。
+  - **早期原型关卡适配（已归档：`Lvl_Recycle` / `Lvl_Legion` / `Lvl_Route`）**：保留对回收山谷松林风声/撤离脉动及战区静谧基底的兼容逻辑。
 
 ### 重建、导入与控制台指令
 

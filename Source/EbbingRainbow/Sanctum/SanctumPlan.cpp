@@ -1,5 +1,6 @@
 #include "Sanctum/SanctumPlan.h"
 #include "Sanctum/SanctumCatalog.h"
+#include "Kismet/GameplayStatics.h"
 
 namespace ER::Sanctum
 {
@@ -428,6 +429,23 @@ bool FRun::Finish(const FFloor& Floor,int32 I)
 	else return false;
 	Cleared |= 1u<<I;
 	return true;
+}
+
+FString FRun::TravelOptions(int32 Seed) const
+{
+	return FString::Printf(TEXT("SanctumSeed=%d?Power=%d?Haste=%d?Vitality=%d?Capacity=%d?Vigor=%d"),
+		Seed, Power, Haste, Vitality, Capacity, Vigor);
+}
+
+FRun FRun::FromTravel(const FString& Options)
+{
+	FRun Result;
+	Result.Power = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Power"), 0), 0, 32);
+	Result.Haste = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Haste"), 0), 0, 32);
+	Result.Vitality = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Vitality"), 0), 0, 32);
+	Result.Capacity = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Capacity"), 100), 100, 2000);
+	Result.Vigor = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Vigor"), 100), 1, Result.Capacity);
+	return Result;
 }
 
 bool FRun::Choose(int32 Option)

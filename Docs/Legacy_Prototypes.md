@@ -1,6 +1,6 @@
 # 旧案归档：历史玩法原型、局外系统与参考规范
 
-> **状态说明**：当前项目唯一开发主线已切换为 **「无天穹」（`Sanctum/` + `Lvl_Sanctum`）**，详见根目录 [`README.md`](../README.md) 与主线策划 [`Design_TempleInterior.md`](Design_TempleInterior.md)。
+> **状态说明**：本项目早期围绕多类玩法做过原型探索，现已正式确立为**第一人称动作肉鸽射击游戏《虹不我与》（Roguelike FPS，核心模块为 `Sanctum/` + `Orbital/`，关卡 `Lvl_Sanctum` → `Lvl_NatureLevel` → `Lvl_Orbital`）**，详见根目录 [`README.md`](../README.md) 与第一层设计案 [`Design_TempleInterior.md`](Design_TempleInterior.md)。
 >
 > 本文统一归档 **4 个局内玩法旧案**、**1 个局外资源旧案** 及其共用大厅、UI 美学规范与工程运维备忘。全部旧案 C++ 源码已迁入 `Source/EbbingRainbow/Legacy/`，仅作技术复用与历史对照参考，**不再继续迭代**。
 
@@ -13,7 +13,7 @@
 - **入口与关卡**：`Lvl_Route`、`Lvl_ConcreteArena`、`Lvl_NatureArena`
 - **废案成果与现状**：
   - 已跑通 10 层种子化 DAG 航线图（经过 1000 种子结构校验，每条通路至少 5 场战斗）、4v4 先攻队列 + AP 手牌构筑 + 物理布娃娃回合制战棋完整闭环（`Lvl_Hall` → `Lvl_Route` → 战斗 → 结算回流）。
-  - 完成了三类程序化竞技场布局：体素几何母题、Blackshard 挑空中庭与环形回廊、自然岛，以及后期的**「清水混凝土神殿」WFC 场景实验**（`TemplePlan` / `TempleGenerator` / `TempleVista` 与桥体/银树资产——为当前主线「无天穹」积累了核心建筑语言、混凝土/金属嵌条材质与空间验证经验）。
+  - 完成了三类程序化竞技场布局：体素几何母题、Blackshard 挑空中庭与环形回廊、自然岛，以及后期的**「清水混凝土神殿」WFC 场景实验**（`TemplePlan` / `TempleGenerator` / `TempleVista` 与桥体/银树资产——为后续圣殿箱庭积累了核心建筑语言、混凝土/金属嵌条材质与空间验证经验）。
   - 原回合制战棋与航线图已整体归档，仅保留 WFC 求解器与神殿建筑实验作为技术参考。
 - **归档源码**：`Source/EbbingRainbow/Legacy/Battle/`、`Legacy/Run/`、`Legacy/WFC/`、`Legacy/Atrium/`、`Legacy/UI/Battle/`、`Legacy/UI/Route/`
 - **详案文档**：[`Deprecated_WFC_Roguelike_Tactics.md`](Deprecated_WFC_Roguelike_Tactics.md) · [`Gameplay_WFC_Temple.md`](Gameplay_WFC_Temple.md)
@@ -81,11 +81,11 @@
 
 | 目录 | 说明 |
 | :--- | :--- |
-| `Source/EbbingRainbow/Legacy/Hall/` & `Legacy/UI/Hall/` | 第一人称备战大厅 `Lvl_Hall`（`HallGameMode`、`HallFirstPersonCharacter`、实体堆放、加工机与各类 3D 终端入口）。注：主线「无天穹」`SanctumGameMode` 当前仍暂借 `AHallFirstPersonCharacter` 复用移动与第一人称相机配置。 |
+| `Source/EbbingRainbow/Legacy/Hall/` & `Legacy/UI/Hall/` | 第一人称备战大厅 `Lvl_Hall`（`HallGameMode`、`HallFirstPersonCharacter`、实体堆放、加工机与各类 3D 终端入口）。注：FPS 主线已由独立的 `ASanctumCharacter` / `ASanctumGameMode` 承接，保持零 `Legacy/` 代码依赖。 |
 | `Source/EbbingRainbow/Legacy/Motorcycle/`、`ThirdPerson/`、`Spine/` | 更早期的第三人称模板、摩托载具与 Spine 角色试验代码。 |
 | [`Docs/Roadmap.md`](Roadmap.md) | 军事指挥/多玩法时期留存的历史规划文档。 |
 
-> **大厅 `Sci-fi Interior 20` 8K 贴图说明**：`Lvl_Hall` 使用的壳体模型 `Content/Fab/Sci-fi_Interior_20/Sci_fi_interior_20.uasset` 及 12 个材质球在仓库内，其配套 45 张 8K 贴图（约 1.64 GB）未入库；如需恢复大厅完整贴图质感，可从 Fab 下载 `Sci-fi Interior 20` 放回 `Content/Fab/Sci-fi_Interior_20/`（不影响「无天穹」主线运行）。
+> **大厅 `Sci-fi Interior 20` 8K 贴图说明**：`Lvl_Hall` 使用的壳体模型 `Content/Fab/Sci-fi_Interior_20/Sci_fi_interior_20.uasset` 及 12 个材质球在仓库内，其配套 45 张 8K 贴图（约 1.64 GB）未入库；如需恢复大厅完整贴图质感，可从 Fab 下载 `Sci-fi Interior 20` 放回 `Content/Fab/Sci-fi_Interior_20/`（不影响主线战斗关卡运行）。
 
 ---
 

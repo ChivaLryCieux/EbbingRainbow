@@ -1,7 +1,9 @@
 #include "Sanctum/SanctumGameMode.h"
+#include "Sanctum/NatureGameMode.h"
 #include "Sanctum/SanctumCatalog.h"
 #include "Sanctum/SanctumCharacter.h"
 #include "Sanctum/SanctumEnemy.h"
+#include "Sanctum/SanctumRelicDrop.h"
 #include "Sanctum/SanctumRifle.h"
 #include "CanvasItem.h"
 #include "Components/StaticMeshComponent.h"
@@ -167,11 +169,32 @@ void ASanctumHUD::DrawHUD()
 	const int32 I = G->Current;
 	const FRoom* Room = Floor.Rooms.IsValidIndex(I) ? &Floor.Rooms[I] : nullptr;
 	const bool bPlaying = !Run.bWon && Run.Vigor > 0 && !Run.bReward;
+	const auto* Nature = Cast<ANatureGameMode>(G);
 
 	if (bPlaying && !G->bMap)
 	{
+		if (Nature)
+		{
+			const APawn* Hero = PlayerOwner->GetPawn();
+			const FVector Delta = Nature->GetPortalLocation() - Hero->GetActorLocation();
+			const bool bOpen = Nature->IsPortalOpen();
+			const FLinearColor Tint = bOpen ? FLinearColor(.25f,.93f,1.f) : Gold;
+			DrawShadowRect(36*S, 28*S, 294*S, 78*S, Obsidian);
+			DrawResonantText(Nature->IsDusk() ? TEXT("02   山谷   /   黄昏") : TEXT("02   山谷   /   白昼"),
+				52*S, 38*S, 16, WhiteDim);
+			DrawResonantText(bOpen ? TEXT("传送门已开启   ·   前往轨道") :
+				FString::Printf(TEXT("击毁无人机    %d / %d"), Nature->GetKills(), ANatureGameMode::RequiredKills),
+				52*S, 65*S, 20, Tint);
+			const float Yaw = FRotator::NormalizeAxis(Delta.Rotation().Yaw - PlayerOwner->GetControlRotation().Yaw);
+			const float MarkerX = X + FMath::Clamp(Yaw / 65.f, -1.f, 1.f) * W * .24f;
+			DrawGateIcon(MarkerX, 52*S, 10*S, Tint, bOpen, true);
+			DrawResonantText(FString::Printf(TEXT("%s %.0f m %s"), Yaw < -65 ? TEXT("◀") : TEXT(""),
+				Delta.Size2D() / 100., Yaw > 65 ? TEXT("▶") : TEXT("")), MarkerX, 70*S, 17, White, true);
+			if (Nature->IsNearPortal(Hero) && !G->NearRelicDrop(Hero))
+				DrawResonantText(bOpen ? TEXT("[ E ]   传送至轨道") : TEXT("传送门未充满"), X, Y + 92*S, 22, Tint, true);
+		}
 		// 1. 左上角：2 枚纯几何印记徽记 + 共鸣压力竖刻度条（无暗盒、无文字）
-		for (int32 K = 0; K < 2; ++K)
+		for (int32 K = 0; !Nature && K < 2; ++K)
 		{
 			const float SX = 58.f * S + K * 32.f * S;
 			const float SY = 50.f * S;
@@ -186,7 +209,7 @@ void ASanctumHUD::DrawHUD()
 				DrawDiamond(SX, SY, 10.f * S, WhiteDim, 1.7f * S, false);
 			}
 		}
-		const int32 Ticks = FMath::Min(Run.Pressure, 8);
+		const int32 Ticks = Nature ? 0 : FMath::Min(Run.Pressure, 8);
 		for (int32 K = 0; K < Ticks; ++K)
 		{
 			DrawShadowRect(122.f * S + K * 6.f * S, 43.f * S, 2.f * S, 14.f * S, Gold);
@@ -299,6 +322,18 @@ void ASanctumHUD::DrawHUD()
 			DrawRect(Drone->GetKind() == EDroneKind::SciFi ? Danger : Gold, P.X - BW * .5f, P.Y, BW * RatioD, BH);
 		}
 
+		// 3.7 藏品掉落立方体世界空间脉冲标识（黑白渐变菱形）
+		for (const TObjectPtr<ASanctumRelicDrop>& DropPtr : G->GetRelicDrops())
+		{
+			const ASanctumRelicDrop* Drop = DropPtr.Get();
+			if (!IsValid(Drop)) continue;
+			const FVector P = Project(Drop->GetActorLocation() + FVector(0.f, 0.f, 68.f));
+			if (P.Z <= 0.f || P.X < 28.f * S || P.X > W - 28.f * S || P.Y < 24.f * S || P.Y > H - 24.f * S) continue;
+			const float Pulse = 1.f + 0.14f * FMath::Sin(Time * 4.8f);
+			DrawDiamond(P.X, P.Y, 9.5f * S * Pulse, White, 1.8f * S, false);
+			DrawDiamond(P.X, P.Y, 4.8f * S, Obsidian, 1.2f * S, true);
+		}
+
 		// 4. 试炼进行中：顶部中央浮印菱形点阵 + 3D 浮印分段血格 + 共鸣环向外脱逃箭号
 		if (G->Active >= 0 && I == G->Active)
 		{
@@ -401,9 +436,13 @@ void ASanctumHUD::DrawHUD()
 		}
 
 		// 6. 上下文可交互键帽 [ E ] + 对应几何图标（无底盒、无说明文）
-		enum class EInteractKind : uint8 { None, Seal, Exit, Trial, Rest, Relic };
+		enum class EInteractKind : uint8 { None, Seal, Exit, Trial, Rest, Relic, RelicDrop };
 		EInteractKind Interact = EInteractKind::None;
-		if (G->NearRelic(PlayerOwner->GetPawn()))
+		if (G->NearRelicDrop(PlayerOwner->GetPawn()))
+		{
+			Interact = EInteractKind::RelicDrop;
+		}
+		else if (G->NearRelic(PlayerOwner->GetPawn()))
 		{
 			Interact = EInteractKind::Relic;
 		}
@@ -440,6 +479,11 @@ void ASanctumHUD::DrawHUD()
 			{
 				DrawCrossIcon(SymX, IconCenterY, 9.5f * S, White, 2.4f * S);
 			}
+			else if (Interact == EInteractKind::RelicDrop)
+			{
+				DrawDiamond(SymX, IconCenterY, 9.5f * S, White, 1.8f * S, false);
+				DrawDiamond(SymX, IconCenterY, 4.6f * S, Obsidian, 1.2f * S, true);
+			}
 			else
 			{
 				DrawDiamond(SymX, IconCenterY, 9.f * S, White, 1.7f * S, false);
@@ -452,6 +496,26 @@ void ASanctumHUD::DrawHUD()
 		DrawRect(FLinearColor(PureInk.R, PureInk.G, PureInk.B, 0.84f), 0.f, 0.f, W, H);
 		DrawResonantText(FString::Printf(TEXT("#%d"), Floor.Seed), W - 48.f * S, 36.f * S, 16, WhiteDim);
 
+		if (Nature)
+		{
+			const FVector Here = PlayerOwner->GetPawn()->GetActorLocation();
+			const FVector Gate = Nature->GetPortalLocation() - Here;
+			const double Scale = S * 270. / FMath::Max(4000., Gate.Size2D());
+			const FVector Facing = PlayerOwner->GetControlRotation().Vector().GetSafeNormal2D();
+			DrawResonantText(TEXT("山谷   /   轨道传送门"), X, 58*S, 24, White, true);
+			DrawLine(X, Y, X + Gate.Y*Scale, Y - Gate.X*Scale, WhiteGhost, 2*S);
+			DrawGateIcon(X + Gate.Y*Scale, Y - Gate.X*Scale, 14*S, Gold, Nature->IsPortalOpen(), true);
+			for (const auto& Drone : G->GetDrones())
+			{
+				if (!Drone || Drone->IsDead()) continue;
+				const FVector D = Drone->GetActorLocation() - Here;
+				DrawDiamond(X + D.Y*Scale, Y - D.X*Scale, 6*S, Danger, 2*S, true);
+			}
+			DrawDiamond(X, Y, 7*S, White, 2*S, true);
+			DrawLine(X, Y, X + Facing.Y*24*S, Y - Facing.X*24*S, White, 3*S);
+			DrawResonantText(TEXT("H   返回大厅"), X, H - 56*S, 16, WhiteDim, true);
+			return;
+		}
 		FBox Bounds(ForceInit);
 		for (const FRoom& R : Floor.Rooms) Bounds += R.Center();
 		auto MapPosition = [&](FVector P)
@@ -552,7 +616,7 @@ void ASanctumHUD::DrawHUD()
 		else
 		{
 			DrawResonantText(Run.bWon ? TEXT("终门已开") : TEXT("回响消散"), X, Y - 118.f * S, 84, White, true);
-			for (int32 K = 0; K < 2; ++K)
+			for (int32 K = 0; !Nature && K < 2; ++K)
 			{
 				const float SX = X + (K == 0 ? -20.f : 20.f) * S;
 				const float SY = Y + 12.f * S;
@@ -566,7 +630,8 @@ void ASanctumHUD::DrawHUD()
 					DrawDiamond(SX, SY, 11.f * S, WhiteGhost, 1.6f * S, false);
 				}
 			}
-			DrawResonantText(TEXT("R  重试          N  新层          H  大厅"), X, Y + 86.f * S, 19, WhiteDim, true);
+			DrawResonantText(Run.bWon ? TEXT("正在前往第二层   /   山谷") : TEXT("R  重试          N  新层          H  大厅"),
+				X, Y + 86.f * S, 19, WhiteDim, true);
 		}
 	}
 }

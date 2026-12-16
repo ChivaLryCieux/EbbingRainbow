@@ -7,6 +7,8 @@
 #include "Orbital/OrbitalPlayerController.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Sanctum/SanctumRifle.h"
+#include "Sanctum/SanctumPlan.h"
+#include "Kismet/GameplayStatics.h"
 #include "Camera/CameraComponent.h"
 #include "Core/ERLog.h"
 #include "Engine/LocalPlayer.h"
@@ -84,9 +86,22 @@ void AOrbitalGameMode::StartPlay()
 		}
 	}
 
-	ShowToast(TEXT("已进入轨道测试站 · 离开舱门即进入 0G 太空飘浮"), 4.2f);
+	bCampaign = UGameplayStatics::HasOption(OptionsString, TEXT("FromNature"));
+	if (bCampaign)
+	{
+		const auto Run = ER::Sanctum::FRun::FromTravel(OptionsString);
+		if (auto* Hero = Cast<AOrbitalCharacter>(PC->GetPawn()))
+			if (auto* Rifle = Hero->GetSanctumRifle()) Rifle->SetTravelBonuses(Run.Power, Run.Haste);
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Campaign power=%d haste=%d hp=%d"), Run.Power, Run.Haste, Run.Vigor);
+		ShowToast(TEXT("03   轨道   /   击碎全部信标核心"), 5.f);
+	}
+	else ShowToast(TEXT("已进入轨道测试站 · 离开舱门即进入 0G 太空飘浮"), 4.2f);
 
 #if !UE_BUILD_SHIPPING
+	if (FParse::Param(FCommandLine::Get(), TEXT("ViewSmoke")) && FParse::Param(FCommandLine::Get(), TEXT("nullrhi")))
+	{
+		StartViewSmoke();
+	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("OrbitalSmoke")))
 	{
 		bSmokeActive = true;
@@ -123,6 +138,15 @@ void AOrbitalGameMode::EndPlay(const EEndPlayReason::Type Reason)
 void AOrbitalGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (ReturnDelay > 0.f)
+	{
+		ReturnDelay -= DeltaSeconds;
+		if (ReturnDelay <= 0.f)
+		{
+			UGameplayStatics::OpenLevel(this, TEXT("/Game/Battle/Maps/Lvl_Hall"), true, TEXT("DirectFP=1"));
+			return;
+		}
+	}
 
 	if (ToastRemaining > 0.f)
 	{
@@ -143,6 +167,7 @@ void AOrbitalGameMode::Tick(float DeltaSeconds)
 
 void AOrbitalGameMode::ShowToast(const FString& Text, float Duration)
 {
+	if (ReturnDelay > 0.f) return;
 	ToastText = Text;
 	ToastDuration = FMath::Max(0.5f, Duration);
 	ToastRemaining = ToastDuration;
@@ -159,6 +184,13 @@ void AOrbitalGameMode::NotifyTargetShattered(AOrbitalTargetCore* Target)
 	{
 		const int32 Done = StageActor->GetShatteredCount();
 		const int32 Total = StageActor->GetTotalTargetCount();
+		if (bCampaign && Total > 0 && Done == Total)
+		{
+			ShowToast(TEXT("三层通关   /   正在返回大厅"), 4.f);
+			ReturnDelay = ToastDuration;
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Campaign complete cores=%d"), Done);
+			return;
+		}
 		ShowToast(FString::Printf(TEXT("轨道信标已击碎 (%d / %d)"), Done, Total), 2.5f);
 	}
 }

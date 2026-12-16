@@ -8,6 +8,7 @@
 
 class ASanctumDrone;
 class ASanctumProjectile;
+class ASanctumRelicDrop;
 class UInputMappingContext;
 class UMaterialInstanceDynamic;
 class UPointLightComponent;
@@ -52,12 +53,29 @@ public:
 	bool HasEngagedDrone() const;
 	const TArray<TObjectPtr<ASanctumDrone>>& GetDrones() const { return Drones; }
 	const TArray<TObjectPtr<UStaticMeshComponent>>& GetMonoliths() const { return Monoliths; }
+	const TArray<TObjectPtr<ASanctumRelicDrop>>& GetRelicDrops() const { return RelicDrops; }
 
-private:
+protected:
 	friend class ASanctumHUD;
 	ER::Sanctum::FFloor Floor;
 	ER::Sanctum::FRun Run;
 	UPROPERTY() TObjectPtr<AActor> Stage;
+	UPROPERTY() TArray<TObjectPtr<ASanctumDrone>> Drones;
+	UPROPERTY() TArray<TObjectPtr<ASanctumRelicDrop>> RelicDrops;
+	virtual void BuildFloor(int32 Seed);
+	virtual void TickFloor(APlayerController* PC, float Dt);
+	void DeactivateAllProjectiles();
+	ASanctumRelicDrop* SpawnRelicDrop(const FVector& Location);
+	void DestroyAllRelicDrops();
+	ASanctumRelicDrop* FindNearestRelicDrop(const APawn* Pawn) const;
+	bool NearRelicDrop(const APawn* Pawn) const;
+	bool TryOpenRelicDrop(APlayerController* PC);
+	void PauseMovement(bool bPaused);
+	void SetRewardInput(APlayerController* PC, bool bActive);
+
+private:
+	ER::Sanctum::FRun EntryRun;
+	float TravelDelay = 1.6f;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Door;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Cores;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Warning;
@@ -65,7 +83,6 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> TrialKeys;
 	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> TrialKeyLights;
 	TArray<FVector> TrialKeyBaseLocs;
-	UPROPERTY() TArray<TObjectPtr<ASanctumDrone>> Drones;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Monoliths;
 	struct FCoreCombatState
 	{
@@ -102,17 +119,14 @@ private:
 	bool bEntered = false;
 	TArray<int32> Integrity;
 	void Build();
-	void DeactivateAllProjectiles();
 	void DestroyAllProjectiles();
 	void SetDoor();
 	void Encounter(int32 Id);
 	void UpdateTrial(APlayerController* PC, float Dt);
 	void FireCoreBarrage(int32 CoreIdx, const FVector& AimDir);
 	void SpawnCoreOrb(const FVector& Origin, const FVector& Dir, float Speed, float Radius, float Damage);
-	void CompleteTrial(APlayerController* PC);
+	void CompleteTrial(APlayerController* PC, const FVector& LastCoreLoc);
 	void Message(const FString& Text);
-	void PauseMovement(bool bPaused);
-	void SetRewardInput(APlayerController* PC, bool bActive);
 	static int32 HitTestRewardCard(float MouseX, float MouseY, float ViewW, float ViewH);
 	void MountTransitScreen();
 	void ReturnToHall();

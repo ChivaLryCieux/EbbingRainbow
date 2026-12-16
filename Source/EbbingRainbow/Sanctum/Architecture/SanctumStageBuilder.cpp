@@ -271,6 +271,7 @@ void ASanctumGameMode::Build()
 		if (Drone) Drone->Destroy();
 	}
 	Drones.Reset();
+	DestroyAllRelicDrops();
 	DeactivateAllProjectiles();
 	Cores.Reset();
 	Warning.Reset();
