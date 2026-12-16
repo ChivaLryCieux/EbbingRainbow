@@ -5,33 +5,70 @@
 #include "Components/Button.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
+#include "Components/ScaleBox.h"
+#include "Components/ScaleBoxSlot.h"
 #include "Components/TextBlock.h"
-#include "Components/VerticalBox.h"
-#include "Components/VerticalBoxSlot.h"
 #include "ContentStreaming.h"
 #include "Core/ERLog.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/Texture2D.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
+#include "GrassInstancedStaticMeshComponent.h"
+#include "HAL/IConsoleManager.h"
+#include "LandscapeProxy.h"
+#include "LandscapeSubsystem.h"
+#include "Sanctum/SanctumMuralPool.h"
 #include "UI/Common/ERUIStatics.h"
 #include "UI/Common/ERUITheme.h"
 
 namespace
 {
-	constexpr TCHAR SanctumIrisLogoPath[] = TEXT("/Game/UI/Textures/T_UI_IrisWhiteLogo.T_UI_IrisWhiteLogo");
+	constexpr TCHAR IrisWhiteLogoPath[] = TEXT("/Game/UI/Textures/T_UI_Faction_Iris_White.T_UI_Faction_Iris_White");
 	static TWeakObjectPtr<USanctumLoadingScreen> GSanctumTransitScreen;
+	static FString GLastTransitMuralPath;
 }
 
 void USanctumLoadingScreen::SetupTransit()
 {
 	bTransit = true;
+	bWaitForGrass = false;
+	SelectedMuralPath = ER::Sanctum::Murals::PickRandomPath();
+	GLastTransitMuralPath = SelectedMuralPath;
 	GSanctumTransitScreen = this;
+	ApplyMuralTexture();
 }
 
-void USanctumLoadingScreen::SetupLoading()
+void USanctumLoadingScreen::SetupLoading(bool bInWaitForGrass)
 {
 	bTransit = false;
-	ForceReadySeconds = 6.0f;
+	bWaitForGrass = bInWaitForGrass;
+	MinDwellSeconds = 1.4f;
+	ForceReadySeconds = bWaitForGrass ? 18.0f : 6.0f;
+
+	if (!GLastTransitMuralPath.IsEmpty())
+	{
+		SelectedMuralPath = GLastTransitMuralPath;
+		GLastTransitMuralPath.Reset();
+	}
+	else if (SelectedMuralPath.IsEmpty())
+	{
+		SelectedMuralPath = ER::Sanctum::Murals::PickRandomPath();
+	}
+
 	TakeOverTransitScreen();
+	ApplyMuralTexture();
+	if (bWaitForGrass)
+	{
+		ApplyGrassBoost();
+	}
 }
 
 void USanctumLoadingScreen::TakeOverTransitScreen()
@@ -61,87 +98,205 @@ void USanctumLoadingScreen::BuildLayout()
 		return;
 	}
 
-	UCanvasPanel* Root = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("Root"));
-	WidgetTree->RootWidget = Root;
+	RootCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
+	WidgetTree->RootWidget = RootCanvas;
+	RootCanvas->SetVisibility(ESlateVisibility::Visible);
 
+	// 1. Pure black base backdrop behind the cover-cropped mural
 	UImage* Scrim = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Scrim"));
 	Scrim->SetBrush(ERUI::WhiteBrush());
-	Scrim->SetColorAndOpacity(FLinearColor(T->PureInk.R, T->PureInk.G, T->PureInk.B, 1.0f));
+	Scrim->SetColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 1.0f));
 	Scrim->SetVisibility(ESlateVisibility::Visible);
-	if (UCanvasPanelSlot* S = Root->AddChildToCanvas(Scrim))
+	if (UCanvasPanelSlot* S = RootCanvas->AddChildToCanvas(Scrim))
 	{
 		S->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
 		S->SetOffsets(FMargin(0.0f));
 	}
 
-	UVerticalBox* CenterCol = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("CenterCol"));
-	if (UCanvasPanelSlot* S = Root->AddChildToCanvas(CenterCol))
+	// 2. Center aperture cover-cropped mural (ScaleToFill preserves aspect ratio and crops overflow, never stretches)
+	MuralScaleBox = WidgetTree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass(), TEXT("MuralScaleBox"));
+	MuralScaleBox->SetStretch(EStretch::ScaleToFill);
+	MuralScaleBox->SetStretchDirection(EStretchDirection::Both);
+	MuralScaleBox->SetClipping(EWidgetClipping::ClipToBounds);
+	MuralScaleBox->SetVisibility(ESlateVisibility::HitTestInvisible);
+	if (UCanvasPanelSlot* S = RootCanvas->AddChildToCanvas(MuralScaleBox))
 	{
-		S->SetAnchors(FAnchors(0.5f, 0.5f));
-		S->SetAlignment(FVector2D(0.5f, 0.5f));
-		S->SetPosition(FVector2D::ZeroVector);
-		S->SetAutoSize(true);
+		S->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
+		S->SetOffsets(FMargin(0.0f, 150.0f, 0.0f, 150.0f));
 	}
 
-	TitleText = ERUI::MakeText(this, INVTEXT("无天穹"), EERTypeScale::Hero, T->Bone, false);
-	TitleText->SetFont(ERUI::FontBold(88, 0));
-	TitleText->SetJustification(ETextJustify::Center);
-	if (UVerticalBoxSlot* S = CenterCol->AddChildToVerticalBox(TitleText))
+	MuralImage = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("MuralImage"));
+	MuralImage->SetVisibility(ESlateVisibility::HitTestInvisible);
+	if (UScaleBoxSlot* S = Cast<UScaleBoxSlot>(MuralScaleBox->AddChild(MuralImage)))
 	{
 		S->SetHorizontalAlignment(HAlign_Center);
+		S->SetVerticalAlignment(VAlign_Center);
 	}
 
-	if (UTexture2D* Tex = LoadObject<UTexture2D>(nullptr, SanctumIrisLogoPath))
+	// 3. Top 2.39:1 cinema black letterbox bar
+	TopLetterboxBar = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("TopLetterboxBar"));
+	TopLetterboxBar->SetBrush(ERUI::WhiteBrush());
+	TopLetterboxBar->SetBrushColor(FLinearColor(0.0f, 0.0f, 0.0f, 1.0f));
+	TopLetterboxBar->SetPadding(FMargin(0.0f));
+	TopLetterboxBar->SetVisibility(ESlateVisibility::Visible);
+	if (UCanvasPanelSlot* S = RootCanvas->AddChildToCanvas(TopLetterboxBar))
 	{
-		LogoImage = ERUI::MakeLogoImage(this, Tex, 56.0f);
+		S->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 0.0f));
+		S->SetAlignment(FVector2D(0.0f, 0.0f));
+		S->SetOffsets(FMargin(0.0f, 0.0f, 0.0f, 150.0f));
+	}
+
+	UOverlay* TopBarOverlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("TopBarOverlay"));
+	TopBarOverlay->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	TopLetterboxBar->SetContent(TopBarOverlay);
+
+	TopHairline = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("TopHairline"));
+	TopHairline->SetBrush(ERUI::WhiteBrush(FVector2D(1.0f, 1.0f)));
+	TopHairline->SetColorAndOpacity(FLinearColor(0.92f, 0.92f, 0.90f, 0.10f));
+	if (UOverlaySlot* S = TopBarOverlay->AddChildToOverlay(TopHairline))
+	{
+		S->SetHorizontalAlignment(HAlign_Fill);
+		S->SetVerticalAlignment(VAlign_Bottom);
+	}
+
+	// 4. Bottom 2.39:1 cinema black letterbox bar (centered rotating IRIS logo + "加载中", bottom-right "接入" button)
+	BottomLetterboxBar = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BottomLetterboxBar"));
+	BottomLetterboxBar->SetBrush(ERUI::WhiteBrush());
+	BottomLetterboxBar->SetBrushColor(FLinearColor(0.0f, 0.0f, 0.0f, 1.0f));
+	BottomLetterboxBar->SetPadding(FMargin(0.0f));
+	BottomLetterboxBar->SetVisibility(ESlateVisibility::Visible);
+	if (UCanvasPanelSlot* S = RootCanvas->AddChildToCanvas(BottomLetterboxBar))
+	{
+		S->SetAnchors(FAnchors(0.0f, 1.0f, 1.0f, 1.0f));
+		S->SetAlignment(FVector2D(0.0f, 1.0f));
+		S->SetOffsets(FMargin(0.0f, 0.0f, 0.0f, 150.0f));
+	}
+
+	UOverlay* BottomBarOuter = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("BottomBarOuter"));
+	BottomBarOuter->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	BottomLetterboxBar->SetContent(BottomBarOuter);
+
+	BottomHairline = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("BottomHairline"));
+	BottomHairline->SetBrush(ERUI::WhiteBrush(FVector2D(1.0f, 1.0f)));
+	BottomHairline->SetColorAndOpacity(FLinearColor(0.92f, 0.92f, 0.90f, 0.12f));
+	if (UOverlaySlot* S = BottomBarOuter->AddChildToOverlay(BottomHairline))
+	{
+		S->SetHorizontalAlignment(HAlign_Fill);
+		S->SetVerticalAlignment(VAlign_Top);
+	}
+
+	UOverlay* BottomContentOverlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("BottomContentOverlay"));
+	BottomContentOverlay->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	if (UOverlaySlot* S = BottomBarOuter->AddChildToOverlay(BottomContentOverlay))
+	{
+		S->SetHorizontalAlignment(HAlign_Fill);
+		S->SetVerticalAlignment(VAlign_Fill);
+		S->SetPadding(FMargin(80.0f, 0.0f, 80.0f, 0.0f));
+	}
+
+	StatusRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("StatusRow"));
+	StatusRow->SetVisibility(ESlateVisibility::HitTestInvisible);
+	if (UOverlaySlot* S = BottomContentOverlay->AddChildToOverlay(StatusRow))
+	{
+		S->SetHorizontalAlignment(HAlign_Center);
+		S->SetVerticalAlignment(VAlign_Center);
+	}
+
+	if (UTexture2D* LogoTex = LoadObject<UTexture2D>(nullptr, IrisWhiteLogoPath))
+	{
+		LogoImage = ERUI::MakeLogoImage(this, LogoTex, 34.0f);
 	}
 	if (LogoImage)
 	{
-		if (UVerticalBoxSlot* S = CenterCol->AddChildToVerticalBox(LogoImage))
+		LogoImage->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
+		LogoImage->SetColorAndOpacity(FLinearColor(0.95f, 0.95f, 0.92f, 0.92f));
+		if (UHorizontalBoxSlot* S = StatusRow->AddChildToHorizontalBox(LogoImage))
 		{
-			S->SetHorizontalAlignment(HAlign_Center);
-			S->SetPadding(FMargin(0.0f, 64.0f, 0.0f, 0.0f));
+			S->SetVerticalAlignment(VAlign_Center);
 		}
 	}
 
-	const FText Flavor = bTransit ? INVTEXT("正在接入无天穹……") : INVTEXT("正在构筑封闭箱庭……");
-	FlavorText = ERUI::MakeText(this, Flavor, EERTypeScale::Caption, T->BoneSecondary, false);
-	FlavorText->SetFont(ERUI::FontRegular(16, 40));
-	FlavorText->SetJustification(ETextJustify::Center);
-	if (UVerticalBoxSlot* S = CenterCol->AddChildToVerticalBox(FlavorText))
+	StatusText = ERUI::MakeText(this, INVTEXT("加载中"), EERTypeScale::Body,
+		FLinearColor(0.95f, 0.95f, 0.92f, 0.92f), false);
+	StatusText->SetFont(ERUI::FontRegular(20, 180));
+	if (UHorizontalBoxSlot* S = StatusRow->AddChildToHorizontalBox(StatusText))
 	{
-		S->SetHorizontalAlignment(HAlign_Center);
-		S->SetPadding(FMargin(0.0f, 48.0f, 0.0f, 0.0f));
+		S->SetVerticalAlignment(VAlign_Center);
+		S->SetPadding(FMargin(LogoImage ? 16.0f : 0.0f, 0.0f, 0.0f, 0.0f));
 	}
 
 	EnterButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("EnterButton"));
-	FButtonStyle BtnStyle;
-	BtnStyle.SetNormal(ERUI::TransparentBrush());
-	BtnStyle.SetHovered(ERUI::TransparentBrush());
-	BtnStyle.SetPressed(ERUI::TransparentBrush());
-	BtnStyle.SetDisabled(ERUI::TransparentBrush());
-	BtnStyle.SetNormalPadding(FMargin(0.0f));
-	BtnStyle.SetPressedPadding(FMargin(0.0f));
-	EnterButton->SetStyle(BtnStyle);
-	EnterButton->SetCursor(EMouseCursor::Hand);
+	{
+		FButtonStyle TransparentStyle;
+		const FSlateBrush Tr = ERUI::TransparentBrush();
+		TransparentStyle.SetNormal(Tr);
+		TransparentStyle.SetHovered(Tr);
+		TransparentStyle.SetPressed(Tr);
+		TransparentStyle.SetDisabled(Tr);
+		TransparentStyle.SetNormalPadding(FMargin(0.0f));
+		TransparentStyle.SetPressedPadding(FMargin(0.0f));
+		EnterButton->SetStyle(TransparentStyle);
+		EnterButton->SetCursor(EMouseCursor::Hand);
+	}
 	EnterButton->OnClicked.AddDynamic(this, &USanctumLoadingScreen::HandleEnterClicked);
+	EnterButton->SetVisibility(ESlateVisibility::Hidden);
+	if (UOverlaySlot* S = BottomContentOverlay->AddChildToOverlay(EnterButton))
+	{
+		S->SetHorizontalAlignment(HAlign_Right);
+		S->SetVerticalAlignment(VAlign_Center);
+	}
 
 	EnterBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("EnterBorder"));
-	EnterBorder->SetBrush(ERUI::RoundedBrush(0.0f, FLinearColor::Transparent, 1.0f,
-		FLinearColor(T->Bone.R, T->Bone.G, T->Bone.B, 0.55f)));
-	EnterBorder->SetBrushColor(FLinearColor::White);
-	EnterBorder->SetPadding(FMargin(36.0f, 13.0f));
-
-	EnterText = ERUI::MakeText(this, INVTEXT("进入圣殿"), EERTypeScale::Body, T->Bone, false);
-	EnterText->SetFont(ERUI::FontBold(16, 140));
-	EnterBorder->SetContent(EnterText);
+	EnterBorder->SetBrush(ERUI::HairlineBoxBrush(FLinearColor(0.95f, 0.95f, 0.92f, 0.45f)));
+	EnterBorder->SetPadding(FMargin(22.0f, 10.0f));
+	EnterBorder->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 	EnterButton->SetContent(EnterBorder);
 
-	EnterButton->SetVisibility(ESlateVisibility::Hidden);
-	if (UVerticalBoxSlot* S = CenterCol->AddChildToVerticalBox(EnterButton))
+	UHorizontalBox* EnterRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("EnterRow"));
+	EnterRow->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	EnterBorder->SetContent(EnterRow);
+
+	EnterText = ERUI::MakeText(this, INVTEXT("接入"), EERTypeScale::Body,
+		FLinearColor(0.96f, 0.96f, 0.94f, 1.0f), false);
+	EnterText->SetFont(ERUI::FontBold(21, 220));
+	if (UHorizontalBoxSlot* S = EnterRow->AddChildToHorizontalBox(EnterText))
 	{
-		S->SetHorizontalAlignment(HAlign_Center);
-		S->SetPadding(FMargin(0.0f, 88.0f, 0.0f, 0.0f));
+		S->SetVerticalAlignment(VAlign_Center);
+	}
+
+	EnterArrowText = ERUI::MakeText(this, INVTEXT("→"), EERTypeScale::Body,
+		FLinearColor(0.96f, 0.96f, 0.94f, 1.0f), false);
+	EnterArrowText->SetFont(ERUI::FontBold(20, 0));
+	if (UHorizontalBoxSlot* S = EnterRow->AddChildToHorizontalBox(EnterArrowText))
+	{
+		S->SetVerticalAlignment(VAlign_Center);
+		S->SetPadding(FMargin(10.0f, 0.0f, 0.0f, 0.0f));
+	}
+
+	ApplyMuralTexture();
+}
+
+void USanctumLoadingScreen::ApplyMuralTexture()
+{
+	if (SelectedMuralPath.IsEmpty())
+	{
+		SelectedMuralPath = ER::Sanctum::Murals::PickRandomPath();
+	}
+	UTexture2D* Tex = ER::Sanctum::Murals::LoadMural(*SelectedMuralPath);
+	BoundMuralTexture = Tex;
+
+	if (MuralImage && Tex)
+	{
+		const int32 RawW = Tex->GetSizeX() > 0 ? Tex->GetSizeX() : Tex->GetImportedSize().X;
+		const int32 RawH = Tex->GetSizeY() > 0 ? Tex->GetSizeY() : Tex->GetImportedSize().Y;
+		FSlateBrush Brush;
+		Brush.SetResourceObject(Tex);
+		Brush.DrawAs = ESlateBrushDrawType::Image;
+		Brush.ImageSize = FVector2D(
+			FMath::Max(1.0f, static_cast<float>(RawW)),
+			FMath::Max(1.0f, static_cast<float>(RawH)));
+		Brush.TintColor = FSlateColor(FLinearColor::White);
+		MuralImage->SetBrush(Brush);
 	}
 }
 
@@ -153,15 +308,22 @@ void USanctumLoadingScreen::NativeConstruct()
 		bBuilt = true;
 		BuildLayout();
 	}
+	ApplyMuralTexture();
+	UpdateVisualPose(0.0f, GetCachedGeometry());
 	if (!bTransit)
 	{
 		TakeOverTransitScreen();
+		if (bWaitForGrass)
+		{
+			ApplyGrassBoost();
+		}
 		PollReadiness();
 	}
 }
 
 void USanctumLoadingScreen::NativeDestruct()
 {
+	RestoreGrassBoost();
 	if (GSanctumTransitScreen.Get() == this)
 	{
 		GSanctumTransitScreen.Reset();
@@ -176,7 +338,9 @@ void USanctumLoadingScreen::NativeTick(const FGeometry& MyGeometry, float InDelt
 	{
 		return;
 	}
-	LiveTime += InDeltaTime;
+	const float ClampedDt = FMath::Clamp(InDeltaTime, 0.0f, 0.05f);
+	LiveTime += ClampedDt;
+	UpdateVisualPose(ClampedDt, MyGeometry);
 	if (LiveTime >= 12.0f)
 	{
 		RemoveFromParent();
@@ -204,10 +368,13 @@ void USanctumLoadingScreen::TickLoading(float DeltaSeconds)
 		return;
 	}
 
-	LiveTime += DeltaSeconds;
+	const float ClampedDt = FMath::Clamp(DeltaSeconds, 0.0f, 0.05f);
+	LiveTime += ClampedDt;
+	BreathTime += ClampedDt;
+
 	if (!bReady)
 	{
-		PollAccum += DeltaSeconds;
+		PollAccum += ClampedDt;
 		if (PollAccum >= 0.15f)
 		{
 			PollAccum = 0.0f;
@@ -220,15 +387,103 @@ void USanctumLoadingScreen::TickLoading(float DeltaSeconds)
 		RevealEnterButton();
 	}
 
-	if (bEnterRevealed && EnterButton)
+	UpdateVisualPose(ClampedDt, GetCachedGeometry());
+}
+
+void USanctumLoadingScreen::ApplyGrassBoost()
+{
+	if (bGrassBoosted || bTransit || !bWaitForGrass)
 	{
-		if (EnterRevealAlpha < 1.0f)
-		{
-			EnterRevealAlpha = FMath::Min(1.0f, EnterRevealAlpha + DeltaSeconds / 0.35f);
-			EnterButton->SetRenderOpacity(EnterRevealAlpha);
-		}
-		TickEnterButtonVisual();
+		return;
 	}
+	if (UWorld* World = GetWorld())
+	{
+		if (ULandscapeSubsystem* LandscapeSys = World->GetSubsystem<ULandscapeSubsystem>())
+		{
+			LandscapeSys->PrioritizeGrassCreation(true);
+			bGrassPrioritized = true;
+		}
+	}
+	CVarMaxCreate = IConsoleManager::Get().FindConsoleVariable(TEXT("grass.MaxCreatePerFrame"));
+	if (CVarMaxCreate)
+	{
+		SavedMaxCreate = CVarMaxCreate->GetInt();
+		CVarMaxCreate->Set(4, ECVF_SetByCode);
+	}
+	bGrassBoosted = true;
+}
+
+void USanctumLoadingScreen::RestoreGrassBoost()
+{
+	if (!bGrassBoosted)
+	{
+		return;
+	}
+	if (CVarMaxCreate)
+	{
+		CVarMaxCreate->Set(SavedMaxCreate, ECVF_SetByCode);
+		CVarMaxCreate = nullptr;
+	}
+	if (bGrassPrioritized)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			if (ULandscapeSubsystem* LandscapeSys = World->GetSubsystem<ULandscapeSubsystem>())
+			{
+				LandscapeSys->PrioritizeGrassCreation(false);
+			}
+		}
+		bGrassPrioritized = false;
+	}
+	bGrassBoosted = false;
+}
+
+int32 USanctumLoadingScreen::CountGrassInstances(bool& bOutAnyLandscape) const
+{
+	bOutAnyLandscape = false;
+	int32 Total = 0;
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return 0;
+	}
+
+	FVector CamPos = FVector::ZeroVector;
+	bool bHasCam = false;
+	if (APlayerController* PC = World->GetFirstPlayerController())
+	{
+		if (PC->PlayerCameraManager)
+		{
+			CamPos = PC->PlayerCameraManager->GetCameraLocation();
+			bHasCam = true;
+		}
+		else if (APawn* Pawn = PC->GetPawn())
+		{
+			CamPos = Pawn->GetActorLocation();
+			bHasCam = true;
+		}
+	}
+	constexpr float VisibleRadiusSq = 8000.0f * 8000.0f;
+
+	for (TActorIterator<ALandscapeProxy> It(World); It; ++It)
+	{
+		bOutAnyLandscape = true;
+		TArray<UGrassInstancedStaticMeshComponent*> GrassComps;
+		It->GetComponents<UGrassInstancedStaticMeshComponent>(GrassComps);
+		for (const UGrassInstancedStaticMeshComponent* G : GrassComps)
+		{
+			if (!G)
+			{
+				continue;
+			}
+			if (bHasCam && FVector::DistSquared(G->Bounds.Origin, CamPos) > VisibleRadiusSq)
+			{
+				continue;
+			}
+			Total += G->GetNumRenderInstances();
+		}
+	}
+	return Total;
 }
 
 void USanctumLoadingScreen::PollReadiness()
@@ -239,18 +494,48 @@ void USanctumLoadingScreen::PollReadiness()
 		bStreamDone = true;
 	}
 
+	bool bGrassDone = true;
+	if (bWaitForGrass)
+	{
+		bool bAnyLandscape = false;
+		const int32 Grass = CountGrassInstances(bAnyLandscape);
+		if (Grass == LastGrassInstances)
+		{
+			++StablePolls;
+		}
+		else
+		{
+			StablePolls = 0;
+			LastGrassInstances = Grass;
+		}
+
+		if (!bAnyLandscape)
+		{
+			bGrassDone = true;
+		}
+		else if (Grass > 0)
+		{
+			bGrassDone = (StablePolls >= 4);
+		}
+		else
+		{
+			bGrassDone = (StablePolls >= 4) && (LiveTime >= 6.0f);
+		}
+	}
+
 	const bool bTimeout = (LiveTime >= ForceReadySeconds);
 	if (bTimeout && !bTimeoutLogged)
 	{
 		bTimeoutLogged = true;
-		UE_LOG(LogERWFC, Log, TEXT("[SanctumLoading] Readiness force-fired after %.0fs (stream=%d wanting=%d)"),
-			ForceReadySeconds, (int32)bStreamDone, Wanting);
+		UE_LOG(LogERWFC, Log, TEXT("[SanctumLoading] Readiness force-fired after %.0fs (stream=%d wanting=%d grass=%d)"),
+			ForceReadySeconds, static_cast<int32>(bStreamDone), Wanting, LastGrassInstances);
 	}
 
-	bReady = (LiveTime >= MinDwellSeconds) && (bStreamDone || bTimeout);
-	if (bReady && FlavorText)
+	const bool bEnvReady = bWaitForGrass ? ((bStreamDone && bGrassDone) || bTimeout) : (bStreamDone || bTimeout);
+	bReady = (LiveTime >= MinDwellSeconds) && bEnvReady;
+	if (bReady && StatusText)
 	{
-		FlavorText->SetText(INVTEXT("封闭箱庭已就绪"));
+		StatusText->SetText(INVTEXT("已就绪"));
 	}
 }
 
@@ -262,42 +547,94 @@ void USanctumLoadingScreen::RevealEnterButton()
 	}
 	bEnterRevealed = true;
 	EnterRevealAlpha = 0.0f;
+	BreathTime = 0.0f;
+	HoverSpring.SnapTo(0.0f);
 	EnterButton->SetVisibility(ESlateVisibility::Visible);
 	EnterButton->SetRenderOpacity(0.0f);
 }
 
-void USanctumLoadingScreen::TickEnterButtonVisual()
+void USanctumLoadingScreen::UpdateVisualPose(float DeltaSeconds, const FGeometry& MyGeometry)
 {
-	if (!EnterButton || !EnterBorder || !EnterText)
+	FVector2D ViewSize = MyGeometry.GetLocalSize();
+	if (ViewSize.X < 64.0f || ViewSize.Y < 64.0f)
 	{
-		return;
+		if (GEngine && GEngine->GameViewport)
+		{
+			GEngine->GameViewport->GetViewportSize(ViewSize);
+		}
 	}
-	const bool bHovered = EnterButton->IsHovered();
-	const bool bPressed = EnterButton->IsPressed();
-	if (bHovered == bBtnHovered && bPressed == bBtnPressed)
+	if (ViewSize.X < 64.0f || ViewSize.Y < 64.0f)
 	{
-		return;
+		ViewSize = FVector2D(1920.0f, 1080.0f);
 	}
-	bBtnHovered = bHovered;
-	bBtnPressed = bPressed;
 
-	const UERUITheme* T = ERUI::Theme();
-	if (!T)
+	const float TargetFrac = FMath::Clamp(0.5f * (1.0f - (ViewSize.X / 2.39f) / FMath::Max(1.0f, ViewSize.Y)), 0.135f, 0.22f);
+	const float BarH = ViewSize.Y * TargetFrac;
+
+	if (TopLetterboxBar)
 	{
-		return;
+		if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(TopLetterboxBar->Slot))
+		{
+			S->SetOffsets(FMargin(0.0f, 0.0f, 0.0f, BarH));
+		}
 	}
-	if (bHovered)
+	if (BottomLetterboxBar)
 	{
-		const float Dim = bPressed ? 0.82f : 1.0f;
-		EnterBorder->SetBrush(ERUI::RoundedBrush(0.0f,
-			FLinearColor(T->Bone.R * Dim, T->Bone.G * Dim, T->Bone.B * Dim, 1.0f), 1.0f, T->Bone));
-		EnterText->SetColorAndOpacity(FSlateColor(T->PureInk));
+		if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(BottomLetterboxBar->Slot))
+		{
+			S->SetOffsets(FMargin(0.0f, 0.0f, 0.0f, BarH));
+		}
 	}
-	else
+	if (MuralScaleBox)
 	{
-		EnterBorder->SetBrush(ERUI::RoundedBrush(0.0f, FLinearColor::Transparent, 1.0f,
-			FLinearColor(T->Bone.R, T->Bone.G, T->Bone.B, 0.55f)));
-		EnterText->SetColorAndOpacity(FSlateColor(T->Bone));
+		if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(MuralScaleBox->Slot))
+		{
+			S->SetOffsets(FMargin(0.0f, BarH, 0.0f, BarH));
+		}
+	}
+
+	if (LogoImage)
+	{
+		LogoImage->SetRenderTransformAngle(FMath::Fmod(LiveTime * 54.0f, 360.0f));
+	}
+
+	if (bEnterRevealed && EnterButton)
+	{
+		if (EnterRevealAlpha < 1.0f)
+		{
+			EnterRevealAlpha = FMath::Min(1.0f, EnterRevealAlpha + DeltaSeconds / 0.35f);
+		}
+
+		const bool bHovered = EnterButton->IsHovered();
+		HoverSpring.SetTarget(bHovered ? 1.0f : 0.0f);
+		const float HoverAlpha = HoverSpring.Tick(DeltaSeconds);
+		const float Pulse01 = ERMotion::SolemnPulse(BreathTime, 2.0f);
+		const float BreathingOpacity = FMath::Lerp(0.28f, 1.00f, Pulse01);
+		const float ButtonOpacity = FMath::Lerp(BreathingOpacity, 1.0f, HoverAlpha) * EnterRevealAlpha;
+		EnterButton->SetRenderOpacity(ButtonOpacity);
+
+		const UERUITheme* T = ERUI::Theme();
+		const FLinearColor RestCol(0.96f, 0.96f, 0.94f, 1.0f);
+		const FLinearColor AccentCol = T ? T->Accent : FLinearColor(0.96f, 0.56f, 0.04f, 1.0f);
+		const FLinearColor ActiveCol = FMath::Lerp(RestCol, AccentCol, HoverAlpha * 0.85f);
+
+		if (EnterBorder)
+		{
+			const FLinearColor FrameTint = FMath::Lerp(
+				FLinearColor(0.95f, 0.95f, 0.92f, 0.42f + 0.35f * Pulse01),
+				AccentCol,
+				HoverAlpha);
+			EnterBorder->SetBrush(ERUI::HairlineBoxBrush(FrameTint));
+		}
+		if (EnterText)
+		{
+			EnterText->SetColorAndOpacity(FSlateColor(ActiveCol));
+		}
+		if (EnterArrowText)
+		{
+			EnterArrowText->SetColorAndOpacity(FSlateColor(ActiveCol));
+			EnterArrowText->SetRenderTranslation(FVector2D(HoverAlpha * 5.0f, 0.0f));
+		}
 	}
 }
 
@@ -307,6 +644,11 @@ void USanctumLoadingScreen::HandleEnterClicked()
 	{
 		return;
 	}
+	RestoreGrassBoost();
 	bDismissing = true;
 	FadeAlpha = 1.0f;
+	if (EnterButton)
+	{
+		EnterButton->SetIsEnabled(false);
+	}
 }

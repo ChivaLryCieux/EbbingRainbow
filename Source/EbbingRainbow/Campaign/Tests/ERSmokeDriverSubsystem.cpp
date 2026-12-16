@@ -1,0 +1,109 @@
+#include "Campaign/Tests/ERSmokeDriverSubsystem.h"
+#include "Core/ERLog.h"
+#include "Engine/World.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Orbital/OrbitalGameMode.h"
+#include "Sanctum/NatureGameMode.h"
+#include "Sanctum/SanctumGameMode.h"
+#include "TimerManager.h"
+
+bool UERSmokeDriverSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+#if UE_BUILD_SHIPPING
+	return false;
+#else
+	if (!Super::ShouldCreateSubsystem(Outer))
+	{
+		return false;
+	}
+	const UWorld* World = Cast<UWorld>(Outer);
+	if (!World || !World->IsGameWorld())
+	{
+		return false;
+	}
+	const TCHAR* Cmd = FCommandLine::Get();
+	return FParse::Param(Cmd, TEXT("SanctumSmoke")) ||
+		FParse::Param(Cmd, TEXT("SanctumInputSmoke")) ||
+		FParse::Param(Cmd, TEXT("CampaignSmoke")) ||
+		FParse::Param(Cmd, TEXT("OrbitalSmoke")) ||
+		FParse::Param(Cmd, TEXT("ViewSmoke"));
+#endif
+}
+
+void UERSmokeDriverSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+
+#if !UE_BUILD_SHIPPING
+	const TCHAR* Cmd = FCommandLine::Get();
+	const bool bNullRhi = FParse::Param(Cmd, TEXT("nullrhi"));
+
+	if (InWorld.GetAuthGameMode<ASanctumGameMode>())
+	{
+		if (FParse::Param(Cmd, TEXT("SanctumSmoke")))
+		{
+			InWorld.GetTimerManager().SetTimerForNextTick(this, &UERSmokeDriverSubsystem::RunSanctumSmoke);
+		}
+		else if (FParse::Param(Cmd, TEXT("SanctumInputSmoke")) && bNullRhi)
+		{
+			InWorld.GetTimerManager().SetTimerForNextTick(
+				FTimerDelegate::CreateUObject(this, &UERSmokeDriverSubsystem::TickSanctumInputSmoke, 0, 0));
+		}
+		return;
+	}
+
+	if (InWorld.GetAuthGameMode<ANatureGameMode>())
+	{
+		if (FParse::Param(Cmd, TEXT("CampaignSmoke")) && bNullRhi)
+		{
+			InWorld.GetTimerManager().SetTimerForNextTick(
+				FTimerDelegate::CreateUObject(this, &UERSmokeDriverSubsystem::TickCampaignSmoke, 0));
+		}
+		return;
+	}
+
+	if (InWorld.GetAuthGameMode<AOrbitalGameMode>())
+	{
+		if (FParse::Param(Cmd, TEXT("ViewSmoke")) && bNullRhi)
+		{
+			InWorld.GetTimerManager().SetTimerForNextTick(this, &UERSmokeDriverSubsystem::StartOrbitalViewSmoke);
+		}
+		if (FParse::Param(Cmd, TEXT("OrbitalSmoke")))
+		{
+			bOrbitalSmokeActive = true;
+			SmokePhase = 0;
+			SmokePhaseTime = 0.f;
+			SmokeInitialAmmo = 30;
+			SmokeFrames = 0;
+			SmokePeakPitchCos = 1.f;
+			bSmokeSawRoll = false;
+			bSmokeSawBrake = false;
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Smoke started"));
+		}
+	}
+#endif
+}
+
+void UERSmokeDriverSubsystem::Deinitialize()
+{
+#if !UE_BUILD_SHIPPING
+	bOrbitalSmokeActive = false;
+#endif
+	Super::Deinitialize();
+}
+
+void UERSmokeDriverSubsystem::Tick(float DeltaTime)
+{
+#if !UE_BUILD_SHIPPING
+	if (bOrbitalSmokeActive)
+	{
+		TickOrbitalSmoke(DeltaTime);
+	}
+#endif
+}
+
+TStatId UERSmokeDriverSubsystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UERSmokeDriverSubsystem, STATGROUP_Tickables);
+}

@@ -61,10 +61,6 @@ void AOrbitalGameMode::StartPlay()
 		return;
 	}
 
-	bEntered = true;
-	PC->SetInputMode(FInputModeGameOnly());
-	PC->bShowMouseCursor = false;
-
 	if (AOrbitalCharacter* Hero = Cast<AOrbitalCharacter>(PC->GetPawn()))
 	{
 		Hero->SetSpawnHome(FVector(-550.f, 0.f, 112.f), FQuat::Identity);
@@ -84,6 +80,8 @@ void AOrbitalGameMode::StartPlay()
 		}
 		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Campaign power=%d haste=%d hp=%d"), Power, Haste, Health);
 	}
+
+	BeginLayerEntry(PC, false);
 }
 
 void AOrbitalGameMode::SpawnOrbitalDrones(int32 Seed)

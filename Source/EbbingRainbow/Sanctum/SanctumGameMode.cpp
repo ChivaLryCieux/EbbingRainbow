@@ -73,37 +73,15 @@ void ASanctumGameMode::StartPlay()
 	UE_LOG(LogERWFC, Log, TEXT("[Sanctum] Seed=%d rooms=%d links=%d pawn=%s"),
 		Seed, Floor.Rooms.Num(), Floor.Links.Num(), *GetNameSafe(PC->GetPawn()));
 
-	const bool bSkipDeploy = Floor.Rooms.IsEmpty() || IsAutomatedSmoke() ||
-#if !UE_BUILD_SHIPPING
-		FParse::Param(FCommandLine::Get(), TEXT("NoDeployScreen"));
-#else
-		false;
-#endif
-
-	if (!bSkipDeploy)
-	{
-		if (USanctumLoadingScreen* Screen = CreateWidget<USanctumLoadingScreen>(PC, USanctumLoadingScreen::StaticClass()))
-		{
-			DeployScreen = Screen;
-			bEntered = false;
-			Screen->SetupLoading();
-			Screen->AddToViewport(500);
-			PauseMovement(true);
-			PC->bShowMouseCursor = true;
-			PC->bEnableClickEvents = true;
-			PC->bEnableMouseOverEvents = true;
-			PC->CurrentMouseCursor = EMouseCursor::Default;
-			FInputModeUIOnly Mode;
-			Mode.SetWidgetToFocus(Screen->TakeWidget());
-			Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-			PC->SetInputMode(Mode);
-		}
-	}
-	if (!DeployScreen)
+	if (Floor.Rooms.IsEmpty())
 	{
 		bEntered = true;
 		PC->SetInputMode(FInputModeGameOnly());
 		PC->bShowMouseCursor = false;
+	}
+	else
+	{
+		BeginLayerEntry(PC, false);
 	}
 }
 
@@ -111,11 +89,6 @@ void ASanctumGameMode::EndPlay(const EEndPlayReason::Type Reason)
 {
 	CorePendingShots.Reset();
 	CoreStates.Reset();
-	if (DeployScreen)
-	{
-		DeployScreen->RemoveFromParent();
-		DeployScreen = nullptr;
-	}
 	Super::EndPlay(Reason);
 }
 
@@ -620,28 +593,13 @@ void ASanctumGameMode::TickAmbient(float DeltaSeconds)
 	}
 }
 
-void ASanctumGameMode::TickEntryScreen(APlayerController* PC, float DeltaSeconds)
-{
-	if (DeployScreen && DeployScreen->IsInViewport())
-	{
-		DeployScreen->TickLoading(DeltaSeconds);
-		return;
-	}
-	DeployScreen = nullptr;
-	bEntered = true;
-	PauseMovement(false);
-	PC->bShowMouseCursor = false;
-	PC->bEnableClickEvents = false;
-	PC->bEnableMouseOverEvents = false;
-	PC->SetInputMode(FInputModeGameOnly());
-}
-
 void ASanctumGameMode::TickVictoryTransition(float DeltaSeconds)
 {
 	TravelDelay -= DeltaSeconds;
 	if (TravelDelay <= 0.f)
 	{
 		SetActorTickEnabled(false);
+		MountTransitScreen();
 		if (UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
 		{
 			RunSub->TravelToNature(this, Floor.Seed);

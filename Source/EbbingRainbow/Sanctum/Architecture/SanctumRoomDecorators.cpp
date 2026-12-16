@@ -1,4 +1,5 @@
 #include "Sanctum/Architecture/SanctumRoomRegistry.h"
+#include "Sanctum/SanctumMuralPool.h"
 
 #include "Core/ERLog.h"
 #include "Engine/CollisionProfile.h"
@@ -493,8 +494,8 @@ void DecorateGiantPoster(FSanctumBuilder& B, FRoomBuildContext& Ctx)
 	B.Frame(R.Center(), WallDir * 90.0);
 	const double A = R.Half;
 
-	UTexture2D* PortraitTex = LoadObject<UTexture2D>(
-		nullptr, TEXT("/Game/UI/Textures/T_UI_SanctumDispatchPortrait.T_UI_SanctumDispatchPortrait"));
+	const TCHAR* MuralPath = ER::Sanctum::Murals::PickPathForSeed(Ctx.Room.DetailSeed);
+	UTexture2D* PortraitTex = ER::Sanctum::Murals::LoadMural(MuralPath);
 	UMaterialInterface* PosterBaseMat = LoadObject<UMaterialInterface>(
 		nullptr, TEXT("/Game/Sanctum/Art/M_SanctumPoster.M_SanctumPoster"));
 
@@ -587,7 +588,7 @@ void DecorateGiantPoster(FSanctumBuilder& B, FRoomBuildContext& Ctx)
 	}
 
 	CanvasMesh->RegisterComponent();
-	UE_LOG(LogERWFC, Log, TEXT("[Sanctum] Giant poster room=%d (%s) wall=%d size=%.0fx%.0fcm centerZ=%.0f"),
-		Ctx.RoomIndex, R.Name(), WallDir, Width, Height, CenterZ);
+	UE_LOG(LogERWFC, Log, TEXT("[Sanctum] Giant poster room=%d (%s) wall=%d size=%.0fx%.0fcm centerZ=%.0f tex=%s"),
+		Ctx.RoomIndex, R.Name(), WallDir, Width, Height, CenterZ, *GetNameSafe(PortraitTex));
 }
 }

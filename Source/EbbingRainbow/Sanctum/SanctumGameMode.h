@@ -56,7 +56,6 @@ protected:
 
 	void BuildFloor(int32 Seed);
 	virtual void TickAmbient(float DeltaSeconds) override;
-	virtual void TickEntryScreen(APlayerController* PC, float DeltaSeconds) override;
 	virtual void TickVictoryTransition(float DeltaSeconds) override;
 	virtual void TickLayer(APlayerController* PC, float Dt) override;
 	virtual bool HandleLayerInteract(APlayerController* PC) override;
@@ -100,8 +99,6 @@ private:
 	TArray<FCoreCombatState> CoreStates;
 	TArray<FCorePendingShot> CorePendingShots;
 	TArray<FMonolithAnim> MonolithAnims;
-
-	UPROPERTY() TObjectPtr<USanctumLoadingScreen> DeployScreen;
 
 	int32 Current = INDEX_NONE, Active = INDEX_NONE, Focus = INDEX_NONE;
 	float Clock = 0.f, RingTime = 0.f, AmbientClock = 0.f;

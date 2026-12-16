@@ -27,7 +27,8 @@ namespace
 
 bool AOrbitalHUD::ShouldDrawLayerHUD(const AERLayerGameModeBase* GM) const
 {
-	return Cast<AOrbitalGameMode>(GM) != nullptr && Cast<AOrbitalCharacter>(PlayerOwner ? PlayerOwner->GetPawn() : nullptr) != nullptr;
+	const AOrbitalGameMode* OrbGM = Cast<AOrbitalGameMode>(GM);
+	return OrbGM != nullptr && OrbGM->IsEntered() && Cast<AOrbitalCharacter>(PlayerOwner ? PlayerOwner->GetPawn() : nullptr) != nullptr;
 }
 
 void AOrbitalHUD::DrawCrosshair(AERLayerGameModeBase* GM, float CX, float CY, float S)

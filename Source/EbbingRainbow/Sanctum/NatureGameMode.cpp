@@ -107,12 +107,14 @@ void ANatureGameMode::StartPlay()
 	APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
 	if (!PC) return;
 
-	bEntered = true;
-	PC->SetInputMode(FInputModeGameOnly());
-	PC->bShowMouseCursor = false;
-
 	auto* Hero = Cast<ASanctumCharacter>(PC->GetPawn());
-	if (!Hero || !PortalRoot) return;
+	if (!Hero || !PortalRoot)
+	{
+		bEntered = true;
+		PC->SetInputMode(FInputModeGameOnly());
+		PC->bShowMouseCursor = false;
+		return;
+	}
 	if (auto* Rifle = Hero->GetSanctumRifle()) Rifle->DisableMuzzleLight();
 
 	// Keep the station meshes, silence their old distress beacons.
@@ -128,6 +130,8 @@ void ANatureGameMode::StartPlay()
 	Hero->GetCharacterMovement()->StopMovementImmediately();
 	Hero->SetActorLocationAndRotation(Spawn, Facing, false, nullptr, ETeleportType::TeleportPhysics);
 	PC->SetControlRotation(Facing);
+
+	BeginLayerEntry(PC, true);
 }
 
 bool ANatureGameMode::IsCombatActive() const
@@ -222,6 +226,7 @@ bool ANatureGameMode::HandleLayerInteract(APlayerController* PC)
 	{
 		PauseMovement(true);
 		SetActorTickEnabled(false);
+		MountTransitScreen();
 		if (UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
 		{
 			RunSub->TravelToOrbital(this, LayerSeed, true);
