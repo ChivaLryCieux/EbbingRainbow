@@ -9,6 +9,7 @@
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
+#include "Engine/DamageEvents.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -204,6 +205,12 @@ void ASanctumProjectile::Tick(float Dt)
 						GM->NotifyHitFeedback();
 					}
 				}
+			}
+			else if (AActor* HitActor = Hit.GetActor())
+			{
+				FPointDamageEvent DamageEvent(Damage, Hit, Velocity.GetSafeNormal(), nullptr);
+				AController* InstigatorCtrl = Shooter.IsValid() ? Shooter->GetInstigatorController() : nullptr;
+				HitActor->TakeDamage(Damage, DamageEvent, InstigatorCtrl, this);
 			}
 		}
 		Deactivate();

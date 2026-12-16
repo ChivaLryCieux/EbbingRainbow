@@ -17,7 +17,8 @@
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/UnrealType.h"
 
-ASanctumCharacter::ASanctumCharacter()
+ASanctumCharacter::ASanctumCharacter(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
 {
 	PrimaryActorTick.bCanEverTick = true;
 
@@ -243,6 +244,11 @@ void ASanctumCharacter::Tick(float DeltaSeconds)
 		BindFirstPersonAnimRefs();
 	}
 
+	UpdateMovementFeedback(DeltaSeconds);
+}
+
+void ASanctumCharacter::UpdateMovementFeedback(float DeltaSeconds)
+{
 	if (const APlayerController* PC = GetController<APlayerController>())
 	{
 		const bool bShiftDown = PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);

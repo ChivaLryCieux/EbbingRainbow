@@ -21,7 +21,7 @@ class EBBINGRAINBOW_API ASanctumCharacter : public ACharacter
 	GENERATED_BODY()
 
 public:
-	ASanctumCharacter();
+	ASanctumCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -35,7 +35,7 @@ public:
 
 	FVector GetWeaponTargetLocation() const;
 	void PlayFiringMontage(UAnimMontage* Montage);
-	void AddWeaponRecoil(float Recoil);
+	virtual void AddWeaponRecoil(float Recoil);
 	void BindFirstPersonAnimRefs();
 
 	ASanctumRifle* GetSanctumRifle() const { return EquippedRifle; }
@@ -45,16 +45,24 @@ public:
 
 protected:
 	bool CanFireWeapon() const;
+	virtual void DoAim(float Yaw, float Pitch);
+	virtual void DoMove(float Right, float Forward);
+	virtual void DoJumpStart();
+	virtual void DoJumpEnd();
+	void DoSprintStart() { SetSprinting(true); }
+	void DoSprintEnd() { SetSprinting(false); }
+	virtual void UpdateMovementFeedback(float DeltaSeconds);
+
+	bool bSprinting = false;
+	float WalkSpeed = 620.0f;
+	float SprintSpeed = 1120.0f;
+	float BaseFOV = 94.0f;
+	float SprintFOV = 102.0f;
+	float MaxAimDistance = 10000.0f;
 
 private:
 	void MoveInput(const FInputActionValue& Value);
 	void LookInput(const FInputActionValue& Value);
-	void DoAim(float Yaw, float Pitch);
-	void DoMove(float Right, float Forward);
-	void DoJumpStart();
-	void DoJumpEnd();
-	void DoSprintStart() { SetSprinting(true); }
-	void DoSprintEnd() { SetSprinting(false); }
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<USkeletalMeshComponent> FirstPersonMesh;
@@ -84,11 +92,4 @@ private:
 	TObjectPtr<ASanctumRifle> EquippedRifle;
 
 	TWeakObjectPtr<UAnimInstance> LastBoundFPAnim;
-
-	bool bSprinting = false;
-	float WalkSpeed = 620.0f;
-	float SprintSpeed = 1120.0f;
-	float BaseFOV = 94.0f;
-	float SprintFOV = 102.0f;
-	float MaxAimDistance = 10000.0f;
 };

@@ -46,6 +46,45 @@
 
 ---
 
+## 🛰️ 轨道失重实验 Demo · 自定义重力与 6DOF 太空飘浮（`Lvl_Orbital`）
+
+基于「无天穹」独立 FPS 基础设施（`ASanctumCharacter`、`ASanctumRifle`、`ASanctumProjectile`、`USanctumAudioSubsystem` 与 Enhanced Input）拓展的**多向人工重力 + 《星际拓荒》式 6DOF 零重力飘浮实验关卡**，源码位于 `Source/EbbingRainbow/Orbital/`。
+
+> **快速试玩与验证**
+> - 在 UE 编辑器中打开 `/Game/Battle/Maps/Lvl_Orbital` 点击 Play，或在工程根目录运行 `Scripts/Orbital/play_orbital.ps1`。
+> - 无头回归验证：`Scripts/Orbital/orbital_smoke.ps1`（覆盖舱段定向重力、0G 6DOF 俯仰/滚转/推进/制动、步枪击碎核心、Cube-Sphere 星球南北极着陆与高度衰减、`CentrifugalRing` 离心矢量单元测试）。
+> - 材质与空宿主地图初始化脚本：`Scripts/Orbital/create_orbital.py`（生成 `M_OrbitalUnlitTex`、`M_OrbitalRing`、`M_OrbitalPlanetSurface`、`M_OrbitalAtmosphere`、`M_OrbitalSkybox`）。
+
+### 核心系统与机制
+
+- **通用重力场与子系统（`AOrbitalGravityZone` + `UOrbitalGravitySubsystem`）**：
+  - 抽象 `EOrbitalGravityShape` 统一管理三种重力原语，支持优先级仲裁与 `SampleGravity(WorldPoint)` 连续采样：
+    - `DirectionalBox`：任意 3D 旋转朝向的盒体定向重力场，供空间站舱段使用。
+    - `SphericalPoint`：球形点源引力井（含距地高度衰减曲线 `0.30x ~ 1.0x` 与可反转径向），供微型星球与奇点使用。
+    - `CentrifugalRing`：沿局部环轴径向向外的圆环离心重力，已就绪用于后续离心环形空间站。
+- **无万向节锁 6DOF 零重力移动与控制（`AOrbitalCharacter` / `AOrbitalPlayerController` / `UOrbitalMovementComponent`）**：
+  - 绕过世界 Z 轴俯仰角限制，采用全四元数 `ViewQuat` / `BodyQuat` 驱动 360° 自由俯仰、偏航与滚转；进出重力场时自动将角色头顶平滑对齐目标重力反方向（球面跑动高速贴合，舱门进出柔和翻转）。
+  - 舱内沿用 UE 5.9 `SetGravityDirection` 行走/跳跃（空中长按 `Space` 可触发喷气辅助），离舱后切换至自定义 `MOVE_Custom (ZeroG)` 牛顿惯性飘浮模式（含喷气燃料消耗与自动回充、0G 步枪开火牛顿反冲、可开关惯性阻尼）。
+- **太空景观、可降落星球与 HUD**：
+  - **三段不同重力朝向空间站舱段**（`舱段 A` `1.25G ↓`、`舱段 B` `90° 侧壁 1.25G →`、`舱段 C` `180° 倒悬 1.25G ↑`）与断裂环形桁架走廊。
+  - **两颗 Cube-Sphere 程序化可降落微型星球**（`苍穹微星 [1.15G]`、`碎岩低重星 [0.48G]`），带 3D FBM 起伏地形碰撞、生物群落顶点色（`M_OrbitalPlanetSurface`）与球面 `Fresnel` 大气辉光壳（`M_OrbitalAtmosphere`）。
+  - **宇宙天体与天空盒**：接入自定义天空盒贴图 `/Game/space`（`M_OrbitalSkybox`），搭配程序化旋转蓝橙行星、多层行星光环、卫星、远景旋转舰船与 9 个可射击击碎的 `AOrbitalTargetCore`。
+  - **HUD 与程序化声效（`AOrbitalHUD` / `UOrbitalAudioSubsystem`）**：实时重力倍率与距地高度显示、0G 顺向 `PRO` / 逆向 `RET` 速度矢量投影、3D 太空路标、燃料与三轴 RCS 推力指示，以及冷气喷射/重力切换程序化 DSP 音效。
+
+### 操作键位
+
+| 按键 | 重力场内（舱段 / 星球表面） | 0G 太空飘浮（舱外） |
+| :--- | :--- | :--- |
+| `WASD` | 沿当前重力地面移动 | 6DOF 相机空间前后左右喷气 |
+| `Space` / `Ctrl`（`C`） | 跳跃（长按 `Space` 空中喷气辅助） | 上升 / 下降喷气推进 |
+| `Q` / `E` | — | 逆时针 / 顺时针 360° 自由滚转 |
+| `Left Shift` | 疾跑 | 强力喷气加速 |
+| `鼠标右键` / `X` | — | 反向制动（快速归零相对速度） |
+| `鼠标左键` / `R` | 全自动步枪射击 / 换弹 | 射击（带牛顿后坐力反冲）/ 换弹 |
+| `V` / `F` / `H` | 开关 0G 惯性阻尼 / 紧急召回舱段 A / 隐藏操作提示 | 同左 |
+
+---
+
 ## 📚 文档导航
 
 | 文档 | 内容 |
@@ -85,6 +124,7 @@
 | **游戏引擎** | Unreal Engine 5.9 | 现代渲染管线、Lumen 动态全局光照、Substrate 材质系统 |
 | **无天穹生成** | `SanctumPlan` + `FSanctumRoomRegistry` + 局部 WFC | 运行时模块化拼接封闭楼层，支持种子复现、房型注册扩展与独立装饰 Pass |
 | **第一人称战斗** | `ASanctumCharacter` / `ASanctumRifle` / 对象池弹丸 | 零旧案依赖的独立 FPS 栈，结合 `ER_TRACE_BATTLELOS` 高效弹幕扫掠 |
+| **自定义重力与 6DOF** | `UOrbitalGravitySubsystem` + `UOrbitalMovementComponent` + 四元数视角 | 支持盒体/球面点源/离心环重力场、无锁 360° 太空喷气飘浮与 Cube-Sphere 微型星球 |
 | **HUD 与界面基础** | `ASanctumHUD` + `USanctumLoadingScreen` + 公共 UMG / Slate 图元 | 实时地图、钥匙/目标与结算，通用图元与弹簧动效沉淀于 `UI/` |
 | **视听表现** | `USanctumAudioSubsystem` + `UERSacredMusicSubsystem` + Painterly 后处理 | 100% 原创程序化 DSP 音效与配乐，可控冷峻建筑画风 |
 
@@ -95,6 +135,7 @@
 | 目录 | 职责 |
 | :--- | :--- |
 | `Sanctum/` | **当前唯一主线（无天穹）**：楼层规划（`SanctumPlan`）、可扩展建筑管线（`Architecture/`：`SanctumBuilder`、`SanctumRoomRegistry`、`SanctumRooms_Core`、`SanctumRooms_Extended`、`SanctumRoomDecorators`、`SanctumStageBuilder`）、数据总表（`SanctumCatalog`）、独立角色与步枪（`SanctumCharacter`、`SanctumRifle`）、弹幕无人机与对象池弹丸（`SanctumEnemy`）、程序化音效（`SanctumAudio`）、独立过渡加载屏（`SanctumLoadingScreen`）、大厅接驳台与电影画幅出击面板（`SanctumDispatchActor`、`SanctumDispatchPanel`）、局内循环/HUD（`SanctumGameMode`、`ASanctumHUD`）与无头烟测（`Tests/SanctumSmoke.cpp`） |
+| `Orbital/` | **轨道失重实验 Demo（`Lvl_Orbital`）**：通用重力场与采样服务（`OrbitalGravityZone`、`OrbitalGravitySubsystem`）、6DOF 零重力移动与四元数第一人称控制（`OrbitalMovementComponent`、`OrbitalPlayerController`、`OrbitalCharacter`）、太空景观/断裂站段/Cube-Sphere 微型星球与目标核心（`OrbitalSceneBuilder`）、程序化喷气与重力音效（`OrbitalAudio`）、HUD 遥测与路标（`OrbitalHUD`）、入口与烟测状态机（`OrbitalGameMode`） |
 | `Core/` | 日志分类 `ERLog`、调试开关 `ERDebug`、资产目录 `ERAssetCatalog`、碰撞通道 `ERCollisionChannels` |
 | `Audio/` | 程序化神性配乐子系统 `ERSacredMusicSubsystem` |
 | `Rendering/` | Painterly 后处理子系统 `PainterlyStyleSubsystem` |

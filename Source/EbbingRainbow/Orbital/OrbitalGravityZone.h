@@ -1,0 +1,128 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "OrbitalGravityZone.generated.h"
+
+class AOrbitalGravityZone;
+class UBoxComponent;
+
+UENUM(BlueprintType)
+enum class EOrbitalGravityShape : uint8
+{
+	DirectionalBox = 0,
+	SphericalPoint,
+	CentrifugalRing
+};
+
+struct FOrbitalGravitySample
+{
+	bool bHasGravity = false;
+	FVector GravityDir = FVector::ZeroVector;
+	float GravityScale = 0.f;
+	float SurfaceAltitude = 0.f;
+	int32 Priority = 0;
+	EOrbitalGravityShape Shape = EOrbitalGravityShape::DirectionalBox;
+	TWeakObjectPtr<AOrbitalGravityZone> SourceZone;
+};
+
+/**
+ * Universal orbital gravity field supporting Directional Box (station modules),
+ * Spherical Point-Source (landable mini-planets), and Centrifugal Ring (rotating habitats).
+ */
+UCLASS()
+class EBBINGRAINBOW_API AOrbitalGravityZone : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AOrbitalGravityZone();
+
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	void ConfigureZone(
+		const FVector& InExtent,
+		const FVector& InLocalGravityDir,
+		float InGravityScale,
+		int32 InPriority,
+		const FString& InLabel,
+		const FLinearColor& InAccent);
+
+	void ConfigureSphereZone(
+		float InSurfaceRadius,
+		float InOuterRadius,
+		float InGravityScale,
+		int32 InPriority,
+		const FString& InLabel,
+		const FLinearColor& InAccent,
+		bool bInInvertRadial = false);
+
+	void ConfigureRingZone(
+		float InInnerRadius,
+		float InOuterRadius,
+		float InHalfWidth,
+		float InGravityScale,
+		int32 InPriority,
+		const FString& InLabel,
+		const FLinearColor& InAccent,
+		bool bInInvertRadial = false);
+
+	bool SampleGravityAtPoint(const FVector& WorldPoint, FOrbitalGravitySample& OutSample) const;
+	bool ContainsWorldPoint(const FVector& WorldPoint) const;
+	FVector GetWorldGravityDirection() const;
+
+	EOrbitalGravityShape GetShape() const { return Shape; }
+	float GetGravityScale() const { return GravityScale; }
+	float GetSurfaceRadius() const { return SurfaceRadius; }
+	float GetOuterRadius() const { return OuterRadius; }
+	int32 GetPriority() const { return Priority; }
+	const FString& GetZoneLabel() const { return ZoneLabel; }
+	const FLinearColor& GetAccentColor() const { return AccentColor; }
+	const FVector& GetBoxExtent() const { return BoxExtent; }
+
+private:
+	void RegisterWithSubsystem();
+
+	UPROPERTY(VisibleAnywhere, Category = "Orbital")
+	TObjectPtr<UBoxComponent> VolumeBox;
+
+	UPROPERTY(EditAnywhere, Category = "Orbital")
+	EOrbitalGravityShape Shape = EOrbitalGravityShape::DirectionalBox;
+
+	UPROPERTY(EditAnywhere, Category = "Orbital")
+	FVector BoxExtent = FVector(900.f, 550.f, 270.f);
+
+	UPROPERTY(EditAnywhere, Category = "Orbital")
+	FVector LocalGravityDir = FVector(0.f, 0.f, -1.f);
+
+	UPROPERTY(EditAnywhere, Category = "Orbital")
+	float SurfaceRadius = 1500.f;
+
+	UPROPERTY(EditAnywhere, Category = "Orbital")
+	float OuterRadius = 3000.f;
+
+	UPROPERTY(EditAnywhere, Category = "Orbital")
+	float RingInnerRadius = 1000.f;
+
+	UPROPERTY(EditAnywhere, Category = "Orbital")
+	float RingOuterRadius = 1600.f;
+
+	UPROPERTY(EditAnywhere, Category = "Orbital")
+	float RingHalfWidth = 400.f;
+
+	UPROPERTY(EditAnywhere, Category = "Orbital")
+	bool bInvertRadial = false;
+
+	UPROPERTY(EditAnywhere, Category = "Orbital")
+	float GravityScale = 1.25f;
+
+	UPROPERTY(EditAnywhere, Category = "Orbital")
+	int32 Priority = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Orbital")
+	FString ZoneLabel = TEXT("SECTOR A");
+
+	UPROPERTY(EditAnywhere, Category = "Orbital")
+	FLinearColor AccentColor = FLinearColor(0.18f, 0.85f, 1.0f);
+};
