@@ -5,6 +5,7 @@
 #include "SanctumCharacter.generated.h"
 
 class ASanctumRifle;
+class UAnimInstance;
 class UAnimMontage;
 class UCameraComponent;
 class UInputAction;
@@ -35,6 +36,7 @@ public:
 	FVector GetWeaponTargetLocation() const;
 	void PlayFiringMontage(UAnimMontage* Montage);
 	void AddWeaponRecoil(float Recoil);
+	void BindFirstPersonAnimRefs();
 
 	ASanctumRifle* GetSanctumRifle() const { return EquippedRifle; }
 	UCameraComponent* GetFirstPersonCameraComponent() const { return FirstPersonCameraComponent; }
@@ -80,6 +82,8 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<ASanctumRifle> EquippedRifle;
+
+	TWeakObjectPtr<UAnimInstance> LastBoundFPAnim;
 
 	bool bSprinting = false;
 	float WalkSpeed = 620.0f;

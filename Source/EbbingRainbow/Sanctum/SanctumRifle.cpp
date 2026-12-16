@@ -117,7 +117,12 @@ void ASanctumRifle::InitWeapon(ASanctumCharacter* InOwner)
 		FirstPersonPivot->AttachToComponent(FPMesh, AttachRule, FName("HandGrip_R"));
 		if (FirstPersonAnimInstanceClass)
 		{
+			const uint8 PrevUseRefPose = FPMesh->bUseRefPoseOnInitAnim;
+			// Defer the initial AnimBP tick until First Person Camera/Mesh refs are bound.
+			FPMesh->bUseRefPoseOnInitAnim = 1;
 			FPMesh->SetAnimInstanceClass(FirstPersonAnimInstanceClass);
+			FPMesh->bUseRefPoseOnInitAnim = PrevUseRefPose;
+			InOwner->BindFirstPersonAnimRefs();
 		}
 	}
 	if (USkeletalMeshComponent* TPMesh = InOwner->GetMesh())

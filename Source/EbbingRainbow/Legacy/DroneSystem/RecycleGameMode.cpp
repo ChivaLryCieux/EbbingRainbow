@@ -395,14 +395,15 @@ void ARecycleGameMode::SpawnPoiStructures(const FVector& StartPos, const FVector
 		}
 	}
 
-	const bool bPassed = (PoiActors.Num() == UE_ARRAY_COUNT(Specs));
+	const int32 TotalSpecs = static_cast<int32>(UE_ARRAY_COUNT(Specs));
+	const bool bPassed = (PoiActors.Num() == TotalSpecs);
 	if (bPassed)
 	{
-		UE_LOG(LogERRecycle, Log, TEXT("[RecyclePoi] PASS spawned=%d/%d"), PoiActors.Num(), UE_ARRAY_COUNT(Specs));
+		UE_LOG(LogERRecycle, Log, TEXT("[RecyclePoi] PASS spawned=%d/%d"), PoiActors.Num(), TotalSpecs);
 	}
 	else
 	{
-		UE_LOG(LogERRecycle, Error, TEXT("[RecyclePoi] FAIL spawned=%d/%d"), PoiActors.Num(), UE_ARRAY_COUNT(Specs));
+		UE_LOG(LogERRecycle, Error, TEXT("[RecyclePoi] FAIL spawned=%d/%d"), PoiActors.Num(), TotalSpecs);
 	}
 }
 

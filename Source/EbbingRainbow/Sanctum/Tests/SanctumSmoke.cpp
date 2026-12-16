@@ -3,7 +3,9 @@
 #include "Sanctum/SanctumCharacter.h"
 
 #if !UE_BUILD_SHIPPING
+#include "Animation/AnimInstance.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/ERLog.h"
 #include "Engine/StaticMesh.h"
@@ -20,6 +22,7 @@
 #include "TimerManager.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "UObject/UnrealType.h"
 
 namespace ER::Sanctum
 {
@@ -173,7 +176,49 @@ void ASanctumGameMode::InputSmoke(int32 Step,int32 Frames)
 	};
 	switch (Step)
 	{
-	case 0: Key(EKeys::W,true); ++Step; break;
+	case 0:
+	{
+		if (USkeletalMeshComponent* FPMesh = Hero->GetFirstPersonMesh())
+		{
+			UAnimInstance* FPAnim = FPMesh->GetAnimInstance();
+			auto* CamProp = FPAnim ? FindFProperty<FObjectPropertyBase>(FPAnim->GetClass(), TEXT("First Person Camera")) : nullptr;
+			auto* AimProp = FPAnim ? FindFProperty<FStructProperty>(FPAnim->GetClass(), TEXT("Aim Target")) : nullptr;
+			UObject* BoundCam = CamProp ? CamProp->GetObjectPropertyValue_InContainer(FPAnim) : nullptr;
+			if (!FPAnim || BoundCam != Hero->GetFirstPersonCameraComponent() || !AimProp)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Sanctum] Input FAIL FP anim camera binding invalid anim=%s cam=%s"),
+					*GetNameSafe(FPAnim), *GetNameSafe(BoundCam));
+				FPlatformMisc::RequestExit(false);
+				return;
+			}
+			const EVisibilityBasedAnimTickOption PrevTickOpt = FPMesh->VisibilityBasedAnimTickOption;
+			FPMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+			auto SamplePitch = [&](float PitchDeg, FVector& OutAim, FVector& OutGripFwd)
+			{
+				PC->SetControlRotation(FRotator(PitchDeg, 0.f, 0.f));
+				FMinimalViewInfo ViewInfo;
+				Hero->GetFirstPersonCameraComponent()->GetCameraView(0.016f, ViewInfo);
+				FPMesh->TickAnimation(0.016f, false);
+				FPMesh->RefreshBoneTransforms();
+				AimProp->CopyCompleteValue(&OutAim, AimProp->ContainerPtrToValuePtr<void>(FPAnim));
+				OutGripFwd = FPMesh->GetSocketTransform(FName("HandGrip_R")).GetUnitAxis(EAxis::Y);
+			};
+			FVector AimDown, AimUp, GripDown, GripUp;
+			SamplePitch(-30.f, AimDown, GripDown);
+			SamplePitch(30.f, AimUp, GripUp);
+			PC->SetControlRotation(FRotator::ZeroRotator);
+			FPMesh->VisibilityBasedAnimTickOption = PrevTickOpt;
+			UE_LOG(LogERWFC, Log, TEXT("[Sanctum] FP aim check AimDownZ=%.1f AimUpZ=%.1f GripDown=(%.2f,%.2f,%.2f) GripUp=(%.2f,%.2f,%.2f)"),
+				AimDown.Z, AimUp.Z, GripDown.X, GripDown.Y, GripDown.Z, GripUp.X, GripUp.Y, GripUp.Z);
+			if (AimUp.Z <= AimDown.Z + 500.f)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Sanctum] Input FAIL FP Aim Target did not track pitch"));
+				FPlatformMisc::RequestExit(false);
+				return;
+			}
+		}
+		Key(EKeys::W,true); ++Step; break;
+	}
 	case 1:
 		if (Hero->GetActorLocation().X>-1680 && Current==0)
 		{

@@ -15,6 +15,7 @@
 #include "InputActionValue.h"
 #include "InputCoreTypes.h"
 #include "UObject/ConstructorHelpers.h"
+#include "UObject/UnrealType.h"
 
 ASanctumCharacter::ASanctumCharacter()
 {
@@ -114,6 +115,7 @@ void ASanctumCharacter::BeginPlay()
 			Rifle->InitWeapon(this);
 		}
 	}
+	BindFirstPersonAnimRefs();
 }
 
 void ASanctumCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -236,6 +238,11 @@ void ASanctumCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	if (FirstPersonMesh && FirstPersonMesh->GetAnimInstance() != LastBoundFPAnim.Get())
+	{
+		BindFirstPersonAnimRefs();
+	}
+
 	if (const APlayerController* PC = GetController<APlayerController>())
 	{
 		const bool bShiftDown = PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
@@ -325,4 +332,25 @@ void ASanctumCharacter::PlayFiringMontage(UAnimMontage* Montage)
 void ASanctumCharacter::AddWeaponRecoil(float Recoil)
 {
 	AddControllerPitchInput(Recoil);
+}
+
+void ASanctumCharacter::BindFirstPersonAnimRefs()
+{
+	UAnimInstance* Anim = FirstPersonMesh ? FirstPersonMesh->GetAnimInstance() : nullptr;
+	if (!Anim)
+	{
+		return;
+	}
+	LastBoundFPAnim = Anim;
+
+	// ABP_FP_Weapon casts TryGetPawnOwner() to Legacy LegionCommanderCharacter in BlueprintBeginPlay;
+	// populate its camera/mesh properties directly so SanctumCharacter stays decoupled from Legacy.
+	if (FObjectPropertyBase* CamProp = FindFProperty<FObjectPropertyBase>(Anim->GetClass(), TEXT("First Person Camera")))
+	{
+		CamProp->SetObjectPropertyValue_InContainer(Anim, FirstPersonCameraComponent.Get());
+	}
+	if (FObjectPropertyBase* MeshProp = FindFProperty<FObjectPropertyBase>(Anim->GetClass(), TEXT("First Person Mesh")))
+	{
+		MeshProp->SetObjectPropertyValue_InContainer(Anim, FirstPersonMesh.Get());
+	}
 }

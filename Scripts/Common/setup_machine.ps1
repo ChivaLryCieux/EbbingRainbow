@@ -30,7 +30,7 @@ function Write-Check([string]$Status, [string]$Label, [string]$Detail) {
 
 Write-Host "=== EbbingRainbow 跨机交接环境检查 ===" -ForegroundColor Cyan
 Write-Host "Project Root : $Proj"
-Write-Host "UE 5.8 Root  : $UE"
+Write-Host "UE 5.9 Root  : $UE"
 
 # 1. uproject EngineAssociation
 $uprojObj = Get-Content -Raw -Encoding UTF8 $UProject | ConvertFrom-Json
@@ -121,7 +121,7 @@ if ($fabCount -ge 10) {
 
 # 6. EditorSettings.ini CreatedProjectPaths
 $parentDirFwd = (Split-Path -Parent $Proj) -replace '\\', '/'
-$editorSettingsIni = Join-Path $env:LOCALAPPDATA "UnrealEngine\5.8\Saved\Config\WindowsEditor\EditorSettings.ini"
+$editorSettingsIni = Join-Path $env:LOCALAPPDATA "UnrealEngine\5.9\Saved\Config\WindowsEditor\EditorSettings.ini"
 $iniHasParent = $false
 if (Test-Path $editorSettingsIni) {
     $rawIni = Get-Content -Raw -Encoding UTF8 $editorSettingsIni

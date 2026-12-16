@@ -2,7 +2,7 @@
 
 > **开发主线 · 无天穹**
 >
-> UE 5.8 第一人称动作肉鸽。玩家在看不到天空的混凝土巨构中，寻找通路、取得印记、叠加遗物，最后开启终门。
+> UE 5.9 第一人称动作肉鸽。玩家在看不到天空的混凝土巨构中，寻找通路、取得印记、叠加遗物，最后开启终门。
 >
 > 历史原型（战棋、军事指挥、搜打撤、卡牌解谜四个局内玩法旧案与股价系统局外资源旧案）已统一归档至 [`Docs/Legacy_Prototypes.md`](Docs/Legacy_Prototypes.md) 与 `Source/EbbingRainbow/Legacy/`，本文件仅保留当前主线策划与工程指引。
 
@@ -82,7 +82,7 @@
 
 | 模块 | 技术方案 | 优势说明 |
 |---|---|---|
-| **游戏引擎** | Unreal Engine 5.8 | 现代渲染管线、Lumen 动态全局光照、Substrate 材质系统 |
+| **游戏引擎** | Unreal Engine 5.9 | 现代渲染管线、Lumen 动态全局光照、Substrate 材质系统 |
 | **无天穹生成** | `SanctumPlan` + `FSanctumRoomRegistry` + 局部 WFC | 运行时模块化拼接封闭楼层，支持种子复现、房型注册扩展与独立装饰 Pass |
 | **第一人称战斗** | `ASanctumCharacter` / `ASanctumRifle` / 对象池弹丸 | 零旧案依赖的独立 FPS 栈，结合 `ER_TRACE_BATTLELOS` 高效弹幕扫掠 |
 | **HUD 与界面基础** | `ASanctumHUD` + `USanctumLoadingScreen` + 公共 UMG / Slate 图元 | 实时地图、钥匙/目标与结算，通用图元与弹簧动效沉淀于 `UI/` |
@@ -128,7 +128,7 @@
      powershell -ExecutionPolicy Bypass -File Scripts/Common/setup_machine.ps1 -Apply -InstallPythonClient
      ```
    - 不需要编辑器自动化工具时，也可在 `EbbingRainbow.uproject` 中临时将其设为 `"Enabled": false`。
-3. **第三方插件 `SpinePlugin`**：源码与所需资产已随仓库提交于 `Plugins/SpinePlugin/`，新设备直接用 UE 5.8 编译即可。
+3. **第三方插件 `SpinePlugin`**：源码与所需资产已随仓库提交于 `Plugins/SpinePlugin/`，新设备直接用 UE 5.9 编译即可。
 4. **旧案大厅资产说明**：`Lvl_Hall`（旧案入口大厅）所使用的 `Sci-fi Interior 20` 8K 贴图未入库（需从 Fab 补齐），不影响主线「无天穹」运行。
 
 > 路径约定、构建命令、SteerAgents 操作方式与全部已知坑见 [`AGENTS.md`](AGENTS.md)。

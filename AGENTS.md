@@ -1,6 +1,6 @@
 # AGENTS.md — Ebbing Rainbow (虹不我与)
 
-当前**唯一开发主线**为 **「无天穹」（`Sanctum/` + `/Game/Battle/Maps/Lvl_Sanctum`）** —— 基于 UE 5.8 的第一人称封闭箱庭动作肉鸽。玩家在看不到天空的清水混凝土巨构中探索随机拼接的房间与走廊、完成实时试炼、获取印记与遗物并开启终门。
+当前**唯一开发主线**为 **「无天穹」（`Sanctum/` + `/Game/Battle/Maps/Lvl_Sanctum`）** —— 基于 UE 5.9 的第一人称封闭箱庭动作肉鸽。玩家在看不到天空的清水混凝土巨构中探索随机拼接的房间与走廊、完成实时试炼、获取印记与遗物并开启终门。
 
 历史原型（**战棋、军事指挥、搜打撤、卡牌解谜** 4 个局内玩法旧案，以及 **股价系统** 1 个局外资源旧案）已统一归档至 [`Docs/Legacy_Prototypes.md`](Docs/Legacy_Prototypes.md) 与 `Source/EbbingRainbow/Legacy/`，仅供技术复用参考，不再作为主线迭代目标。主线玩法与设计详情见 [`README.md`](README.md)、[`Docs/Design_TempleInterior.md`](Docs/Design_TempleInterior.md) 与 [`Docs/Gameplay_Sanctum.md`](Docs/Gameplay_Sanctum.md)。画风目标：绝境北地 / 控制 / Blackshard——静谧、庄严、有神性。
 
@@ -12,10 +12,10 @@
 
 ```powershell
 $Proj = (Resolve-Path .).Path
-$UE   = $env:UE_ROOT          # 例：D:\UE_5.8 或 C:\Program Files\Epic Games\UE_5.8
+$UE   = $env:UE_ROOT          # 例：D:\UE_5.9 或 C:\Program Files\Epic Games\UE_5.9
 ```
 
-- **新设备一键初始化**（探测 UE 5.8、写入 `UE_ROOT` / `STEER_EDITOR_CMD` / `STEER_BUILD_BAT` / `STEERAGENTS_HOME`、联接 `Plugins/SteerAgents`、登记 `EditorSettings.ini`、安装 `steeragents`）：
+- **新设备一键初始化**（探测 UE 5.9、写入 `UE_ROOT` / `STEER_EDITOR_CMD` / `STEER_BUILD_BAT` / `STEERAGENTS_HOME`、联接 `Plugins/SteerAgents`、登记 `EditorSettings.ini`、安装 `steeragents`）：
   ```powershell
   powershell -ExecutionPolicy Bypass -File Scripts/Common/setup_machine.ps1 -Apply -InstallPythonClient
   ```

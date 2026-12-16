@@ -31,15 +31,15 @@ function Get-UERoot {
         try {
             $json = Get-Content -Raw -Encoding UTF8 $launcherDat | ConvertFrom-Json
             foreach ($item in $json.InstallationList) {
-                if (($item.AppName -eq "UE_5.8" -or $item.ArtifactId -eq "UE_5.8") -and (Test-UERoot $item.InstallLocation)) {
+                if (($item.AppName -eq "UE_5.9" -or $item.ArtifactId -eq "UE_5.9") -and (Test-UERoot $item.InstallLocation)) {
                     return (Resolve-Path $item.InstallLocation).Path
                 }
             }
         } catch { }
     }
 
-    # 3) Windows 注册表 (Stock 5.8 / 自定义 Builds)
-    foreach ($regPath in @("HKLM:\SOFTWARE\EpicGames\Unreal Engine\5.8", "HKLM:\SOFTWARE\WOW6432Node\EpicGames\Unreal Engine\5.8")) {
+    # 3) Windows 注册表 (Stock 5.9 / 自定义 Builds)
+    foreach ($regPath in @("HKLM:\SOFTWARE\EpicGames\Unreal Engine\5.9", "HKLM:\SOFTWARE\WOW6432Node\EpicGames\Unreal Engine\5.9")) {
         if (Test-Path $regPath) {
             try {
                 $instDir = (Get-ItemProperty -Path $regPath -Name "InstalledDirectory" -ErrorAction SilentlyContinue).InstalledDirectory
@@ -52,7 +52,7 @@ function Get-UERoot {
         try {
             $props = Get-ItemProperty -Path $buildsReg
             foreach ($p in $props.PSObject.Properties) {
-                if ($p.Name -notmatch '^PS' -and ($p.Value -is [string]) -and ($p.Value -match '5\.8') -and (Test-UERoot $p.Value)) {
+                if ($p.Name -notmatch '^PS' -and ($p.Value -is [string]) -and ($p.Value -match '5\.9') -and (Test-UERoot $p.Value)) {
                     return (Resolve-Path $p.Value).Path
                 }
             }
@@ -74,14 +74,14 @@ function Get-UERoot {
 
     # 5) 常见安装位置兜底
     foreach ($g in @(
-        "C:\Program Files\Epic Games\UE_5.8",
-        "D:\UE_5.8",
-        "E:\UE_5.8",
-        "C:\UE_5.8"
+        "C:\Program Files\Epic Games\UE_5.9",
+        "D:\UE_5.9",
+        "E:\UE_5.9",
+        "C:\UE_5.9"
     )) {
         if (Test-UERoot $g) { return $g }
     }
-    throw "找不到 UE 5.8 引擎根目录。请设置环境变量 UE_ROOT，或运行 Scripts/Common/setup_machine.ps1。"
+    throw "找不到 UE 5.9 引擎根目录。请设置环境变量 UE_ROOT，或运行 Scripts/Common/setup_machine.ps1。"
 }
 
 function Get-SteerAgentsHome {
