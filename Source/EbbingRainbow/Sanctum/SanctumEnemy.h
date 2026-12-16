@@ -75,6 +75,15 @@ public:
 
 	virtual void Tick(float DeltaSeconds) override;
 
+	virtual float TakeDamage(
+		float DamageAmount,
+		struct FDamageEvent const& DamageEvent,
+		AController* EventInstigator,
+		AActor* DamageCauser) override;
+
+	void SetZeroGMode(bool bInZeroG);
+	bool IsZeroGMode() const { return bZeroGMode; }
+
 	void ApplyDroneDamage(float Amount, const FVector& HitDir);
 
 	float GetHP() const { return HP; }
@@ -146,6 +155,7 @@ private:
 	TArray<FPendingShot> PendingShots;
 
 	bool bDead = false;
+	bool bZeroGMode = false;
 	bool bRagdollDetached = false;
 	float DeathTimer = 0.f;
 	FVector RagdollInitialScale = FVector::OneVector;

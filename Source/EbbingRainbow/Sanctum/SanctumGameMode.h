@@ -1,22 +1,18 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GameFramework/GameModeBase.h"
-#include "GameFramework/HUD.h"
+#include "Campaign/ERLayerGameModeBase.h"
 #include "Sanctum/SanctumPlan.h"
 #include "SanctumGameMode.generated.h"
 
-class ASanctumDrone;
 class ASanctumProjectile;
-class ASanctumRelicDrop;
-class UInputMappingContext;
 class UMaterialInstanceDynamic;
 class UPointLightComponent;
 class USanctumLoadingScreen;
 class UStaticMeshComponent;
 
 UCLASS()
-class EBBINGRAINBOW_API ASanctumGameMode : public AGameModeBase
+class EBBINGRAINBOW_API ASanctumGameMode : public AERLayerGameModeBase
 {
 	GENERATED_BODY()
 
@@ -35,43 +31,42 @@ public:
 	ASanctumGameMode();
 	virtual void StartPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
-	virtual void Tick(float DeltaSeconds) override;
 
-	bool IsCombatActive() const;
-	bool IsAutomatedSmoke() const;
+	virtual bool IsCombatActive() const override;
+	virtual bool ShouldDrawHUD() const override { return bEntered && Stage != nullptr; }
+	virtual EERLayerMusicTheme GetMusicTheme() const override { return EERLayerMusicTheme::Sanctum; }
+	virtual float GetMusicThreatIntensity() const override;
+	virtual float GetMusicObjectiveIntensity() const override;
+
 	void ApplyPlayerDamage(int32 Amount);
-	void NotifyHitFeedback();
 	bool TryHitTrialCore(const FVector& SegmentStart, const FVector& SegmentEnd, int32 Damage);
-	ASanctumProjectile* AcquireProjectile(const FVector& Location, const FRotator& Rotation);
-	void ReleaseProjectile(ASanctumProjectile* Projectile);
-	UMaterialInstanceDynamic* GetSharedProjectileMaterial(const FLinearColor& Color, float EmissiveStrength);
 	int32 GetPowerBonus() const { return Run.Power; }
 	int32 GetHasteBonus() const { return Run.Haste; }
 	int32 GetPressure() const { return Run.Pressure; }
 	bool IsTrialActive() const { return Active != INDEX_NONE; }
 	bool IsFinalTrialActive() const { return Active != INDEX_NONE && Active == Floor.Exit; }
-	bool HasEngagedDrone() const;
-	const TArray<TObjectPtr<ASanctumDrone>>& GetDrones() const { return Drones; }
 	const TArray<TObjectPtr<UStaticMeshComponent>>& GetMonoliths() const { return Monoliths; }
-	const TArray<TObjectPtr<ASanctumRelicDrop>>& GetRelicDrops() const { return RelicDrops; }
 
 protected:
 	friend class ASanctumHUD;
+	friend class UERSmokeDriverSubsystem;
 	ER::Sanctum::FFloor Floor;
 	ER::Sanctum::FRun Run;
 	UPROPERTY() TObjectPtr<AActor> Stage;
-	UPROPERTY() TArray<TObjectPtr<ASanctumDrone>> Drones;
-	UPROPERTY() TArray<TObjectPtr<ASanctumRelicDrop>> RelicDrops;
-	virtual void BuildFloor(int32 Seed);
-	virtual void TickFloor(APlayerController* PC, float Dt);
-	void DeactivateAllProjectiles();
-	ASanctumRelicDrop* SpawnRelicDrop(const FVector& Location);
-	void DestroyAllRelicDrops();
-	ASanctumRelicDrop* FindNearestRelicDrop(const APawn* Pawn) const;
-	bool NearRelicDrop(const APawn* Pawn) const;
-	bool TryOpenRelicDrop(APlayerController* PC);
-	void PauseMovement(bool bPaused);
-	void SetRewardInput(APlayerController* PC, bool bActive);
+
+	void BuildFloor(int32 Seed);
+	virtual void TickAmbient(float DeltaSeconds) override;
+	virtual void TickEntryScreen(APlayerController* PC, float DeltaSeconds) override;
+	virtual void TickVictoryTransition(float DeltaSeconds) override;
+	virtual void TickLayer(APlayerController* PC, float Dt) override;
+	virtual bool HandleLayerInteract(APlayerController* PC) override;
+	virtual void OnRewardModalOpened() override { Run.bReward = true; }
+	virtual void OnRelicChosen(int32 OptionIndex) override;
+	virtual void OnLayerRetryRequested(bool bNewSeed) override;
+	virtual FName GetLayerRewardTag() const override { return TEXT("Sanctum"); }
+	virtual FString GetPostRewardNotice() const override;
+	virtual FString GetLayerVictoryTitle() const override { return TEXT("终门已开"); }
+	virtual FString GetLayerVictoryHint() const override { return TEXT("正在前往第二层   /   山谷"); }
 
 private:
 	ER::Sanctum::FRun EntryRun;
@@ -84,6 +79,7 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> TrialKeyLights;
 	TArray<FVector> TrialKeyBaseLocs;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Monoliths;
+
 	struct FCoreCombatState
 	{
 		float AttackCooldown = 1.5f;
@@ -104,49 +100,24 @@ private:
 	TArray<FCoreCombatState> CoreStates;
 	TArray<FCorePendingShot> CorePendingShots;
 	TArray<FMonolithAnim> MonolithAnims;
-	UPROPERTY() TArray<TObjectPtr<UInputMappingContext>> Inputs;
-	UPROPERTY() TObjectPtr<USanctumLoadingScreen> DeployScreen;
-	static constexpr int32 MaxPooledProjectiles = 192;
-	UPROPERTY(Transient) TArray<TObjectPtr<ASanctumProjectile>> AllProjectiles;
-	TArray<TObjectPtr<ASanctumProjectile>> FreeProjectiles;
-	UPROPERTY(Transient) TMap<uint32, TObjectPtr<UMaterialInstanceDynamic>> SharedProjectileMaterials;
 
-	int32 Current = INDEX_NONE, Active = INDEX_NONE, Focus = INDEX_NONE, HoveredReward = INDEX_NONE;
-	float Clock = 0, RingTime = 0, Hurt = 0, Feedback = 0, NoticeTime = 0, AmbientClock = 0, HitMarkerTime = 0;
+	UPROPERTY() TObjectPtr<USanctumLoadingScreen> DeployScreen;
+
+	int32 Current = INDEX_NONE, Active = INDEX_NONE, Focus = INDEX_NONE;
+	float Clock = 0.f, RingTime = 0.f, AmbientClock = 0.f;
 	FVector Impact = FVector::ZeroVector;
-	FString Notice;
-	bool bMap = false;
-	bool bEntered = false;
 	TArray<int32> Integrity;
+
 	void Build();
-	void DestroyAllProjectiles();
+	void SyncRunFromSubsystem();
 	void SetDoor();
 	void Encounter(int32 Id);
 	void UpdateTrial(APlayerController* PC, float Dt);
 	void FireCoreBarrage(int32 CoreIdx, const FVector& AimDir);
 	void SpawnCoreOrb(const FVector& Origin, const FVector& Dir, float Speed, float Radius, float Damage);
 	void CompleteTrial(APlayerController* PC, const FVector& LastCoreLoc);
-	void Message(const FString& Text);
-	static int32 HitTestRewardCard(float MouseX, float MouseY, float ViewW, float ViewH);
-	void MountTransitScreen();
-	void ReturnToHall();
 	bool NearRelic(const APawn* Pawn) const;
 	bool TakeRelic(const APawn* Pawn);
 	bool NearTrialKey(const APawn* Pawn) const;
 	bool TryTakeTrialKey(const APawn* Pawn);
-#if !UE_BUILD_SHIPPING
-	void Smoke();
-	void InputSmoke(int32 Step,int32 Frames);
-#endif
-};
-
-UCLASS()
-class EBBINGRAINBOW_API ASanctumHUD : public AHUD
-{
-	GENERATED_BODY()
-
-public:
-	virtual void DrawHUD() override;
-private:
-	UPROPERTY() TObjectPtr<UFont> Typeface;
 };

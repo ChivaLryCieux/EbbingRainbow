@@ -1,4 +1,6 @@
 #include "Orbital/OrbitalCharacter.h"
+#include "Campaign/ERLayerGameModeBase.h"
+#include "Campaign/ERRunSubsystem.h"
 #include "Orbital/OrbitalAudio.h"
 #include "Orbital/OrbitalGameMode.h"
 #include "Orbital/OrbitalGravitySubsystem.h"
@@ -68,10 +70,8 @@ void AOrbitalCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCo
 
 	if (PlayerInputComponent)
 	{
-		PlayerInputComponent->BindKey(EKeys::R, IE_Pressed, this, &ASanctumCharacter::DoReload);
 		PlayerInputComponent->BindKey(EKeys::V, IE_Pressed, this, &AOrbitalCharacter::ToggleInertialDampeners);
-		PlayerInputComponent->BindKey(EKeys::F, IE_Pressed, this, &AOrbitalCharacter::RecallToStartBay);
-		PlayerInputComponent->BindKey(EKeys::H, IE_Pressed, this, &AOrbitalCharacter::ToggleControlsHelp);
+		PlayerInputComponent->BindKey(EKeys::B, IE_Pressed, this, &AOrbitalCharacter::RecallToStartBay);
 	}
 }
 
@@ -95,11 +95,6 @@ void AOrbitalCharacter::RecallToStartBay()
 	}
 	UpdateGravityZone(0.f, true);
 	SyncCameraAndBodyTransform();
-
-	if (AOrbitalGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AOrbitalGameMode>() : nullptr)
-	{
-		GM->ShowToast(TEXT("已紧急召回至舱段 A"));
-	}
 }
 
 void AOrbitalCharacter::ToggleInertialDampeners()
@@ -108,18 +103,6 @@ void AOrbitalCharacter::ToggleInertialDampeners()
 	{
 		const bool bNext = !Move->AreInertialDampenersEnabled();
 		Move->SetInertialDampeners(bNext);
-		if (AOrbitalGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AOrbitalGameMode>() : nullptr)
-		{
-			GM->ShowToast(bNext ? TEXT("惯性阻尼：开启（松手自动减速）") : TEXT("惯性阻尼：关闭（纯牛顿零重力滑行）"));
-		}
-	}
-}
-
-void AOrbitalCharacter::ToggleControlsHelp()
-{
-	if (AOrbitalGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AOrbitalGameMode>() : nullptr)
-	{
-		GM->ToggleControlsHelp();
 	}
 }
 
@@ -224,7 +207,7 @@ void AOrbitalCharacter::UpdateMovementFeedback(float DeltaSeconds)
 			bSprinting = bWantSprint;
 			if (UCharacterMovementComponent* Move = GetCharacterMovement())
 			{
-				Move->MaxWalkSpeed = bSprinting ? SprintSpeed : WalkSpeed;
+				Move->MaxWalkSpeed = (bSprinting ? SprintSpeed : WalkSpeed) * MoveSpeedMultiplier;
 			}
 		}
 	}
@@ -317,10 +300,6 @@ void AOrbitalCharacter::UpdateGravityZone(float DeltaSeconds, bool bInitialSnap)
 			{
 				Audio->PlayGravityEnter();
 			}
-			if (AOrbitalGameMode* GM = World->GetAuthGameMode<AOrbitalGameMode>())
-			{
-				GM->ShowToast(FString::Printf(TEXT("进入人工重力场 · %s"), *BestZone->GetZoneLabel()));
-			}
 		}
 	}
 	else
@@ -339,10 +318,6 @@ void AOrbitalCharacter::UpdateGravityZone(float DeltaSeconds, bool bInitialSnap)
 				if (UOrbitalAudioSubsystem* Audio = UOrbitalAudioSubsystem::Get(this))
 				{
 					Audio->PlayGravityExit();
-				}
-				if (AOrbitalGameMode* GM = World->GetAuthGameMode<AOrbitalGameMode>())
-				{
-					GM->ShowToast(TEXT("离开人工重力场 · 0G 太空飘浮激活"));
 				}
 			}
 		}
@@ -485,9 +460,13 @@ void AOrbitalCharacter::UpdateThrustersAndFuel(float DeltaSeconds)
 		const FVector WorldAccel = bApplyThrust ? (ThrustDir * AccelMag) : FVector::ZeroVector;
 		Move->SetZeroGThrustInput(WorldAccel, bBoostActive, bApplyBrake);
 
+		const float FuelMult = (UERRunSubsystem::Get(this))
+			? FMath::Max(0.5f, UERRunSubsystem::Get(this)->GetStats().JetpackFuelMult)
+			: 1.0f;
+
 		if (bApplyThrust || bApplyBrake)
 		{
-			const float DrainRate = bBoostActive ? 0.15f : (bApplyThrust ? 0.06f : 0.04f);
+			const float DrainRate = (bBoostActive ? 0.15f : (bApplyThrust ? 0.06f : 0.04f)) / FuelMult;
 			JetpackFuel = FMath::Max(0.f, JetpackFuel - DrainRate * DeltaSeconds);
 			FuelRegenDelay = 0.85f;
 
@@ -501,7 +480,7 @@ void AOrbitalCharacter::UpdateThrustersAndFuel(float DeltaSeconds)
 			FuelRegenDelay = FMath::Max(0.f, FuelRegenDelay - DeltaSeconds);
 			if (FuelRegenDelay <= 0.f)
 			{
-				JetpackFuel = FMath::Min(1.0f, JetpackFuel + 0.22f * DeltaSeconds);
+				JetpackFuel = FMath::Min(1.0f, JetpackFuel + 0.22f * FuelMult * DeltaSeconds);
 			}
 		}
 	}
@@ -512,6 +491,10 @@ void AOrbitalCharacter::UpdateThrustersAndFuel(float DeltaSeconds)
 		bBoostActive = false;
 		bThrusterActive = false;
 
+		const float FuelMult = (UERRunSubsystem::Get(this))
+			? FMath::Max(0.5f, UERRunSubsystem::Get(this)->GetStats().JetpackFuelMult)
+			: 1.0f;
+
 		const bool bSpaceHeld = PC && !bInputBlocked && PC->IsInputKeyDown(EKeys::SpaceBar);
 		if (Move->IsFalling() && (bJumpHeld || bSpaceHeld))
 		{
@@ -520,7 +503,7 @@ void AOrbitalCharacter::UpdateThrustersAndFuel(float DeltaSeconds)
 			{
 				const FVector UpVec = -ActiveGravityDir.GetSafeNormal();
 				Move->Velocity += UpVec * 1450.f * DeltaSeconds;
-				JetpackFuel = FMath::Max(0.f, JetpackFuel - 0.24f * DeltaSeconds);
+				JetpackFuel = FMath::Max(0.f, JetpackFuel - (0.24f / FuelMult) * DeltaSeconds);
 				FuelRegenDelay = 0.5f;
 				bThrusterActive = true;
 				LocalThrustAxes.Z = 1.f;
@@ -536,7 +519,7 @@ void AOrbitalCharacter::UpdateThrustersAndFuel(float DeltaSeconds)
 			FuelRegenDelay = FMath::Max(0.f, FuelRegenDelay - DeltaSeconds);
 			if (FuelRegenDelay <= 0.f)
 			{
-				JetpackFuel = FMath::Min(1.0f, JetpackFuel + 0.45f * DeltaSeconds);
+				JetpackFuel = FMath::Min(1.0f, JetpackFuel + 0.45f * FuelMult * DeltaSeconds);
 			}
 		}
 	}

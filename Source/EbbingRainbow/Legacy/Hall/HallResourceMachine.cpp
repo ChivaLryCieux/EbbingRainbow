@@ -89,7 +89,7 @@ FText AHallResourceMachine::GetInteractionPrompt(const AHallPhysicsPickup* Held)
 	{
 		FFormatNamedArguments EmptyArgs;
 		EmptyArgs.Add(TEXT("MachineName"), MachineName);
-		return FText::Format(INVTEXT("{MachineName} · 拿起回收物后按 E 投入"), EmptyArgs);
+		return FText::Format(INVTEXT("{MachineName} · 拿起回收物后按 F 投入"), EmptyArgs);
 	}
 
 	const URecycleUpgradeSubsystem* Upgrades = URecycleUpgradeSubsystem::Get(this);
@@ -99,7 +99,7 @@ FText AHallResourceMachine::GetInteractionPrompt(const AHallPhysicsPickup* Held)
 	Args.Add(TEXT("Item"), Held->GetDisplayName());
 	Args.Add(TEXT("Days"), FText::FromString(FString::Printf(TEXT("%.1f"), Days)));
 	Args.Add(TEXT("Resource"), ResourceName);
-	return FText::Format(INVTEXT("E · 投入{Item}，可获得 {Days} 天{Resource}"), Args);
+	return FText::Format(INVTEXT("F · 投入{Item}，可获得 {Days} 天{Resource}"), Args);
 }
 
 float AHallResourceMachine::AcceptItem(AHallPhysicsPickup* Item)

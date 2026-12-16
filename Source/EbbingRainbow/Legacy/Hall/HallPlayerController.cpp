@@ -24,6 +24,7 @@
 #include "Legacy/RelicDeck/RelicGoBoardActor.h"
 #include "Sanctum/SanctumDispatchActor.h"
 #include "Sanctum/SanctumLoadingScreen.h"
+#include "Campaign/ERRunSubsystem.h"
 #include "Components/BoxComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Legacy/UI/Hall/ERHallHUD.h"
@@ -130,11 +131,11 @@ void AHallPlayerController::SetupInputComponent()
 	if (!InputComponent) { return; }
 
 	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &AHallPlayerController::OnKeyEscape);
-	InputComponent->BindKey(EKeys::E, IE_Pressed, this, &AHallPlayerController::OnKeyInteract);
+	InputComponent->BindKey(EKeys::F, IE_Pressed, this, &AHallPlayerController::OnKeyInteract);
 	InputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AHallPlayerController::OnLeftMousePressed);
 	InputComponent->BindKey(EKeys::LeftMouseButton, IE_Released, this, &AHallPlayerController::OnLeftMouseReleased);
 	InputComponent->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &AHallPlayerController::OnRightMousePressed);
-	InputComponent->BindKey(EKeys::F, IE_Pressed, this, &AHallPlayerController::OnBoardSandboxFlip);
+	InputComponent->BindKey(EKeys::E, IE_Pressed, this, &AHallPlayerController::OnBoardSandboxFlip);
 	InputComponent->BindKey(EKeys::G, IE_Pressed, this, &AHallPlayerController::OnBoardSandboxRotate);
 	InputComponent->BindKey(EKeys::C, IE_Pressed, this, &AHallPlayerController::OnBoardSandboxClear);
 	InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &AHallPlayerController::OnBoardSandboxPreset);
@@ -646,14 +647,14 @@ void AHallPlayerController::UpdateInteractionFocus(float DeltaTime)
 		{
 			FFormatNamedArguments Args;
 			Args.Add(TEXT("Item"), Held->GetDisplayName());
-			Prompt = FText::Format(INVTEXT("E · 扔出 {Item}"), Args);
+			Prompt = FText::Format(INVTEXT("F · 扔出 {Item}"), Args);
 		}
 	}
 	else if (BestPickup)
 	{
 		FFormatNamedArguments Args;
 		Args.Add(TEXT("Item"), BestPickup->GetDisplayName());
-		Prompt = FText::Format(INVTEXT("E · 拿起 {Item}"), Args);
+		Prompt = FText::Format(INVTEXT("F · 拿起 {Item}"), Args);
 	}
 	else if (BestMachine)
 	{
@@ -1017,6 +1018,10 @@ void AHallPlayerController::OnMouseWheelDown()
 
 void AHallPlayerController::RequestLaunchSanctum()
 {
+	if (UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
+	{
+		RunSub->BeginNewCampaign(0);
+	}
 	if (USanctumLoadingScreen* Screen = CreateWidget<USanctumLoadingScreen>(this, USanctumLoadingScreen::StaticClass()))
 	{
 		Screen->SetupTransit();

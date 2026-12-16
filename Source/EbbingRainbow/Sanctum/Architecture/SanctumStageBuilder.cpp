@@ -1,4 +1,5 @@
 #include "Sanctum/Architecture/SanctumBuilder.h"
+#include "Campaign/ERProjectilePoolSubsystem.h"
 #include "Sanctum/Architecture/SanctumRoomRegistry.h"
 #include "Sanctum/SanctumEnemy.h"
 #include "Sanctum/SanctumGameMode.h"
@@ -266,13 +267,12 @@ namespace
 void ASanctumGameMode::Build()
 {
 	using namespace ER::Sanctum;
-	for (auto& Drone : Drones)
-	{
-		if (Drone) Drone->Destroy();
-	}
-	Drones.Reset();
+	DestroyAllDrones();
 	DestroyAllRelicDrops();
-	DeactivateAllProjectiles();
+	if (UERProjectilePoolSubsystem* Pool = UERProjectilePoolSubsystem::Get(this))
+	{
+		Pool->DeactivateAllProjectiles();
+	}
 	Cores.Reset();
 	Warning.Reset();
 	CoreStates.Reset();

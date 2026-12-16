@@ -268,7 +268,7 @@ float AOrbitalTargetCore::TakeDamage(
 	AOrbitalGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AOrbitalGameMode>() : nullptr;
 	if (GM)
 	{
-		GM->NotifyTargetHit();
+		GM->NotifyHitFeedback();
 	}
 
 	if (HP <= 0.f)

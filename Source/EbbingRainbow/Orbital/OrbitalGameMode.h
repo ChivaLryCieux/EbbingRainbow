@@ -1,18 +1,18 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GameFramework/GameModeBase.h"
+#include "Campaign/ERLayerGameModeBase.h"
 #include "OrbitalGameMode.generated.h"
 
 class AOrbitalStageActor;
 class AOrbitalTargetCore;
-class UInputMappingContext;
 
 /**
- * GameMode for the /Game/Battle/Maps/Lvl_Orbital custom-gravity & 6DOF Zero-G FPS demo.
+ * 第三层（轨道失重区 /Game/Battle/Maps/Lvl_Orbital）GameMode：
+ * 平级继承 AERLayerGameModeBase，完整接入血量、藏品、无人机、弹丸池与 F 键交互。
  */
 UCLASS()
-class EBBINGRAINBOW_API AOrbitalGameMode : public AGameModeBase
+class EBBINGRAINBOW_API AOrbitalGameMode : public AERLayerGameModeBase
 {
 	GENERATED_BODY()
 
@@ -20,46 +20,38 @@ public:
 	AOrbitalGameMode();
 
 	virtual void StartPlay() override;
-	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
-	virtual void Tick(float DeltaSeconds) override;
 
-	void ShowToast(const FString& Text, float Duration = 3.0f);
+	virtual bool IsCombatActive() const override;
+	virtual bool ShouldToggleMapWithTab() const override { return false; }
+	virtual bool ShouldDrawHUD() const override { return bEntered && StageActor != nullptr; }
+	virtual EERLayerMusicTheme GetMusicTheme() const override { return EERLayerMusicTheme::Orbital; }
+	virtual float GetMusicThreatIntensity() const override;
+	virtual float GetMusicObjectiveIntensity() const override;
+
 	void NotifyTargetHit();
 	void NotifyTargetShattered(AOrbitalTargetCore* Target);
-	void ToggleControlsHelp() { bShowControlsHelp = !bShowControlsHelp; }
 
 	AOrbitalStageActor* GetStageActor() const { return StageActor.Get(); }
-	const FString& GetToastText() const { return ToastText; }
-	float GetToastAlpha() const;
-	float GetHitMarkerTimer() const { return HitMarkerTimer; }
-	bool ShouldShowControlsHelp() const { return bShowControlsHelp; }
+	float GetHitMarkerTimer() const { return GetHitMarkerTime(); }
 	bool IsCampaign() const { return bCampaign; }
+	int32 GetOrbitalDroneKills() const { return DroneKills; }
+
+protected:
+	friend class UERSmokeDriverSubsystem;
+	virtual void TickLayer(APlayerController* PC, float Dt) override;
+	virtual void TickVictoryTransition(float DeltaSeconds) override;
+	virtual FName GetLayerRewardTag() const override { return TEXT("Orbital"); }
+	virtual FString GetPostRewardNotice() const override { return FString(); }
+	virtual FString GetLayerVictoryTitle() const override { return TEXT("三层通关"); }
+	virtual FString GetLayerVictoryHint() const override { return TEXT("正在返回大厅"); }
 
 private:
+	void SpawnOrbitalDrones(int32 Seed);
+
 	UPROPERTY()
 	TObjectPtr<AOrbitalStageActor> StageActor;
 
-	UPROPERTY()
-	TArray<TObjectPtr<UInputMappingContext>> RegisteredInputs;
-
-	FString ToastText;
-	float ToastRemaining = 0.f;
-	float ToastDuration = 3.f;
-	float HitMarkerTimer = 0.f;
-	bool bShowControlsHelp = true;
 	bool bCampaign = false;
 	float ReturnDelay = 0.f;
-
-#if !UE_BUILD_SHIPPING
-	void StartViewSmoke();
-	void TickOrbitalSmoke(float DeltaSeconds);
-	bool bSmokeActive = false;
-	int32 SmokePhase = 0;
-	float SmokePhaseTime = 0.f;
-	int32 SmokeInitialAmmo = 30;
-	int32 SmokeFrames = 0;
-	float SmokePeakPitchCos = 1.f;
-	bool bSmokeSawRoll = false;
-	bool bSmokeSawBrake = false;
-#endif
+	int32 DroneKills = 0;
 };

@@ -1,3 +1,4 @@
+#include "Campaign/Tests/ERSmokeDriverSubsystem.h"
 #include "Sanctum/SanctumGameMode.h"
 #include "Sanctum/SanctumCatalog.h"
 #include "Sanctum/SanctumCharacter.h"
@@ -142,15 +143,18 @@ static bool CheckState(const FFloor& F)
 
 // This check runs separately from the geometry sweep. Only the long walks
 // between rooms are skipped. Enhanced Input, aim and trial timers run normally.
-void ASanctumGameMode::InputSmoke(int32 Step,int32 Frames)
+void UERSmokeDriverSubsystem::TickSanctumInputSmoke(int32 Step,int32 Frames)
 {
 	using namespace ER::Sanctum;
-	auto* PC=GetWorld()->GetFirstPlayerController();
+	UWorld* World = GetWorld();
+	ASanctumGameMode* GM = World ? World->GetAuthGameMode<ASanctumGameMode>() : nullptr;
+	if (!World || !GM || GM->Floor.Rooms.IsEmpty()) return;
+	auto* PC=World->GetFirstPlayerController();
 	auto* Hero=PC ? Cast<ASanctumCharacter>(PC->GetPawn()) : nullptr;
-	if (!Hero || Frames>1700 || Run.Vigor<=0)
+	if (!Hero || Frames>1700 || GM->Run.Vigor<=0)
 	{
 		UE_LOG(LogERWFC,Error,TEXT("[Sanctum] Input FAIL step=%d room=%d active=%d hp=%d focus=%d frames=%d"),
-			Step,Current,Active,Run.Vigor,Focus,Frames);
+			Step,GM->Current,GM->Active,GM->Run.Vigor,GM->Focus,Frames);
 		FPlatformMisc::RequestExit(false);
 		return;
 	}
@@ -159,19 +163,19 @@ void ASanctumGameMode::InputSmoke(int32 Step,int32 Frames)
 		PC->InputKey(FInputKeyEventArgs(nullptr,FInputDeviceId::CreateFromInternalId(0),K,
 			bDown ? IE_Pressed : IE_Released,bDown ? 1.f : 0.f,false,FPlatformTime::Cycles64()));
 	};
-	const int32 Seal=Floor.Rooms.IndexOfByPredicate([](const FRoom& R)
+	const int32 Seal=GM->Floor.Rooms.IndexOfByPredicate([](const FRoom& R)
 		{ return R.Hall==EHall::Abbey && R.Role==ERole::Seal; });
 	auto Enter=[&](int32 I)
 	{
 		Hero->GetCharacterMovement()->StopMovementImmediately();
-		const auto& R=Floor.Rooms[I];
+		const auto& R=GM->Floor.Rooms[I];
 		Hero->SetActorLocation(R.Center()+FRotator(0,R.FocalWall()*90,0).RotateVector({0,-850,106}),
 			false,nullptr,ETeleportType::TeleportPhysics);
 	};
 	auto GoToKey=[&](int32 I)
 	{
 		Hero->GetCharacterMovement()->StopMovementImmediately();
-		const FVector KeyLoc = TrialKeyBaseLocs.IsValidIndex(I) ? TrialKeyBaseLocs[I] : TrialKeyAnchor(Floor.Rooms[I]);
+		const FVector KeyLoc = GM->TrialKeyBaseLocs.IsValidIndex(I) ? GM->TrialKeyBaseLocs[I] : TrialKeyAnchor(GM->Floor.Rooms[I]);
 		Hero->SetActorLocation(FVector(KeyLoc.X, KeyLoc.Y, KeyLoc.Z - 25.f),
 			false,nullptr,ETeleportType::TeleportPhysics);
 	};
@@ -221,45 +225,45 @@ void ASanctumGameMode::InputSmoke(int32 Step,int32 Frames)
 		Key(EKeys::W,true); ++Step; break;
 	}
 	case 1:
-		if (Hero->GetActorLocation().X>-1680 && Current==0)
+		if (Hero->GetActorLocation().X>-1680 && GM->Current==0)
 		{
 			Key(EKeys::W,false);
 			Enter(Seal);
-			Key(EKeys::E,true);
+			Key(EKeys::F,true);
 			++Step;
 		}
 		break;
 	case 2:
-		if (Active!=INDEX_NONE)
+		if (GM->Active!=INDEX_NONE)
 		{
-			UE_LOG(LogERWFC,Error,TEXT("[Sanctum] Input FAIL distant E triggered trial"));
+			UE_LOG(LogERWFC,Error,TEXT("[Sanctum] Input FAIL distant F triggered trial"));
 			FPlatformMisc::RequestExit(false);
 			return;
 		}
-		Key(EKeys::E,false);
+		Key(EKeys::F,false);
 		GoToKey(Seal);
-		Key(EKeys::E,true);
+		Key(EKeys::F,true);
 		++Step;
 		break;
 	case 3:
-		if (Active!=INDEX_NONE)
+		if (GM->Active!=INDEX_NONE)
 		{
-			Key(EKeys::E,false);
-			Enter(Active);
+			Key(EKeys::F,false);
+			Enter(GM->Active);
 			Key(EKeys::LeftMouseButton,true);
 			++Step;
 		}
 		break;
 	case 4: case 8:
-		if (Active!=INDEX_NONE)
+		if (GM->Active!=INDEX_NONE)
 		{
-			const int32 J=Integrity.IndexOfByPredicate([](int32 N){return N>0;});
-			if (J>=0) PC->SetControlRotation((Cores[J]->GetComponentLocation()-
+			const int32 J=GM->Integrity.IndexOfByPredicate([](int32 N){return N>0;});
+			if (J>=0) PC->SetControlRotation((GM->Cores[J]->GetComponentLocation()-
 				Hero->GetFirstPersonCameraComponent()->GetComponentLocation()).Rotation());
 		}
-		else if (Run.bReward && Step==4)
+		else if (GM->Run.bReward && Step==4)
 		{
-			if (PC->IsInputKeyDown(EKeys::E)) Key(EKeys::E,false);
+			if (PC->IsInputKeyDown(EKeys::F)) Key(EKeys::F,false);
 			Key(EKeys::LeftMouseButton,false);
 			Key(EKeys::One,true);
 			++Step;
@@ -267,14 +271,22 @@ void ASanctumGameMode::InputSmoke(int32 Step,int32 Frames)
 		else if (Step==4)
 		{
 			if (PC->IsInputKeyDown(EKeys::LeftMouseButton)) Key(EKeys::LeftMouseButton,false);
-			if (RelicDrops.IsEmpty() || !IsValid(RelicDrops[0]))
+			if (GM->GetRelicDrops().IsEmpty() || !IsValid(GM->GetRelicDrops()[0]))
 			{
 				UE_LOG(LogERWFC,Error,TEXT("[Sanctum] Input FAIL missing relic drop after seal trial"));
 				FPlatformMisc::RequestExit(false);
 				return;
 			}
-			ASanctumRelicDrop* Drop=RelicDrops[0].Get();
-			if (!NearRelicDrop(Hero))
+			ASanctumRelicDrop* Drop=GM->GetRelicDrops()[0].Get();
+			if (!Drop->GetCubeMesh() || !Drop->GetCubeMesh()->IsSimulatingPhysics() || !Drop->GetCubeMesh()->IsGravityEnabled())
+			{
+				UE_LOG(LogERWFC,Error,TEXT("[Sanctum] Input FAIL relic drop physics/gravity disabled sim=%d grav=%d"),
+					Drop->GetCubeMesh() ? Drop->GetCubeMesh()->IsSimulatingPhysics() : 0,
+					Drop->GetCubeMesh() ? Drop->GetCubeMesh()->IsGravityEnabled() : 0);
+				FPlatformMisc::RequestExit(false);
+				return;
+			}
+			if (!GM->NearRelicDrop(Hero))
 			{
 				Hero->GetCharacterMovement()->StopMovementImmediately();
 				Hero->SetActorLocation(Drop->GetActorLocation()+FVector(0.f,0.f,145.f),
@@ -282,46 +294,48 @@ void ASanctumGameMode::InputSmoke(int32 Step,int32 Frames)
 			}
 			else
 			{
-				Key(EKeys::E,!PC->IsInputKeyDown(EKeys::E));
+				Key(EKeys::F,!PC->IsInputKeyDown(EKeys::F));
 			}
 		}
-		else if (Run.bWon && Step==8 && Run.Power==1 && Run.Seals==1 && Run.Pressure==2)
+		else if (GM->Run.bWon && Step==8 && GM->Run.Power==1 && GM->Run.Seals==1 && GM->Run.Pressure==2)
 		{
 			Key(EKeys::LeftMouseButton,false);
-			UE_LOG(LogERWFC,Log,TEXT("[Sanctum] Input PASS movement, key, seal, reward, exit hp=%d frames=%d"),Run.Vigor,Frames);
+			UE_LOG(LogERWFC,Log,TEXT("[Sanctum] Input PASS movement, key, seal, reward, exit hp=%d frames=%d"),GM->Run.Vigor,Frames);
 			if (FParse::Param(FCommandLine::Get(), TEXT("CampaignSmoke"))) return;
 			FPlatformMisc::RequestExit(false);
 			return;
 		}
 		break;
 	case 5:
-		if (!Run.bReward && Door->GetCollisionEnabled()==ECollisionEnabled::NoCollision)
+		if (!GM->Run.bReward && GM->Door->GetCollisionEnabled()==ECollisionEnabled::NoCollision)
 		{
 			Key(EKeys::One,false);
-			GoToKey(Floor.Exit);
+			GoToKey(GM->Floor.Exit);
 			++Step;
 		}
 		break;
 	case 6:
-		if (Current==Floor.Exit) { Key(EKeys::E,true); ++Step; }
+		if (GM->Current==GM->Floor.Exit) { Key(EKeys::F,true); ++Step; }
 		break;
 	case 7:
-		if (Active!=INDEX_NONE)
+		if (GM->Active!=INDEX_NONE)
 		{
-			Key(EKeys::E,false);
-			Enter(Active);
+			Key(EKeys::F,false);
+			Enter(GM->Active);
 			Key(EKeys::LeftMouseButton,true);
 			++Step;
 		}
 		break;
 	}
-	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateUObject(this,&ASanctumGameMode::InputSmoke,Step,Frames+1));
+	World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateUObject(this,&UERSmokeDriverSubsystem::TickSanctumInputSmoke,Step,Frames+1));
 }
 
-void ASanctumGameMode::Smoke()
+void UERSmokeDriverSubsystem::RunSanctumSmoke()
 {
 	using namespace ER::Sanctum;
 	UWorld* World=GetWorld();
+	ASanctumGameMode* GM=World ? World->GetAuthGameMode<ASanctumGameMode>() : nullptr;
+	if (!World || !GM || GM->Floor.Rooms.IsEmpty()) return;
 	auto* PC=World->GetFirstPlayerController();
 	auto* Hero=PC ? Cast<ASanctumCharacter>(PC->GetPawn()) : nullptr;
 	auto* Nav=FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
@@ -330,8 +344,8 @@ void ASanctumGameMode::Smoke()
 		UE_LOG(LogERWFC,Error,TEXT("[Sanctum] FAIL %s"),*Reason);
 		FPlatformMisc::RequestExit(false);
 	};
-	if (!Hero || !Nav || !Door || Door->GetCollisionEnabled()==ECollisionEnabled::NoCollision ||
-		Floor.Locate(Hero->GetActorLocation())!=0)
+	if (!Hero || !Nav || !GM->Door || GM->Door->GetCollisionEnabled()==ECollisionEnabled::NoCollision ||
+		GM->Floor.Locate(Hero->GetActorLocation())!=0)
 		return Fail(TEXT("player, entry or nav system"));
 	FString CatalogErr;
 	if (!FSanctumCatalog::Get().Validate(CatalogErr))
@@ -394,37 +408,37 @@ void ASanctumGameMode::Smoke()
 	{
 		return World->LineTraceTestByChannel(A,B,ECC_Visibility,Params);
 	};
-	const int32 Initial=Floor.Seed;
+	const int32 Initial=GM->Floor.Seed;
 	for (int32 N=0;N<Samples;++N)
 	{
 		if (N)
 		{
-			Stage->Destroy();
-			Cores.Reset();
-			Warning.Reset();
-			Run=FRun();
-			Floor=Generate(int32(uint32(Initial)+N));
-			Build();
+			GM->Stage->Destroy();
+			GM->Cores.Reset();
+			GM->Warning.Reset();
+			GM->Run=FRun();
+			GM->Floor=Generate(int32(uint32(Initial)+N));
+			GM->Build();
 		}
-		if (!CheckArt(Stage,Floor)) return Fail(FString::Printf(TEXT("seed %d art batches"),Floor.Seed));
-		if (Drones.Num()<20) return Fail(FString::Printf(TEXT("seed %d drones=%d"),Floor.Seed,Drones.Num()));
-		for (int32 K=0;K<Floor.Rooms.Num();++K)
+		if (!CheckArt(GM->Stage,GM->Floor)) return Fail(FString::Printf(TEXT("seed %d art batches"),GM->Floor.Seed));
+		if (GM->GetDrones().Num()<20) return Fail(FString::Printf(TEXT("seed %d drones=%d"),GM->Floor.Seed,GM->GetDrones().Num()));
+		for (int32 K=0;K<GM->Floor.Rooms.Num();++K)
 		{
-			if (Floor.Rooms[K].Encounter() && (!TrialKeys.IsValidIndex(K) || !TrialKeys[K] || !TrialKeys[K]->IsVisible()))
-				return Fail(FString::Printf(TEXT("seed %d room %d missing trial key"),Floor.Seed,K));
+			if (GM->Floor.Rooms[K].Encounter() && (!GM->TrialKeys.IsValidIndex(K) || !GM->TrialKeys[K] || !GM->TrialKeys[K]->IsVisible()))
+				return Fail(FString::Printf(TEXT("seed %d room %d missing trial key"),GM->Floor.Seed,K));
 		}
-		const auto& Gate=Floor.Rooms[Floor.Exit];
+		const auto& Gate=GM->Floor.Rooms[GM->Floor.Exit];
 		const FVector P=Gate.Center()+FVector(-Gate.Half,0,106);
 		const FVector D(250,0,0);
 		if (!Blocked(P-D,P+D)) return Fail(TEXT("unlocked too early"));
-		for (int32 J=0;J<Floor.Rooms.Num();++J)
+		for (int32 J=0;J<GM->Floor.Rooms.Num();++J)
 		{
-			if (Floor.Rooms[J].Role!=ERole::Seal) continue;
-			Encounter(J);
-			if (Active!=J || Integrity.IsEmpty()) return Fail(TEXT("no encounter"));
-			Active=INDEX_NONE;
-			if (!Run.Finish(Floor,J) || !Run.Choose(2)) return Fail(TEXT("reward"));
-			SetDoor();
+			if (GM->Floor.Rooms[J].Role!=ERole::Seal) continue;
+			GM->Encounter(J);
+			if (GM->Active!=J || GM->Integrity.IsEmpty()) return Fail(TEXT("no encounter"));
+			GM->Active=INDEX_NONE;
+			if (!GM->Run.Finish(GM->Floor,J) || !GM->Run.Choose(2)) return Fail(TEXT("reward"));
+			GM->SetDoor();
 			break;
 		}
 		if (Blocked(P-D,P+D)) return Fail(TEXT("still locked"));
@@ -437,13 +451,13 @@ void ASanctumGameMode::Smoke()
 			FNavLocation Goal;
 			if (!Nav->ProjectPointToNavigation(Target,Goal,FVector(70,70,90)) ||
 				FMath::Abs(Goal.Location.Z-Target.Z)>75) return false;
-			const auto* Path=Nav->FindPathToLocationSynchronously(this,{-1800,0,20},Goal.Location);
+			const auto* Path=Nav->FindPathToLocationSynchronously(World,{-1800,0,20},Goal.Location);
 			return Path && Path->IsValid() && !Path->IsPartial();
 		};
-		for (const FIntPoint& E : Floor.Links)
+		for (const FIntPoint& E : GM->Floor.Links)
 		{
-			const FRoom& A=Floor.Rooms[E.X];
-			const FRoom& B=Floor.Rooms[E.Y];
+			const FRoom& A=GM->Floor.Rooms[E.X];
+			const FRoom& B=GM->Floor.Rooms[E.Y];
 			const FVector Axis=(B.Center()-A.Center()).GetSafeNormal();
 			const FVector From=A.Center()+Axis*(A.Half-260)+FVector(0,0,100);
 			const FVector To=B.Center()-Axis*(B.Half-260)+FVector(0,0,100);
@@ -451,31 +465,31 @@ void ASanctumGameMode::Smoke()
 			if (World->SweepTestByChannel(From,To,FQuat::Identity,ECC_Visibility,FCollisionShape::MakeCapsule(36,96),Params) ||
 				!Blocked(Mid,Mid+FVector(0,0,600)) || !Blocked(Mid,Mid-FVector(0,0,200)) ||
 				!Reachable(From-FVector(0,0,80)) || !Reachable(To-FVector(0,0,80)))
-				return Fail(FString::Printf(TEXT("seed %d door %d-%d"),Floor.Seed,E.X,E.Y));
+				return Fail(FString::Printf(TEXT("seed %d door %d-%d"),GM->Floor.Seed,E.X,E.Y));
 		}
-		for (int32 RoomIndex=0;RoomIndex<Floor.Rooms.Num();++RoomIndex)
+		for (int32 RoomIndex=0;RoomIndex<GM->Floor.Rooms.Num();++RoomIndex)
 		{
-			const FRoom& R=Floor.Rooms[RoomIndex];
+			const FRoom& R=GM->Floor.Rooms[RoomIndex];
 			const FVector C=R.Center();
 			const FInterior Interior=PlanInterior(R.DetailSeed);
 			const FRoomAssembly Assembly=PlanAssembly(R);
 			auto LocalReach=[&](FVector Point){return Reachable(R.InteriorPoint(Point,Assembly.Turn));};
 			if (!Reachable(R.InteriorPoint(SideChapel(R,Assembly.Side)+FVector(80,0,20))))
-				return Fail(FString::Printf(TEXT("seed %d room %d side chapel"),Floor.Seed,RoomIndex));
+				return Fail(FString::Printf(TEXT("seed %d room %d side chapel"),GM->Floor.Seed,RoomIndex));
 			if (R.Encounter() && !Reachable(TrialKeyAnchor(R)))
-				return Fail(FString::Printf(TEXT("seed %d room %d trial key"),Floor.Seed,RoomIndex));
+				return Fail(FString::Printf(TEXT("seed %d room %d trial key"),GM->Floor.Seed,RoomIndex));
 			if (R.Hall==EHall::Reservoir)
 			{
 				const double Offset=Assembly.Side*720.;
 				if (!LocalReach({0,Offset,-460}) ||
 					!LocalReach({-1060,Offset,-460}) || !LocalReach({1060,Offset,-460}))
-					return Fail(FString::Printf(TEXT("seed %d reservoir underpass"),Floor.Seed));
+					return Fail(FString::Printf(TEXT("seed %d reservoir underpass"),GM->Floor.Seed));
 				for (int32 Side : {-1,1})
 				{
 					const double Cross=-Side*Assembly.Side*620.;
 					if (!LocalReach({Side*1050.,Cross,20}) ||
 						(Assembly.bSecondCrossing && !LocalReach({Side*1050.,-Cross,20})))
-						return Fail(FString::Printf(TEXT("seed %d reservoir crossing"),Floor.Seed));
+						return Fail(FString::Printf(TEXT("seed %d reservoir crossing"),GM->Floor.Seed));
 				}
 			}
 			if (R.Hall==EHall::Archive)
@@ -484,7 +498,7 @@ void ASanctumGameMode::Smoke()
 				if (!LocalReach({0,-1500,Height+20}) || !LocalReach({0,1500,Height+20}) ||
 					!LocalReach({Assembly.Side*710.,0,Height+20}) ||
 					(Assembly.bSecondCrossing && !LocalReach({-Assembly.Side*710.,0,Height+20})))
-					return Fail(FString::Printf(TEXT("seed %d archive galleries"),Floor.Seed));
+					return Fail(FString::Printf(TEXT("seed %d archive galleries"),GM->Floor.Seed));
 			}
 			if (R.Hall==EHall::Theatre)
 			{
@@ -493,10 +507,10 @@ void ASanctumGameMode::Smoke()
 				const bool bRearA=LocalReach({Assembly.Side*2490.,0,500});
 				const bool bRearB=!Assembly.bSecondCrossing || LocalReach({-Assembly.Side*2490.,0,500});
 				if (!(bSeatsA && bSeatsB && bRearA && bRearB))
-					return Fail(FString::Printf(TEXT("seed %d theatre aisles %d/%d backstage %d/%d"),Floor.Seed,bSeatsA,bSeatsB,bRearA,bRearB));
+					return Fail(FString::Printf(TEXT("seed %d theatre aisles %d/%d backstage %d/%d"),GM->Floor.Seed,bSeatsA,bSeatsB,bRearA,bRearB));
 			}
 			if (R.Hall==EHall::Garden && !Reachable(R.InteriorPoint({0,Assembly.Side*2050.,380})))
-				return Fail(FString::Printf(TEXT("seed %d garden terrace"),Floor.Seed));
+				return Fail(FString::Printf(TEXT("seed %d garden terrace"),GM->Floor.Seed));
 			for (int32 X : {-1,1}) for (int32 Y : {-1,1})
 			{
 				const FVector At=C+FVector(X*950.,Y*950.,175);
@@ -509,18 +523,18 @@ void ASanctumGameMode::Smoke()
 				{
 					if (!Reachable(R.InteriorPoint({End*250.,Interior.LowerLane*650.,-460},Interior.LowerAxis)) ||
 						!Reachable(R.InteriorPoint({End*690.,Interior.LowerLane*650.,-270},Interior.LowerAxis)))
-						return Fail(FString::Printf(TEXT("seed %d sunken floor and stairs"),Floor.Seed));
+						return Fail(FString::Printf(TEXT("seed %d sunken floor and stairs"),GM->Floor.Seed));
 				}
 			}
 			if (R.Hall==EHall::Hollow &&
 				(!Reachable(R.InteriorPoint({0,Interior.UpperLane*650.,620},Interior.UpperAxis)) ||
 				(Interior.bTwinBridges && !Reachable(R.InteriorPoint({0,-Interior.UpperLane*650.,620},Interior.UpperAxis)))))
-				return Fail(FString::Printf(TEXT("seed %d upper bridges"),Floor.Seed));
+				return Fail(FString::Printf(TEXT("seed %d upper bridges"),GM->Floor.Seed));
 			if (R.Hall==EHall::Abbey)
 			{
 				if (!Reachable(R.InteriorPoint({2200,0,740},Interior.GallerySide)) ||
 					(Interior.bCrossGallery && !Reachable(R.InteriorPoint({1430,0,740},Interior.GallerySide))))
-					return Fail(FString::Printf(TEXT("seed %d abbey gallery"),Floor.Seed));
+					return Fail(FString::Printf(TEXT("seed %d abbey gallery"),GM->Floor.Seed));
 			}
 			if (R.Hall==EHall::Towers)
 			{
@@ -528,23 +542,23 @@ void ASanctumGameMode::Smoke()
 				{
 					const FVector Step=R.InteriorPoint(StairPoint(Interior,J)+FVector(0,0,20));
 					if (!Reachable(Step))
-						return Fail(FString::Printf(TEXT("seed %d spiral step %d of %d"),Floor.Seed,J,Interior.StairSteps));
+						return Fail(FString::Printf(TEXT("seed %d spiral step %d of %d"),GM->Floor.Seed,J,Interior.StairSteps));
 				}
 				const FVector End=StairPoint(Interior,Interior.StairSteps-1);
 				const FVector Axis=End.GetSafeNormal2D();
 				const FVector Forward=FVector::CrossProduct(FVector::UpVector,Axis)*Interior.StairHand;
 				if (!Reachable(R.InteriorPoint(Axis*840+Forward*145+FVector(0,0,End.Z+20))))
-					return Fail(FString::Printf(TEXT("seed %d lighthouse landing"),Floor.Seed));
+					return Fail(FString::Printf(TEXT("seed %d lighthouse landing"),GM->Floor.Seed));
 				const FTowerGallery Gallery=PlanTowerGallery(R);
 				const double Z=Gallery.Height;
 				auto GalleryReach=[&](FVector Local){return Reachable(Gallery.Point(R,Local));};
 				if (!GalleryReach({1080,145,Z+20}) ||
 					!GalleryReach(Gallery.HasBend() ? FVector(1880,-608,Z+20) : FVector(1500,145,Z+20)) ||
 					!GalleryReach({2370,0,Z+20}))
-					return Fail(FString::Printf(TEXT("seed %d tower gallery %d"),Floor.Seed,int32(Gallery.Layout)));
+					return Fail(FString::Printf(TEXT("seed %d tower gallery %d"),GM->Floor.Seed,int32(Gallery.Layout)));
 				if (Gallery.HasStair() && (!GalleryReach({2210,850,Z*.77}) ||
 					!GalleryReach({2410,1520,Z*.5+20}) || !GalleryReach({2610,850,Z*.23+20})))
-					return Fail(FString::Printf(TEXT("seed %d tower return stair"),Floor.Seed));
+					return Fail(FString::Printf(TEXT("seed %d tower return stair"),GM->Floor.Seed));
 				if (Gallery.HasStair())
 				{
 					const FVector Bottom=Gallery.Point(R,{2610,300,20});
@@ -552,31 +566,31 @@ void ASanctumGameMode::Smoke()
 					FNavLocation Start,EndPoint;
 					if (!Nav->ProjectPointToNavigation(Bottom,Start,{80,80,95}) ||
 						!Nav->ProjectPointToNavigation(Balcony,EndPoint,{80,80,95}))
-						return Fail(FString::Printf(TEXT("seed %d return stair thresholds room %d"),Floor.Seed,RoomIndex));
-					const auto* Path=Nav->FindPathToLocationSynchronously(this,Start.Location,EndPoint.Location);
+						return Fail(FString::Printf(TEXT("seed %d return stair thresholds room %d"),GM->Floor.Seed,RoomIndex));
+					const auto* Path=Nav->FindPathToLocationSynchronously(World,Start.Location,EndPoint.Location);
 					if (!Path || !Path->IsValid() || Path->IsPartial() || Path->GetPathLength()>4900)
 						return Fail(FString::Printf(TEXT("seed %d room %d return stair length %.0f partial=%d"),
-							Floor.Seed,RoomIndex,Path ? Path->GetPathLength() : -1.,Path ? Path->IsPartial() : 1));
+							GM->Floor.Seed,RoomIndex,Path ? Path->GetPathLength() : -1.,Path ? Path->IsPartial() : 1));
 				}
 				if (Gallery.HasReliquary())
 				{
 					const FVector Collect=Gallery.Point(R,{2290,Gallery.ChamberEntry()-595,Z+103});
-					if (!Reachable(Collect-FVector(0,0,83)) || !Relics[RoomIndex] ||
+					if (!Reachable(Collect-FVector(0,0,83)) || !GM->Relics[RoomIndex] ||
 						!Blocked(Collect,Collect+FVector(0,0,610)))
-						return Fail(FString::Printf(TEXT("seed %d tower reliquary"),Floor.Seed));
-					Current=RoomIndex;
+						return Fail(FString::Printf(TEXT("seed %d tower reliquary"),GM->Floor.Seed));
+					GM->Current=RoomIndex;
 					const FVector Before=Hero->GetActorLocation();
 					Hero->SetActorLocation(Collect,false,nullptr,ETeleportType::TeleportPhysics);
-					if (!TakeRelic(Hero) || TakeRelic(Hero) || Relics[RoomIndex]->IsVisible())
-						return Fail(FString::Printf(TEXT("seed %d relic collection"),Floor.Seed));
+					if (!GM->TakeRelic(Hero) || GM->TakeRelic(Hero) || GM->Relics[RoomIndex]->IsVisible())
+						return Fail(FString::Printf(TEXT("seed %d relic collection"),GM->Floor.Seed));
 					Hero->SetActorLocation(Before,false,nullptr,ETeleportType::TeleportPhysics);
-					Current=INDEX_NONE;
+					GM->Current=INDEX_NONE;
 				}
 			}
 		}
-		if (!Run.Finish(Floor,Floor.Exit) || !Run.bWon) return Fail(TEXT("exit"));
+		if (!GM->Run.Finish(GM->Floor,GM->Floor.Exit) || !GM->Run.bWon) return Fail(TEXT("exit"));
 	}
-	UE_LOG(LogERWFC,Log,TEXT("[Sanctum] PASS rooms=%d real floors=%d seals, door, capsule, Recast, lower and upper landings"),Floor.Rooms.Num(),Samples);
+	UE_LOG(LogERWFC,Log,TEXT("[Sanctum] PASS rooms=%d real floors=%d seals, door, capsule, Recast, lower and upper landings"),GM->Floor.Rooms.Num(),Samples);
 	FPlatformMisc::RequestExit(false);
 }
 #endif

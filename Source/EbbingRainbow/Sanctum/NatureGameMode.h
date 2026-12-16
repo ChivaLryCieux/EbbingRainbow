@@ -1,26 +1,43 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Sanctum/SanctumGameMode.h"
+#include "Campaign/ERLayerGameModeBase.h"
 #include "NatureGameMode.generated.h"
 
+class UStaticMeshComponent;
+
 UCLASS()
-class EBBINGRAINBOW_API ANatureGameMode : public ASanctumGameMode
+class EBBINGRAINBOW_API ANatureGameMode : public AERLayerGameModeBase
 {
 	GENERATED_BODY()
 
 public:
+	ANatureGameMode();
+
 	virtual void StartPlay() override;
+	virtual bool IsCombatActive() const override;
+	virtual bool ShouldDrawHUD() const override { return bEntered && PortalRoot != nullptr; }
+	virtual EERLayerMusicTheme GetMusicTheme() const override { return EERLayerMusicTheme::Nature; }
+	virtual float GetMusicThreatIntensity() const override;
+	virtual float GetMusicObjectiveIntensity() const override;
+
 	static constexpr int32 RequiredKills = 8;
 	int32 GetKills() const { return Kills; }
 	bool IsPortalOpen() const { return Kills >= RequiredKills; }
 	bool IsNearPortal(const APawn* Pawn) const;
 	FVector GetPortalLocation() const { return Portal; }
 	bool IsDusk() const { return bDusk; }
+	int32 GetSeed() const { return LayerSeed; }
+
+protected:
+	friend class UERSmokeDriverSubsystem;
+	virtual void TickLayer(APlayerController* PC, float Dt) override;
+	virtual bool HandleLayerInteract(APlayerController* PC) override;
+	virtual FName GetLayerRewardTag() const override { return TEXT("Nature"); }
+	virtual FString GetPostRewardNotice() const override { return TEXT("强化已生效   /   继续清理无人机"); }
 
 private:
-	virtual void BuildFloor(int32 Seed) override;
-	virtual void TickFloor(APlayerController* PC, float Dt) override;
+	void BuildNatureStage(int32 Seed);
 	bool TrySpawnDrone(APawn* Pawn);
 	void BuildPortal();
 	void UpdatePortal();
@@ -28,12 +45,10 @@ private:
 	FRandomStream EnemyRandom;
 	FVector Spawn = FVector::ZeroVector;
 	FVector Portal = FVector::ZeroVector;
+	UPROPERTY() TObjectPtr<AActor> PortalRoot;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Segments;
 	int32 Kills = 0;
 	int32 Rewards = 0;
 	float NextSpawn = 2.f;
 	bool bDusk = false;
-#if !UE_BUILD_SHIPPING
-	void CampaignSmoke(int32 Frame);
-#endif
 };

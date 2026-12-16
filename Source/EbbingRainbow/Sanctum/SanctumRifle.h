@@ -30,7 +30,6 @@ public:
 	void StartFiring();
 	void StopFiring();
 	void StartReload();
-	void SetTravelBonuses(int32 Power, int32 Haste) { TravelPower = Power; TravelHaste = Haste; }
 	void DisableMuzzleLight();
 
 	bool IsReloading() const { return bReloading; }
@@ -96,6 +95,4 @@ private:
 	float KickOffset = 0.f;
 	float KickPitch = 0.f;
 	float MuzzleFlashTimer = 0.f;
-	int32 TravelPower = 0;
-	int32 TravelHaste = 0;
 };

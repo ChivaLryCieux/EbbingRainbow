@@ -89,10 +89,10 @@ namespace
 					I, *GRoomRowNames[I].ToString(), *R.DisplayName, R.HeightCm, R.MinHalfCm, R.MaxHalfCm,
 					int32(R.bHasSideAisleWFC), int32(R.bHasReliquary), *R.AllowedRoles);
 			}
-			for (int32 K = 1; K <= 3; ++K)
+			for (int32 K = 0; K < Cat.GetRelicCount(); ++K)
 			{
-				const FSanctumRelicRow& Rel = Cat.GetRelic(K);
-				UE_LOG(LogERWFC, Log, TEXT("  Relic[%d] %s: %s (%s)"), K, *Rel.DisplayName, *Rel.ShortEffect, *Rel.DetailedEffect);
+				const FSanctumRelicRow& Rel = Cat.GetRelics()[K];
+				UE_LOG(LogERWFC, Log, TEXT("  Relic[%d] %s: %s (%s)"), Rel.OptionIndex, *Rel.DisplayName, *Rel.ShortEffect, *Rel.DetailedEffect);
 			}
 			for (int32 E = 0; E < Cat.GetEnemies().Num(); ++E)
 			{
@@ -153,11 +153,12 @@ void FSanctumCatalog::InitDefaults()
 	SetRoom(EHall::Archive,   TEXT("石碑档案馆"), 4600, 3400, 4000, false, false, TEXT("Seal;Trial"));
 	SetRoom(EHall::Theatre,   TEXT("回声剧场"),   4200, 3400, 4000, false, false, TEXT("Seal;Trial"));
 
-	auto SetRelic = [&](int32 Idx, int32 Opt, const TCHAR* Name, const TCHAR* ShortEff, const TCHAR* DetailEff,
+	RelicIds.Reset();
+	Relics.Reset();
+	auto AddRelic = [&](FName Id, int32 Opt, const TCHAR* Name, const TCHAR* ShortEff, const TCHAR* DetailEff,
 		const TCHAR* Icon, int32 P, int32 H, int32 V, int32 MaxV, int32 Heal)
 	{
-		FSanctumRelicRow& R = Relics[Idx];
-		R = FSanctumRelicRow();
+		FSanctumRelicRow R;
 		R.OptionIndex = Opt;
 		R.DisplayName = Name;
 		R.ShortEffect = ShortEff;
@@ -169,10 +170,12 @@ void FSanctumCatalog::InitDefaults()
 		R.MaxVigorDelta = MaxV;
 		R.HealAmount = Heal;
 		R.SourceTags = TEXT("TrialReward;Reliquary");
+		RelicIds.Add(Id);
+		Relics.Add(R);
 	};
-	SetRelic(0, 1, TEXT("棱镜"), TEXT("强度 +1"),   TEXT("每次消解强度 +1"),     TEXT("Diamond"), 1, 0, 0, 0,  0);
-	SetRelic(1, 2, TEXT("急拍"), TEXT("速率 +32%"), TEXT("消解频率 +32% 基础值"), TEXT("Bars"),    0, 1, 0, 0,  0);
-	SetRelic(2, 3, TEXT("白枝"), TEXT("生命 +30"),  TEXT("生命上限 +30，恢复 55"), TEXT("Cross"),   0, 0, 1, 30, 55);
+	AddRelic(TEXT("Prism"),       1, TEXT("棱镜"), TEXT("伤害 +9"),        TEXT("步枪单发伤害 +9"),     TEXT("Diamond"), 1, 0, 0, 0,  0);
+	AddRelic(TEXT("Haste"),       2, TEXT("急拍"), TEXT("射速换弹 +18%"), TEXT("射速与换弹速率 +18%"), TEXT("Bars"),    0, 1, 0, 0,  0);
+	AddRelic(TEXT("WhiteBranch"), 3, TEXT("白枝"), TEXT("生命 +30"),       TEXT("生命上限 +30，恢复 55"), TEXT("Cross"),   0, 0, 1, 30, 55);
 
 	EnemyIds.Reset();
 	Enemies.Reset();
@@ -261,21 +264,28 @@ void FSanctumCatalog::Load()
 			TEXT("/Game/Sanctum/Data/DT_SanctumRelics.DT_SanctumRelics"),
 			Problems, RelicSource, Hold))
 		{
+			TArray<FName> ParsedIds;
+			TArray<FSanctumRelicRow> ParsedRows;
 			for (const FName& RowName : Table->GetRowNames())
 			{
 				if (const FSanctumRelicRow* Row = Table->FindRow<FSanctumRelicRow>(RowName, TEXT("SanctumCatalog")))
 				{
-					const int32 Slot = Row->OptionIndex - 1;
-					if (Slot >= 0 && Slot < Relics.Num())
+					if (Row->OptionIndex >= 1)
 					{
-						Relics[Slot] = *Row;
+						ParsedIds.Add(RowName);
+						ParsedRows.Add(*Row);
 					}
 					else
 					{
-						UE_LOG(LogERWFC, Warning, TEXT("[Sanctum] Relic '%s' has out-of-range OptionIndex=%d"),
+						UE_LOG(LogERWFC, Warning, TEXT("[Sanctum] Relic '%s' has invalid OptionIndex=%d"),
 							*RowName.ToString(), Row->OptionIndex);
 					}
 				}
+			}
+			if (!ParsedRows.IsEmpty())
+			{
+				RelicIds = MoveTemp(ParsedIds);
+				Relics = MoveTemp(ParsedRows);
 			}
 		}
 	}
@@ -316,8 +326,35 @@ const FSanctumRoomRow& FSanctumCatalog::GetRoom(EHall Hall) const
 
 const FSanctumRelicRow& FSanctumCatalog::GetRelic(int32 OptionIndex) const
 {
-	const int32 Idx = FMath::Clamp(OptionIndex - 1, 0, Relics.Num() - 1);
-	return Relics[Idx];
+	if (const FSanctumRelicRow* Found = FindRelicByOption(OptionIndex))
+	{
+		return *Found;
+	}
+	if (!Relics.IsEmpty())
+	{
+		const int32 Idx = FMath::Clamp(OptionIndex - 1, 0, Relics.Num() - 1);
+		return Relics[Idx];
+	}
+	static const FSanctumRelicRow EmptyRelic;
+	return EmptyRelic;
+}
+
+const FSanctumRelicRow* FSanctumCatalog::FindRelic(FName RelicId) const
+{
+	for (int32 I = 0; I < RelicIds.Num(); ++I)
+	{
+		if (RelicIds[I] == RelicId) return &Relics[I];
+	}
+	return nullptr;
+}
+
+const FSanctumRelicRow* FSanctumCatalog::FindRelicByOption(int32 OptionIndex) const
+{
+	for (const FSanctumRelicRow& R : Relics)
+	{
+		if (R.OptionIndex == OptionIndex) return &R;
+	}
+	return nullptr;
 }
 
 const FSanctumEnemyRow* FSanctumCatalog::FindEnemy(FName EnemyId) const
@@ -351,14 +388,21 @@ bool FSanctumCatalog::Validate(FString& OutError) const
 			return false;
 		}
 	}
+	if (Relics.Num() < 3)
+	{
+		OutError = TEXT("Relics table must have at least 3 rows");
+		return false;
+	}
+	TSet<int32> SeenOptionIndices;
 	for (int32 I = 0; I < Relics.Num(); ++I)
 	{
 		const FSanctumRelicRow& R = Relics[I];
-		if (R.DisplayName.IsEmpty() || R.ShortEffect.IsEmpty() || R.OptionIndex != I + 1)
+		if (R.DisplayName.IsEmpty() || R.ShortEffect.IsEmpty() || R.OptionIndex < 1 || SeenOptionIndices.Contains(R.OptionIndex))
 		{
 			OutError = FString::Printf(TEXT("Relic[%d] invalid metadata"), I);
 			return false;
 		}
+		SeenOptionIndices.Add(R.OptionIndex);
 	}
 	if (Enemies.IsEmpty())
 	{

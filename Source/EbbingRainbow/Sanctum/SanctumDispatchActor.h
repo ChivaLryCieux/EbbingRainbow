@@ -77,7 +77,7 @@ public:
 
 	/** Prompt shown in first-person Hall HUD. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sanctum|Dispatch")
-	FText InteractionPrompt = INVTEXT("E · 接驳无天穹");
+	FText InteractionPrompt = INVTEXT("F · 接驳无天穹");
 
 	/** Dialogue line displayed inside the cinematic bottom bar. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Sanctum|Dispatch")

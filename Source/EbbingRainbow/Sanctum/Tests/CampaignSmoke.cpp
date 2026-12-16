@@ -1,6 +1,8 @@
+#include "Campaign/Tests/ERSmokeDriverSubsystem.h"
 #include "Sanctum/NatureGameMode.h"
 
 #if !UE_BUILD_SHIPPING
+#include "Campaign/ERRunSubsystem.h"
 #include "Camera/CameraComponent.h"
 #include "Components/LightComponent.h"
 #include "Core/ERLog.h"
@@ -24,9 +26,15 @@ void CheckDestination(UWorld* World)
 	if (auto* GM = World->GetAuthGameMode<AOrbitalGameMode>())
 	{
 		auto* Stage = GM->GetStageActor();
-		if (!GM->IsCampaign() || !Stage || Stage->GetTotalTargetCount() != 9)
+		const UERRunSubsystem* RunSub = UERRunSubsystem::Get(World);
+		if (!GM->IsCampaign() || !Stage || Stage->GetTotalTargetCount() != 9 ||
+			!RunSub || RunSub->GetHaste() != 2 || RunSub->GetHealth() <= 0 || GM->GetDrones().Num() < 4)
 		{
-			UE_LOG(LogERWFC, Error, TEXT("[Campaign] Missing orbital cores"));
+			UE_LOG(LogERWFC, Error, TEXT("[Campaign] Orbital entry check failed (cores=%d haste=%d hp=%d drones=%d)"),
+				Stage ? Stage->GetTotalTargetCount() : -1,
+				RunSub ? RunSub->GetHaste() : -1,
+				RunSub ? RunSub->GetHealth() : -1,
+				GM->GetDrones().Num());
 			FPlatformMisc::RequestExit(false);
 			return;
 		}
@@ -72,18 +80,25 @@ void CheckDestination(UWorld* World)
 }
 }
 
-void ANatureGameMode::CampaignSmoke(int32 Frame)
+void UERSmokeDriverSubsystem::TickCampaignSmoke(int32 Frame)
 {
-	auto* PC = GetWorld()->GetFirstPlayerController();
+	UWorld* World = GetWorld();
+	ANatureGameMode* GM = World ? World->GetAuthGameMode<ANatureGameMode>() : nullptr;
+	if (!World || !GM) return;
+
+	auto* PC = World->GetFirstPlayerController();
 	auto* Hero = PC ? Cast<ASanctumCharacter>(PC->GetPawn()) : nullptr;
 	auto* Rifle = Hero ? Hero->GetSanctumRifle() : nullptr;
 	const auto* Light = Rifle ? Rifle->FindComponentByClass<ULightComponent>() : nullptr;
-	if (!Rifle || Frame > 4200 || Run.Vigor <= 0 || Segments.Num() != 24 ||
-		(Frame == 0 && (FVector::Dist2D(Spawn, Portal) < 5000. ||
-			FVector::Dist(Spawn, Hero->GetActorLocation()) > 60. || IsPortalOpen() ||
+	const UERRunSubsystem* RunSub = UERRunSubsystem::Get(World);
+	const int32 Health = RunSub ? RunSub->GetHealth() : 0;
+	const int32 Haste = RunSub ? RunSub->GetHaste() : 0;
+	if (!Rifle || Frame > 4200 || Health <= 0 || GM->Segments.Num() != 24 ||
+		(Frame == 0 && (FVector::Dist2D(GM->Spawn, GM->Portal) < 5000. ||
+			FVector::Dist(GM->Spawn, Hero->GetActorLocation()) > 60. || GM->IsPortalOpen() ||
 			(Light && Light->IsVisible()))))
 	{
-		UE_LOG(LogERWFC, Error, TEXT("[Nature] FAIL frame=%d kills=%d rewards=%d hp=%d"), Frame, Kills, Rewards, Run.Vigor);
+		UE_LOG(LogERWFC, Error, TEXT("[Nature] FAIL frame=%d kills=%d rewards=%d hp=%d"), Frame, GM->Kills, GM->Rewards, Health);
 		FPlatformMisc::RequestExit(false);
 		return;
 	}
@@ -95,24 +110,24 @@ void ANatureGameMode::CampaignSmoke(int32 Frame)
 	if (Frame == 0)
 	{
 		FCoreUObjectDelegates::PostLoadMapWithWorld.AddStatic(&CheckDestination);
-		Key(EKeys::E, true);
+		Key(EKeys::F, true);
 	}
-	if (Frame == 1) Key(EKeys::E, false);
-	if (Run.bReward)
+	if (Frame == 1) Key(EKeys::F, false);
+	if (GM->IsRewardOpen())
 	{
-		if (PC->IsInputKeyDown(EKeys::E)) Key(EKeys::E, false);
+		if (PC->IsInputKeyDown(EKeys::F)) Key(EKeys::F, false);
 		Key(EKeys::LeftMouseButton, false);
 		Key(EKeys::Two, true);
 	}
 	else
 	{
 		if (PC->IsInputKeyDown(EKeys::Two)) Key(EKeys::Two, false);
-		if (!GetRelicDrops().IsEmpty())
+		if (!GM->GetRelicDrops().IsEmpty())
 		{
 			if (PC->IsInputKeyDown(EKeys::LeftMouseButton)) Key(EKeys::LeftMouseButton, false);
-			if (ASanctumRelicDrop* Drop = GetRelicDrops()[0].Get())
+			if (ASanctumRelicDrop* Drop = GM->GetRelicDrops()[0].Get())
 			{
-				if (!NearRelicDrop(Hero))
+				if (!GM->NearRelicDrop(Hero))
 				{
 					Hero->GetCharacterMovement()->StopMovementImmediately();
 					Hero->SetActorLocation(Drop->GetActorLocation() + FVector(0.f, 0.f, 145.f),
@@ -120,38 +135,40 @@ void ANatureGameMode::CampaignSmoke(int32 Frame)
 				}
 				else
 				{
-					Key(EKeys::E, !PC->IsInputKeyDown(EKeys::E));
+					Key(EKeys::F, !PC->IsInputKeyDown(EKeys::F));
 				}
 			}
 		}
-		else if (IsPortalOpen())
+		else if (GM->IsPortalOpen())
 		{
-			if (Rewards != 2 || Run.Haste != 2 || !Drones.IsEmpty())
+			if (GM->Rewards != 2 || Haste != 2 || !GM->Drones.IsEmpty())
 			{
-				UE_LOG(LogERWFC, Error, TEXT("[Nature] FAIL gate or reward state"));
+				UE_LOG(LogERWFC, Error, TEXT("[Nature] FAIL gate or reward state rewards=%d haste=%d drones=%d"),
+					GM->Rewards, Haste, GM->Drones.Num());
 				FPlatformMisc::RequestExit(false);
 				return;
 			}
-			if (!IsNearPortal(Hero))
+			if (!GM->IsNearPortal(Hero))
 			{
 				Hero->GetCharacterMovement()->StopMovementImmediately();
-				Hero->SetActorLocation(Portal + FVector(0,0,110), false, nullptr, ETeleportType::TeleportPhysics);
+				Hero->SetActorLocation(GM->Portal + FVector(0, 0, 110), false, nullptr, ETeleportType::TeleportPhysics);
 			}
 			else
 			{
-				UE_LOG(LogERWFC, Log, TEXT("[Nature] PASS kills=%d rewards=%d frames=%d"), Kills, Rewards, Frame);
-				Key(EKeys::E, true);
+				UE_LOG(LogERWFC, Log, TEXT("[Nature] PASS kills=%d rewards=%d frames=%d"), GM->Kills, GM->Rewards, Frame);
+				Key(EKeys::F, true);
 				return;
 			}
 		}
-		else if (!Drones.IsEmpty() && IsValid(Drones[0]) && !Drones[0]->IsDead())
+		else if (!GM->Drones.IsEmpty() && IsValid(GM->Drones[0]) && !GM->Drones[0]->IsDead())
 		{
 			const FVector Eye = Hero->GetFirstPersonCameraComponent()->GetComponentLocation();
-			PC->SetControlRotation((Drones[0]->GetActorLocation() - Eye).Rotation());
+			PC->SetControlRotation((GM->Drones[0]->GetActorLocation() - Eye).Rotation());
 			if (!PC->IsInputKeyDown(EKeys::LeftMouseButton)) Key(EKeys::LeftMouseButton, true);
 		}
 		else if (PC->IsInputKeyDown(EKeys::LeftMouseButton)) Key(EKeys::LeftMouseButton, false);
 	}
-	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateUObject(this, &ANatureGameMode::CampaignSmoke, Frame + 1));
+	World->GetTimerManager().SetTimerForNextTick(
+		FTimerDelegate::CreateUObject(this, &UERSmokeDriverSubsystem::TickCampaignSmoke, Frame + 1));
 }
 #endif

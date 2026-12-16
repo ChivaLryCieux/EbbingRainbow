@@ -8,7 +8,7 @@
 
 AHallIrisTerminalActor::AHallIrisTerminalActor()
 {
-	InteractionPrompt = INVTEXT("E · 接入虹膜终端");
+	InteractionPrompt = INVTEXT("F · 接入虹膜终端");
 	// 四合一终端内容更密, 默认给更高渲染分辨率与更大屏幕
 	DrawSize = FIntPoint(1920, 1080);
 	ScreenWidthCm = 240.0f;

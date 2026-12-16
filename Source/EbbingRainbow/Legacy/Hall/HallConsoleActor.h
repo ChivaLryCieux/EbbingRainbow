@@ -56,7 +56,7 @@ public:
 
 	/** HUD 提示文案 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hall|Console")
-	FText InteractionPrompt = INVTEXT("E · 接入虹膜指挥终端");
+	FText InteractionPrompt = INVTEXT("F · 接入虹膜指挥终端");
 
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")

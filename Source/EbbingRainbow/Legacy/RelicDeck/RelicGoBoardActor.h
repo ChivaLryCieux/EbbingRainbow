@@ -171,7 +171,7 @@ public:
 	float CloseRangeOverride = 135.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RelicDeck|Interaction")
-	FText InteractionPrompt = INVTEXT("E · 坐上 9×9 棋盘校验台");
+	FText InteractionPrompt = INVTEXT("F · 坐上 9×9 棋盘校验台");
 
 	/** 可选美术资产覆盖槽位（留空则使用内置几何体与纯色 PBR 材质） */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "RelicDeck|ArtOverrides")

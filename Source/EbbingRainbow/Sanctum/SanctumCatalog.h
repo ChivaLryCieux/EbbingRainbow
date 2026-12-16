@@ -95,6 +95,24 @@ struct EBBINGRAINBOW_API FSanctumRelicRow : public FTableRowBase
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sanctum")
 	FString DesignerNotes;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sanctum")
+	float DamageBonus = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sanctum")
+	float FireRateMultBonus = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sanctum")
+	float ReloadSpeedMultBonus = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sanctum")
+	float MoveSpeedMultBonus = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sanctum")
+	float JetpackFuelMultBonus = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sanctum")
+	FString AllowedLayers;
 };
 
 /** 遭遇体与怪物池元信息行 (对应 Content/Sanctum/Data/DT_SanctumEnemies.csv) */
@@ -147,6 +165,11 @@ namespace ER::Sanctum
 
 		const FSanctumRoomRow& GetRoom(EHall Hall) const;
 		const FSanctumRelicRow& GetRelic(int32 OptionIndex) const;
+		const FSanctumRelicRow* FindRelic(FName RelicId) const;
+		const FSanctumRelicRow* FindRelicByOption(int32 OptionIndex) const;
+		const TArray<FSanctumRelicRow>& GetRelics() const { return Relics; }
+		const TArray<FName>& GetRelicIds() const { return RelicIds; }
+		int32 GetRelicCount() const { return Relics.Num(); }
 		const FSanctumEnemyRow* FindEnemy(FName EnemyId) const;
 		const TArray<FSanctumEnemyRow>& GetEnemies() const { return Enemies; }
 		const TArray<FName>& GetEnemyIds() const { return EnemyIds; }
@@ -161,7 +184,8 @@ namespace ER::Sanctum
 		void InitDefaults();
 
 		TStaticArray<FSanctumRoomRow, int32(EHall::Count)> Rooms;
-		TStaticArray<FSanctumRelicRow, 3> Relics;
+		TArray<FName> RelicIds;
+		TArray<FSanctumRelicRow> Relics;
 		TArray<FName> EnemyIds;
 		TArray<FSanctumEnemyRow> Enemies;
 

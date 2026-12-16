@@ -17,6 +17,8 @@ enum class EERSacredMusicScene : uint8
 {
 	Hall,
 	Sanctum,
+	Nature,
+	Orbital,
 	Recycle,
 	Legion,
 	Route,
@@ -71,6 +73,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "ER|Audio")
 	void TriggerChoirPhrase();
 
+	/** 外部系统推入态势强度（非 AERLayerGameModeBase 关卡使用） */
+	void SetExternalTelemetry(float InThreat, float InExtract);
+
 	/** 调试覆盖接口 (负值恢复自动gameplay检测) */
 	void SetDebugThreatOverride(float InValue);
 	void SetDebugExtractOverride(float InValue);
@@ -79,8 +84,7 @@ public:
 private:
 	EERSacredMusicScene DetectScene(UWorld& InWorld) const;
 	void LoadMusicAssets(UWorld& InWorld);
-	void UpdateRecycleState(UWorld& World, float DeltaTime);
-	void UpdateSanctumState(UWorld& World, float DeltaTime);
+	void UpdateLayerState(UWorld& World, float DeltaTime);
 	void UpdateLayerComponent(
 		TObjectPtr<UAudioComponent>& Comp,
 		USoundWave* Asset,
@@ -144,13 +148,10 @@ private:
 	// 玩法联动状态
 	float ThreatIntensity = 0.0f;
 	float ExtractIntensity = 0.0f;
+	float ExternalThreat = 0.0f;
+	float ExternalExtract = 0.0f;
 	float DebugThreatOverride = -1.0f;
 	float DebugExtractOverride = -1.0f;
-
-	bool bRecycleInitialPhraseScheduled = false;
-	bool bRecycleClosurePlayed = false;
-	int32 LastObservedSecuredCount = 0;
-	float LootAccentCooldown = 0.0f;
 
 	// 稀疏生成式乐句调度
 	float ChoirTimer = 0.0f;

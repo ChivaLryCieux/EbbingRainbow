@@ -1,3 +1,4 @@
+#include "Campaign/Tests/ERSmokeDriverSubsystem.h"
 #include "Orbital/OrbitalGameMode.h"
 
 #if !UE_BUILD_SHIPPING
@@ -119,7 +120,7 @@ struct FViewCheck
 };
 }
 
-void AOrbitalGameMode::StartViewSmoke()
+void UERSmokeDriverSubsystem::StartOrbitalViewSmoke()
 {
 	auto* Hero = CastChecked<AOrbitalCharacter>(GetWorld()->GetFirstPlayerController()->GetPawn());
 	FViewCheck{}.Tick(Hero);

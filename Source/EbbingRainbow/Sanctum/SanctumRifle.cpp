@@ -1,8 +1,10 @@
 #include "Sanctum/SanctumRifle.h"
+#include "Campaign/ERLayerGameModeBase.h"
+#include "Campaign/ERProjectilePoolSubsystem.h"
+#include "Campaign/ERRunSubsystem.h"
 #include "Sanctum/SanctumAudio.h"
 #include "Sanctum/SanctumCharacter.h"
 #include "Sanctum/SanctumEnemy.h"
-#include "Sanctum/SanctumGameMode.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
@@ -174,15 +176,12 @@ void ASanctumRifle::StartReload()
 	}
 	bReloading = true;
 	ReloadElapsed = 0.f;
-	float HasteMult = 1.f + 0.18f * TravelHaste;
-	if (UWorld* World = GetWorld())
+	float ReloadMult = 1.f;
+	if (const UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
 	{
-		if (auto* GM = World->GetAuthGameMode<ASanctumGameMode>())
-		{
-			HasteMult = 1.f + 0.18f * float(GM->GetHasteBonus());
-		}
+		ReloadMult = RunSub->GetStats().ReloadSpeedMult;
 	}
-	EffectiveReloadDuration = FMath::Max(0.45f, ReloadDuration / HasteMult);
+	EffectiveReloadDuration = FMath::Max(0.45f, ReloadDuration / FMath::Max(0.25f, ReloadMult));
 
 	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
 	{
@@ -256,15 +255,21 @@ void ASanctumRifle::FireShot()
 		return;
 	}
 
-	auto* GM = World->GetAuthGameMode<ASanctumGameMode>();
+	auto* GM = World->GetAuthGameMode<AERLayerGameModeBase>();
 	if (GM && !GM->IsCombatActive())
 	{
 		return;
 	}
 
-	const float HasteMult = 1.f + 0.18f * (GM ? GM->GetHasteBonus() : TravelHaste);
-	const float ShotDamage = 24.f + 9.f * (GM ? GM->GetPowerBonus() : TravelPower);
-	FireCooldown = FMath::Max(0.055f, RefireRate / HasteMult);
+	float FireRateMult = 1.f;
+	float ShotDamage = 24.f;
+	if (const UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
+	{
+		const FERComputedStats& Stats = RunSub->GetStats();
+		FireRateMult = Stats.FireRateMult;
+		ShotDamage = Stats.WeaponDamage;
+	}
+	FireCooldown = FMath::Max(0.055f, RefireRate / FMath::Max(0.25f, FireRateMult));
 
 	const FVector TargetLoc = Hero->GetWeaponTargetLocation();
 	const FVector MuzzleLoc = MuzzlePoint ? MuzzlePoint->GetComponentLocation() : GetActorLocation();
@@ -280,8 +285,12 @@ void ASanctumRifle::FireShot()
 		}
 	}
 
-	ASanctumProjectile* Bolt = GM ? GM->AcquireProjectile(MuzzleLoc, AimDir.Rotation()) : nullptr;
-	if (!Bolt && !GM)
+	ASanctumProjectile* Bolt = nullptr;
+	if (UERProjectilePoolSubsystem* Pool = UERProjectilePoolSubsystem::Get(World))
+	{
+		Bolt = Pool->AcquireProjectile(MuzzleLoc, AimDir.Rotation(), Hero);
+	}
+	if (!Bolt)
 	{
 		FActorSpawnParameters SpawnParams;
 		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;

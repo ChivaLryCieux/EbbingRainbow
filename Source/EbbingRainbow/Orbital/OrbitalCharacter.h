@@ -29,7 +29,6 @@ public:
 	void SetSpawnHome(const FVector& InLocation, const FQuat& InRotation);
 	void RecallToStartBay();
 	void ToggleInertialDampeners();
-	void ToggleControlsHelp();
 
 	bool IsInZeroG() const { return bInZeroG; }
 	const FQuat& GetViewQuat() const { return ViewQuat; }

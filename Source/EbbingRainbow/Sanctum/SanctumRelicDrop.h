@@ -11,7 +11,7 @@ class UStaticMeshComponent;
 
 /**
  * 试炼/战斗结束后由击败敌人位置掉落的物理藏品立方体。
- * 带碰撞与柔和黑白渐变发光材质，玩家靠近按 E 打开三选一藏品 HUD。
+ * 带物理模拟、重力下落、弹跳与玩家碰撞，呈柔和黑白渐变发光材质，玩家靠近按 F 打开三选一藏品 HUD。
  */
 UCLASS()
 class EBBINGRAINBOW_API ASanctumRelicDrop : public AActor
@@ -23,6 +23,7 @@ public:
 
 	void InitDrop(const FVector& InSafeOrigin);
 	virtual void Tick(float DeltaSeconds) override;
+	UStaticMeshComponent* GetCubeMesh() const { return CubeMesh.Get(); }
 
 private:
 	UPROPERTY()

@@ -1,11 +1,14 @@
 #include "Sanctum/SanctumRelicDrop.h"
+#include "Core/ERAssetCatalog.h"
 #include "Core/ERCollisionChannels.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Orbital/OrbitalGravitySubsystem.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -22,9 +25,11 @@ ASanctumRelicDrop::ASanctumRelicDrop()
 	RootComponent = CubeMesh;
 	CubeMesh->SetMobility(EComponentMobility::Movable);
 	CubeMesh->SetRelativeScale3D(FVector(0.46f));
-	if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, GRelicCubeMeshPath))
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(GRelicCubeMeshPath);
+	if (CubeFinder.Succeeded())
 	{
-		CubeMesh->SetStaticMesh(Cube);
+		CubeMesh->SetStaticMesh(CubeFinder.Object);
 	}
 
 	CubeMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
@@ -38,9 +43,10 @@ ASanctumRelicDrop::ASanctumRelicDrop()
 	CubeMesh->SetCollisionResponseToChannel(ER_TRACE_BATTLELOS, ECR_Ignore);
 	CubeMesh->SetCanEverAffectNavigation(false);
 	CubeMesh->SetCastShadow(true);
+	CubeMesh->SetUseCCD(true);
 	CubeMesh->SetLinearDamping(0.35f);
 	CubeMesh->SetAngularDamping(0.45f);
-	CubeMesh->SetMassOverrideInKg(NAME_None, 18.f, true);
+	CubeMesh->SetMassOverrideInKg(NAME_None, 12.f, true);
 	CubeMesh->SetEnableGravity(true);
 	CubeMesh->SetSimulatePhysics(true);
 
@@ -76,7 +82,16 @@ void ASanctumRelicDrop::InitDrop(const FVector& InSafeOrigin)
 
 	if (!GradientMID)
 	{
-		if (UMaterialInterface* GlowBase = LoadObject<UMaterialInterface>(nullptr, GRelicGlowMatPath))
+		UMaterialInterface* GlowBase = nullptr;
+		if (UERAssetCatalog* Cat = UERAssetCatalog::Get(this))
+		{
+			GlowBase = Cat->LoadAsset<UMaterialInterface>(GRelicGlowMatPath);
+		}
+		if (!GlowBase)
+		{
+			GlowBase = LoadObject<UMaterialInterface>(nullptr, GRelicGlowMatPath);
+		}
+		if (GlowBase)
 		{
 			GradientMID = UMaterialInstanceDynamic::Create(GlowBase, this);
 		}
@@ -92,7 +107,47 @@ void ASanctumRelicDrop::InitDrop(const FVector& InSafeOrigin)
 		CubeMesh->SetMaterial(0, GradientMID);
 	}
 
+	CubeMesh->SetSimulatePhysics(true);
 	CubeMesh->WakeRigidBody();
+
+	const UOrbitalGravitySubsystem* GravSub = UOrbitalGravitySubsystem::Get(GetWorld());
+	if (GravSub && !GravSub->GetRegisteredZones().IsEmpty())
+	{
+		FOrbitalGravitySample Sample;
+		const bool bInGravity = GravSub->SampleGravity(InSafeOrigin, Sample) && Sample.bHasGravity;
+		CubeMesh->SetEnableGravity(false);
+		if (bInGravity)
+		{
+			CubeMesh->SetLinearDamping(0.35f);
+			CubeMesh->SetAngularDamping(0.45f);
+			const FVector LocalUp = -Sample.GravityDir.GetSafeNormal();
+			FVector TangentA, TangentB;
+			LocalUp.FindBestAxisVectors(TangentA, TangentB);
+			CubeMesh->SetPhysicsLinearVelocity(
+				LocalUp * 240.f +
+				TangentA * FMath::FRandRange(-110.f, 110.f) +
+				TangentB * FMath::FRandRange(-110.f, 110.f));
+			CubeMesh->SetPhysicsAngularVelocityInDegrees(FVector(
+				FMath::FRandRange(-180.f, 180.f),
+				FMath::FRandRange(-180.f, 180.f),
+				FMath::FRandRange(-180.f, 180.f)));
+		}
+		else
+		{
+			CubeMesh->SetLinearDamping(1.6f);
+			CubeMesh->SetAngularDamping(0.25f);
+			CubeMesh->SetPhysicsLinearVelocity(FVector(
+				FMath::FRandRange(-35.f, 35.f),
+				FMath::FRandRange(-35.f, 35.f),
+				FMath::FRandRange(-20.f, 35.f)));
+			CubeMesh->SetPhysicsAngularVelocityInDegrees(FVector(24.f, 38.f, 18.f));
+		}
+		return;
+	}
+
+	CubeMesh->SetEnableGravity(true);
+	CubeMesh->SetLinearDamping(0.35f);
+	CubeMesh->SetAngularDamping(0.45f);
 	CubeMesh->SetPhysicsLinearVelocity(FVector(
 		FMath::FRandRange(-120.f, 120.f),
 		FMath::FRandRange(-120.f, 120.f),
@@ -107,7 +162,24 @@ void ASanctumRelicDrop::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	if (GetActorLocation().Z < -3000.f)
+	const UOrbitalGravitySubsystem* GravSub = UOrbitalGravitySubsystem::Get(GetWorld());
+	if (GravSub && !GravSub->GetRegisteredZones().IsEmpty())
+	{
+		CubeMesh->SetEnableGravity(false);
+		FOrbitalGravitySample Sample;
+		if (GravSub->SampleGravity(GetActorLocation(), Sample) && Sample.bHasGravity)
+		{
+			CubeMesh->AddForce(Sample.GravityDir * (980.f * Sample.GravityScale), NAME_None, true);
+		}
+		else if (FVector::DistSquared(GetActorLocation(), SafeOrigin) > FMath::Square(900.f))
+		{
+			const FVector PullDir = (SafeOrigin - GetActorLocation()).GetSafeNormal();
+			CubeMesh->AddForce(PullDir * 240.f, NAME_None, true);
+		}
+		return;
+	}
+
+	if (GetActorLocation().Z < SafeOrigin.Z - 3500.f)
 	{
 		SetActorLocation(SafeOrigin, false, nullptr, ETeleportType::TeleportPhysics);
 		if (CubeMesh)

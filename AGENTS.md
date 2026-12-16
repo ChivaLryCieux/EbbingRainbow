@@ -124,3 +124,4 @@ $UE   = $env:UE_ROOT          # 例：D:\UE_5.9 或 C:\Program Files\Epic Games\
 6. **第一人称 AnimBP 绑定**：`/Game/Variant_Shooter/Anims/ABP_FP_Weapon` 内部尝试 Cast 旧类，已由 `ASanctumCharacter::BindFirstPersonAnimRefs()` 配合 `SetAnimInstanceClass` 时临时 `bUseRefPoseOnInitAnim = 1` 直接注入 `First Person Camera` 与 `First Person Mesh`，保持零 `Legacy/` 依赖。
 7. **Python 材质图 & 只读位**：提取 UV 分量用 `DotProduct(uv, (1,0)/(0,1))` 替代无效的 `ComponentMask`；保存 `.uasset` 前清只读位。
 8. **调试隔离 & 旧案坑**：调试命令/CVar 加 `#if !UE_BUILD_SHIPPING` 或 `ECVF_Cheat`，测试放 `Tests/`；旧案专属坑均在 [`Docs/Legacy_Prototypes.md`](Docs/Legacy_Prototypes.md)。
+9. **UI/UX 美学铁律**：「自解释的 UI/UX，使用图形而非文字」——**禁止将文字解释说明、操作教学框或长句播报提示写在实时 HUD 上**；战斗状态、交互与方向引导统一使用极简几何图元、键帽图标、数字刻度、进度条与色彩语义表达。

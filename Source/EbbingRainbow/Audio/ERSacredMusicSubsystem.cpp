@@ -3,18 +3,13 @@
 #include "Audio/ERSacredMusicSubsystem.h"
 
 #include "AudioDevice.h"
+#include "Campaign/ERLayerGameModeBase.h"
 #include "Components/AudioComponent.h"
 #include "Core/ERAssetCatalog.h"
 #include "Core/ERLog.h"
-#include "Legacy/DroneSystem/RecycleDrone.h"
-#include "Legacy/DroneSystem/RecycleEnemyDrone.h"
-#include "Legacy/DroneSystem/RecycleGameMode.h"
 #include "Engine/World.h"
-#include "EngineUtils.h"
-#include "GameFramework/Pawn.h"
+#include "GameFramework/GameModeBase.h"
 #include "HAL/IConsoleManager.h"
-#include "Legacy/Hall/HallGameMode.h"
-#include "Sanctum/SanctumGameMode.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -40,6 +35,8 @@ static const TCHAR* SceneToString(EERSacredMusicScene Scene)
 	{
 	case EERSacredMusicScene::Hall:    return TEXT("Hall");
 	case EERSacredMusicScene::Sanctum: return TEXT("Sanctum");
+	case EERSacredMusicScene::Nature:  return TEXT("Nature");
+	case EERSacredMusicScene::Orbital: return TEXT("Orbital");
 	case EERSacredMusicScene::Recycle: return TEXT("Recycle");
 	case EERSacredMusicScene::Legion:  return TEXT("Legion");
 	case EERSacredMusicScene::Route:   return TEXT("Route");
@@ -108,6 +105,24 @@ void UERSacredMusicSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		TargetExtractVol = 0.0f;
 		ScheduleNextChoirPhrase(18.0f, 34.0f);
 		ScheduleNextHarmonic(22.0f, 40.0f);
+		break;
+
+	case EERSacredMusicScene::Nature:
+		TargetDroneVol = 0.38f;
+		TargetWindVol = 0.24f;
+		TargetThreatVol = 0.0f;
+		TargetExtractVol = 0.0f;
+		ScheduleNextChoirPhrase(20.0f, 36.0f);
+		ScheduleNextHarmonic(24.0f, 44.0f);
+		break;
+
+	case EERSacredMusicScene::Orbital:
+		TargetDroneVol = 0.32f;
+		TargetWindVol = 0.0f;
+		TargetThreatVol = 0.0f;
+		TargetExtractVol = 0.0f;
+		ScheduleNextChoirPhrase(24.0f, 42.0f);
+		ScheduleNextHarmonic(16.0f, 32.0f);
 		break;
 
 	case EERSacredMusicScene::Recycle:
@@ -181,6 +196,14 @@ EERSacredMusicScene UERSacredMusicSubsystem::DetectScene(UWorld& InWorld) const
 	{
 		return EERSacredMusicScene::Sanctum;
 	}
+	if (MapName.Contains(TEXT("Lvl_NatureLevel")))
+	{
+		return EERSacredMusicScene::Nature;
+	}
+	if (MapName.Contains(TEXT("Lvl_Orbital")))
+	{
+		return EERSacredMusicScene::Orbital;
+	}
 	if (MapName.Contains(TEXT("Lvl_Hall")))
 	{
 		return EERSacredMusicScene::Hall;
@@ -204,15 +227,21 @@ EERSacredMusicScene UERSacredMusicSubsystem::DetectScene(UWorld& InWorld) const
 
 	if (const AGameModeBase* GM = InWorld.GetAuthGameMode())
 	{
-		if (GM->IsA<ASanctumGameMode>())
+		if (const AERLayerGameModeBase* LayerGM = Cast<AERLayerGameModeBase>(GM))
 		{
-			return EERSacredMusicScene::Sanctum;
+			switch (LayerGM->GetMusicTheme())
+			{
+			case EERLayerMusicTheme::Nature:  return EERSacredMusicScene::Nature;
+			case EERLayerMusicTheme::Orbital: return EERSacredMusicScene::Orbital;
+			default:                          return EERSacredMusicScene::Sanctum;
+			}
 		}
-		if (GM->IsA<AHallGameMode>())
+		const FString GMName = GM->GetClass()->GetName();
+		if (GMName.Contains(TEXT("Hall")))
 		{
 			return EERSacredMusicScene::Hall;
 		}
-		if (GM->IsA<ARecycleGameMode>())
+		if (GMName.Contains(TEXT("Recycle")))
 		{
 			return EERSacredMusicScene::Recycle;
 		}
@@ -290,24 +319,18 @@ void UERSacredMusicSubsystem::Tick(float DeltaTime)
 		return;
 	}
 
-	if (LootAccentCooldown > 0.0f)
+	if (CurrentScene == EERSacredMusicScene::Sanctum ||
+		CurrentScene == EERSacredMusicScene::Nature ||
+		CurrentScene == EERSacredMusicScene::Orbital)
 	{
-		LootAccentCooldown = FMath::Max(0.0f, LootAccentCooldown - DeltaTime);
-	}
-
-	if (CurrentScene == EERSacredMusicScene::Recycle)
-	{
-		UpdateRecycleState(*World, DeltaTime);
-	}
-	else if (CurrentScene == EERSacredMusicScene::Sanctum)
-	{
-		UpdateSanctumState(*World, DeltaTime);
+		UpdateLayerState(*World, DeltaTime);
 	}
 	else
 	{
-		// 非回收关卡允许调试覆盖 Threat / Extract
-		ThreatIntensity = (DebugThreatOverride >= 0.0f) ? FMath::Clamp(DebugThreatOverride, 0.0f, 1.0f) : 0.0f;
-		ExtractIntensity = (DebugExtractOverride >= 0.0f) ? FMath::Clamp(DebugExtractOverride, 0.0f, 1.0f) : 0.0f;
+		const float DesiredThreat = (DebugThreatOverride >= 0.0f) ? FMath::Clamp(DebugThreatOverride, 0.0f, 1.0f) : ExternalThreat;
+		const float DesiredExtract = (DebugExtractOverride >= 0.0f) ? FMath::Clamp(DebugExtractOverride, 0.0f, 1.0f) : ExternalExtract;
+		ThreatIntensity = FMath::FInterpTo(ThreatIntensity, DesiredThreat, DeltaTime, 1.4f);
+		ExtractIntensity = FMath::FInterpTo(ExtractIntensity, DesiredExtract, DeltaTime, 1.2f);
 		TargetThreatVol = ThreatIntensity * 0.62f;
 		TargetExtractVol = ExtractIntensity * 0.72f;
 	}
@@ -327,7 +350,7 @@ void UERSacredMusicSubsystem::Tick(float DeltaTime)
 	ChoirTimer -= DeltaTime;
 	if (ChoirTimer <= 0.0f)
 	{
-		if (bAudioAvailable && !bMuted && MasterVol > 0.01f && !bRecycleClosurePlayed)
+		if (bAudioAvailable && !bMuted && MasterVol > 0.01f)
 		{
 			const float BasePhraseVol = (CurrentScene == EERSacredMusicScene::Hall) ? 0.42f : ((CurrentScene == EERSacredMusicScene::Recycle) ? 0.36f : 0.50f);
 			// 高威胁下稍微避让圣咏人声，给威胁震音留出空间
@@ -361,7 +384,7 @@ void UERSacredMusicSubsystem::Tick(float DeltaTime)
 	HarmonicTimer -= DeltaTime;
 	if (HarmonicTimer <= 0.0f)
 	{
-		if (bAudioAvailable && !bMuted && MasterVol > 0.01f && !bRecycleClosurePlayed)
+		if (bAudioAvailable && !bMuted && MasterVol > 0.01f)
 		{
 			const float BaseHarmVol = (CurrentScene == EERSacredMusicScene::Hall) ? 0.28f : 0.34f;
 			if (HarmonicAssets.Num() > 0)
@@ -391,20 +414,16 @@ void UERSacredMusicSubsystem::Tick(float DeltaTime)
 	}
 }
 
-void UERSacredMusicSubsystem::UpdateSanctumState(UWorld& World, float DeltaTime)
+void UERSacredMusicSubsystem::UpdateLayerState(UWorld& World, float DeltaTime)
 {
-	const ASanctumGameMode* GM = World.GetAuthGameMode<ASanctumGameMode>();
+	const AERLayerGameModeBase* GM = World.GetAuthGameMode<AERLayerGameModeBase>();
 	if (!GM)
 	{
 		return;
 	}
 
-	const bool bFinalTrial = GM->IsFinalTrialActive();
-	const bool bTrial = GM->IsTrialActive();
-	const bool bEngaged = GM->HasEngagedDrone();
-
-	const float AutoThreat = bFinalTrial ? 1.0f : (bTrial ? 0.80f : (bEngaged ? 0.38f : 0.0f));
-	const float AutoExtract = bFinalTrial ? 0.62f : 0.0f;
+	const float AutoThreat = GM->GetMusicThreatIntensity();
+	const float AutoExtract = GM->GetMusicObjectiveIntensity();
 
 	const float DesiredThreat = (DebugThreatOverride >= 0.0f) ? FMath::Clamp(DebugThreatOverride, 0.0f, 1.0f) : AutoThreat;
 	const float DesiredExtract = (DebugExtractOverride >= 0.0f) ? FMath::Clamp(DebugExtractOverride, 0.0f, 1.0f) : AutoExtract;
@@ -413,145 +432,28 @@ void UERSacredMusicSubsystem::UpdateSanctumState(UWorld& World, float DeltaTime)
 	ExtractIntensity = FMath::FInterpTo(ExtractIntensity, DesiredExtract, DeltaTime, 1.2f);
 	TargetThreatVol = ThreatIntensity * 0.62f;
 	TargetExtractVol = ExtractIntensity * 0.72f;
-	TargetDroneVol = FMath::Lerp(0.44f, 0.56f, ThreatIntensity);
+
+	switch (GM->GetMusicTheme())
+	{
+	case EERLayerMusicTheme::Nature:
+		TargetDroneVol = FMath::Lerp(0.36f, 0.50f, ThreatIntensity);
+		TargetWindVol = FMath::Lerp(0.24f, 0.14f, ThreatIntensity);
+		break;
+	case EERLayerMusicTheme::Orbital:
+		TargetDroneVol = FMath::Lerp(0.30f, 0.48f, ThreatIntensity);
+		TargetWindVol = 0.0f;
+		break;
+	default:
+		TargetDroneVol = FMath::Lerp(0.44f, 0.56f, ThreatIntensity);
+		TargetWindVol = 0.0f;
+		break;
+	}
 }
 
-void UERSacredMusicSubsystem::UpdateRecycleState(UWorld& World, float DeltaTime)
+void UERSacredMusicSubsystem::SetExternalTelemetry(float InThreat, float InExtract)
 {
-	const ARecycleGameMode* GM = World.GetAuthGameMode<ARecycleGameMode>();
-	if (!GM)
-	{
-		return;
-	}
-
-	if (GM->IsMissionFinished())
-	{
-		TargetDroneVol = 0.12f;
-		TargetWindVol = 0.0f;
-		ThreatIntensity = FMath::FInterpTo(ThreatIntensity, 0.0f, DeltaTime, 1.8f);
-		ExtractIntensity = FMath::FInterpTo(ExtractIntensity, 0.0f, DeltaTime, 1.8f);
-		TargetThreatVol = ThreatIntensity * 0.62f;
-		TargetExtractVol = ExtractIntensity * 0.72f;
-
-		if (!bRecycleClosurePlayed)
-		{
-			bRecycleClosurePlayed = true;
-			if (HarmonicAssets.Num() > 0)
-			{
-				const bool bMuted = (CVarERMusicMute.GetValueOnGameThread() != 0);
-				const float MasterVol = bMuted ? 0.0f : FMath::Clamp(CVarERMusicVolume.GetValueOnGameThread(), 0.0f, 1.5f);
-				if (bAudioAvailable && MasterVol > 0.01f)
-				{
-					PlayOneShot2D(HarmonicAssets[0], 0.42f * MasterVol);
-				}
-			}
-		}
-		return;
-	}
-
-	const bool bMissionActive = (GM->GetTimeRemaining() < GM->GetMissionDuration() - KINDA_SMALL_NUMBER);
-	if (!bMissionActive)
-	{
-		TargetDroneVol = 0.12f;
-		TargetWindVol = 0.0f;
-		TargetThreatVol = 0.0f;
-		TargetExtractVol = 0.0f;
-		return;
-	}
-
-	// 任务开场约 8s 后送出首段神性圣咏，避免盖过冷寂 BGM 开篇
-	if (!bRecycleInitialPhraseScheduled)
-	{
-		bRecycleInitialPhraseScheduled = true;
-		ChoirTimer = FMath::Min(ChoirTimer, 8.0f);
-		LastObservedSecuredCount = GM->GetSecuredJunkCount();
-	}
-
-	// 1) 物资入库泛音点缀 (带 12s 冷却避免连续叮咚)
-	const int32 SecuredNow = GM->GetSecuredJunkCount();
-	if (SecuredNow > LastObservedSecuredCount)
-	{
-		LastObservedSecuredCount = SecuredNow;
-		if (LootAccentCooldown <= 0.0f)
-		{
-			TriggerSacredAccent();
-			LootAccentCooldown = 12.0f;
-		}
-	}
-
-	// 2) 敌方无人机威胁检测 (距玩家或正在运货的友方无人机 <= 3500cm)
-	float TargetThreat = 0.0f;
-	if (DebugThreatOverride >= 0.0f)
-	{
-		TargetThreat = FMath::Clamp(DebugThreatOverride, 0.0f, 1.0f);
-	}
-	else
-	{
-		const APawn* PlayerPawn = UGameplayStatics::GetPlayerPawn(&World, 0);
-		TArray<FVector> ProtectedPoints;
-		if (PlayerPawn)
-		{
-			ProtectedPoints.Add(PlayerPawn->GetActorLocation());
-		}
-		for (const ARecycleDrone* Drone : GM->GetDrones())
-		{
-			if (IsValid(Drone) && Drone->IsTransporting())
-			{
-				ProtectedPoints.Add(Drone->GetActorLocation());
-			}
-		}
-
-		float NearestDistSq = 3500.0f * 3500.0f;
-		if (GM->EnemyDroneCount > 0)
-		{
-			for (TActorIterator<ARecycleEnemyDrone> It(&World); It; ++It)
-			{
-				const ARecycleEnemyDrone* Enemy = *It;
-				if (!IsValid(Enemy))
-				{
-					continue;
-				}
-				const FVector EnemyLoc = Enemy->GetActorLocation();
-				for (const FVector& Pt : ProtectedPoints)
-				{
-					const float DistSq = FVector::DistSquared(EnemyLoc, Pt);
-					if (DistSq < NearestDistSq)
-					{
-						NearestDistSq = DistSq;
-					}
-				}
-			}
-		}
-
-		if (NearestDistSq < 3500.0f * 3500.0f)
-		{
-			const float Dist = FMath::Sqrt(NearestDistSq);
-			TargetThreat = FMath::Clamp(1.0f - (Dist - 900.0f) / 2600.0f, 0.0f, 1.0f);
-		}
-	}
-	ThreatIntensity = FMath::FInterpTo(ThreatIntensity, TargetThreat, DeltaTime, 1.6f);
-
-	// 3) 撤离倒计时脉冲 (最后 25s 或 45% 任务时长)
-	float TargetExtract = 0.0f;
-	if (DebugExtractOverride >= 0.0f)
-	{
-		TargetExtract = FMath::Clamp(DebugExtractOverride, 0.0f, 1.0f);
-	}
-	else
-	{
-		const float Threshold = FMath::Min(25.0f, GM->GetMissionDuration() * 0.45f);
-		const float Remaining = GM->GetTimeRemaining();
-		if (Threshold > 1.0f && Remaining <= Threshold)
-		{
-			TargetExtract = FMath::Clamp(1.0f - (Remaining / Threshold), 0.15f, 1.0f);
-		}
-	}
-	ExtractIntensity = FMath::FInterpTo(ExtractIntensity, TargetExtract, DeltaTime, 1.2f);
-
-	TargetDroneVol = FMath::Lerp(0.14f, 0.22f, ExtractIntensity);
-	TargetWindVol = 0.0f;
-	TargetThreatVol = ThreatIntensity * 0.32f;
-	TargetExtractVol = ExtractIntensity * 0.65f;
+	ExternalThreat = FMath::Clamp(InThreat, 0.0f, 1.0f);
+	ExternalExtract = FMath::Clamp(InExtract, 0.0f, 1.0f);
 }
 
 void UERSacredMusicSubsystem::UpdateLayerComponent(
