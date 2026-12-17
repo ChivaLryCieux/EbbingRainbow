@@ -28,9 +28,154 @@
 
 namespace ER::Sanctum
 {
+static bool CheckPaneling(TArrayView<UInstancedStaticMeshComponent* const> Batches, const FFloor& Floor)
+{
+	struct FCoverage
+	{
+		uint32 Walls = 0;
+		uint32 MassQuadrants = 0;
+		uint32 StairFaces = 0;
+		FQuat AbbeyBasis = FQuat::Identity;
+		FVector2D WallDepth{100., 0.};
+		FVector2D CeilingDepth{100., 0.};
+	};
+	TArray<FCoverage> Coverage;
+	Coverage.SetNum(Floor.Rooms.Num());
+	for (int32 I = 0; I < Floor.Rooms.Num(); ++I)
+	{
+		const FRoom& R = Floor.Rooms[I];
+		if (R.Hall == EHall::Abbey)
+			Coverage[I].AbbeyBasis = FRotator(0, (R.FocalWall() + PlanInterior(R.DetailSeed).GallerySide) * 90, 0).Quaternion();
+	}
+	// Compare material objects, not base shader names: two MIDs can have
+	// identical shaders but different tint and roughness.
+	TSet<UMaterialInterface*> Hosts, MassMaterials, ReliefMaterials, ChipMaterials;
+	int32 ArchCount = 0;
+	for (const auto* Batch : Batches)
+	{
+		const UStaticMesh* Mesh = Batch->GetStaticMesh();
+		if (!Mesh || Mesh->GetFName() == TEXT("SM_TempleRib")) return false;
+		if (Mesh->GetFName() == TEXT("SM_SanctumArch"))
+		{
+			const FBox Bounds = Mesh->GetBoundingBox();
+			if (Mesh->GetMaterialIndex(TEXT("Ivory")) == INDEX_NONE ||
+				!FMath::IsNearlyEqual(Bounds.Max.Z, 592., .1) || !FMath::IsNearlyEqual(Bounds.Min.Z, 0., .1)) return false;
+			ArchCount += Batch->GetInstanceCount();
+		}
+		if (Batch->ComponentHasTag(TEXT("SanctumMass")) || Batch->ComponentHasTag(TEXT("SanctumChip")) ||
+			Batch->ComponentHasTag(TEXT("SanctumRelief"))) continue;
+		for (int32 Slot = 0; Slot < Batch->GetNumMaterials(); ++Slot)
+			Hosts.Add(Batch->GetMaterial(Slot));
+	}
+	if (ArchCount < 4) return false;
+	int32 Panels = 0, Masses = 0, Relief = 0, Chips = 0;
+	for (const auto* Batch : Batches)
+	{
+		const bool bWall = Batch->ComponentHasTag(TEXT("SanctumWallPanel"));
+		const bool bCeiling = Batch->ComponentHasTag(TEXT("SanctumCeilingPanel"));
+		const bool bChip = Batch->ComponentHasTag(TEXT("SanctumChip"));
+		const bool bMass = Batch->ComponentHasTag(TEXT("SanctumMass"));
+		if (!bWall && !bCeiling && !bMass && !bChip && !Batch->ComponentHasTag(TEXT("SanctumRelief"))) continue;
+		if (Batch->IsCollisionEnabled() || Batch->CanEverAffectNavigation()) return false;
+		UMaterialInterface* Material = Batch->GetMaterial(0);
+		if (!Material || !Hosts.Contains(Material)) return false;
+		if (bMass) MassMaterials.Add(Material);
+		else if (bChip) ChipMaterials.Add(Material);
+		else if (!bWall && !bCeiling) ReliefMaterials.Add(Material);
+		if (bMass)
+		{
+			Masses += Batch->GetInstanceCount();
+			for (int32 I = 0; I < Batch->GetInstanceCount(); ++I)
+			{
+				FTransform T;
+				if (!Batch->GetInstanceTransform(I, T, true) || !T.IsValid()) return false;
+				const FVector Size = T.GetScale3D() * 100.;
+				if (Size.GetMin() <= 0.) return false;
+				const int32 Index = Floor.Locate(T.GetLocation());
+				if (!Floor.Rooms.IsValidIndex(Index)) continue; // corridor or tilted spire
+				const FRoom& R = Floor.Rooms[Index];
+				const FVector P = T.GetLocation() - R.Center();
+				FCoverage& Room = Coverage[Index];
+				// Ignore tiny chips, ceilings and trim. Count only substantial
+				// vertical pieces in the lower portion visible from the floor.
+				if (P.Z > 0 && P.Z < 1500 && Size.X > 35 && Size.Y > 50 && Size.Z > 7 &&
+					FMath::Abs(T.GetRotation().GetUpVector().Z) < .01)
+				{
+					Room.MassQuadrants |= 1u << ((P.X > 0 ? 1 : 0) + (P.Y > 0 ? 2 : 0));
+				}
+				if (R.Hall == EHall::Abbey)
+				{
+					const FVector Stair = Room.AbbeyBasis.UnrotateVector(P);
+					const double Edge = FMath::Abs(Stair.Y) - 1550.;
+					if (Stair.X > -150 && Stair.X < 1200 && P.Z > 10 && P.Z < (Stair.X + 420) * 20 / 45 &&
+						FMath::Abs(Edge) > 300 && FMath::Abs(Edge) < 322)
+						Room.StairFaces |= 1u << ((Stair.Y > 0 ? 1 : 0) + (Edge > 0 ? 2 : 0));
+				}
+			}
+			continue;
+		}
+		if (!bWall && !bCeiling)
+		{
+			if (bChip) Chips += Batch->GetInstanceCount();
+			else Relief += Batch->GetInstanceCount();
+			continue;
+		}
+		Panels += Batch->GetInstanceCount();
+		for (int32 I = 0; I < Batch->GetInstanceCount(); ++I)
+		{
+			FTransform T;
+			if (!Batch->GetInstanceTransform(I, T, true) || !T.IsValid()) return false;
+			const int32 Index = Floor.Locate(T.GetLocation());
+			if (!Floor.Rooms.IsValidIndex(Index)) return false;
+			const FRoom& R = Floor.Rooms[Index];
+			const FVector P = T.GetLocation() - R.Center();
+			const FVector N = T.GetRotation().GetUpVector();
+			const FVector Extent = T.GetScale3D() * 50.;
+			if (Extent.GetMin() <= 0.) return false;
+			const double Plane = (bWall ? R.Half : R.Height) + FVector::DotProduct(P, N);
+			if (!FMath::IsNearlyEqual(Plane - Extent.Z, -.6, .05)) return false;
+			FCoverage& Room = Coverage[Index];
+			FVector2D& Range = bWall ? Room.WallDepth : Room.CeilingDepth;
+			Range.X = FMath::Min(Range.X, Plane + Extent.Z);
+			Range.Y = FMath::Max(Range.Y, Plane + Extent.Z);
+			if (bCeiling)
+			{
+				if (N.Z > -.999) return false;
+				continue;
+			}
+			const int32 D = N.X < -.99 ? 0 : N.Y < -.99 ? 1 : N.X > .99 ? 2 : 3;
+			Room.Walls |= 1u << D;
+			const double Across = FMath::Abs(P[(D + 1) % 2]);
+			if (R.Open(D) && Across - Extent.X < DoorHalf && P.Z - Extent.Y < DoorHeight) return false;
+		}
+	}
+	for (int32 I = 0; I < Coverage.Num(); ++I)
+	{
+		const FCoverage& Room = Coverage[I];
+		if (Room.MassQuadrants != 15 || (Floor.Rooms[I].Hall == EHall::Abbey && Room.StairFaces != 15))
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Sanctum] missing relief room=%d quadrants=%u stairs=%u"),
+				I, Room.MassQuadrants, Room.StairFaces);
+			return false;
+		}
+		if (Room.Walls != 15 || Room.WallDepth.Y - Room.WallDepth.X < 1. ||
+			Room.CeilingDepth.Y - Room.CeilingDepth.X < 1.) return false;
+	}
+	for (const auto* Batch : Batches)
+	{
+		if (!Batch->ComponentHasTag(TEXT("SanctumWallPanel")) && !Batch->ComponentHasTag(TEXT("SanctumCeilingPanel"))) continue;
+		auto* Material = Batch->GetMaterial(0);
+		if (!MassMaterials.Contains(Material) || !ReliefMaterials.Contains(Material) || !ChipMaterials.Contains(Material)) return false;
+	}
+	UE_LOG(LogERWFC, Log, TEXT("[Sanctum] paneling seed=%d rooms=%d panels=%d masses=%d relief=%d chips=%d arches=%d"),
+		Floor.Seed, Floor.Rooms.Num(), Panels, Masses, Relief, Chips, ArchCount);
+	return Relief > 0 && Chips > 0;
+}
+
 static bool CheckArt(AActor* Stage,const FFloor& Floor)
 {
 	TInlineComponentArray<UInstancedStaticMeshComponent*> Batches(Stage);
+	if (!CheckPaneling(Batches, Floor)) return false;
 	int32 Discs=0, Sculptures=0, StoneBatches=0;
 	int32 Calyces=0, Tetrahedra=0, Grips=0;
 	TArray<uint32> Arcs;

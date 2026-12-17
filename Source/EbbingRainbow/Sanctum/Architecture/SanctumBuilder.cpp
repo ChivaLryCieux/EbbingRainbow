@@ -51,6 +51,9 @@ FSanctumBuilder::FSanctumBuilder(AActor* InOwner)
 	StoneFinish(Onyx, {.026f, .031f, .043f}, .35f);
 	StoneFinish(Ink, {.012f, .016f, .024f}, .44f);
 	StoneFinish(Paving, {.061f, .074f, .093f}, .29f);
+	StoneFinish(CeilingPanel, {.052f, .063f, .082f}, .53f);
+	Mat[StairCore] = Mat[Porcelain];
+	Mat[WallPanel] = Mat[Stone];
 
 	Mesh[Halo] = Mesh[Sun] = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
 	Mesh[Nucleus] = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Sanctum/Art/frac_03/StaticMeshes/frac_03.frac_03"));
@@ -80,11 +83,12 @@ FSanctumBuilder::FSanctumBuilder(AActor* InOwner)
 		Mat[I] = M;
 	}
 
-	const TCHAR* Names[] = {TEXT("Oculus"), TEXT("Arcade"), TEXT("Belfry"), TEXT("Rib"), TEXT("SilverTree"),
+	const TCHAR* Names[] = {TEXT("Oculus"), TEXT("Arcade"), TEXT("Belfry"), nullptr, TEXT("SilverTree"),
 		TEXT("Vault"), TEXT("Lantern"), TEXT("Votive"), TEXT("Clepsydra")};
 	static_assert(UE_ARRAY_COUNT(Names) == Flowers - Oculus);
 	for (int32 I = 0; I < int32(UE_ARRAY_COUNT(Names)); ++I)
-		Mesh[Oculus + I] = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/WFC/Temple/SM_Temple%s.SM_Temple%s"), Names[I], Names[I]));
+		if (Names[I]) Mesh[Oculus + I] = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/WFC/Temple/SM_Temple%s.SM_Temple%s"), Names[I], Names[I]));
+	Mesh[Rib] = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Sanctum/Art/SM_SanctumArch/StaticMeshes/SM_SanctumArch.SM_SanctumArch"));
 
 	Mesh[Flowers] = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Foliage/Foliage/Flower/SM_Flower_02.SM_Flower_02"));
 
@@ -122,6 +126,7 @@ void FSanctumBuilder::Ramp(FVector From, FVector To, double Width)
 	const FQuat Slope = (To - From).Rotation().Quaternion();
 	Parts[Slab].Emplace(Basis * Slope, World((From + To) * .5 - Slope.GetUpVector() * 48),
 		FVector(FVector::Distance(From, To), Width, 96) * .01);
+	FasciaPanels(From, To, Width, 96, Slab);
 }
 
 void FSanctumBuilder::OrientedBox(EFinish M, FVector P, FVector Size, const FQuat& LocalRot)
@@ -216,6 +221,11 @@ void FSanctumBuilder::Flush()
 		const bool bSolid = bNav || I == Stone || I == Guard;
 		C->SetCollisionProfileName(bSolid ? UCollisionProfile::BlockAll_ProfileName : UCollisionProfile::NoCollision_ProfileName);
 		C->SetCanEverAffectNavigation(bNav);
+		if (I == WallPanel || I == CeilingPanel)
+		{
+			C->ComponentTags.Add(I == WallPanel ? TEXT("SanctumWallPanel") : TEXT("SanctumCeilingPanel"));
+			C->SetCullDistances(0, 12500);
+		}
 		if (I == Collider || I == Guard)
 		{
 			C->SetVisibility(false);
@@ -228,6 +238,28 @@ void FSanctumBuilder::Flush()
 		}
 		C->AddInstances(Parts[I], false, false, false);
 		C->RegisterComponent();
+	}
+	for (EPanelLayer Layer : {EPanelLayer::Mass, EPanelLayer::Relief, EPanelLayer::Chip})
+	{
+		const bool bChip = Layer == EPanelLayer::Chip;
+		for (const auto& Batch : PanelParts[int32(Layer)])
+		{
+			auto* C = NewObject<UInstancedStaticMeshComponent>(Owner);
+			C->SetupAttachment(Owner->GetRootComponent());
+			C->SetStaticMesh(Mesh[Slab]);
+			C->SetMaterial(0, Batch.Key);
+			C->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+			C->SetCanEverAffectNavigation(false);
+			C->ComponentTags.Add(bChip ? TEXT("SanctumChip") :
+				Layer == EPanelLayer::Mass ? TEXT("SanctumMass") : TEXT("SanctumRelief"));
+			C->SetCullDistances(0, bChip ? 4200 : 12500);
+			C->SetAffectDistanceFieldLighting(false);
+			C->SetAffectDynamicIndirectLighting(false);
+			C->SetVisibleInRayTracing(false);
+			if (bChip) C->SetCastShadow(false);
+			C->AddInstances(Batch.Value, false, false, false);
+			C->RegisterComponent();
+		}
 	}
 	for (int32 I = 0; I < FirTreeCount; ++I)
 	{
@@ -277,7 +309,9 @@ void FSanctumBuilder::Hallway(const FRoom& A, const FRoom& B)
 	const double Span = L / Bays;
 	const bool bGold = B.Hall == EHall::Gate;
 	const bool bGallery = B.Hall == EHall::Garden || B.Hall == EHall::Abbey;
-	Box(Lamp, L / 2, 0, 435, Span * .84, bGallery ? 390 : 196, 8);
+	const double LightWidth = bGallery ? 390. : 196.;
+	Box(Lamp, L / 2, 0, 435, Span * .84, LightWidth, 8);
+	HallwayPanels(L, LightWidth, A.DetailSeed ^ B.DetailSeed);
 	for (int32 J = 1; J < Bays; ++J)
 	{
 		const double X = J * Span;
@@ -329,14 +363,16 @@ void FSanctumBuilder::Relief(double X, double Y, int32 Side, double H, FRandomSt
 	}
 }
 
-void FSanctumBuilder::Envelope(const FRoom& R)
+void FSanctumBuilder::Envelope(const FRoom& R, int32 PosterWallDir)
 {
 	const double A = R.Half, H = R.Height;
 	Frame(R.Center());
 	Box(Onyx, 0, 0, H + 60, 2 * A + 240, 2 * A + 240, 120);
+	CeilingPanels(R);
 	for (int32 D = 0; D < 4; ++D)
 	{
 		Frame(R.Center(), D * 90);
+		WallPanels(R, D, D == PosterWallDir);
 		FRandomStream Cuts(R.DetailSeed ^ (0x3151A + D * 7919));
 		if (!R.Open(D)) Box(Slab, A + 60, 0, H / 2, 120, 2 * A + 120, H);
 		else
@@ -369,6 +405,7 @@ void FSanctumBuilder::Envelope(const FRoom& R)
 			{
 				const double Y = S * (A - 225 - J * (A - 1140) / 3);
 				Box(Stone, A - 69, Y, H / 2, 138, 116, H);
+				PilasterPanels({A - 138, Y, 0}, H, R.DetailSeed ^ (D * 937 + S * (J + 1) * 131));
 				Box(Ink, A - 140, Y, H * .53, 8, 22, H * .88);
 				if (J == 1 && H > 2000) Relief(A - 138, Y, S, H - 320, Cuts);
 			}
@@ -416,7 +453,7 @@ void FSanctumBuilder::StepBlock(FVector Top, double Run, double Width, double De
 	Part(Collider, Top - FVector(0, 0, Depth * .5), {Run, Width, Depth}, Yaw);
 	Part(TreadCap, Top, {Run / 40., Width / 100., Rise / 20.}, Yaw);
 	if (Depth > Rise)
-		Part(Porcelain, Top - FVector(0, 0, (Depth + Rise) * .5), {Run, Width, Depth - Rise}, Yaw);
+		Part(StairCore, Top - FVector(0, 0, (Depth + Rise) * .5), {Run, Width, Depth - Rise}, Yaw);
 }
 
 void FSanctumBuilder::Flight(FVector Start, int32 Direction, int32 Steps, double Tread, double Width)
@@ -427,6 +464,7 @@ void FSanctumBuilder::Flight(FVector Start, int32 Direction, int32 Steps, double
 		const double Rise = (J + 1) * 20.;
 		StepBlock({X, Start.Y, Start.Z + Rise}, Tread, Width, Rise, Direction > 0 ? 0 : 180, 20);
 	}
+	StairPanels(Start, {Direction * Steps * Tread, 0, Steps * 20.}, Width, Steps);
 	if (Start.Z < 0) return;
 	for (int32 S : {-1, 1})
 	{
@@ -501,6 +539,7 @@ void FSanctumBuilder::PerlinFloor(const FRoom& R, const FInterior& Interior, con
 	const double Theta = TerrainRng.FRandRange(0.f, float(2.0 * PI));
 	const double CosT = FMath::Cos(Theta), SinT = FMath::Sin(Theta);
 	const double Bias = TerrainRng.FRandRange(-0.15f, 0.25f) * Amp;
+	FRandomStream JointRng(R.DetailSeed ^ 0x6A9E32);
 
 	const FTowerGallery Gallery = R.Hall == EHall::Towers ? PlanTowerGallery(R) : FTowerGallery{};
 	const FVector TowerFoot = R.Hall == EHall::Towers
@@ -677,6 +716,23 @@ void FSanctumBuilder::PerlinFloor(const FRoom& R, const FInterior& Interior, con
 			if (!Pinned[Idx] && Top > 36.0 && ((Ix + Iy) % 3 == 0))
 			{
 				Box(bDark ? Metal : Ink, Cx, Cy, Top + 0.8, Step * 0.72, 8.0, 1.6);
+			}
+			else if (!Pinned[Idx] && JointRng.FRand() < .23f)
+			{
+				// Echo the stepped wall joints at tile edges. Keep the middle
+				// and all pinned door / landing tiles clear of surface accents.
+				auto& Insets = PanelParts[int32(EPanelLayer::Chip)].FindOrAdd(Mat[Finish]);
+				auto Inset = [&](double X, double Y, double Z, double L, double W, double H)
+				{
+					Insets.Emplace(Basis, World({X, Y, Z}), FVector(L, W, H) * .01);
+				};
+				const double SX = JointRng.RandRange(0, 1) ? 1. : -1.;
+				const double SY = JointRng.RandRange(0, 1) ? 1. : -1.;
+				const double L = Step * JointRng.FRandRange(.28f, .61f);
+				const double X = Cx + SX * Step * .44, Y = Cy + SY * Step * .44;
+				Inset(X - SX * L * .5, Y, Top + .20, L, 10, 1.2);
+				Inset(X, Y - SY * L * .27, Top + .13, 19, L * .46, 1.);
+				Inset(X - SX * 22, Y - SY * L * .17, Top + .08, 8, L * .22, .8);
 			}
 		}
 	}

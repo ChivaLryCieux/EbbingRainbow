@@ -10,16 +10,16 @@
 
 | RowName | 名称 | 净高 (cm) | 半宽范围 (cm) | 侧廊 WFC | 藏室 | 侧龛 | 可承担角色 | 核心建筑地标与随机变体 | 美术资产 | 遗物池 | 怪物/遭遇池 | 基础预算 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- | :--- | :--- | :--- | :--- | :---: |
-| `Arrival` | 降临室 | 950 | 3000 | — | — | ✓ | `Start` | 4m 低拱廊入口序列与两侧壁龛 | `SM_TempleRib`, `SM_TempleVotive` | — | — | 0 |
-| `Hollow` | 中空圣殿 | 6400 | 4000 | — | — | ✓ | `Fork` | 64m 挑高巨构、36m 圆孔背室灯槽、深井阶梯与 1~2 座横桥、角落银树 | `SM_TempleOculus`, `SM_TempleVault`, `SM_TempleRib`, `SM_TempleSilverTree`, `SM_Flower_02` | — | — | 0 |
+| `Arrival` | 降临室 | 950 | 3000 | — | — | ✓ | `Start` | 4m 低拱廊入口序列与两侧壁龛 | `SM_SanctumArch`, `SM_TempleVotive` | — | — | 0 |
+| `Hollow` | 中空圣殿 | 6400 | 4000 | — | — | ✓ | `Fork` | 64m 挑高巨构、36m 圆孔背室灯槽、深井阶梯与 1~2 座横桥、角落银树 | `SM_TempleOculus`, `SM_TempleVault`, `SM_SanctumArch`, `SM_TempleSilverTree`, `SM_Flower_02` | — | — | 0 |
 | `Abbey` | 悬空修院 | 4000 | 3400–4000 | ✓ | — | ✓ | `Seal`, `Trial` | 双层回廊、可加内侧廊桥、2×7 侧廊 WFC、悬垂钟塔与拱廊立面、中央银树 | `SM_TempleArcade`, `SM_TempleBelfry`, `SM_TempleSilverTree`, `SM_Flower_02` | 棱镜 / 急拍 / 白枝 | 浮印 / 共鸣环 | 3 |
 | `Towers` | 倒塔厅 | 7200 | 3400–4000 | ✓ | ✓ | ✓ | `Trial`, `Merge` | 72m 顶板悬垂 6 座钟塔、中央灯塔螺旋梯、3 类高空悬廊变体、折返楼梯或隐藏藏室 | `SM_TempleBelfry`, `SM_TempleLantern`, `SM_TempleVault`, `SM_TempleVotive` | 棱镜 / 急拍 / 白枝 | 浮印 / 共鸣环 | 3 |
-| `Crypt` | 地下回廊 | 2800 | 3400–4000 | ✓ | — | ✓ | `Seal`, `Trial` | 下沉 4.8m 拱廊通道、双端阶梯、2×7 侧廊 WFC 与低位蓄水暗槽 | `SM_TempleRib`, `SM_TempleVotive` | 棱镜 / 急拍 / 白枝 | 浮印 / 共鸣环 | 3 |
+| `Crypt` | 地下回廊 | 2800 | 3400–4000 | ✓ | — | ✓ | `Seal`, `Trial` | 下沉 4.8m 拱廊通道、双端阶梯、2×7 侧廊 WFC 与低位蓄水暗槽 | `SM_SanctumArch`, `SM_TempleVotive` | 棱镜 / 急拍 / 白枝 | 浮印 / 共鸣环 | 3 |
 | `Garden` | 银树花园 | 2800 | 3200 | — | — | ✓ | `Rest` | 中央巨型银树与花丛、可攀登一侧二层观景游廊与双层拱廊立面 | `SM_TempleSilverTree`, `SM_Flower_02`, `SM_TempleArcade` | — | — | 0 |
 | `Gate` | 终门 | 4800 | 3400–4000 | — | — | ✓ | `Exit` | 36m 圆孔巨墙与封闭灯室、可解锁终门屏障（持有 ≥1 枚印记开启） | `SM_TempleOculus`, `SM_TempleVotive` | — | 浮印 / 共鸣环 | 5 |
 | `Reservoir` | 双渠水钟厅 | 3900 | 3400–4000 | — | — | ✓ | `Seal`, `Trial` | 双并行下沉水渠、坝下穿行横道、1~2 对渠口短桥与中央水钟巨构 | `SM_TempleClepsydra`, `SM_TempleVotive` | 棱镜 / 急拍 / 白枝 | 浮印 / 共鸣环 | 3 |
 | `Archive` | 石碑档案馆 | 4600 | 3400–4000 | — | — | ✓ | `Seal`, `Trial` | 底层碑柜检索廊、两端阶梯、二层双列纵廊与 1~2 座横跨悬桥 | `SM_TempleArcade`, `SM_TempleVault`, `SM_TempleVotive` | 棱镜 / 急拍 / 白枝 | 浮印 / 共鸣环 | 3 |
-| `Theatre` | 回声剧场 | 4200 | 3400–4000 | — | — | ✓ | `Seal`, `Trial` | 南北四级对称观众台阶、连续坡道、顶部平台与 1~2 侧舞台后方通道 | `SM_TempleRib`, `SM_TempleVotive` | 棱镜 / 急拍 / 白枝 | 浮印 / 共鸣环 | 3 |
+| `Theatre` | 回声剧场 | 4200 | 3400–4000 | — | — | ✓ | `Seal`, `Trial` | 南北四级对称观众台阶、连续坡道、顶部平台与 1~2 侧舞台后方通道 | `SM_SanctumArch`, `SM_TempleVotive` | 棱镜 / 急拍 / 白枝 | 浮印 / 共鸣环 | 3 |
 
 ---
 

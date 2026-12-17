@@ -13,9 +13,14 @@ namespace ER::Sanctum
 	enum EFinish : int32
 	{
 		Slab, Onyx, Stone, Collider, Guard, Paving, Ink, Porcelain, Metal, Lamp, Amber, Ice, Water,
+		StairCore, WallPanel, CeilingPanel,
 		Oculus, Arcade, Tower, Rib, Tree, Vault, Lantern, Votive, Clepsydra, Flowers,
 		Halo, Sun, Nucleus, Grip, Wire, Shoe, HelixL, HelixR, Spindle, TreadCap, Sector, SectorL, Tetra, Calyx, Count
 	};
+
+	// Geometry tier controls visibility and cost only. Each tier batches by
+	// the actual material instance of the surface that supports it.
+	enum class EPanelLayer : uint8 { Mass, Relief, Chip, Count };
 
 	inline const FLinearColor Cool(.67f, .84f, 1.f);
 	inline const FLinearColor Warm(1.f, .79f, .53f);
@@ -71,7 +76,15 @@ namespace ER::Sanctum
 		void Footlight(double X, double Y);
 		void Hallway(const FRoom& A, const FRoom& B);
 		void Relief(double X, double Y, int32 Side, double H, FRandomStream& Cuts);
-		void Envelope(const FRoom& R);
+		void Envelope(const FRoom& R, int32 PosterWallDir);
+		void WallPanels(const FRoom& R, int32 Direction, bool bPoster);
+		void PilasterPanels(FVector Foot, double Height, int32 Seed);
+		void CeilingPanels(const FRoom& R);
+		void HallwayPanels(double Length, double LightWidth, int32 Seed);
+		void DetailBlocks(const FRoom& R, const TStaticArray<int32, Count>& First);
+		void DetailOrders(const FRoom& R, const TStaticArray<int32, Count>& First);
+		void StairPanels(FVector Foot, FVector Run, double Width, int32 Steps);
+		void FasciaPanels(FVector Start, FVector End, double Width, double Height, EFinish Host);
 		void Balustrade(FVector A, FVector B, bool bDeck = false);
 		void StepBlock(FVector Top, double Run, double Width, double Depth, double Yaw, double Rise);
 		void Flight(FVector Start, int32 Direction, int32 Steps, double Tread, double Width);
@@ -85,6 +98,7 @@ namespace ER::Sanctum
 
 		AActor* Owner = nullptr;
 		TArray<FTransform> Parts[Count];
+		TMap<UMaterialInterface*, TArray<FTransform>> PanelParts[int32(EPanelLayer::Count)];
 		UStaticMesh* Mesh[Count] = {};
 		UMaterialInterface* Mat[Count] = {};
 		static constexpr int32 FirTreeCount = 8;
@@ -94,6 +108,7 @@ namespace ER::Sanctum
 		FVector Origin = FVector::ZeroVector;
 		FQuat Basis = FQuat::Identity;
 		double Extent = 0.0;
+		int32 DetailSeed = 0;
 		TSet<FIntVector> EndPosts;
 	};
 }

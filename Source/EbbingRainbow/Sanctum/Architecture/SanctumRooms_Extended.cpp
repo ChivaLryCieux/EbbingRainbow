@@ -59,6 +59,7 @@ void BuildReservoirFloor(FSanctumBuilder& B, FRoomBuildContext& Ctx)
 				const double Rise = (J + 1) * 20.;
 				B.StepBlock({S * 1050., Bank * (1000 + (J + .5) * 40), -480 + Rise}, 40, 842, Rise, Bank * 90, 20);
 			}
+			B.StairPanels({S * 1050., Bank * 1000., -480}, {0, Bank * 960., 480}, 842, 24);
 		}
 		const double Cross = -S * Assembly.Side * 620.;
 		DeckOverChannel(B, S, Cross);
@@ -241,10 +242,14 @@ void FSanctumRoomRegistry::BuildRoom(FSanctumBuilder& B, const FFloor& Floor, in
 	};
 
 	B.Extent = R.Half;
+	B.DetailSeed = R.DetailSeed;
 	const double A = B.Extent, H = R.Height;
-	B.Envelope(R);
+	B.Envelope(R, PosterWallDir);
 	B.Frame(R.Center(), R.FocalWall() * 90);
 
+	// Only dress this room's interior. The shell and its openings have their own panel layout.
+	TStaticArray<int32, Count> First;
+	for (int32 I = 0; I < Count; ++I) First[I] = B.Parts[I].Num();
 	const FSanctumRoomGenerator* Generator = FindGenerator(R.Hall);
 	if (Generator && Generator->FloorMode == ERoomFloorMode::Custom && Generator->BuildFloor)
 	{
@@ -288,5 +293,7 @@ void FSanctumRoomRegistry::BuildRoom(FSanctumBuilder& B, const FFloor& Floor, in
 			Pass(B, Ctx);
 		}
 	}
+	B.DetailBlocks(R, First);
+	B.DetailOrders(R, First);
 }
 }

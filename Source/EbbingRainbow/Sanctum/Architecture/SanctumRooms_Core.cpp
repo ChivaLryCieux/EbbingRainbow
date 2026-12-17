@@ -209,6 +209,9 @@ namespace
 			constexpr double Run = 1020, TurnDepth = 330, Width = 360;
 			const double Tread = Run / Steps;
 			const double FirstX = 2210, SecondX = 2610;
+			// Follow the two floating runs below the tread caps, above the stepped soffit.
+			B.FasciaPanels({FirstX, 385 * Gallery.Hand, Z - 36}, {FirstX, (385 + Run) * Gallery.Hand, Z * .5 - 36}, Width, 60, StairCore);
+			B.FasciaPanels({SecondX, 385 * Gallery.Hand, -36}, {SecondX, (385 + Run) * Gallery.Hand, Z * .5 - 36}, Width, 60, StairCore);
 			for (int32 Step = 0; Step < Steps; ++Step)
 			{
 				const double Y = 385 + (Step + .5) * Tread;

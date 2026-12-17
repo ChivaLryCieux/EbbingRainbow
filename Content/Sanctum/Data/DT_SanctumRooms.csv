@@ -1,11 +1,11 @@
 ﻿---,DisplayName,HeightCm,MinHalfCm,MaxHalfCm,bHasSideAisleWFC,bHasReliquary,bHasSideChapel,AllowedRoles,ArchitectureSummary,VisualAssets,RelicPool,EnemyPool,EncounterBudgetBase,DesignerNotes
-Arrival,降临室,950,3000,3000,false,false,true,Start,4m低拱廊入口序列与两侧壁龛,SM_TempleRib;SM_TempleVotive,,,0,固定起点室，无战斗遭遇，提供进入主殿前的尺度压缩过渡
-Hollow,中空圣殿,6400,4000,4000,false,false,true,Fork,64m挑高巨构、36m圆孔背室灯槽、深井阶梯与1~2座横桥、角落银树,SM_TempleOculus;SM_TempleVault;SM_TempleRib;SM_TempleSilverTree;SM_Flower_02,,,0,固定分岔主厅，进门即见深井、圆孔光井与上层横桥
+Arrival,降临室,950,3000,3000,false,false,true,Start,4m低拱廊入口序列与两侧壁龛,SM_SanctumArch;SM_TempleVotive,,,0,固定起点室，无战斗遭遇，提供进入主殿前的尺度压缩过渡
+Hollow,中空圣殿,6400,4000,4000,false,false,true,Fork,64m挑高巨构、36m圆孔背室灯槽、深井阶梯与1~2座横桥、角落银树,SM_TempleOculus;SM_TempleVault;SM_SanctumArch;SM_TempleSilverTree;SM_Flower_02,,,0,固定分岔主厅，进门即见深井、圆孔光井与上层横桥
 Abbey,悬空修院,4000,3400,4000,true,false,true,Seal;Trial,双层回廊、可加内侧廊桥、2x7侧廊WFC、一楼悬垂钟塔与拱廊立面、中央银树,SM_TempleArcade;SM_TempleBelfry;SM_TempleSilverTree;SM_Flower_02,Prism;Haste;WhiteBranch,FloatingSeal;ResonanceRing,3,高路印记主候选室，侧廊与二层环路带来立体走位空间
 Towers,倒塔厅,7200,3400,4000,true,true,true,Trial;Merge,72m顶板悬垂6座钟塔、中央灯塔螺旋梯、3类高空悬廊变体、折返楼梯或隐藏藏室,SM_TempleBelfry;SM_TempleLantern;SM_TempleVault;SM_TempleVotive,Prism;Haste;WhiteBranch,FloatingSeal;ResonanceRing,3,承担高路试炼与双路汇合厅，藏室可按E额外拾取1次遗物
-Crypt,地下回廊,2800,3400,4000,true,false,true,Seal;Trial,下沉4.8m拱廊通道、双端阶梯、2x7侧廊WFC与低位蓄水暗槽,SM_TempleRib;SM_TempleVotive,Prism;Haste;WhiteBranch,FloatingSeal;ResonanceRing,3,低路主候选室，强调下沉通道与高台视野对照
+Crypt,地下回廊,2800,3400,4000,true,false,true,Seal;Trial,下沉4.8m拱廊通道、双端阶梯、2x7侧廊WFC与低位蓄水暗槽,SM_SanctumArch;SM_TempleVotive,Prism;Haste;WhiteBranch,FloatingSeal;ResonanceRing,3,低路主候选室，强调下沉通道与高台视野对照
 Garden,银树花园,2800,3200,3200,false,false,true,Rest,中央巨型银树与花丛、可攀登一侧二层观景游廊与双层拱廊立面,SM_TempleSilverTree;SM_Flower_02;SM_TempleArcade,,,0,每局可恢复一次全部生命，可位于捷径中段或支路尽头
 Gate,终门,4800,3400,4000,false,false,true,Exit,36m圆孔巨墙与封闭灯室、可解锁终门屏障（持有>=1枚印记开启）,SM_TempleOculus;SM_TempleVotive,,FloatingSeal;ResonanceRing,5,通关节点，持任意1枚印记解锁终门并完成最终试炼结算
 Reservoir,双渠水钟厅,3900,3400,4000,false,false,true,Seal;Trial,双并行下沉水渠、坝下穿行横道、1~2对渠口短桥与中央水钟巨构,SM_TempleClepsydra;SM_TempleVotive,Prism;Haste;WhiteBranch,FloatingSeal;ResonanceRing,3,低路与支路轮换房型，坝下横道与短桥形成多层绕行
 Archive,石碑档案馆,4600,3400,4000,false,false,true,Seal;Trial,底层碑柜检索廊、两端阶梯、二层双列纵廊与1~2座横跨悬桥,SM_TempleArcade;SM_TempleVault;SM_TempleVotive,Prism;Haste;WhiteBranch,FloatingSeal;ResonanceRing,3,中高层纵横穿插房型，悬桥位与二层高度随种子变化
-Theatre,回声剧场,4200,3400,4000,false,false,true,Seal;Trial,南北四级对称观众台阶、连续坡道、顶部平台与1~2侧舞台后方通道,SM_TempleRib;SM_TempleVotive,Prism;Haste;WhiteBranch,FloatingSeal;ResonanceRing,3,阶梯看台与后台环绕战区，坡道支持高速风筝与绕后
+Theatre,回声剧场,4200,3400,4000,false,false,true,Seal;Trial,南北四级对称观众台阶、连续坡道、顶部平台与1~2侧舞台后方通道,SM_SanctumArch;SM_TempleVotive,Prism;Haste;WhiteBranch,FloatingSeal;ResonanceRing,3,阶梯看台与后台环绕战区，坡道支持高速风筝与绕后
