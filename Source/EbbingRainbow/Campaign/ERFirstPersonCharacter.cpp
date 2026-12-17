@@ -45,12 +45,12 @@ AERFirstPersonCharacter::AERFirstPersonCharacter(const FObjectInitializer& Objec
 	GetMesh()->SetRelativeLocation(FVector(-10.0f, 0.0f, -96.0f));
 	GetMesh()->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f));
 
-	static ConstructorHelpers::FObjectFinder<USkeletalMesh> MannyFinder(
-		TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
-	if (MannyFinder.Succeeded())
+	static ConstructorHelpers::FObjectFinder<USkeletalMesh> CharacterMeshFinder(
+		TEXT("/Game/Characters/Meridian/SK_C3_Paradox/SK_C3_Paradox.SK_C3_Paradox"));
+	if (CharacterMeshFinder.Succeeded())
 	{
-		GetMesh()->SetSkeletalMesh(MannyFinder.Object);
-		FirstPersonMesh->SetSkeletalMesh(MannyFinder.Object);
+		GetMesh()->SetSkeletalMesh(CharacterMeshFinder.Object);
+		FirstPersonMesh->SetSkeletalMesh(CharacterMeshFinder.Object);
 	}
 
 	static ConstructorHelpers::FObjectFinder<UClass> UnarmedAnimFinder(

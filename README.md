@@ -102,7 +102,7 @@
 2. **数据驱动藏品与属性管线（`Sanctum/SanctumCatalog` ＋ `UERRunSubsystem`）**
    - `FSanctumCatalog` 开发期热读 [`Content/Sanctum/Data/DT_Sanctum*.csv`](Content/Sanctum/Data/)，打包期回退 `UDataTable`；支持动态藏品表、多维属性增益（`DamageBonus`、`FireRateMultBonus`、`ReloadSpeedMultBonus`、`MoveSpeedMultBonus`、`JetpackFuelMultBonus` 与生命上限/回复）及按层过滤（`AllowedLayers`），经 `UERRunSubsystem` 统一重算并实时驱动武器、机动与喷气推进属性。
 3. **统一 FPS 角色与战斗组件栈（`Campaign/ERFirstPersonCharacter` ＋ `Campaign/ERHealthComponent`）**
-   - `AERFirstPersonCharacter` 为局外大厅 `AHallFirstPersonCharacter` 与局内三层战斗角色 `ASanctumCharacter` / `AOrbitalCharacter` 提供一致的第一人称骨架、视角与基础移动（零 `Legacy/` 依赖）；`UERHealthComponent` 统一承接标准 `TakeDamage` 并将生命变化同步回 `UERRunSubsystem`。
+   - `AERFirstPersonCharacter` 为局外大厅 `AHallFirstPersonCharacter` 与局内三层战斗角色 `ASanctumCharacter` / `AOrbitalCharacter` 提供一致的第一人称骨架、视角与基础移动（零 `Legacy/` 依赖），默认角色骨骼网格采用 [`Content/Characters/Meridian/SK_C3_Paradox/`](Content/Characters/Meridian/SK_C3_Paradox/)（`M_Meridian_PBR` + `MI_SK_C3_Paradox`，复用 `SK_Mannequin` 骨架、`PA_Mannequin` 物理资产与 `HandGrip_R` / `HandGrip_L` Socket，原 `SKM_Manny_Simple` 保留供 `Legacy/` 阵营染色）；`UERHealthComponent` 统一承接标准 `TakeDamage` 并将生命变化同步回 `UERRunSubsystem`。
 4. **战斗弹丸池与程序化声景底座（`Campaign/ERProjectilePoolSubsystem` ＋ `Audio/`）**
    - `UERProjectilePoolSubsystem`（`UWorldSubsystem`）托管 192 槽 `ASanctumProjectile` 复用池与共享 `UMaterialInstanceDynamic` 缓存；`UERProceduralAudioSubsystemBase`（`Audio/ERProceduralAudioBase`）为 `USanctumAudioSubsystem` 与 `UOrbitalAudioSubsystem` 提供共用 16-bit PCM DSP 内存合成与 2D/3D 播放池；`UERSacredMusicSubsystem` 零 `Legacy/` 依赖、实时驱动跨层 D Dorian 神性配乐混音，无声或 `-nullrhi` 环境下自动静默。
 5. **平级三层 GameMode 与独立烟测驱动（`Campaign/ERLayerGameModeBase` ＋ `Campaign/Tests/ERSmokeDriverSubsystem`）**
@@ -151,12 +151,12 @@
 
 ## 跨设备 Clone 与环境配置
 
-1. **Git LFS 拉取**：项目资产（包含战斗依赖的 Fab 资产：`Content/Fab/Drone_Concept`、`Content/Fab/Sci_Fi_Drone` 与配好 `M_Rifle1_PBR` 4K 材质的 `Content/Fab/FPS_Guns_4K_-_Rifle_1`）由 Git LFS 管理，克隆后执行：
+1. **Git LFS 拉取**：项目资产（包含默认角色网格与材质 [`Content/Characters/Meridian/`](Content/Characters/Meridian/) `SK_C3_Paradox`，以及战斗依赖的 Fab 资产：`Content/Fab/Drone_Concept`、`Content/Fab/Sci_Fi_Drone` 与配好 `M_Rifle1_PBR` 4K 材质的 `Content/Fab/FPS_Guns_4K_-_Rifle_1`）由 Git LFS 管理，克隆后执行：
    ```powershell
    git lfs install
    git lfs pull
    ```
-   （若后续重新导入覆盖了 `Rifle_1`，可运行 [`Scripts/Sanctum/fix_rifle1_materials.py`](Scripts/Sanctum/fix_rifle1_materials.py) 重连 4K PBR 贴图与法线属性。）
+   （若后续重新导入覆盖了 `Rifle_1`，可运行 [`Scripts/Sanctum/fix_rifle1_materials.py`](Scripts/Sanctum/fix_rifle1_materials.py) 重连 4K PBR 贴图与法线属性；如需从外部 Meridian 源工程重新导出厘米尺度 FBX 并导入 UE 5.9，见 [`Scripts/Characters/export_meridian_fbx.py`](Scripts/Characters/export_meridian_fbx.py) 与 [`Scripts/Characters/import_meridian.py`](Scripts/Characters/import_meridian.py)。）
 2. **外部插件 `SteerAgents`**：
    - `EbbingRainbow.uproject` 启用了独立插件 `SteerAgents`（通过目录联接 `Plugins/SteerAgents` 挂载，未随本仓提交）。
    - 新设备克隆后可先克隆 `SteerAgents` 到工程根目录或同级父目录，再运行一键环境脚本完成环境变量、联接、`EditorSettings.ini` 与 Python 客户端配置：
