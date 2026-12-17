@@ -3,6 +3,7 @@
 #include "Campaign/ERLayerGameModeBase.h"
 #include "Campaign/ERRunSubsystem.h"
 #include "CanvasItem.h"
+#include "Core/ERCollisionChannels.h"
 #include "Engine/Canvas.h"
 #include "Engine/Font.h"
 #include "Engine/World.h"
@@ -176,7 +177,135 @@ void AERLayerHUD::DrawKeycapPrompt(float CX, float CY, float S, const TCHAR* Key
 
 bool AERLayerHUD::ShouldShowDroneHealthBar(const AERLayerGameModeBase* GM, const ASanctumDrone* Drone) const
 {
-	return Drone && (Drone->IsEngaged() || Drone->GetHP() < Drone->GetMaxHP());
+	// 统一规则：任意层敌人只在受到攻击后短暂显示血条，未受击/已击毁均不显示。
+	return Drone && Drone->IsHealthBarVisible();
+}
+
+void AERLayerHUD::DrawEnemyHealthBar(const AERLayerGameModeBase* GM, const ASanctumDrone* Drone, float W, float H, float S)
+{
+	if (!Drone || !Canvas || !PlayerOwner || !ShouldShowDroneHealthBar(GM, Drone))
+	{
+		return;
+	}
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	FVector CamLoc = FVector::ZeroVector;
+	FRotator CamRot = FRotator::ZeroRotator;
+	PlayerOwner->GetPlayerViewPoint(CamLoc, CamRot);
+	const FVector CamFwd = CamRot.Vector();
+	const FRotationMatrix CamBasis(CamRot);
+	const FVector CamRight = CamBasis.GetScaledAxis(EAxis::Y);
+	const FVector CamUp = CamBasis.GetScaledAxis(EAxis::Z);
+
+	// 锚点取屏幕正上方的机体上沿：对零重力任意姿态与相机滚转都稳定
+	const float BodyRadius = Drone->GetBodyRadius();
+	const FVector WorldAnchor = Drone->GetActorLocation() + CamUp * (BodyRadius * 0.78f + 26.f);
+	const float Depth = FVector::DotProduct(WorldAnchor - CamLoc, CamFwd);
+	if (Depth <= 60.f)
+	{
+		return;
+	}
+	const FVector Proj = Project(WorldAnchor);
+	if (Proj.Z <= 0.f || Proj.X < 10.f * S || Proj.X > W - 10.f * S || Proj.Y < 14.f * S || Proj.Y > H - 14.f * S)
+	{
+		return;
+	}
+
+	const float Alpha = Drone->GetHealthBarAlpha();
+	if (Alpha <= 0.f)
+	{
+		return;
+	}
+	const float Ratio = FMath::Clamp(Drone->GetHP() / FMath::Max(1.f, Drone->GetMaxHP()), 0.f, 1.f);
+	const float DistScale = FMath::Clamp(2100.f / Depth, 0.62f, 1.f);
+
+	// 小号血条：总宽约 47px（旧版 68px）
+	const float BarW = 44.f * S * DistScale;
+	const float BarH = 3.6f * S * DistScale;
+	const float Border = 1.5f * S * DistScale;
+	const float TotalW = BarW + Border * 2.f;
+	const float TotalH = BarH + Border * 2.f;
+	const float CenterX = Proj.X;
+	const float BarLeft = CenterX - BarW * 0.5f;
+	const float BarTop = Proj.Y - BarH * 0.5f;
+	const float FrameL = BarLeft - Border;
+	const float FrameT = BarTop - Border;
+
+	// 世界空间遮挡采样：每条竖列从相机向该列对应的世界点做 BattleLOS 射线，被墙体/掩体挡住则不绘制
+	const float HFov = PlayerOwner->PlayerCameraManager ? PlayerOwner->PlayerCameraManager->GetFOVAngle() : 90.f;
+	const float WorldPerPx = 2.f * Depth * FMath::Tan(FMath::DegreesToRadians(HFov * 0.5f)) / FMath::Max(1.f, W);
+	constexpr int32 SampleCols = 10;
+	uint32 VisMask = 0;
+	FCollisionQueryParams LOSParams(SCENE_QUERY_STAT(EnemyHealthBarLOS), true, Drone);
+	// 相机位于玩家胶囊内，而玩家胶囊对 BattleLOS 默认响应为 Block：
+	// 必须显式忽略玩家 Pawn，否则所有列都会在起点处命中自身被误判为遮挡。
+	if (const APawn* ViewPawn = PlayerOwner->GetPawn())
+	{
+		LOSParams.AddIgnoredActor(ViewPawn);
+	}
+	for (int32 I = 0; I < SampleCols; ++I)
+	{
+		const float U = (float(I) + 0.5f) / float(SampleCols);
+		const FVector Sample = WorldAnchor + CamRight * (((U - 0.5f) * TotalW) * WorldPerPx);
+		const FVector RayDir = (Sample - CamLoc).GetSafeNormal();
+		const FVector RayStart = CamLoc + RayDir * 18.f; // 离开第一人称视点近裁剪区，避免贴脸自碰撞
+		if (!World->LineTraceTestByChannel(RayStart, Sample, ER_TRACE_BATTLELOS, LOSParams))
+		{
+			VisMask |= (1u << I);
+		}
+	}
+	if (VisMask == 0)
+	{
+		return;
+	}
+
+	// 极简样式：纯白填充 + 纯黑描边，未填充部分透明透出场景；掉血时白条直接缩短
+	const FLinearColor BarInk(0.f, 0.f, 0.f, 0.94f * Alpha);
+	const FLinearColor BarWhite(1.f, 1.f, 1.f, Alpha);
+
+	const float ColW = TotalW / float(SampleCols);
+	const float FillEndPx = BarLeft + BarW * Ratio;
+
+	for (int32 I = 0; I < SampleCols; ++I)
+	{
+		if (!(VisMask & (1u << I)))
+		{
+			continue;
+		}
+		const float X0 = FrameL + I * ColW;
+		const float X1 = X0 + ColW;
+		const bool bLeftCut = (I == 0) || !(VisMask & (1u << (I - 1)));
+		const bool bRightCut = (I == SampleCols - 1) || !(VisMask & (1u << (I + 1)));
+
+		// 黑框：相邻可见列共享上下边，被遮挡的断口补上竖向黑边
+		DrawRect(BarInk, X0 - 0.3f, FrameT, ColW + 0.6f, Border);
+		DrawRect(BarInk, X0 - 0.3f, FrameT + Border + BarH, ColW + 0.6f, Border);
+		if (bLeftCut)
+		{
+			DrawRect(BarInk, X0, FrameT, Border, TotalH);
+		}
+		if (bRightCut)
+		{
+			DrawRect(BarInk, X1 - Border, FrameT, Border, TotalH);
+		}
+
+		const float IX0 = FMath::Max(X0, BarLeft);
+		const float IX1 = FMath::Min(X1, BarLeft + BarW);
+		if (IX1 <= IX0)
+		{
+			continue;
+		}
+		// 仅绘制纯白当前生命，空槽保持透明（透出场景，不铺底色）
+		const float WhiteEnd = FMath::Min(IX1, FillEndPx);
+		if (WhiteEnd > IX0)
+		{
+			DrawRect(BarWhite, IX0, BarTop, WhiteEnd - IX0, BarH);
+		}
+	}
 }
 
 void AERLayerHUD::DrawCrosshair(AERLayerGameModeBase* GM, float CX, float CY, float S)
@@ -362,17 +491,10 @@ void AERLayerHUD::DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubs
 		}
 	}
 
-	// 4. 世界空间：无人机头顶简洁血条 + 藏品物理立方体脉冲标识
+	// 4. 世界空间：敌人受击后短暂浮现的小号白色流动血条（黑框描边、被障碍物遮挡裁切）+ 藏品物理立方体脉冲标识
 	for (const TObjectPtr<ASanctumDrone>& DronePtr : GM->GetDrones())
 	{
-		const ASanctumDrone* Drone = DronePtr.Get();
-		if (!Drone || Drone->GetHP() <= 0.f || !ShouldShowDroneHealthBar(GM, Drone)) continue;
-		const FVector P = Project(Drone->GetActorLocation() + Drone->GetActorUpVector() * 145.f);
-		if (P.Z <= 0.f || P.X < 24.f * S || P.X > W - 24.f * S || P.Y < 20.f * S || P.Y > H - 20.f * S) continue;
-		const float BW = 68.f * S, BH = 5.f * S;
-		const float RatioD = FMath::Clamp(Drone->GetHP() / FMath::Max(1.f, Drone->GetMaxHP()), 0.f, 1.f);
-		DrawRect(HUDObsidian, P.X - BW * 0.5f, P.Y, BW, BH);
-		DrawRect(Drone->GetKind() == EDroneKind::SciFi ? HUDDanger : HUDGold, P.X - BW * 0.5f, P.Y, BW * RatioD, BH);
+		DrawEnemyHealthBar(GM, DronePtr.Get(), W, H, S);
 	}
 
 	for (const TObjectPtr<ASanctumRelicDrop>& DropPtr : GM->GetRelicDrops())

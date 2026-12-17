@@ -16,7 +16,6 @@ class EBBINGRAINBOW_API ASanctumHUD : public AERLayerHUD
 
 protected:
 	virtual bool ShouldDrawLayerHUD(const AERLayerGameModeBase* GM) const override;
-	virtual bool ShouldShowDroneHealthBar(const AERLayerGameModeBase* GM, const class ASanctumDrone* Drone) const override;
 	virtual void DrawCrosshair(AERLayerGameModeBase* GM, float CX, float CY, float S) override;
 	virtual void DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H, float S) override;
 	virtual void DrawLayerInteractPrompt(AERLayerGameModeBase* GM, float W, float H, float S) override;

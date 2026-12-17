@@ -67,16 +67,43 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 
 	switch (SmokePhase)
 	{
-	case 0: // Verify Segment A spawn (-Z gravity), rifle exists, fire shots & check ammo decrement
+	case 0: // Verify intentional ring-gravity spawn, rifle exists, fire shots & check ammo decrement
 	{
 		if (SmokePhaseTime < 0.2f)
 		{
 			break;
 		}
-		if (Hero->IsInZeroG() || !Hero->GetActiveGravityDir().Equals(FVector(0.f, 0.f, -1.f), 0.05f))
+		const AOrbitalGravityZone* SpawnRing = nullptr;
+		if (StageActor)
 		{
-			Fail(FString::Printf(TEXT("Expected Segment A gravity (0,0,-1), got ZeroG=%d Dir=%s"),
-				Hero->IsInZeroG() ? 1 : 0, *Hero->GetActiveGravityDir().ToCompactString()));
+			for (const AOrbitalGravityZone* Field : StageActor->GetZones())
+			{
+				if (Field && Field->GetShape() == EOrbitalGravityShape::CentrifugalRing)
+				{
+					SpawnRing = Field;
+					break;
+				}
+			}
+		}
+		if (!SpawnRing)
+		{
+			Fail(TEXT("Missing centrifuge ring zone at spawn"));
+			return;
+		}
+		const FVector RingLocal = SpawnRing->GetActorTransform().InverseTransformPositionNoScale(Hero->GetActorLocation());
+		const float RingRadial = FVector2D(RingLocal.Y, RingLocal.Z).Size();
+		const FVector ExpectedDir = SpawnRing->GetActorQuat().RotateVector(
+			FVector(0.f, RingLocal.Y, RingLocal.Z) / FMath::Max(RingRadial, 1.f)).GetSafeNormal();
+		if (Hero->IsInZeroG()
+			|| Hero->GetActiveZone() != SpawnRing
+			|| Hero->GetActiveGravityShape() != EOrbitalGravityShape::CentrifugalRing
+			|| !Hero->GetActiveGravityDir().Equals(ExpectedDir, 0.02f)
+			|| !FMath::IsNearlyEqual(Hero->GetActiveGravityScale(), SpawnRing->GetGravityScale(), 0.02f))
+		{
+			Fail(FString::Printf(TEXT("Expected ring-gravity spawn at %s: ZeroG=%d Shape=%d Scale=%.2f Dir=%s ExpectedDir=%s"),
+				*Hero->GetActorLocation().ToCompactString(), Hero->IsInZeroG() ? 1 : 0,
+				int32(Hero->GetActiveGravityShape()), Hero->GetActiveGravityScale(),
+				*Hero->GetActiveGravityDir().ToCompactString(), *ExpectedDir.ToCompactString()));
 			return;
 		}
 		ASanctumRifle* Rifle = Hero->GetSanctumRifle();
@@ -114,7 +141,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		{
 			if (SmokePhaseTime > 0.25f)
 			{
-				Fail(TEXT("Did not transition to Zero-G outside Segment A"));
+				Fail(TEXT("Did not transition to Zero-G outside the station"));
 			}
 			break;
 		}

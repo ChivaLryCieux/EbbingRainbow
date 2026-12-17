@@ -52,6 +52,8 @@ protected:
 
 private:
 	void DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubsystem* RunSub, float W, float H, float S);
+	/** 世界空间敌人血条：受击显隐 + 纯白填充/黑框 + 逐列地形遮挡裁切。 */
+	void DrawEnemyHealthBar(const AERLayerGameModeBase* GM, const class ASanctumDrone* Drone, float W, float H, float S);
 	void DrawRewardModal(AERLayerGameModeBase* GM, float W, float H, float S);
 	void DrawEndingOverlay(AERLayerGameModeBase* GM, float W, float H, float S, bool bWon);
 

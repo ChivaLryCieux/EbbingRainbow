@@ -92,6 +92,11 @@ public:
 	bool IsEngaged() const { return bEngaged; }
 	bool IsDead() const { return bDead; }
 	int32 GetRoomIndex() const { return RoomIndex; }
+	float GetBodyRadius() const;
+
+	/** 敌人血条：仅在受击后的一段时间内可见，随后淡出。 */
+	bool IsHealthBarVisible() const { return !bDead && HP > 0.f && HealthBarTimer > 0.f; }
+	float GetHealthBarAlpha() const { return HealthBarAlpha; }
 
 private:
 	struct FPendingShot
@@ -134,6 +139,11 @@ private:
 
 	float HP = 100.f;
 	float MaxHP = 100.f;
+
+	// 血条显示状态（受击才出现，数秒后淡出）
+	float HealthBarTimer = 0.f;
+	float HealthBarAlpha = 0.f;
+
 	FVector Velocity = FVector::ZeroVector;
 	FVector RoamTarget = FVector::ZeroVector;
 	float RoamTimer = 0.f;

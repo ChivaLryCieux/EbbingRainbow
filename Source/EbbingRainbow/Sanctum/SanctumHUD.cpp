@@ -23,16 +23,6 @@ bool ASanctumHUD::ShouldDrawLayerHUD(const AERLayerGameModeBase* GM) const
 	return SanctumGM && SanctumGM->Stage != nullptr && SanctumGM->IsEntered();
 }
 
-bool ASanctumHUD::ShouldShowDroneHealthBar(const AERLayerGameModeBase* GM, const ASanctumDrone* Drone) const
-{
-	const ASanctumGameMode* SanctumGM = Cast<ASanctumGameMode>(GM);
-	if (!SanctumGM || !Drone)
-	{
-		return false;
-	}
-	return Drone->GetRoomIndex() == SanctumGM->Current || Drone->IsEngaged() || Drone->GetHP() < Drone->GetMaxHP();
-}
-
 void ASanctumHUD::DrawCrosshair(AERLayerGameModeBase* GM, float CX, float CY, float S)
 {
 	const ASanctumGameMode* G = Cast<ASanctumGameMode>(GM);

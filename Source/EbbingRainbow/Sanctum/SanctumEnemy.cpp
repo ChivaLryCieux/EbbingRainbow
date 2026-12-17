@@ -281,6 +281,8 @@ void ASanctumDrone::InitDrone(
 	const float BaseHP = Row ? float(FMath::Max(30, Row->BaseIntegrity)) : (Kind == EDroneKind::Concept ? 90.f : 165.f);
 	MaxHP = BaseHP + float(InPressure) * 12.f;
 	HP = MaxHP;
+	HealthBarTimer = 0.f;
+	HealthBarAlpha = 0.f;
 
 	if (Kind == EDroneKind::Concept)
 	{
@@ -444,6 +446,8 @@ void ASanctumDrone::EnterRagdoll(const FVector& HitDir)
 	PendingShots.Reset();
 	DeathTimer = 7.5f;
 	HitFlashTimer = 0.f;
+	HealthBarTimer = 0.f;
+	HealthBarAlpha = 0.f;
 
 	BouncePhysMat = NewObject<UPhysicalMaterial>(this);
 	BouncePhysMat->Restitution = 0.42f;
@@ -565,6 +569,9 @@ void ASanctumDrone::ApplyDroneDamage(float Amount, const FVector& HitDir)
 	bEngaged = true;
 	LostSightTimer = 0.f;
 	HitFlashTimer = 0.14f;
+	// 受击才点亮血条：保持 4.5s 后于 0.55s 内淡出
+	HealthBarTimer = 4.5f;
+	HealthBarAlpha = 1.f;
 	KnockbackVel += HitDir.GetSafeNormal() * (Kind == EDroneKind::Concept ? 380.f : 220.f);
 
 	if (HP <= 0.f)
@@ -696,6 +703,11 @@ void ASanctumDrone::FireBarrage(const FVector& AimDir)
 	}
 }
 
+float ASanctumDrone::GetBodyRadius() const
+{
+	return BodySphere ? BodySphere->GetScaledSphereRadius() : 112.f;
+}
+
 void ASanctumDrone::Tick(float Dt)
 {
 	Super::Tick(Dt);
@@ -704,6 +716,17 @@ void ASanctumDrone::Tick(float Dt)
 	if (!World)
 	{
 		return;
+	}
+
+	// 血条生命周期：受击后保持若干秒再淡出
+	if (HealthBarTimer > 0.f)
+	{
+		HealthBarTimer = FMath::Max(0.f, HealthBarTimer - Dt);
+		HealthBarAlpha = FMath::Clamp(HealthBarTimer / 0.55f, 0.f, 1.f);
+	}
+	else
+	{
+		HealthBarAlpha = 0.f;
 	}
 
 	if (bDead)
