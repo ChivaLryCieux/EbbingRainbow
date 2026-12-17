@@ -46,7 +46,6 @@ ASanctumRelicDrop::ASanctumRelicDrop()
 	CubeMesh->SetUseCCD(true);
 	CubeMesh->SetLinearDamping(0.35f);
 	CubeMesh->SetAngularDamping(0.45f);
-	CubeMesh->SetMassOverrideInKg(NAME_None, 12.f, true);
 	CubeMesh->SetEnableGravity(true);
 	CubeMesh->SetSimulatePhysics(true);
 
@@ -54,7 +53,6 @@ ASanctumRelicDrop::ASanctumRelicDrop()
 	BouncePhysMat->Restitution = 0.36f;
 	BouncePhysMat->Friction = 0.65f;
 	BouncePhysMat->RaiseMassToPower = 0.f;
-	CubeMesh->SetPhysMaterialOverride(BouncePhysMat);
 
 	GlowLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("GlowLight"));
 	GlowLight->SetupAttachment(CubeMesh);
@@ -78,7 +76,9 @@ void ASanctumRelicDrop::InitDrop(const FVector& InSafeOrigin)
 		BouncePhysMat->Friction = 0.65f;
 		BouncePhysMat->RaiseMassToPower = 0.f;
 	}
+	// These calls resolve physical materials through GEngine, unavailable on the native CDO.
 	CubeMesh->SetPhysMaterialOverride(BouncePhysMat);
+	CubeMesh->SetMassOverrideInKg(NAME_None, 12.f, true);
 
 	if (!GradientMID)
 	{

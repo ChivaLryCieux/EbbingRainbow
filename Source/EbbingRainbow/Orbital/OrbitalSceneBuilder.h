@@ -6,13 +6,21 @@
 
 class AOrbitalGravityZone;
 class UMaterialInstanceDynamic;
-class UMaterialInterface;
 class UPointLightComponent;
 class UProceduralMeshComponent;
+class USceneComponent;
 class USphereComponent;
-class UStaticMesh;
 class UStaticMeshComponent;
-class UTexture2D;
+
+EBBINGRAINBOW_API UProceduralMeshComponent* CreateOrbitalDustRingMesh(
+	AActor* Owner,
+	USceneComponent* Parent,
+	const FVector& LocalPos,
+	const FRotator& LocalRot,
+	float InnerRadius,
+	float OuterRadius,
+	int32 Segments = 192,
+	bool bTransientPreview = false);
 
 /**
  * Shootable floating orbital target core placed inside gravity segments and Zero-G space.
@@ -60,11 +68,7 @@ private:
 	bool bShattered = false;
 };
 
-/**
- * Procedural space vista & broken orbital ring station builder.
- * Generates transient cosmic textures (planet, rings, atmosphere, moon, starfield),
- * three directional-gravity station segments, the curved Zero-G ring spine, and target cores.
- */
+/** Owns the playable gravity fields and the nine campaign objectives. */
 UCLASS()
 class EBBINGRAINBOW_API AOrbitalStageActor : public AActor
 {
@@ -73,8 +77,7 @@ class EBBINGRAINBOW_API AOrbitalStageActor : public AActor
 public:
 	AOrbitalStageActor();
 
-	void BuildOrbitalDemo();
-	virtual void Tick(float DeltaSeconds) override;
+	void BuildStage(int32 Seed);
 
 	const TArray<TObjectPtr<AOrbitalGravityZone>>& GetZones() const { return Zones; }
 	const TArray<TObjectPtr<AOrbitalTargetCore>>& GetTargets() const { return Targets; }
@@ -82,72 +85,8 @@ public:
 	int32 GetTotalTargetCount() const { return Targets.Num(); }
 
 private:
-	void CreateCosmicTextures();
-	void BuildSkyAndPlanetVista();
-	void BuildDistantShips();
-	void BuildStationRoom(
-		const FTransform& RoomTransform,
-		const FVector& LocalGravityDir,
-		float GravityScale,
-		int32 Priority,
-		const FString& Label,
-		const FLinearColor& Accent,
-		bool bOpenNegX,
-		bool bOpenPosX);
-	void BuildMiniPlanet(
-		const FVector& Center,
-		float SurfaceRadius,
-		float OuterRadius,
-		float ReliefAmplitude,
-		float GravityScale,
-		int32 Priority,
-		const FString& Label,
-		const FLinearColor& Accent,
-		const FLinearColor& LowColor,
-		const FLinearColor& HighColor,
-		const FLinearColor& AtmosphereColor,
-		int32 SeedOffset,
-		bool bNorthSouthMonuments);
-	void BuildBrokenRingSpine();
-	void SpawnTargets();
-
-	UStaticMeshComponent* AddPart(
-		UStaticMesh* Mesh,
-		UMaterialInterface* Mat,
-		const FTransform& WorldTransform,
-		const FVector& Scale,
-		bool bCollision,
-		bool bCastShadow = true);
-
-	UPROPERTY() TObjectPtr<UStaticMesh> CubeMesh;
-	UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh;
-	UPROPERTY() TObjectPtr<UStaticMesh> CylinderMesh;
-	UPROPERTY() TObjectPtr<UStaticMesh> PlaneMesh;
-
-	UPROPERTY() TObjectPtr<UMaterialInterface> UnlitTexBase;
-	UPROPERTY() TObjectPtr<UMaterialInterface> RingTexBase;
-	UPROPERTY() TObjectPtr<UMaterialInterface> PlanetSurfaceBase;
-	UPROPERTY() TObjectPtr<UMaterialInterface> AtmosphereBase;
-	UPROPERTY() TObjectPtr<UMaterialInterface> SkyboxBase;
-	UPROPERTY() TObjectPtr<UMaterialInterface> HullDarkMat;
-	UPROPERTY() TObjectPtr<UMaterialInterface> HullSteelMat;
-	UPROPERTY() TObjectPtr<UMaterialInterface> FloorDeckMat;
-	UPROPERTY() TObjectPtr<UMaterialInterface> GlowBaseMat;
-
-	UPROPERTY() TObjectPtr<UTexture2D> StarfieldTex;
-	UPROPERTY() TObjectPtr<UTexture2D> PlanetTex;
-	UPROPERTY() TObjectPtr<UTexture2D> RingTex;
-	UPROPERTY() TObjectPtr<UTexture2D> AtmosphereTex;
-	UPROPERTY() TObjectPtr<UTexture2D> MoonTex;
-
-	UPROPERTY() TObjectPtr<UStaticMeshComponent> PlanetComp;
-	UPROPERTY() TObjectPtr<UProceduralMeshComponent> PlanetRingsComp;
-	UPROPERTY() TObjectPtr<UProceduralMeshComponent> AtmosphereHaloComp;
-	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> RotatingShipRings;
-	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> WarningBeacons;
+	friend class FOrbitalBuilder;
 
 	UPROPERTY() TArray<TObjectPtr<AOrbitalGravityZone>> Zones;
 	UPROPERTY() TArray<TObjectPtr<AOrbitalTargetCore>> Targets;
-
-	float AnimClock = 0.f;
 };

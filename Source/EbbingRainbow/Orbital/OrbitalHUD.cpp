@@ -176,6 +176,17 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 			DrawDiamond(GlyphX, GlyphY, 8.f * S, S, Accent, 1.5f * S, false, false);
 			DrawDiamond(GlyphX, GlyphY, 3.5f * S, S, Accent, 1.2f * S, false, false);
 		}
+		else if (Hero->GetActiveGravityShape() == EOrbitalGravityShape::CentrifugalRing)
+		{
+			for (int32 I = 0; I < 16; ++I)
+			{
+				if (I % 4 == 0) continue;
+				const float A = I * PI / 8.f, B = A + PI / 8.f;
+				DrawLine(GlyphX + 9*S*FMath::Cos(A), GlyphY + 9*S*FMath::Sin(A),
+					GlyphX + 9*S*FMath::Cos(B), GlyphY + 9*S*FMath::Sin(B), Accent, 2*S);
+			}
+			DrawDiamond(GlyphX, GlyphY, 2.5f*S, S, Accent, S, true, false);
+		}
 		else if (Hero->GetActiveGravityShape() == EOrbitalGravityShape::SphericalPoint)
 		{
 			DrawDiamond(GlyphX, GlyphY, 8.5f * S, S, Accent, 1.5f * S, false, false);
@@ -189,7 +200,7 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 		}
 
 		const float GVal = bZeroG ? 0.f : Hero->GetActiveGravityScale();
-		const FString GText = (!bZeroG && Hero->GetActiveGravityShape() == EOrbitalGravityShape::SphericalPoint)
+		const FString GText = (!bZeroG && Hero->GetActiveGravityShape() != EOrbitalGravityShape::DirectionalBox)
 			? FString::Printf(TEXT("%.2fG  |  %.0fm"), GVal, Hero->GetActiveSurfaceAltitude() * 0.01f)
 			: FString::Printf(TEXT("%.2fG"), GVal);
 		DrawResonantText(GText, BX + 44.f * S, BY + 10.f * S, 14.f, S, Accent);

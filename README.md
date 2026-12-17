@@ -38,11 +38,17 @@
 
 ### 第三层 · 轨道失重区（`Lvl_Orbital`，`Orbital/`）
 
-基于统一 FPS 战斗内核拓展的**多向人工重力 ＋ 6DOF 零重力太空飘浮**终局关卡，亦可单独打开 `/Game/Battle/Maps/Lvl_Orbital` 或运行 `Scripts/Orbital/play_orbital.ps1` 自由探索：
+基于统一 FPS 战斗内核拓展的**多向人工重力 ＋ 6DOF 零重力太空飘浮**终局关卡，亦可单独打开 `/Game/Battle/Maps/Lvl_Orbital` 自由探索，或运行 [`Scripts/Orbital/orbital_smoke.ps1`](Scripts/Orbital/orbital_smoke.ps1) 进行自动化验证：
 
 - **多向人工重力与 6DOF 零重力移动**：
-  - `UOrbitalGravitySubsystem` + `AOrbitalGravityZone` 统一支持 `DirectionalBox`（任意 3D 朝向舱段重力，含 `1.25G ↓`、`90° 侧壁 →`、`180° 倒悬 ↑`）、`SphericalPoint`（Cube-Sphere 程序化可降落微型星球重力井，带高度衰减与大气辉光）及 `CentrifugalRing`（径向离心重力）。
+  - `UOrbitalGravitySubsystem` + `AOrbitalGravityZone` 统一支持 `DirectionalBox`（任意 3D 朝向舱段重力，含 `1.25G ↓`、`90° 侧壁 →`、`180° 倒悬 ↑`）、`SphericalPoint`（Cube-Sphere 可降落巨构星球重力井，带高度衰减）及 `CentrifugalRing`（径向离心重力）。
   - 离舱进入 0G 太空后切换为自定义 `MOVE_Custom (ZeroG)` 全四元数无万向节锁控制，支持三轴喷气推进、360° 滚转、惯性阻尼开关、反向制动与开火牛顿反冲。
+- **两颗非随机巨构星球（冰川星 `Planet_Glacier` ＋ 赤砾星 `Planet_Caldera`）**：
+  - 采用 [`Scripts/Orbital/bake_orbital_heights.py`](Scripts/Orbital/bake_orbital_heights.py) 确定性烘焙的 16-bit 等距圆柱高度图（`glacier.u16`、`caldera.u16`）与 Cube-Sphere 焊接网格（`UOrbitalTerrainMesh` 通过 Blake3 `GetMeshId()` 隔离 Chaos 碰撞体缓存），配合双尺度世界坐标三平面材质 `M_OrbitalStrata`（冰川星配备冰盆高光与倾斜尘环，赤砾星配备多层撞击坑与低洼地热脉络，无大气球壳），地表布置极地观测站与斜向粗野主义勘测方尖碑。
+- **分形粗野主义空间站、巨型离心回廊与随机卫星**：
+  - 沿用第一层箱庭材质（`M_TemplePrecast`、`M_SanctumAshlar`、`M_TempleInlay`）与构件（`SM_SanctumArch`、`SM_SanctumTetra`、`frac_03`），引入面向 3D 任意法向面的 `FOrbitalPanelField` 递归 BSP 浮雕与写实透明玻璃材质 `MI_GlassClean_NoCaustic`；离心回廊内置 0G 八角轴心核与 4 条径向高空桁架辐条；每局随机生成 4～6 座多原型卫星（太阳能阵列 / 玻璃观测舱 / 竖向中继塔）。
+- **关卡大纲实时预览与尺度调节（`AOrbitalPlanetActor` / `AOrbitalCentrifugeActor`）**：
+  - 两颗星球与离心环已直接置于 `Lvl_Orbital` 关卡大纲，支持编辑器视口 `W/E/R` 拖拽与细节面板实时预览并调整尺寸、位置与重力参数，进入 PIE / 运行时自动消费大纲配置并同步碰撞体、星环与自适应环段平滑度。
 - **零重力敌机、藏品与终局目标**：外太空与碎裂环脊巡逻着零重力弹幕无人机（`ASanctumDrone`），击毁无人机与部分信标核心后会掉落 0G 悬停的黑白渐变藏品立方体（按 `F` 打开三选一构筑）。沿琥珀色太空路标追击并摧毁全部 **9 个信标核心**（`AOrbitalTargetCore`），连战模式下自动结算并返回大厅 `Lvl_Hall`。
 
 | 按键 | 第一/二层（圣殿 / 山谷） | 第三层（轨道重力场内） | 第三层（0G 太空飘浮） |
@@ -69,6 +75,7 @@
 | [`Docs/Gameplay_Sanctum.md`](Docs/Gameplay_Sanctum.md) | **三层连战试玩指南**：入口、键位、圣殿箱庭机制、藏品掉落与自动化烟测说明 |
 | [`Docs/Design_TempleInterior.md`](Docs/Design_TempleInterior.md) | **第一层空间设计案**：*Blackshard* 巨构美学、体验目标、封闭箱庭与生成算法原则 |
 | [`Docs/Sanctum_Catalog.md`](Docs/Sanctum_Catalog.md) | **圣殿数据总表**：10 类箱庭 / 遗物 / 怪物池 CSV 源表说明与热重载工作流 |
+| [`Docs/Orbital_Redesign.md`](Docs/Orbital_Redesign.md) | **第三关重构方案**：球面高度图、双尺度三平面材质、分形粗野主义与透明玻璃建筑管线 |
 | [`Docs/TempleInteriorStudy.html`](Docs/TempleInteriorStudy.html) | **交互式平面推演**：双路楼层连通图与局部 WFC 平面概念推演工具（浏览器直接打开） |
 
 ### 专项视听与渲染文档
@@ -106,7 +113,7 @@
 ### 特色管线：可扩展箱庭生成与无头烟测
 
 - **可扩展箱庭生成管线（`SanctumPlan` ＋ `Sanctum/Architecture/`）**：`SanctumPlan` 通过双随机流确定性规划双路汇合的 7/9/11 室房间图并做图论可达性校验（楼层拓扑与单室 `DetailSeed` 解耦）；`FSanctumRoomRegistry` 将 10 类箱庭拆分为可注册生成器与有序装饰 Pass，外观由 `UInstancedStaticMeshComponent` 合批，行走面/掩体与装饰细节碰撞分离。
-- **多层级无头自动化烟测**：覆盖 [`Scripts/Sanctum/sanctum_smoke.ps1`](Scripts/Sanctum/sanctum_smoke.ps1)（10,000 组规划 + 实景碰撞/Recast 导航 + 输入闭环）、[`Scripts/Sanctum/campaign_smoke.ps1`](Scripts/Sanctum/campaign_smoke.ps1)（山谷到轨道连战回大厅闭环）、[`Scripts/Orbital/orbital_smoke.ps1`](Scripts/Orbital/orbital_smoke.ps1) 与 [`Scripts/Orbital/view_smoke.ps1`](Scripts/Orbital/view_smoke.ps1)。
+- **多层级无头自动化烟测**：覆盖 [`Scripts/Sanctum/sanctum_smoke.ps1`](Scripts/Sanctum/sanctum_smoke.ps1)（10,000 组规划 + 实景碰撞/Recast 导航 + 输入闭环）、[`Scripts/Sanctum/campaign_smoke.ps1`](Scripts/Sanctum/campaign_smoke.ps1)（山谷到轨道连战回大厅闭环）与 [`Scripts/Orbital/orbital_smoke.ps1`](Scripts/Orbital/orbital_smoke.ps1)（支持 `-Mode Orbital / View / Campaign`）。
 
 ### Source 目录布局
 
@@ -116,7 +123,7 @@
 | :--- | :--- |
 | `Campaign/` | **跨关六大核心公共底座**：跨关状态与战役流（`ERRunSubsystem`）、192 槽弹丸对象池（`ERProjectilePoolSubsystem`）、统一生命组件（`ERHealthComponent`）、通用第一人称角色底座（`ERFirstPersonCharacter`）、平级三层模式与分层 HUD 基类（`ERLayerGameModeBase`、`ERLayerHUD`）、独立无头烟测驱动（`Tests/ERSmokeDriverSubsystem`） |
 | `Sanctum/` | **肉鸽 FPS 主线（第一、二层与通用战斗实体）**：楼层规划（`SanctumPlan`）、建筑管线（`Architecture/`）、数据总表（`SanctumCatalog`）、角色与步枪（`SanctumCharacter`、`SanctumRifle`）、弹幕无人机与共用池弹丸（`SanctumEnemy`）、物理黑白渐变藏品掉落（`SanctumRelicDrop`）、程序化音效（`SanctumAudio`）、过渡加载屏（`SanctumLoadingScreen`）、大厅接驳台（`SanctumDispatchActor`、`SanctumDispatchPanel`）、圣殿/山谷局内循环与 HUD（`SanctumGameMode`、`NatureGameMode`、`ASanctumHUD`、`ANatureHUD`）、烟测实现（`Tests/SanctumSmoke.cpp`、`Tests/CampaignSmoke.cpp`） |
-| `Orbital/` | **第三层 · 轨道失重区（`Lvl_Orbital`）**：通用重力场与采样服务（`OrbitalGravityZone`、`OrbitalGravitySubsystem`）、6DOF 零重力移动与四元数第一人称控制（`OrbitalMovementComponent`、`OrbitalPlayerController`、`OrbitalCharacter`）、太空景观/断裂站段/Cube-Sphere 微型星球与信标核心（`OrbitalSceneBuilder`）、程序化喷气音效（`OrbitalAudio`）、HUD 遥测与路标（`OrbitalHUD`）、轨道模式入口（`OrbitalGameMode`）及轨道烟测实现（`Tests/OrbitalSmoke.cpp`、`Tests/OrbitalViewSmoke.cpp`） |
+| `Orbital/` | **第三层 · 轨道失重区（`Lvl_Orbital`）**：通用重力场与采样服务（`OrbitalGravityZone`、`OrbitalGravitySubsystem`）、6DOF 零重力移动与四元数第一人称控制（`OrbitalMovementComponent`、`OrbitalPlayerController`、`OrbitalCharacter`）、分形粗野主义空间站/离心回廊/星球建造（`OrbitalBuilder`、`OrbitalStation`、`OrbitalTerrain` / `OrbitalTerrainMesh`、`OrbitalEditableActors`、`OrbitalSceneBuilder`）、程序化喷气音效（`OrbitalAudio`）、HUD 遥测与路标（`OrbitalHUD`）、轨道模式入口（`OrbitalGameMode`）及轨道烟测实现（`Tests/OrbitalSmoke.cpp`、`Tests/OrbitalViewSmoke.cpp`） |
 | `Core/` | 日志分类 `ERLog`、调试开关 `ERDebug`、资产目录 `ERAssetCatalog`、碰撞通道 `ERCollisionChannels` |
 | `Audio/` | 共用程序化 PCM 合成底座 `ERProceduralAudioBase` 与神性配乐子系统 `ERSacredMusicSubsystem` |
 | `Rendering/` | Painterly 后处理子系统 `PainterlyStyleSubsystem` |

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Orbital/OrbitalTerrain.h"
 #include "OrbitalGravityZone.generated.h"
 
 class AOrbitalGravityZone;
@@ -75,6 +76,10 @@ public:
 	EOrbitalGravityShape GetShape() const { return Shape; }
 	float GetGravityScale() const { return GravityScale; }
 	float GetSurfaceRadius() const { return SurfaceRadius; }
+	float GetSurfaceRadiusAt(const FVector& Unit) const { return SurfaceRadius + Terrain.Offset(Unit); }
+	FOrbitalTerrain& GetTerrain() { return Terrain; }
+	float GetRingOuterRadius() const { return RingOuterRadius; }
+	float GetRingInnerRadius() const { return RingInnerRadius; }
 	float GetOuterRadius() const { return OuterRadius; }
 	int32 GetPriority() const { return Priority; }
 	const FString& GetZoneLabel() const { return ZoneLabel; }
@@ -82,6 +87,7 @@ public:
 	const FVector& GetBoxExtent() const { return BoxExtent; }
 
 private:
+	FOrbitalTerrain Terrain;
 	void RegisterWithSubsystem();
 
 	UPROPERTY(VisibleAnywhere, Category = "Orbital")

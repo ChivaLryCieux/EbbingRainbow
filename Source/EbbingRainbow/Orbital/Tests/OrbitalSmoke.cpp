@@ -6,6 +6,10 @@
 #include "Camera/CameraComponent.h"
 #include "Core/ERLog.h"
 #include "Engine/World.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/Material.h"
+#include "ProceduralMeshComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Orbital/OrbitalCharacter.h"
@@ -46,6 +50,20 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		Fail(TEXT("Timeout"));
 		return;
 	}
+
+	auto FindPlanet = [&](bool bIce) -> const AOrbitalGravityZone*
+	{
+		if (!StageActor) return nullptr;
+		for (const AOrbitalGravityZone* Z : StageActor->GetZones())
+		{
+			if (Z && Z->GetShape() == EOrbitalGravityShape::SphericalPoint
+				&& ((bIce && Z->GetGravityScale() >= 1.f) || (!bIce && Z->GetGravityScale() < 1.f)))
+			{
+				return Z;
+			}
+		}
+		return nullptr;
+	};
 
 	switch (SmokePhase)
 	{
@@ -217,7 +235,14 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		if (StageActor && StageActor->GetShatteredCount() >= 1)
 		{
 			Hero->DoStopFiring();
-			Hero->SetActorLocation(FVector(5200.f, -3400.f, 2200.f + 1880.f), false, nullptr, ETeleportType::TeleportPhysics);
+			const AOrbitalGravityZone* Glacier = FindPlanet(true);
+			if (!Glacier)
+			{
+				Fail(TEXT("Missing Glacier planet zone"));
+				return;
+			}
+			Hero->SetActorLocation(Glacier->GetActorLocation() + FVector::UpVector * (Glacier->GetSurfaceRadiusAt(FVector::UpVector) + 230.f),
+				false, nullptr, ETeleportType::TeleportPhysics);
 			Move->StopMovementImmediately();
 			SmokePhase = 7;
 			SmokePhaseTime = 0.f;
@@ -250,10 +275,17 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				*Hero->GetActorLocation().ToCompactString()));
 			return;
 		}
+		const AOrbitalGravityZone* Glacier = FindPlanet(true);
+		if (!Glacier)
+		{
+			Fail(TEXT("Missing Glacier planet zone"));
+			return;
+		}
 		if (const UOrbitalGravitySubsystem* GravSub = UOrbitalGravitySubsystem::Get(World))
 		{
 			FOrbitalGravitySample HighSample;
-			if (!GravSub->SampleGravity(FVector(5200.f, -3400.f, 2200.f + 2800.f), HighSample)
+			const float HighAlt = Glacier->GetSurfaceRadius() + (Glacier->GetOuterRadius() - Glacier->GetSurfaceRadius()) * 0.72f;
+			if (!GravSub->SampleGravity(Glacier->GetActorLocation() + FVector::UpVector * HighAlt, HighSample)
 				|| HighSample.GravityScale >= 1.10f)
 			{
 				Fail(FString::Printf(TEXT("Spherical altitude falloff check failed: scale=%.2f"), HighSample.GravityScale));
@@ -261,7 +293,8 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			}
 		}
 
-		Hero->SetActorLocation(FVector(5200.f, -3400.f, 2200.f - 1880.f), false, nullptr, ETeleportType::TeleportPhysics);
+		Hero->SetActorLocation(Glacier->GetActorLocation() - FVector::UpVector * (Glacier->GetSurfaceRadiusAt(-FVector::UpVector) + 230.f),
+			false, nullptr, ETeleportType::TeleportPhysics);
 		Move->StopMovementImmediately();
 		SmokePhase = 8;
 		SmokePhaseTime = 0.f;
@@ -294,13 +327,14 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		}
 
 		const UOrbitalGravitySubsystem* GravSub = UOrbitalGravitySubsystem::Get(World);
-		if (!GravSub)
+		const AOrbitalGravityZone* CalderaZone = FindPlanet(false);
+		if (!GravSub || !CalderaZone)
 		{
-			Fail(TEXT("Missing UOrbitalGravitySubsystem"));
+			Fail(TEXT("Missing UOrbitalGravitySubsystem or Caldera zone"));
 			return;
 		}
 		FOrbitalGravitySample LowGSample;
-		if (!GravSub->SampleGravity(FVector(6600.f, 2600.f, 2900.f + 1000.f), LowGSample)
+		if (!GravSub->SampleGravity(CalderaZone->GetActorLocation() + FVector::UpVector * (CalderaZone->GetSurfaceRadiusAt(FVector::UpVector) + 180.f), LowGSample)
 			|| LowGSample.Shape != EOrbitalGravityShape::SphericalPoint
 			|| LowGSample.GravityScale > 0.55f)
 		{
@@ -309,39 +343,144 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			return;
 		}
 
-		FActorSpawnParameters Params;
-		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		AOrbitalGravityZone* RingZone = World->SpawnActor<AOrbitalGravityZone>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
-		if (!RingZone)
+		if (!StageActor || StageActor->GetZones().Num() != 6 || StageActor->GetTotalTargetCount() != 9)
 		{
-			Fail(TEXT("Failed to spawn transient CentrifugalRing zone"));
+			Fail(TEXT("Expected three bays, two planets, one centrifuge and nine cores"));
 			return;
 		}
-		RingZone->ConfigureRingZone(1000.f, 1600.f, 400.f, 1.0f, 10, TEXT("TestRing"), FLinearColor::White);
-		const FVector ProbePts[] = {
-			FVector(0.f, 1250.f, 0.f),
-			FVector(0.f, -1250.f, 0.f),
-			FVector(0.f, 0.f, 1250.f),
-			FVector(0.f, 0.f, -1250.f)
-		};
-		const FVector ExpectedDirs[] = {
-			FVector(0.f, 1.f, 0.f),
-			FVector(0.f, -1.f, 0.f),
-			FVector(0.f, 0.f, 1.f),
-			FVector(0.f, 0.f, -1.f)
-		};
-		for (int32 I = 0; I < 4; ++I)
+		const AOrbitalGravityZone* Ring = nullptr;
+		const AOrbitalGravityZone* Caldera = nullptr;
+		for (const AOrbitalGravityZone* Field : StageActor->GetZones())
 		{
-			FOrbitalGravitySample RingSample;
-			if (!RingZone->SampleGravityAtPoint(ProbePts[I], RingSample)
-				|| !RingSample.GravityDir.Equals(ExpectedDirs[I], 0.02f))
+			if (Field->GetShape() == EOrbitalGravityShape::CentrifugalRing) Ring = Field;
+			if (Field->GetShape() == EOrbitalGravityShape::SphericalPoint && Field->GetGravityScale() < 1.f) Caldera = Field;
+		}
+		FOrbitalGravitySample Sample;
+		if (!Ring || !Caldera || GravSub->SampleGravity(Ring->GetActorLocation(), Sample))
+		{
+			Fail(TEXT("Missing ring or caldera, or centrifuge hub is not free space"));
+			return;
+		}
+		TInlineComponentArray<UInstancedStaticMeshComponent*> Batches(StageActor);
+		int32 Windows = 0;
+		for (auto* Batch : Batches)
+		{
+			auto* Mat = Batch->GetMaterial(0);
+			if (Batch->IsCollisionEnabled() && Mat && Mat->GetBlendMode() == BLEND_Translucent)
+				Windows += Batch->GetInstanceCount();
+		}
+		TInlineComponentArray<UProceduralMeshComponent*> Surfaces(StageActor);
+		int32 Planets = 0;
+		for (auto* Mesh : Surfaces)
+		{
+			if (!Mesh->IsCollisionEnabled()) continue;
+			const auto* Section = Mesh->GetProcMeshSection(0);
+			if (!Section || !Mesh->GetMaterial(0) || Mesh->GetMaterial(0)->GetMaterial()->GetFName() != TEXT("M_OrbitalStrata")
+				|| Section->ProcIndexBuffer.Num() != (Section->ProcVertexBuffer.Num()-2)*6)
 			{
-				RingZone->Destroy();
-				Fail(FString::Printf(TEXT("CentrifugalRing probe %d failed"), I));
+				Fail(TEXT("Planet mesh topology or material invalid"));
+				return;
+			}
+			double MinR = TNumericLimits<double>::Max(), MaxR = 0.;
+			for (const auto& V : Section->ProcVertexBuffer)
+			{
+				const double R = V.Position.Size();
+				MinR = FMath::Min(MinR,R);
+				MaxR = FMath::Max(MaxR,R);
+				if ((V.Normal | V.Position) <= 0.)
+				{
+					Fail(TEXT("Invalid planet surface normal"));
+					return;
+				}
+			}
+			if (MaxR - MinR < 180.)
+			{
+				Fail(TEXT("Missing relief"));
+				return;
+			}
+			const FVector Center = Mesh->GetComponentLocation();
+			const AOrbitalGravityZone* Planet = nullptr;
+			for (const AOrbitalGravityZone* Field : StageActor->GetZones())
+				if (Field->GetShape() == EOrbitalGravityShape::SphericalPoint && Field->GetActorLocation().Equals(Center))
+					Planet = Field;
+			for (const FVector& Axis : {FVector::UpVector, -FVector::UpVector, FVector::ForwardVector,
+				-FVector::ForwardVector, FVector::RightVector, -FVector::RightVector})
+			{
+				FHitResult Ground;
+				const bool bHit = Mesh->LineTraceComponent(Ground, Center + Axis*(MaxR+250.), Center, FCollisionQueryParams::DefaultQueryParam);
+				if (!Planet || !bHit || FMath::Abs(FVector::Dist(Center, Ground.ImpactPoint) - Planet->GetSurfaceRadiusAt(Axis)) > 1.)
+				{
+					Fail(FString::Printf(TEXT("Planet collider differs from height field at %s along %s"),
+						*Center.ToCompactString(), *Axis.ToCompactString()));
+					return;
+				}
+			}
+			++Planets;
+		}
+		if (Planets != 2 || Windows < 6 || Batches.Num() > 16)
+		{
+			Fail(FString::Printf(TEXT("Assembly planets=%d glass=%d batches=%d"), Planets, Windows, Batches.Num()));
+			return;
+		}
+		const FTransform Hub = Ring->GetActorTransform();
+		const double Deck = Ring->GetRingOuterRadius();
+		for (int32 I = 0; I < 96; ++I)
+		{
+			const double A = UE_TWO_PI * I / 96.;
+			const FVector Out = Hub.TransformVectorNoScale({0,FMath::Sin(A),-FMath::Cos(A)});
+			const FVector Axis = Hub.TransformPosition({155,0,0});
+			const FVector Probe = Axis + Out*(Deck-210);
+			FHitResult Hit;
+			if (!GravSub->SampleGravity(Probe, Sample) || Sample.SourceZone.Get() != Ring
+				|| !Sample.GravityDir.Equals(Out,.001) || !FMath::IsNearlyEqual(Sample.GravityScale,.86f)
+				|| !World->LineTraceSingleByChannel(Hit, Probe, Axis+Out*(Deck+30), ECC_Visibility)
+				|| Hit.GetActor() != StageActor || FMath::Abs(Hit.Distance-210.f) > 11.f)
+			{
+				Fail(FString::Printf(TEXT("Centrifuge deck gap or obstruction at %d dist %.1f"), I, Hit.Distance));
 				return;
 			}
 		}
-		RingZone->Destroy();
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Ring 96 probes PASS; planets=%d windows=%d"), Planets, Windows);
+		Hero->SetActorLocation(Caldera->GetActorLocation() + FVector::UpVector *
+			(Caldera->GetSurfaceRadiusAt(FVector::UpVector)+242), false, nullptr, ETeleportType::TeleportPhysics);
+		Move->StopMovementImmediately();
+		SmokePhase = 9;
+		SmokePhaseTime = 0.f;
+		break;
+	}
+	case 9:
+	{
+		if (SmokePhaseTime < 1.25f) break;
+		if (!Move->IsMovingOnGround() || Hero->GetActiveGravityShape() != EOrbitalGravityShape::SphericalPoint
+			|| Hero->GetActiveGravityScale() > .55f)
+		{
+			Fail(FString::Printf(TEXT("Caldera landing failed: mode=%d shape=%d pos=%s v=%s altitude=%.2f g=%.2f"),
+				int32(Move->MovementMode), int32(Hero->GetActiveGravityShape()), *Hero->GetActorLocation().ToCompactString(),
+				*Move->Velocity.ToCompactString(), Hero->GetActiveSurfaceAltitude(), Hero->GetActiveGravityScale()));
+			return;
+		}
+		for (const AOrbitalGravityZone* Field : StageActor->GetZones())
+		{
+			if (Field->GetShape() != EOrbitalGravityShape::CentrifugalRing) continue;
+			Hero->SetActorLocation(Field->GetActorTransform().TransformPosition({155,0,240-Field->GetRingOuterRadius()}),
+				false, nullptr, ETeleportType::TeleportPhysics);
+			Move->StopMovementImmediately();
+		}
+		SmokePhase = 10;
+		SmokePhaseTime = 0.f;
+		break;
+	}
+	case 10:
+	{
+		if (SmokePhaseTime < 1.f) break;
+		if (!Move->IsMovingOnGround() || Hero->GetActiveGravityShape() != EOrbitalGravityShape::CentrifugalRing
+			|| (Hero->GetBodyQuat().GetUpVector() | Hero->GetActiveGravityDir()) > -.98)
+		{
+			Fail(FString::Printf(TEXT("Centrifuge landing failed: mode=%d pos=%s v=%s g=%s"),
+				int32(Move->MovementMode), *Hero->GetActorLocation().ToCompactString(), *Move->Velocity.ToCompactString(),
+				*Hero->GetActiveGravityDir().ToCompactString()));
+			return;
+		}
 
 		// Verify orbital patrol drones, player HealthComponent, and Zero-G relic drop + selection
 		if (GM->GetDrones().Num() < 4 || !GM->GetDrones()[0] || !GM->GetDrones()[0]->IsZeroGMode())

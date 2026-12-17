@@ -48,7 +48,7 @@ void AOrbitalGameMode::StartPlay()
 		StageActor = World->SpawnActor<AOrbitalStageActor>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
 		if (StageActor)
 		{
-			StageActor->BuildOrbitalDemo();
+			StageActor->BuildStage(Seed);
 		}
 	}
 

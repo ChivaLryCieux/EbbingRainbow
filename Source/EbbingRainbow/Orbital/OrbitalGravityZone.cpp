@@ -160,18 +160,19 @@ bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbit
 			return false;
 		}
 		const FVector RadialDir = (bInvertRadial ? -ToCenter : ToCenter) / Dist;
+		const float Ground = GetSurfaceRadiusAt(-ToCenter / Dist);
 		float EffectiveScale = GravityScale;
-		if (Dist > SurfaceRadius)
+		if (Dist > Ground)
 		{
 			const float Alpha = FMath::Clamp(
-				(OuterRadius - Dist) / FMath::Max(1.f, OuterRadius - SurfaceRadius), 0.f, 1.f);
+				(OuterRadius - Dist) / FMath::Max(1.f, OuterRadius - Ground), 0.f, 1.f);
 			EffectiveScale = GravityScale * FMath::Lerp(0.30f, 1.0f, FMath::Pow(Alpha, 0.75f));
 		}
 
 		OutSample.bHasGravity = true;
 		OutSample.GravityDir = RadialDir;
 		OutSample.GravityScale = EffectiveScale;
-		OutSample.SurfaceAltitude = FMath::Max(0.f, Dist - SurfaceRadius);
+		OutSample.SurfaceAltitude = FMath::Max(0.f, Dist - Ground);
 		OutSample.Priority = Priority;
 		OutSample.Shape = Shape;
 		OutSample.SourceZone = const_cast<AOrbitalGravityZone*>(this);

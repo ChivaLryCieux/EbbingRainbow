@@ -1,0 +1,18 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+class UOrbitalTerrainMesh;
+
+/** Fixed equirectangular, unsigned little-endian height data shared by physics and rendering. */
+struct FOrbitalTerrain
+{
+	bool Load(const TCHAR* FileName, float InRelief);
+	float Offset(const FVector& Unit) const;
+	void Build(UOrbitalTerrainMesh& Mesh, float Radius, int32 Steps, bool bIce) const;
+
+private:
+	static constexpr int32 Width = 512, Height = 257;
+	float Relief = 0.f;
+	TArray<uint8> Data;
+};

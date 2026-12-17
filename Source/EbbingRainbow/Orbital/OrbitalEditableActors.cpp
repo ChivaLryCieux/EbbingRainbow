@@ -1,0 +1,359 @@
+#include "Orbital/OrbitalEditableActors.h"
+#include "Orbital/OrbitalSceneBuilder.h"
+#include "Orbital/OrbitalTerrain.h"
+#include "Orbital/OrbitalTerrainMesh.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "ProceduralMeshComponent.h"
+
+void ApplyOrbitalStrataMaterialParams(UMaterialInstanceDynamic* Surface, bool bIce)
+{
+	if (!Surface)
+	{
+		return;
+	}
+	if (bIce)
+	{
+		Surface->SetScalarParameterValue(TEXT("IceBlend"), 1.0f);
+		Surface->SetScalarParameterValue(TEXT("VeinStrength"), 0.22f);
+		Surface->SetVectorParameterValue(TEXT("Basin"), FLinearColor(.012f, .085f, .135f));
+		Surface->SetVectorParameterValue(TEXT("Shelf"), FLinearColor(.14f, .44f, .56f));
+		Surface->SetVectorParameterValue(TEXT("Crown"), FLinearColor(.86f, .95f, 1.0f));
+		Surface->SetVectorParameterValue(TEXT("Scarp"), FLinearColor(.045f, .065f, .105f));
+		Surface->SetVectorParameterValue(TEXT("VeinColor"), FLinearColor(.28f, .90f, 1.0f));
+	}
+	else
+	{
+		Surface->SetScalarParameterValue(TEXT("IceBlend"), 0.0f);
+		Surface->SetScalarParameterValue(TEXT("VeinStrength"), 0.45f);
+		Surface->SetVectorParameterValue(TEXT("Basin"), FLinearColor(.032f, .014f, .018f));
+		Surface->SetVectorParameterValue(TEXT("Shelf"), FLinearColor(.46f, .14f, .055f));
+		Surface->SetVectorParameterValue(TEXT("Crown"), FLinearColor(.90f, .58f, .30f));
+		Surface->SetVectorParameterValue(TEXT("Scarp"), FLinearColor(.085f, .042f, .036f));
+		Surface->SetVectorParameterValue(TEXT("VeinColor"), FLinearColor(1.0f, .38f, .08f));
+	}
+}
+
+namespace
+{
+	float ComputeUniformActorScale(const AActor* Actor)
+	{
+		const FVector S = Actor ? Actor->GetActorScale3D() : FVector::OneVector;
+		return FMath::Max(0.05f, float((FMath::Abs(S.X) + FMath::Abs(S.Y) + FMath::Abs(S.Z)) / 3.0));
+	}
+}
+
+AOrbitalPlanetActor::AOrbitalPlanetActor()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+}
+
+float AOrbitalPlanetActor::GetUniformScale() const
+{
+	return ComputeUniformActorScale(this);
+}
+
+int32 AOrbitalPlanetActor::GetClampedSteps() const
+{
+	const int32 Even = (FMath::Clamp(MeshSteps, 16, 128) / 2) * 2;
+	return FMath::Max(16, Even);
+}
+
+void AOrbitalPlanetActor::ConsumeForRuntime()
+{
+	if (PreviewTerrain)
+	{
+		PreviewTerrain->DestroyComponent();
+		PreviewTerrain = nullptr;
+	}
+	if (PreviewDustRing)
+	{
+		PreviewDustRing->DestroyComponent();
+		PreviewDustRing = nullptr;
+	}
+	BuiltPreviewKey.Reset();
+}
+
+void AOrbitalPlanetActor::BeginPlay()
+{
+	Super::BeginPlay();
+	if (GetWorld() && GetWorld()->IsGameWorld())
+	{
+		ConsumeForRuntime();
+	}
+}
+
+void AOrbitalPlanetActor::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+	if (HasAnyFlags(RF_ClassDefaultObject) || !GetWorld())
+	{
+		return;
+	}
+	if (GetWorld()->IsGameWorld())
+	{
+		ConsumeForRuntime();
+		return;
+	}
+
+	const int32 Steps = GetClampedSteps();
+	const FString Key = FString::Printf(TEXT("%s|%.1f|%.1f|%d|%d|%d|%.1f|%.1f|%s"),
+		*HeightFile, SurfaceRadius, Relief, Steps, bIceWorld ? 1 : 0,
+		bHasDustRing ? 1 : 0, DustRingInner, DustRingOuter, *DustRingRotation.ToCompactString());
+	if (PreviewTerrain && BuiltPreviewKey == Key && (bHasDustRing == (PreviewDustRing != nullptr)))
+	{
+		return;
+	}
+
+	ConsumeForRuntime();
+	BuiltPreviewKey = Key;
+
+	constexpr EObjectFlags PreviewFlags = RF_Transient | RF_DuplicateTransient | RF_TextExportTransient;
+	PreviewTerrain = NewObject<UOrbitalTerrainMesh>(this, NAME_None, PreviewFlags);
+#if WITH_EDITORONLY_DATA
+	PreviewTerrain->bIsEditorOnly = true;
+#endif
+	PreviewTerrain->SetupAttachment(RootComponent);
+	PreviewTerrain->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	PreviewTerrain->SetCanEverAffectNavigation(false);
+	PreviewTerrain->SetCastShadow(true);
+
+	FOrbitalTerrain Terrain;
+	Terrain.Load(*HeightFile, Relief);
+	Terrain.Build(*PreviewTerrain, SurfaceRadius, Steps, bIceWorld);
+	PreviewTerrain->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	if (UMaterialInterface* Strata = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalStrata.M_OrbitalStrata")))
+	{
+		UMaterialInstanceDynamic* Surface = UMaterialInstanceDynamic::Create(Strata, this);
+		ApplyOrbitalStrataMaterialParams(Surface, bIceWorld);
+		PreviewTerrain->SetMaterial(0, Surface);
+	}
+	PreviewTerrain->RegisterComponent();
+
+	if (bHasDustRing)
+	{
+		PreviewDustRing = CreateOrbitalDustRingMesh(
+			this, RootComponent, FVector::ZeroVector, DustRingRotation, DustRingInner, DustRingOuter, 192, true);
+	}
+}
+
+AOrbitalCentrifugeActor::AOrbitalCentrifugeActor()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+}
+
+float AOrbitalCentrifugeActor::GetUniformScale() const
+{
+	return ComputeUniformActorScale(this);
+}
+
+void AOrbitalCentrifugeActor::ConsumeForRuntime()
+{
+	for (TObjectPtr<UInstancedStaticMeshComponent>& Batch : PreviewBatches)
+	{
+		if (Batch)
+		{
+			Batch->DestroyComponent();
+		}
+	}
+	PreviewBatches.Reset();
+	BuiltPreviewKey.Reset();
+}
+
+void AOrbitalCentrifugeActor::BeginPlay()
+{
+	Super::BeginPlay();
+	if (GetWorld() && GetWorld()->IsGameWorld())
+	{
+		ConsumeForRuntime();
+	}
+}
+
+void AOrbitalCentrifugeActor::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+	if (HasAnyFlags(RF_ClassDefaultObject) || !GetWorld())
+	{
+		return;
+	}
+	if (GetWorld()->IsGameWorld())
+	{
+		ConsumeForRuntime();
+		return;
+	}
+
+	const int32 Segments = FMath::Clamp((PreviewSegments / 8) * 8, 24, 128);
+	const FString Key = FString::Printf(TEXT("%.1f|%.1f|%d"), RingRadius, RingHalfWidth, Segments);
+	if (PreviewBatches.Num() > 0 && BuiltPreviewKey == Key)
+	{
+		return;
+	}
+
+	ConsumeForRuntime();
+	BuiltPreviewKey = Key;
+
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (!Cube)
+	{
+		return;
+	}
+
+	enum EPrevMat : uint8 { Basalt, Ivory, Gold, Glass, Mint, PrevCount };
+	TArray<FTransform> Parts[PrevCount];
+	auto PushBox = [&](EPrevMat M, const FTransform& Frame, FVector Local, FVector Size)
+	{
+		Parts[M].Add(FTransform(FQuat::Identity, Local, Size * 0.01) * Frame);
+	};
+
+	const double Radius = RingRadius;
+	const double HalfWidth = RingHalfWidth;
+	const double Arc = 2. * FMath::Tan(UE_PI / Segments);
+	const double HubR = FMath::Clamp(Radius * 0.145, 220., 1100.);
+	const double HubSegW = 2. * HubR * FMath::Tan(UE_PI / 8.) + 18.;
+
+	for (int32 H = 0; H < 8; ++H)
+	{
+		const FQuat HRot(FVector::ForwardVector, H * UE_TWO_PI / 8.);
+		const FTransform HFrame(HRot, HRot.RotateVector({0, 0, -HubR}));
+		PushBox(Basalt, HFrame, {0, 0, 0}, {640, HubSegW, 96});
+		PushBox(Ivory, HFrame, {0, 0, -56}, {560, HubSegW * .84, 34});
+		PushBox(Mint, HFrame, {0, 0, 50}, {580, 16, 8});
+	}
+
+	for (int32 I = 0; I < Segments; ++I)
+	{
+		const FQuat Rot(FVector::ForwardVector, I * UE_TWO_PI / Segments);
+		const FTransform Seg(Rot, Rot.RotateVector({0, 0, -Radius}));
+		const bool bGate = I % (Segments / 4) == 0;
+		PushBox(Basalt, Seg, {0, 0, -45}, {2 * HalfWidth, Arc * (Radius + 90) + 4, 90});
+		for (double S : {-1., 1.})
+		{
+			PushBox(Ivory, Seg, {S * (HalfWidth - 70), 0, -135}, {180, Arc * (Radius + 140) - 4, 90});
+			if (bGate) continue;
+			const double X = S * (HalfWidth - 24);
+			PushBox(Ivory, Seg, {X, 0, 42}, {48, Arc * Radius, 84});
+			PushBox(Glass, Seg, {X, 0, 224}, {12, Arc * (Radius - 68), 280});
+			PushBox(Gold, Seg, {X, 0, 370}, {44, Arc * (Radius - 202), 18});
+			PushBox(Ivory, Seg, {X, Arc * (Radius - 138) * .5, 190}, {48, 28, 360});
+		}
+		if (bGate)
+		{
+			for (double S : {-1., 1.})
+			{
+				PushBox(Ivory, Seg, {-HalfWidth + 45, S * Arc * (Radius - 220) * .5, 310}, {90, 56, 620});
+			}
+			PushBox(Ivory, Seg, {-HalfWidth + 45, 0, 620}, {90, Arc * (Radius - 220) + 56, 68});
+			const double SpokeStart = 660.;
+			const double SpokeEnd = FMath::Max(720., Radius - HubR - 55.);
+			const double SpokeLen = FMath::Max(240., SpokeEnd - SpokeStart);
+			const double SpokeMid = (SpokeStart + SpokeEnd) * 0.5;
+			PushBox(Basalt, Seg, {0, 0, SpokeMid}, {140, 110, SpokeLen});
+			PushBox(Ivory, Seg, {0, 0, SpokeMid}, {188, 52, SpokeLen - 48});
+			PushBox(Mint, Seg, {0, 58, SpokeMid}, {18, 7, SpokeLen - 70});
+		}
+		else if (I % 8 == 0)
+		{
+			PushBox(Ivory, Seg, {0, 0, 580}, {2 * HalfWidth - 28, 76, 56});
+			PushBox(Glass, Seg, {0, 0, 552}, {2 * HalfWidth - 160, 44, 12});
+		}
+	}
+
+	const TCHAR* MatPaths[PrevCount] = {
+		TEXT("/Game/Sanctum/Art/M_SanctumAshlar.M_SanctumAshlar"),
+		TEXT("/Game/WFC/Temple/M_TemplePrecast.M_TemplePrecast"),
+		TEXT("/Game/WFC/Temple/M_TempleInlay.M_TempleInlay"),
+		TEXT("/Game/AdvancedRealisticGlass/Materials/MI_GlassClean_NoCaustic.MI_GlassClean_NoCaustic"),
+		TEXT("/Game/Voxel/Materials/M_Voxel_Glow.M_Voxel_Glow")
+	};
+	constexpr EObjectFlags PreviewFlags = RF_Transient | RF_DuplicateTransient | RF_TextExportTransient;
+
+	UMaterialInterface* GoldMat = nullptr;
+	for (int32 M = 0; M < PrevCount; ++M)
+	{
+		if (Parts[M].IsEmpty()) continue;
+		UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, MatPaths[M]);
+		if (!Base && M == Glass)
+		{
+			Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/Materials/M_Voxel_Glass.M_Voxel_Glass"));
+		}
+		UMaterialInstanceDynamic* MID = Base ? UMaterialInstanceDynamic::Create(Base, this) : nullptr;
+		if (MID)
+		{
+			if (M == Basalt)
+			{
+				MID->SetVectorParameterValue(TEXT("Tint"), FLinearColor(.039f, .047f, .067f));
+				MID->SetScalarParameterValue(TEXT("Roughness"), .34f);
+			}
+			else if (M == Ivory)
+			{
+				MID->SetVectorParameterValue(TEXT("Tint"), FLinearColor(.73f, .735f, .705f));
+			}
+			else if (M == Gold)
+			{
+				MID->SetVectorParameterValue(TEXT("Tint"), FLinearColor(.56f, .37f, .16f));
+				GoldMat = MID;
+			}
+			else if (M == Glass)
+			{
+				if (MID->GetMaterial() && MID->GetMaterial()->GetFName() == TEXT("M_AdvancedGlass"))
+				{
+					MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(.56f, .84f, .96f));
+					MID->SetScalarParameterValue(TEXT("Opacity"), 0.22f);
+					MID->SetScalarParameterValue(TEXT("Roughness"), 0.045f);
+					MID->SetScalarParameterValue(TEXT("Specular"), 0.85f);
+					MID->SetScalarParameterValue(TEXT("IOR"), 1.06f);
+				}
+			}
+			else if (M == Mint)
+			{
+				MID->SetVectorParameterValue(TEXT("ColorA"), AccentColor);
+				MID->SetVectorParameterValue(TEXT("ColorB"), AccentColor * 0.65f);
+				MID->SetScalarParameterValue(TEXT("EmissiveStrength"), 2.65f);
+				MID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f);
+			}
+		}
+
+		auto* Batch = NewObject<UInstancedStaticMeshComponent>(this, NAME_None, PreviewFlags);
+#if WITH_EDITORONLY_DATA
+		Batch->bIsEditorOnly = true;
+#endif
+		Batch->SetupAttachment(RootComponent);
+		Batch->SetStaticMesh(Cube);
+		if (MID) Batch->SetMaterial(0, MID);
+		Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Batch->SetCanEverAffectNavigation(false);
+		Batch->SetCastShadow(M < Glass);
+		Batch->AddInstances(Parts[M], false, false, false);
+		Batch->RegisterComponent();
+		PreviewBatches.Add(Batch);
+	}
+
+	if (UStaticMesh* Frac = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Sanctum/Art/frac_03/StaticMeshes/frac_03.frac_03")))
+	{
+		const FBox Bounds = Frac->GetBoundingBox();
+		const double DesiredSize = FMath::Clamp(HubR / 70., 3.0, 16.0) * 100.;
+		const FVector Scale(DesiredSize / FMath::Max(1., Bounds.GetSize().GetMax()));
+		const FQuat Rot = FRotator(12, 28, 0).Quaternion();
+		const FTransform T(Rot, -Rot.RotateVector(Bounds.GetCenter() * Scale), Scale);
+
+		auto* Batch = NewObject<UInstancedStaticMeshComponent>(this, NAME_None, PreviewFlags);
+#if WITH_EDITORONLY_DATA
+		Batch->bIsEditorOnly = true;
+#endif
+		Batch->SetupAttachment(RootComponent);
+		Batch->SetStaticMesh(Frac);
+		if (GoldMat) Batch->SetMaterial(0, GoldMat);
+		Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Batch->SetCanEverAffectNavigation(false);
+		Batch->SetCastShadow(true);
+		Batch->AddInstance(T, false);
+		Batch->RegisterComponent();
+		PreviewBatches.Add(Batch);
+	}
+}
