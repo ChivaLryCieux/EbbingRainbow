@@ -213,27 +213,24 @@ void ASanctumRifle::UpdateReloadPose()
 {
 	if (ReloadMontageID == INDEX_NONE || !OwnerCharacter.IsValid()) return;
 	auto* Arms = OwnerCharacter->GetFirstPersonMesh();
+	if (!Arms) return;
+	const auto* BaseTemplate = Cast<USceneComponent>(Arms->GetArchetype());
+	const FTransform BaseFP = BaseTemplate ? BaseTemplate->GetRelativeTransform()
+		: FTransform(FRotator(0.f, -90.f, 0.f), FVector(-4.5f, 2.5f, -163.2f));
 	auto* Anim = Arms->GetAnimInstance();
 	const auto* Instance = Anim ? Anim->GetMontageInstanceForID(ReloadMontageID) : nullptr;
 	if (!Instance)
 	{
-		Arms->SetRelativeLocationAndRotation(FVector::ZeroVector, FQuat::Identity);
+		Arms->SetRelativeLocationAndRotation(BaseFP.GetLocation(), BaseFP.GetRotation());
 		ReloadMontageID = INDEX_NONE;
 		return;
 	}
 
-	// The authored reload turns the torso right and replaces the aim offset. Reframe the
-	// entire owner pose around the eye so both hands and the grip stay together at any pitch.
-	const FTransform BodyMesh = OwnerCharacter->GetMesh()->GetRelativeTransform();
-	const auto* Camera = OwnerCharacter->GetFirstPersonCameraComponent();
-	const FVector Eye = Camera->GetRelativeLocation();
-	const FQuat LocalView = OwnerCharacter->GetActorQuat().Inverse() * Camera->GetComponentQuat();
-	const FQuat Turn = LocalView * FRotator(-9., -36., 0.).Quaternion();
+	// FirstPersonMesh is parented to the camera; apply the reload framing tweak directly in camera space.
 	const float Weight = Instance->GetWeight();
-	const FQuat Rotation = FQuat::Slerp(FQuat::Identity, Turn, Weight);
-	const FVector Offset = LocalView.RotateVector(FVector(1., -4., 10.)) * Weight;
-	const FTransform Framing(Rotation, Eye + Offset - Rotation.RotateVector(Eye));
-	const FTransform Relative = (BodyMesh * Framing).GetRelativeTransform(BodyMesh);
+	const FQuat Rotation = FQuat::Slerp(FQuat::Identity, FRotator(-9., -36., 0.).Quaternion(), Weight);
+	const FVector Offset = FVector(1., -4., 10.) * Weight;
+	const FTransform Relative = BaseFP * FTransform(Rotation, Offset);
 	Arms->SetRelativeLocationAndRotation(Relative.GetLocation(), Relative.GetRotation());
 }
 

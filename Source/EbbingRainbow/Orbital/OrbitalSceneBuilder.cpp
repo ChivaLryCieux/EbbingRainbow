@@ -1,6 +1,7 @@
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalGameMode.h"
 #include "Orbital/OrbitalBuilder.h"
+#include "Orbital/OrbitalEditableActors.h"
 #include "Core/ERLog.h"
 #include "Orbital/OrbitalGravityZone.h"
 #include "Sanctum/SanctumAudio.h"
@@ -10,9 +11,12 @@
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/PostProcessVolume.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
@@ -285,83 +289,80 @@ void FOrbitalBuilder::Shell(FVector Center, float Radius, UMaterialInterface* Ma
 
 void FOrbitalBuilder::BuildSky()
 {
-	auto* Sky = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalSkybox.M_OrbitalSkybox"));
-	if (Sky)
+	UWorld* World = Stage.GetWorld();
+	bool bHasOutlinerSky = false;
+	bool bHasOutlinerDirectionalLight = false;
+	bool bHasOutlinerUnboundPP = false;
+
+	if (World)
 	{
-		auto* MID = UMaterialInstanceDynamic::Create(Sky, &Stage);
-		MID->SetScalarParameterValue(TEXT("EmissiveScale"), 1.f);
-		Shell(FVector::ZeroVector, 230000.f, MID);
-	}
-	else if (auto* Fallback = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalUnlitTex.M_OrbitalUnlitTex")))
-	{
-		const int32 W = 1024, H = 512;
-		TArray<FColor> Pixels;
-		Pixels.SetNumUninitialized(W * H);
-		FRandomStream Rng(4207);
-		for (int32 Y = 0; Y < H; ++Y)
+		for (TActorIterator<AOrbitalSkyboxActor> It(World); It; ++It)
 		{
-			const float V = float(Y) / float(H - 1);
-			for (int32 X = 0; X < W; ++X)
+			if (IsValid(*It))
 			{
-				const float U = float(X) / float(W - 1);
-				const float Band = FMath::Exp(-FMath::Square((V - 0.48f - 0.16f * FMath::Sin(U * 2.f * PI)) * 7.5f));
-				const uint8 BaseR = uint8(2 + Band * 8);
-				const uint8 BaseG = uint8(3 + Band * 10);
-				const uint8 BaseB = uint8(6 + Band * 18);
-				Pixels[Y * W + X] = FColor(BaseR, BaseG, BaseB, 255);
+				(*It)->EnsureRuntimeSky();
+				bHasOutlinerSky = true;
 			}
 		}
-		for (int32 I = 0; I < 2600; ++I)
+		for (TActorIterator<ADirectionalLight> It(World); It; ++It)
 		{
-			const int32 SX = Rng.RandRange(0, W - 1);
-			const int32 SY = Rng.RandRange(0, H - 1);
-			const float Bright = FMath::Pow(Rng.FRandRange(0.25f, 1.0f), 2.2f);
-			const float Temp = Rng.FRand();
-			const FLinearColor StarCol = (Temp < 0.25f)
-				? FLinearColor(0.75f, 0.88f, 1.0f)
-				: (Temp > 0.82f ? FLinearColor(1.0f, 0.86f, 0.65f) : FLinearColor(0.98f, 0.98f, 1.0f));
-			const FColor C = (StarCol * Bright).ToFColor(true);
-			Pixels[SY * W + SX] = C;
-			if (Bright > 0.72f && SX > 0 && SX < W - 1 && SY > 0 && SY < H - 1)
+			if (IsValid(*It))
 			{
-				const FColor Soft = (StarCol * (Bright * 0.4f)).ToFColor(true);
-				Pixels[SY * W + (SX - 1)] = Soft;
-				Pixels[SY * W + (SX + 1)] = Soft;
-				Pixels[(SY - 1) * W + SX] = Soft;
-				Pixels[(SY + 1) * W + SX] = Soft;
+				bHasOutlinerDirectionalLight = true;
+				break;
 			}
 		}
-		UTexture2D* StarfieldTex = CreateTransientRGBA8Texture(W, H, Pixels, true);
-		auto* MID = UMaterialInstanceDynamic::Create(Fallback, &Stage);
-		MID->SetTextureParameterValue(TEXT("Tex"), StarfieldTex);
-		Shell(FVector::ZeroVector, 230000.f, MID);
+		for (TActorIterator<APostProcessVolume> It(World); It; ++It)
+		{
+			if (IsValid(*It) && It->bUnbound)
+			{
+				bHasOutlinerUnboundPP = true;
+				break;
+			}
+		}
 	}
 
-	auto Sun = [&](FRotator Direction, float Intensity, FLinearColor Color, bool Shadows)
+	if (!bHasOutlinerSky)
 	{
-		auto* Light = NewObject<UDirectionalLightComponent>(&Stage);
-		Light->SetupAttachment(Stage.GetRootComponent());
-		Light->SetRelativeRotation(Direction);
-		Light->SetIntensity(Intensity);
-		Light->SetLightColor(Color);
-		Light->SetAtmosphereSunLight(false);
-		Light->SetForwardShadingPriority(Shadows ? 1 : 0);
-		Light->SetCastShadows(Shadows);
-		Light->RegisterComponent();
-	};
-	Sun({-31, -36, 0}, 6.4f, {1.f, .92f, .78f}, true);
-	Sun({28, 155, 0}, 1.85f, {.4f, .64f, 1.f}, false);
+		if (auto* Sky = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalSkybox.M_OrbitalSkybox")))
+		{
+			auto* MID = UMaterialInstanceDynamic::Create(Sky, &Stage);
+			MID->SetScalarParameterValue(TEXT("EmissiveScale"), 1.f);
+			Shell(FVector::ZeroVector, 300000.f, MID);
+		}
+	}
 
-	UPostProcessComponent* PP = NewObject<UPostProcessComponent>(&Stage);
-	PP->RegisterComponent();
-	PP->AttachToComponent(Stage.GetRootComponent(), FAttachmentTransformRules::KeepWorldTransform);
-	PP->bUnbound = true;
-	PP->Settings.bOverride_AutoExposureMinBrightness = true;
-	PP->Settings.AutoExposureMinBrightness = 0.25f;
-	PP->Settings.bOverride_AutoExposureMaxBrightness = true;
-	PP->Settings.AutoExposureMaxBrightness = 1.4f;
-	PP->Settings.bOverride_BloomIntensity = true;
-	PP->Settings.BloomIntensity = 0.55f;
+	if (!bHasOutlinerDirectionalLight)
+	{
+		auto Sun = [&](FRotator Direction, float Intensity, FLinearColor Color, bool Shadows)
+		{
+			auto* Light = NewObject<UDirectionalLightComponent>(&Stage);
+			Light->SetupAttachment(Stage.GetRootComponent());
+			Light->SetRelativeRotation(Direction);
+			Light->SetIntensity(Intensity);
+			Light->SetLightColor(Color);
+			Light->SetAtmosphereSunLight(false);
+			Light->SetForwardShadingPriority(Shadows ? 1 : 0);
+			Light->SetCastShadows(Shadows);
+			Light->RegisterComponent();
+		};
+		Sun({-31, -36, 0}, 6.4f, {1.f, .92f, .78f}, true);
+		Sun({28, 155, 0}, 1.85f, {.4f, .64f, 1.f}, false);
+	}
+
+	if (!bHasOutlinerUnboundPP)
+	{
+		UPostProcessComponent* PP = NewObject<UPostProcessComponent>(&Stage);
+		PP->RegisterComponent();
+		PP->AttachToComponent(Stage.GetRootComponent(), FAttachmentTransformRules::KeepWorldTransform);
+		PP->bUnbound = true;
+		PP->Settings.bOverride_AutoExposureMinBrightness = true;
+		PP->Settings.AutoExposureMinBrightness = 0.25f;
+		PP->Settings.bOverride_AutoExposureMaxBrightness = true;
+		PP->Settings.AutoExposureMaxBrightness = 1.4f;
+		PP->Settings.bOverride_BloomIntensity = true;
+		PP->Settings.BloomIntensity = 0.55f;
+	}
 }
 
 UProceduralMeshComponent* CreateOrbitalDustRingMesh(

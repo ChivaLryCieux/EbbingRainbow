@@ -3,6 +3,9 @@
 #include "Orbital/OrbitalTerrain.h"
 #include "Orbital/OrbitalTerrainMesh.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Materials/Material.h"
@@ -44,6 +47,93 @@ namespace
 		const FVector S = Actor ? Actor->GetActorScale3D() : FVector::OneVector;
 		return FMath::Max(0.05f, float((FMath::Abs(S.X) + FMath::Abs(S.Y) + FMath::Abs(S.Z)) / 3.0));
 	}
+}
+
+AOrbitalSkyboxActor::AOrbitalSkyboxActor()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+}
+
+void AOrbitalSkyboxActor::ClearPreview()
+{
+	if (PreviewMesh)
+	{
+		PreviewMesh->DestroyComponent();
+		PreviewMesh = nullptr;
+	}
+}
+
+void AOrbitalSkyboxActor::ConfigureSkyComponent(UStaticMeshComponent* Comp)
+{
+	if (!Comp)
+	{
+		return;
+	}
+	if (UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")))
+	{
+		Comp->SetStaticMesh(Sphere);
+	}
+	Comp->SetRelativeLocation(FVector::ZeroVector);
+	Comp->SetRelativeScale3D(FVector(FMath::Max(10000.f, SkyRadius) / 50.f));
+	Comp->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	Comp->SetCastShadow(false);
+	Comp->SetCanEverAffectNavigation(false);
+	if (UMaterialInterface* SkyMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalSkybox.M_OrbitalSkybox")))
+	{
+		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(SkyMat, this);
+		MID->SetScalarParameterValue(TEXT("EmissiveScale"), FMath::Max(0.f, EmissiveScale));
+		MID->SetScalarParameterValue(TEXT("StarBrightness"), FMath::Max(0.f, StarBrightness));
+		MID->SetScalarParameterValue(TEXT("StarDensity"), FMath::Max(0.f, StarDensity));
+		Comp->SetMaterial(0, MID);
+	}
+}
+
+void AOrbitalSkyboxActor::EnsureRuntimeSky()
+{
+	ClearPreview();
+	if (RuntimeMesh)
+	{
+		ConfigureSkyComponent(RuntimeMesh);
+		return;
+	}
+	RuntimeMesh = NewObject<UStaticMeshComponent>(this, TEXT("RuntimeSkyboxMesh"));
+	RuntimeMesh->SetupAttachment(RootComponent);
+	ConfigureSkyComponent(RuntimeMesh);
+	RuntimeMesh->RegisterComponent();
+}
+
+void AOrbitalSkyboxActor::BeginPlay()
+{
+	Super::BeginPlay();
+	if (GetWorld() && GetWorld()->IsGameWorld())
+	{
+		EnsureRuntimeSky();
+	}
+}
+
+void AOrbitalSkyboxActor::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+	if (HasAnyFlags(RF_ClassDefaultObject) || !GetWorld())
+	{
+		return;
+	}
+	if (GetWorld()->IsGameWorld())
+	{
+		EnsureRuntimeSky();
+		return;
+	}
+
+	ClearPreview();
+	constexpr EObjectFlags PreviewFlags = RF_Transient | RF_DuplicateTransient | RF_TextExportTransient;
+	PreviewMesh = NewObject<UStaticMeshComponent>(this, NAME_None, PreviewFlags);
+#if WITH_EDITORONLY_DATA
+	PreviewMesh->bIsEditorOnly = true;
+#endif
+	PreviewMesh->SetupAttachment(RootComponent);
+	ConfigureSkyComponent(PreviewMesh);
+	PreviewMesh->RegisterComponent();
 }
 
 AOrbitalPlanetActor::AOrbitalPlanetActor()
@@ -163,6 +253,14 @@ void AOrbitalCentrifugeActor::ConsumeForRuntime()
 		}
 	}
 	PreviewBatches.Reset();
+	for (TObjectPtr<UPointLightComponent>& Light : PreviewLights)
+	{
+		if (Light)
+		{
+			Light->DestroyComponent();
+		}
+	}
+	PreviewLights.Reset();
 	BuiltPreviewKey.Reset();
 }
 
@@ -189,7 +287,7 @@ void AOrbitalCentrifugeActor::OnConstruction(const FTransform& Transform)
 	}
 
 	const int32 Segments = FMath::Clamp((PreviewSegments / 8) * 8, 24, 128);
-	const FString Key = FString::Printf(TEXT("%.1f|%.1f|%d"), RingRadius, RingHalfWidth, Segments);
+	const FString Key = FString::Printf(TEXT("%.1f|%.1f|%d|%s"), RingRadius, RingHalfWidth, Segments, *AccentColor.ToString());
 	if (PreviewBatches.Num() > 0 && BuiltPreviewKey == Key)
 	{
 		return;
@@ -226,6 +324,8 @@ void AOrbitalCentrifugeActor::OnConstruction(const FTransform& Transform)
 		PushBox(Mint, HFrame, {0, 0, 50}, {580, 16, 8});
 	}
 
+	constexpr EObjectFlags PreviewFlags = RF_Transient | RF_DuplicateTransient | RF_TextExportTransient;
+
 	for (int32 I = 0; I < Segments; ++I)
 	{
 		const FQuat Rot(FVector::ForwardVector, I * UE_TWO_PI / Segments);
@@ -244,6 +344,19 @@ void AOrbitalCentrifugeActor::OnConstruction(const FTransform& Transform)
 		}
 		if (bGate)
 		{
+			auto* GateLight = NewObject<UPointLightComponent>(this, NAME_None, PreviewFlags);
+#if WITH_EDITORONLY_DATA
+			GateLight->bIsEditorOnly = true;
+#endif
+			GateLight->SetupAttachment(RootComponent);
+			GateLight->SetRelativeLocation(Seg.TransformPosition(FVector(0, 0, 520)));
+			GateLight->SetLightColor(FMath::Lerp(FLinearColor::White, AccentColor, 0.43f));
+			GateLight->SetIntensity(6800.f);
+			GateLight->SetAttenuationRadius(1240.f);
+			GateLight->SetCastShadows(false);
+			GateLight->RegisterComponent();
+			PreviewLights.Add(GateLight);
+
 			for (double S : {-1., 1.})
 			{
 				PushBox(Ivory, Seg, {-HalfWidth + 45, S * Arc * (Radius - 220) * .5, 310}, {90, 56, 620});
@@ -271,7 +384,6 @@ void AOrbitalCentrifugeActor::OnConstruction(const FTransform& Transform)
 		TEXT("/Game/AdvancedRealisticGlass/Materials/MI_GlassClean_NoCaustic.MI_GlassClean_NoCaustic"),
 		TEXT("/Game/Voxel/Materials/M_Voxel_Glow.M_Voxel_Glow")
 	};
-	constexpr EObjectFlags PreviewFlags = RF_Transient | RF_DuplicateTransient | RF_TextExportTransient;
 
 	UMaterialInterface* GoldMat = nullptr;
 	for (int32 M = 0; M < PrevCount; ++M)

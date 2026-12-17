@@ -23,6 +23,11 @@
 #include "InputKeyEventArgs.h"
 #include "TimerManager.h"
 #include "Camera/CameraComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/SkinnedAsset.h"
+#include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
+#include "Rendering/SkinWeightVertexBuffer.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "UObject/UnrealType.h"
 
@@ -343,20 +348,81 @@ void UERSmokeDriverSubsystem::TickSanctumInputSmoke(int32 Step,int32 Frames)
 			}
 			const EVisibilityBasedAnimTickOption PrevTickOpt = FPMesh->VisibilityBasedAnimTickOption;
 			FPMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+			USkeletalMeshComponent* TPMesh = Hero->GetMesh();
+			const EVisibilityBasedAnimTickOption PrevTPOpt = TPMesh ? TPMesh->VisibilityBasedAnimTickOption : PrevTickOpt;
+			if (TPMesh) TPMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 			auto SamplePitch = [&](float PitchDeg, FVector& OutAim, FVector& OutGripFwd)
 			{
 				PC->SetControlRotation(FRotator(PitchDeg, 0.f, 0.f));
 				FMinimalViewInfo ViewInfo;
 				Hero->GetFirstPersonCameraComponent()->GetCameraView(0.016f, ViewInfo);
-				FPMesh->TickAnimation(0.016f, false);
-				FPMesh->RefreshBoneTransforms();
+				for (int32 K = 0; K < 30; ++K)
+				{
+					if (TPMesh) { TPMesh->TickAnimation(0.016f, false); TPMesh->RefreshBoneTransforms(); }
+					FPMesh->TickAnimation(0.016f, false);
+					FPMesh->RefreshBoneTransforms();
+				}
 				AimProp->CopyCompleteValue(&OutAim, AimProp->ContainerPtrToValuePtr<void>(FPAnim));
 				OutGripFwd = FPMesh->GetSocketTransform(FName("HandGrip_R")).GetUnitAxis(EAxis::Y);
 			};
+			const double TanHalfH = FMath::Tan(FMath::DegreesToRadians(Hero->GetFirstPersonCameraComponent()->FirstPersonFieldOfView * 0.5f));
+			const double TanHalfV = TanHalfH / (16.0 / 9.0);
+			FVector BaseGripCam = FVector::ZeroVector;
+			for (float P : { 0.f, -30.f, 30.f, 55.f })
+			{
+				FVector DummyAim, DummyGrip;
+				SamplePitch(P, DummyAim, DummyGrip);
+				const FTransform CamW = Hero->GetFirstPersonCameraComponent()->GetComponentTransform();
+				const FTransform FPW = FPMesh->GetComponentTransform();
+				const FVector GripCam = CamW.InverseTransformPositionNoScale(FPMesh->GetSocketTransform(FName("HandGrip_R"), RTS_World).GetLocation());
+				if (FMath::IsNearlyZero(P)) BaseGripCam = GripCam;
+				if (FVector::Dist(GripCam, BaseGripCam) > 1.5)
+				{
+					UE_LOG(LogERWFC, Error, TEXT("[Sanctum] Input FAIL FP grip drifted across pitch=%.0f drift=%.2fcm"),
+						P, FVector::Dist(GripCam, BaseGripCam));
+					FPlatformMisc::RequestExit(false);
+					return;
+				}
+				if (const FSkeletalMeshRenderData* RD = FPMesh->GetSkinnedAsset() ? FPMesh->GetSkinnedAsset()->GetResourceForRendering() : nullptr)
+				{
+					if (RD->LODRenderData.Num() > 0 && FPMesh->GetSkinWeightBuffer(0))
+					{
+						TArray<FMatrix44f> RefToLocals;
+						FPMesh->GetCurrentRefToLocalMatrices(RefToLocals, 0);
+						TArray<FVector3f> SkinnedPos;
+						USkinnedMeshComponent::ComputeSkinnedPositions(FPMesh, SkinnedPos, RefToLocals, RD->LODRenderData[0], *FPMesh->GetSkinWeightBuffer(0));
+						int32 CenterVerts = 0;
+						double MaxArmY = -99.;
+						for (int32 VIdx = 0; VIdx < SkinnedPos.Num(); ++VIdx)
+						{
+							const FVector C = CamW.InverseTransformPositionNoScale(FPW.TransformPosition(FVector(SkinnedPos[VIdx])));
+							if (C.X > 1.5)
+							{
+								const double NX = C.Y / (C.X * TanHalfH);
+								const double NY = C.Z / (C.X * TanHalfV);
+								if (FMath::Abs(NX) <= 1.0 && NY >= -1.0 && NY <= 1.0)
+								{
+									MaxArmY = FMath::Max(MaxArmY, NY);
+									if (FMath::Abs(NX) < 0.20 && FMath::Abs(NY) < 0.20) ++CenterVerts;
+								}
+							}
+						}
+						if (CenterVerts > 0 || MaxArmY > -0.15)
+						{
+							UE_LOG(LogERWFC, Error, TEXT("[Sanctum] Input FAIL FP viewmodel blocks crosshair pitch=%.0f center=%d maxY=%.2f"),
+								P, CenterVerts, MaxArmY);
+							FPlatformMisc::RequestExit(false);
+							return;
+						}
+					}
+				}
+			}
+			if (TPMesh) TPMesh->VisibilityBasedAnimTickOption = PrevTPOpt;
 			FVector AimDown, AimUp, GripDown, GripUp;
 			SamplePitch(-30.f, AimDown, GripDown);
 			SamplePitch(30.f, AimUp, GripUp);
 			PC->SetControlRotation(FRotator::ZeroRotator);
+			if (TPMesh) TPMesh->VisibilityBasedAnimTickOption = PrevTPOpt;
 			FPMesh->VisibilityBasedAnimTickOption = PrevTickOpt;
 			UE_LOG(LogERWFC, Log, TEXT("[Sanctum] FP aim check AimDownZ=%.1f AimUpZ=%.1f GripDown=(%.2f,%.2f,%.2f) GripUp=(%.2f,%.2f,%.2f)"),
 				AimDown.Z, AimUp.Z, GripDown.X, GripDown.Y, GripDown.Z, GripUp.X, GripUp.Y, GripUp.Z);

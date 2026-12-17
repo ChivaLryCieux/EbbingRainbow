@@ -7,9 +7,50 @@
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UOrbitalTerrainMesh;
+class UPointLightComponent;
 class UProceduralMeshComponent;
+class UStaticMeshComponent;
 
 EBBINGRAINBOW_API void ApplyOrbitalStrataMaterialParams(UMaterialInstanceDynamic* Surface, bool bIce);
+
+/**
+ * Outliner-placeable orbital starfield skybox actor (renders identically in Editor Viewport and PIE/runtime).
+ */
+UCLASS(Blueprintable, Placeable)
+class EBBINGRAINBOW_API AOrbitalSkyboxActor : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AOrbitalSkyboxActor();
+
+	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual void BeginPlay() override;
+
+	void EnsureRuntimeSky();
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Skybox", meta = (ClampMin = "10000.0"))
+	float SkyRadius = 300000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Skybox", meta = (ClampMin = "0.0"))
+	float EmissiveScale = 1.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Skybox", meta = (ClampMin = "0.0"))
+	float StarBrightness = 1.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Skybox", meta = (ClampMin = "0.0"))
+	float StarDensity = 1.f;
+
+private:
+	void ClearPreview();
+	void ConfigureSkyComponent(UStaticMeshComponent* Comp);
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> PreviewMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> RuntimeMesh;
+};
 
 /**
  * Outliner-placeable orbital planet config & live editor preview actor.
@@ -143,6 +184,9 @@ public:
 private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> PreviewBatches;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UPointLightComponent>> PreviewLights;
 
 	FString BuiltPreviewKey;
 };

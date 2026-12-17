@@ -24,12 +24,6 @@ AERFirstPersonCharacter::AERFirstPersonCharacter(const FObjectInitializer& Objec
 	bUseControllerRotationPitch = false;
 	bUseControllerRotationRoll = false;
 
-	FirstPersonMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("FirstPersonMesh"));
-	FirstPersonMesh->SetupAttachment(GetMesh());
-	FirstPersonMesh->SetOnlyOwnerSee(true);
-	FirstPersonMesh->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::FirstPerson;
-	FirstPersonMesh->SetCollisionProfileName(FName("NoCollision"));
-
 	FirstPersonCameraComponent = CreateDefaultSubobject<UCameraComponent>(TEXT("FirstPersonCamera"));
 	// Match the standing eye socket without inheriting head motion from full-body montages.
 	FirstPersonCameraComponent->SetupAttachment(GetRootComponent());
@@ -39,6 +33,14 @@ AERFirstPersonCharacter::AERFirstPersonCharacter(const FObjectInitializer& Objec
 	FirstPersonCameraComponent->bEnableFirstPersonScale = true;
 	FirstPersonCameraComponent->FirstPersonFieldOfView = 70.0f;
 	FirstPersonCameraComponent->FirstPersonScale = 0.6f;
+
+	FirstPersonMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("FirstPersonMesh"));
+	// Anchor the owner viewmodel directly to the camera so steep look pitch/roll never lifts the arms into the crosshair.
+	FirstPersonMesh->SetupAttachment(FirstPersonCameraComponent);
+	FirstPersonMesh->SetRelativeLocationAndRotation(FVector(-4.5f, 2.5f, -163.2f), FRotator(0.0f, -90.0f, 0.0f));
+	FirstPersonMesh->SetOnlyOwnerSee(true);
+	FirstPersonMesh->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::FirstPerson;
+	FirstPersonMesh->SetCollisionProfileName(FName("NoCollision"));
 
 	GetMesh()->SetOwnerNoSee(true);
 	GetMesh()->FirstPersonPrimitiveType = EFirstPersonPrimitiveType::WorldSpaceRepresentation;
