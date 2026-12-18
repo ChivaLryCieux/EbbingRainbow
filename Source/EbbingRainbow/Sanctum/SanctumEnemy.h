@@ -83,6 +83,7 @@ public:
 
 	void SetZeroGMode(bool bInZeroG);
 	bool IsZeroGMode() const { return bZeroGMode; }
+	void SetOrbitHost(AActor* InHost);
 
 	void ApplyDroneDamage(float Amount, const FVector& HitDir);
 
@@ -166,6 +167,9 @@ private:
 
 	bool bDead = false;
 	bool bZeroGMode = false;
+	TWeakObjectPtr<AActor> OrbitHost;
+	FVector LastHostLocation = FVector::ZeroVector;
+	FVector HostLinearVelocity = FVector::ZeroVector;
 	bool bRagdollDetached = false;
 	float DeathTimer = 0.f;
 	FVector RagdollInitialScale = FVector::OneVector;

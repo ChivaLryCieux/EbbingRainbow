@@ -4,9 +4,12 @@
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Orbital/OrbitalGravitySubsystem.h"
+#include "Orbital/OrbitalSceneBuilder.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -115,6 +118,26 @@ void ASanctumRelicDrop::InitDrop(const FVector& InSafeOrigin)
 	{
 		FOrbitalGravitySample Sample;
 		const bool bInGravity = GravSub->SampleGravity(InSafeOrigin, Sample) && Sample.bHasGravity;
+		if (bInGravity && Sample.SourceZone.IsValid())
+		{
+			if (AActor* ParentHost = Sample.SourceZone->GetAttachParentActor())
+			{
+				AttachToOrbitHost(ParentHost);
+			}
+		}
+		else if (UWorld* World = GetWorld())
+		{
+			for (TActorIterator<AOrbitalStageActor> It(World); It; ++It)
+			{
+				bool bCoRotate = false;
+				const int32 BodyIdx = (*It)->FindReferenceBody(InSafeOrigin, INDEX_NONE, bCoRotate);
+				if (AActor* Host = (*It)->GetBodyHostActor(BodyIdx))
+				{
+					AttachToOrbitHost(Host);
+				}
+				break;
+			}
+		}
 		CubeMesh->SetEnableGravity(false);
 		if (bInGravity)
 		{
@@ -158,9 +181,30 @@ void ASanctumRelicDrop::InitDrop(const FVector& InSafeOrigin)
 		FMath::FRandRange(-180.f, 180.f)));
 }
 
+void ASanctumRelicDrop::AttachToOrbitHost(AActor* InHost)
+{
+	OrbitHost = InHost;
+	if (InHost)
+	{
+		LastHostLocation = InHost->GetActorLocation();
+	}
+}
+
 void ASanctumRelicDrop::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+
+	if (AActor* Host = OrbitHost.Get())
+	{
+		const FVector CurrHostLoc = Host->GetActorLocation();
+		const FVector HostDelta = CurrHostLoc - LastHostLocation;
+		LastHostLocation = CurrHostLoc;
+		if (!HostDelta.IsNearlyZero())
+		{
+			SafeOrigin += HostDelta;
+			SetActorLocation(GetActorLocation() + HostDelta, false, nullptr, ETeleportType::None);
+		}
+	}
 
 	const UOrbitalGravitySubsystem* GravSub = UOrbitalGravitySubsystem::Get(GetWorld());
 	if (GravSub && !GravSub->GetRegisteredZones().IsEmpty())

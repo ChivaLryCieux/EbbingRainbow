@@ -3,91 +3,530 @@
 #include "Orbital/OrbitalGravityZone.h"
 #include "Orbital/OrbitalHabitat.h"
 #include "Orbital/OrbitalSceneBuilder.h"
+#include "Orbital/OrbitalSolarSystem.h"
+#include "Orbital/OrbitalTerrainMesh.h"
 #include "Core/ERLog.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/CollisionProfile.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
-void FOrbitalBuilder::BuildStation(int32 Seed)
+namespace
 {
-	// Independent streams: changing a relief pattern must not move another objective.
-	Frame = FTransform(FVector(0,0,270));
-	Bay(0, Cyan, FRandomStream(Seed ^ 0x61a1));
-	Frame = FTransform(FQuat(FVector::ForwardVector, UE_HALF_PI), FVector(3600,1100,520));
-	Bay(1, Amber, FRandomStream(Seed ^ 0x61b2));
-	Frame = FTransform(FQuat(FVector::ForwardVector, UE_PI), FVector(2000,-1000,1750));
-	Bay(2, Violet, FRandomStream(Seed ^ 0x61c3));
+	FOrbitalKeplerOrbit MakeDefaultOrbit1Caldera()
+	{
+		FOrbitalKeplerOrbit Orbit;
+		Orbit.OrbitIndex = 1;
+		Orbit.SemiMajorAxis = 160000.0;
+		Orbit.Eccentricity = 0.05f;
+		Orbit.InclinationDeg = 4.0f;
+		Orbit.AscendingNodeDeg = 20.f;
+		Orbit.ArgPeriapsisDeg = 15.f;
+		Orbit.InitialMeanAnomalyDeg = 42.f;
+		Orbit.OrbitalPeriodSeconds = 160.f;
+		Orbit.AxialSpinDegPerSec = 0.85f;
+		Orbit.TiltPitchDeg = 8.f;
+		Orbit.TiltRollDeg = 10.f;
+		Orbit.bProgradeAttitude = false;
+		return Orbit;
+	}
+
+	FOrbitalKeplerOrbit MakeDefaultOrbit2Oasis()
+	{
+		FOrbitalKeplerOrbit Orbit;
+		Orbit.OrbitIndex = 2;
+		Orbit.SemiMajorAxis = 310000.0;
+		Orbit.Eccentricity = 0.02f;
+		Orbit.InclinationDeg = -2.2f;
+		Orbit.AscendingNodeDeg = 135.f;
+		Orbit.ArgPeriapsisDeg = 85.f;
+		Orbit.InitialMeanAnomalyDeg = 0.f;
+		Orbit.OrbitalPeriodSeconds = 340.f;
+		Orbit.AxialSpinDegPerSec = 0.45f;
+		Orbit.bProgradeAttitude = true;
+		Orbit.AttitudeOffset = FRotator(0.f, 0.f, 22.f);
+		return Orbit;
+	}
+
+	FOrbitalKeplerOrbit MakeDefaultOrbit3Glacier()
+	{
+		FOrbitalKeplerOrbit Orbit;
+		Orbit.OrbitIndex = 3;
+		Orbit.SemiMajorAxis = 465000.0;
+		Orbit.Eccentricity = 0.06f;
+		Orbit.InclinationDeg = 5.5f;
+		Orbit.AscendingNodeDeg = 225.f;
+		Orbit.ArgPeriapsisDeg = 195.f;
+		Orbit.InitialMeanAnomalyDeg = 115.f;
+		Orbit.OrbitalPeriodSeconds = 560.f;
+		Orbit.AxialSpinDegPerSec = -0.65f;
+		Orbit.TiltPitchDeg = -10.f;
+		Orbit.TiltRollDeg = 12.f;
+		Orbit.bProgradeAttitude = false;
+		return Orbit;
+	}
+
+	FOrbitalKeplerOrbit MakeDefaultOrbit4Meridian()
+	{
+		FOrbitalKeplerOrbit Orbit;
+		Orbit.OrbitIndex = 4;
+		Orbit.SemiMajorAxis = 685000.0;
+		Orbit.Eccentricity = 0.03f;
+		Orbit.InclinationDeg = -3.5f;
+		Orbit.AscendingNodeDeg = 310.f;
+		Orbit.ArgPeriapsisDeg = 270.f;
+		Orbit.InitialMeanAnomalyDeg = 255.f;
+		Orbit.OrbitalPeriodSeconds = 900.f;
+		Orbit.AxialSpinDegPerSec = 0.50f;
+		Orbit.bProgradeAttitude = true;
+		Orbit.AttitudeOffset = FRotator(14.f, 0.f, 18.f);
+		return Orbit;
+	}
+}
+
+void FOrbitalBuilder::BuildSolarSystem(int32 Seed)
+{
+	if (UWorld* World = Stage.GetWorld())
+	{
+		// Clean up any legacy centrifuge actor preview if still present in an old map copy.
+		for (TActorIterator<AOrbitalCentrifugeActor> It(World); It; ++It)
+		{
+			if (IsValid(*It))
+			{
+				(*It)->ConsumeForRuntime();
+			}
+		}
+	}
+
+	// Build strictly in inner-to-outer orbital order:
+	// Orbit 1: Planet (Caldera) -> Orbit 2: Barrel Station (Oasis) -> Orbit 3: Planet (Glacier) -> Orbit 4: Wheel Station (Meridian).
+	BuildOrbit1Caldera(Seed);
+	BuildOrbit2Oasis(Seed);
+	BuildOrbit3Glacier(Seed);
+	BuildOrbit4Meridian(Seed);
+
+	const FVector SunLoc = Stage.GetSunLocation();
+	for (FOrbitalBodyRuntime& Body : Stage.Bodies)
+	{
+		Body.InitializeKinematicsAt(0.0, SunLoc);
+	}
+}
+
+void FOrbitalBuilder::BuildOrbit1Caldera(int32 Seed)
+{
+	AOrbitalPlanetActor* CalderaActor = nullptr;
+	if (UWorld* World = Stage.GetWorld())
+	{
+		for (TActorIterator<AOrbitalPlanetActor> It(World); It; ++It)
+		{
+			if (IsValid(*It) && !It->bIceWorld)
+			{
+				CalderaActor = *It;
+				break;
+			}
+		}
+	}
+
+	FOrbitalKeplerOrbit Orbit = MakeDefaultOrbit1Caldera();
+	float Radius = 26460.f;
+	float OuterRadius = 58050.f;
+	float Relief = 3564.f;
+	int32 Steps = 72;
+	float GravityScale = 0.48f;
+	int32 Priority = 4;
+	FString Label = TEXT("赤砾星");
+	FString HeightFile = TEXT("caldera.u16");
+	FLinearColor Accent = Hues[Amber];
+	int32 ObsCount = 1;
+
+	if (CalderaActor)
+	{
+		CalderaActor->ConsumeForRuntime();
+		Radius = CalderaActor->GetEffectiveRadius();
+		OuterRadius = CalderaActor->GetEffectiveOuterRadius();
+		Relief = CalderaActor->GetEffectiveRelief();
+		Steps = CalderaActor->GetClampedSteps();
+		GravityScale = CalderaActor->GravityScale;
+		Priority = CalderaActor->GravityPriority;
+		Label = CalderaActor->PlanetLabel;
+		HeightFile = CalderaActor->HeightFile;
+		Accent = CalderaActor->AccentColor;
+		ObsCount = FMath::Clamp(CalderaActor->ObservatoryCount, 1, 2);
+		if (CalderaActor->bUseOrbit)
+		{
+			Orbit = CalderaActor->Orbit;
+		}
+	}
+
+	const FTransform InitT = Orbit.EvaluateTransform(0.0, Stage.GetSunLocation());
+	AOrbitalOrbitPivot* Pivot = SpawnPivot(InitT);
+	if (!Pivot) return;
+	BeginBodyBuild(Pivot);
+
+	if (CalderaActor)
+	{
+		CalderaActor->SetActorLocationAndRotation(InitT.GetLocation(), InitT.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
+	}
+
+	AOrbitalGravityZone* Field = Zone();
+	if (!Field) return;
+	Field->ConfigureSphereZone(Radius, OuterRadius, GravityScale, Priority, Label, Accent);
+	Field->GetTerrain().Load(*HeightFile, Relief);
+
+	auto* Mesh = NewObject<UOrbitalTerrainMesh>(Pivot);
+	Mesh->SetMobility(EComponentMobility::Movable);
+	Mesh->SetupAttachment(Pivot->GetRootComponent());
+	Mesh->SetRelativeLocation(FVector::ZeroVector);
+	Mesh->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+	Mesh->SetCanEverAffectNavigation(false);
+	Field->GetTerrain().Build(*Mesh, Radius, Steps, false);
+	if (auto* Strata = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalStrata.M_OrbitalStrata")))
+	{
+		auto* Surface = UMaterialInstanceDynamic::Create(Strata, Pivot);
+		ApplyOrbitalStrataMaterialParams(Surface, false);
+		Mesh->SetMaterial(0, Surface);
+	}
+	Mesh->RegisterComponent();
+
+	for (int32 I = 0; I < ObsCount; ++I)
+	{
+		const FVector Up = I == 0 ? -FVector::ForwardVector : FVector::UpVector;
+		Frame = FTransform(FQuat::FindBetweenNormals(FVector::UpVector, Up), Up * Field->GetSurfaceRadiusAt(Up));
+		Observatory(Amber, FRandomStream((Seed ^ 0x7200) + I * 37), I == 0);
+	}
+
+	const FVector MonolithDirs[] = {
+		FVector(0.62, 0.56, 0.55).GetSafeNormal(),
+		FVector(-0.58, 0.64, -0.50).GetSafeNormal(),
+		FVector(0.55, -0.68, -0.49).GetSafeNormal(),
+		FVector(-0.52, -0.55, 0.65).GetSafeNormal()
+	};
+	for (int32 M = 0; M < int32(UE_ARRAY_COUNT(MonolithDirs)); ++M)
+	{
+		PlanetMonolith(*Field, MonolithDirs[M], Amber, FRandomStream((Seed ^ 0x7400) + M * 53));
+	}
+
+	// Accompanying volcanic relay satellite with objective core #2.
+	Frame = FTransform(FRotator(0.f, 28.f, -14.f), FVector(Radius + 6200.f, 1400.f, 4400.f));
+	Satellite(FRandomStream(Seed ^ 0x5311), true, 0);
+
+	FlushBody(Pivot);
+
+	FOrbitalBodyRuntime Runtime;
+	Runtime.BodyIndex = Stage.Bodies.Num();
+	Runtime.BodyKind = EOrbitalBodyKind::Planet;
+	Runtime.Label = Label;
+	Runtime.AccentColor = Accent;
+	Runtime.Orbit = Orbit;
+	Runtime.Pivot = Pivot;
+	Runtime.PrimaryActor = CalderaActor;
+	Runtime.PrimaryZone = Field;
+	Runtime.Zones.Add(Field);
+	Runtime.FrameCaptureRadius = OuterRadius + 6500.f;
+	Runtime.bCylindricalFrame = false;
+	Runtime.PrevTransform = InitT;
+	Runtime.CurrTransform = InitT;
+	Stage.Bodies.Add(MoveTemp(Runtime));
+}
+
+void FOrbitalBuilder::BuildOrbit2Oasis(int32 Seed)
+{
+	AOrbitalHabitat* OasisActor = nullptr;
+	if (UWorld* World = Stage.GetWorld())
+	{
+		for (TActorIterator<AOrbitalHabitat> It(World); It; ++It)
+		{
+			if (IsValid(*It))
+			{
+				OasisActor = *It;
+				break;
+			}
+		}
+	}
+
+	FOrbitalKeplerOrbit Orbit = MakeDefaultOrbit2Oasis();
+	if (OasisActor && OasisActor->bUseOrbit)
+	{
+		Orbit = OasisActor->Orbit;
+	}
+
+	const FTransform InitT = Orbit.EvaluateTransform(0.0, Stage.GetSunLocation());
+	AOrbitalOrbitPivot* Pivot = SpawnPivot(InitT);
+	if (!Pivot) return;
+	BeginBodyBuild(Pivot);
+
+	FVector Scale = FVector::OneVector;
+	if (OasisActor)
+	{
+		OasisActor->EnsureMovableHierarchy();
+		OasisActor->SetActorLocationAndRotation(
+			InitT.GetLocation(), InitT.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
+		OasisActor->AttachToActor(Pivot, FAttachmentTransformRules::KeepWorldTransform);
+		Scale = OasisActor->GetActorScale3D().GetAbs();
+	}
+
+	// Capture the outer 40 m cylinder band for radial walking; central axis stays 0G for airlock flight.
+	AOrbitalGravityZone* Field = Zone();
+	if (Field)
+	{
+		Field->Tags.Add(TEXT("Orbital_Oasis"));
+		Field->ConfigureRingZone(
+			41000. * Scale.Y,
+			45000. * Scale.Y,
+			88000. * Scale.X,
+			0.80f,
+			5,
+			TEXT("Oasis | 生态筒"),
+			Hues[Mint]);
+	}
 
 	Frame = FTransform::Identity;
-	Target({1750,160,470}, Mint);
-	// Broken approach, open down the centre from the spawn through the first two cores.
-	FRandomStream BridgeRng(Seed ^ 0x22d1);
-	for (int32 I = 0; I < 6; ++I)
+	Target(FVector(-24000.0, 18000.0, 18000.0), Mint);
+	Target(FVector(18000.0, -18000.0, 18000.0), Cyan);
+
+	Frame = FTransform(FRotator(0.f, -24.f, 18.f), FVector(-118000.f, 12500.f, 11000.f));
+	Satellite(FRandomStream(Seed ^ 0x5322), false, 1);
+
+	FlushBody(Pivot);
+
+	FOrbitalBodyRuntime Runtime;
+	Runtime.BodyIndex = Stage.Bodies.Num();
+	Runtime.BodyKind = EOrbitalBodyKind::BarrelStation;
+	Runtime.Label = TEXT("Oasis 生态筒");
+	Runtime.AccentColor = Hues[Mint];
+	Runtime.Orbit = Orbit;
+	Runtime.Pivot = Pivot;
+	Runtime.PrimaryActor = OasisActor;
+	Runtime.PrimaryZone = Field;
+	if (Field) Runtime.Zones.Add(Field);
+	Runtime.bCylindricalFrame = true;
+	Runtime.CylinderHalfLength = 122000.f * float(Scale.X);
+	Runtime.FrameCaptureRadius = 64000.f * float(Scale.Y);
+	Runtime.PrevTransform = InitT;
+	Runtime.CurrTransform = InitT;
+	Stage.Bodies.Add(MoveTemp(Runtime));
+}
+
+void FOrbitalBuilder::BuildOrbit3Glacier(int32 Seed)
+{
+	AOrbitalPlanetActor* GlacierActor = nullptr;
+	if (UWorld* World = Stage.GetWorld())
 	{
-		const double T = I / 5.;
-		Frame = FTransform(FRotator(12*T, 24*T, -65*T), {1110+1410*T, -415+1140*T*T, -66+305*T});
-		Box(Basalt, {}, {253,164,54}, true);
-		Box(Ivory, {0,-74,-26}, {227,51,74}, true);
-		Box(Mint, {0,-65,29}, {165,7,5});
-		Box(Gold, {0,56,28}, {246,6,3});
-		Box(Glass, {0,78,52}, {210,7,44}, true);
-		Box(Gold, {0,78,76}, {216,10,4});
-		PanelFace(Basalt, {0,0,-27}, {0,0,-1}, FVector::ForwardVector, -110, -70, 220, 140, 18, 120, BridgeRng);
-		if (I % 2 == 1)
+		for (TActorIterator<AOrbitalPlanetActor> It(World); It; ++It)
 		{
-			Box(Ivory, {0,0,-58}, {68,140,48});
-			Kit(Tetra, {0,-118,95}, FVector(0.28), FRotator(15*I, 40*I, 10).Quaternion());
-		}
-	}
-	Centrifuge(FRandomStream(Seed ^ 0x10af));
-	// Match gallery() in model_meridian.py. Both decks share the spindle's
-	// angular velocity, so centrifugal acceleration scales with deck radius.
-	for (TActorIterator<AStaticMeshActor> It(Stage.GetWorld()); It; ++It)
-	{
-		if (!It->ActorHasTag(TEXT("Orbital_Meridian"))) continue;
-		auto* Hull = It->GetStaticMeshComponent();
-		if (!Hull || !Hull->GetStaticMesh()) continue;
-		Frame = Hull->GetComponentTransform();
-		const FVector Scale = Frame.GetScale3D().GetAbs();
-		const auto Deck = [&](double Roof, double Floor, double HalfWidth, const TCHAR* Name)
-		{
-			if (auto* Field = Zone())
+			if (IsValid(*It) && It->bIceWorld)
 			{
-				Field->ConfigureRingZone(Roof*Scale.Y, Floor*Scale.Y, HalfWidth*Scale.X,
-					.86f * Floor/68600., 5, Name, FLinearColor::White);
+				GlacierActor = *It;
+				break;
 			}
-		};
-		Deck(66400., 68600., 2000., TEXT("子午外环"));
-		Deck(34100., 35300., 1200., TEXT("子午内环"));
-	}
-	for (TActorIterator<AOrbitalHabitat> It(Stage.GetWorld()); It; ++It)
-	{
-		Frame = It->GetActorTransform();
-		const FVector Scale = Frame.GetScale3D().GetAbs();
-		// The last 40 m capture incoming pilots. A full jetpack can still
-		// climb out to the zero-g axis and return through the axial airlock.
-		if (auto* Field = Zone())
-		{
-			Field->Tags.Add(TEXT("Orbital_Oasis"));
-			Field->ConfigureRingZone(41000.*Scale.Y, 45000.*Scale.Y, 88000.*Scale.X,
-				.80f, 5, TEXT("森筒"), FLinearColor(.68f, .87f, .59f));
 		}
 	}
-	const FVector Anchors[] = {{1570,-2350,350}, {1220,2500,2030}, {-2050,-520,1850},
-		{4250,620,4050}, {7550,-850,820}, {-1150,5020,-1180}};
-	FRandomStream Layout(Seed ^ 0x61d4);
-	const int32 CountSat = Layout.RandRange(4,6);
-	for (int32 I = 0; I < CountSat; ++I)
+
+	FOrbitalKeplerOrbit Orbit = MakeDefaultOrbit3Glacier();
+	float Radius = 22275.f;
+	float OuterRadius = 43200.f;
+	float Relief = 2484.f;
+	int32 Steps = 96;
+	float GravityScale = 1.15f;
+	int32 Priority = 3;
+	FString Label = TEXT("冰川星");
+	FString HeightFile = TEXT("glacier.u16");
+	FLinearColor Accent = Hues[Cyan];
+	bool bHasDust = true;
+	float DustIn = 28485.f;
+	float DustOut = 38475.f;
+	FRotator DustRot = FRotator(17.f, -15.f, 32.f);
+	int32 ObsCount = 2;
+
+	if (GlacierActor)
 	{
-		FRandomStream Stream(Seed ^ (0x5300 + 97*I));
-		const double Roll = Stream.FRandRange(-34.f,34.f);
-		const double Yaw = Stream.FRandRange(-38.f,38.f);
-		const double Z = Stream.FRandRange(-105.f,105.f);
-		Frame = FTransform(FRotator(0,Yaw,Roll), Anchors[I] + FVector(0,0,Z));
-		Satellite(Stream, I == 0, I);
+		GlacierActor->ConsumeForRuntime();
+		Radius = GlacierActor->GetEffectiveRadius();
+		OuterRadius = GlacierActor->GetEffectiveOuterRadius();
+		Relief = GlacierActor->GetEffectiveRelief();
+		Steps = GlacierActor->GetClampedSteps();
+		GravityScale = GlacierActor->GravityScale;
+		Priority = GlacierActor->GravityPriority;
+		Label = GlacierActor->PlanetLabel;
+		HeightFile = GlacierActor->HeightFile;
+		Accent = GlacierActor->AccentColor;
+		bHasDust = GlacierActor->bHasDustRing;
+		DustIn = GlacierActor->GetEffectiveDustInner();
+		DustOut = GlacierActor->GetEffectiveDustOuter();
+		DustRot = GlacierActor->DustRingRotation;
+		ObsCount = FMath::Clamp(GlacierActor->ObservatoryCount, 2, 2);
+		if (GlacierActor->bUseOrbit)
+		{
+			Orbit = GlacierActor->Orbit;
+		}
 	}
-	UE_LOG(LogERWFC, Log, TEXT("[Orbital] Satellites=%d"), CountSat);
+
+	const FTransform InitT = Orbit.EvaluateTransform(0.0, Stage.GetSunLocation());
+	AOrbitalOrbitPivot* Pivot = SpawnPivot(InitT);
+	if (!Pivot) return;
+	BeginBodyBuild(Pivot);
+
+	if (GlacierActor)
+	{
+		GlacierActor->SetActorLocationAndRotation(InitT.GetLocation(), InitT.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
+	}
+
+	AOrbitalGravityZone* Field = Zone();
+	if (!Field) return;
+	Field->ConfigureSphereZone(Radius, OuterRadius, GravityScale, Priority, Label, Accent);
+	Field->GetTerrain().Load(*HeightFile, Relief);
+
+	auto* Mesh = NewObject<UOrbitalTerrainMesh>(Pivot);
+	Mesh->SetMobility(EComponentMobility::Movable);
+	Mesh->SetupAttachment(Pivot->GetRootComponent());
+	Mesh->SetRelativeLocation(FVector::ZeroVector);
+	Mesh->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+	Mesh->SetCanEverAffectNavigation(false);
+	Field->GetTerrain().Build(*Mesh, Radius, Steps, true);
+	if (auto* Strata = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalStrata.M_OrbitalStrata")))
+	{
+		auto* Surface = UMaterialInstanceDynamic::Create(Strata, Pivot);
+		ApplyOrbitalStrataMaterialParams(Surface, true);
+		Mesh->SetMaterial(0, Surface);
+	}
+	Mesh->RegisterComponent();
+
+	if (bHasDust)
+	{
+		DustRing(Pivot, FVector::ZeroVector, DustIn, DustOut, DustRot);
+	}
+
+	for (int32 I = 0; I < ObsCount; ++I)
+	{
+		const FVector Up = I == 0 ? FVector::UpVector : -FVector::UpVector;
+		Frame = FTransform(FQuat::FindBetweenNormals(FVector::UpVector, Up), Up * Field->GetSurfaceRadiusAt(Up));
+		Observatory(Cyan, FRandomStream((Seed ^ 0x7100) + I * 37), true);
+	}
+
+	const FVector MonolithDirs[] = {
+		FVector(0.62, 0.56, 0.55).GetSafeNormal(),
+		FVector(-0.58, 0.64, -0.50).GetSafeNormal(),
+		FVector(0.55, -0.68, -0.49).GetSafeNormal(),
+		FVector(-0.52, -0.55, 0.65).GetSafeNormal()
+	};
+	for (int32 M = 0; M < int32(UE_ARRAY_COUNT(MonolithDirs)); ++M)
+	{
+		PlanetMonolith(*Field, MonolithDirs[M], Cyan, FRandomStream((Seed ^ 0x7300) + M * 53));
+	}
+
+	Frame = FTransform(FRotator(0.f, 32.f, 22.f), FVector(Radius + 24000.f, 8000.f, 11000.f));
+	Satellite(FRandomStream(Seed ^ 0x5333), false, 2);
+
+	FlushBody(Pivot);
+
+	FOrbitalBodyRuntime Runtime;
+	Runtime.BodyIndex = Stage.Bodies.Num();
+	Runtime.BodyKind = EOrbitalBodyKind::Planet;
+	Runtime.Label = Label;
+	Runtime.AccentColor = Accent;
+	Runtime.Orbit = Orbit;
+	Runtime.Pivot = Pivot;
+	Runtime.PrimaryActor = GlacierActor;
+	Runtime.PrimaryZone = Field;
+	Runtime.Zones.Add(Field);
+	Runtime.FrameCaptureRadius = FMath::Max(OuterRadius, DustOut) + 6500.f;
+	Runtime.bCylindricalFrame = false;
+	Runtime.PrevTransform = InitT;
+	Runtime.CurrTransform = InitT;
+	Stage.Bodies.Add(MoveTemp(Runtime));
+}
+
+void FOrbitalBuilder::BuildOrbit4Meridian(int32 Seed)
+{
+	AStaticMeshActor* MeridianActor = nullptr;
+	if (UWorld* World = Stage.GetWorld())
+	{
+		for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+		{
+			if (IsValid(*It) && It->ActorHasTag(TEXT("Orbital_Meridian")))
+			{
+				MeridianActor = *It;
+				break;
+			}
+		}
+	}
+
+	FOrbitalKeplerOrbit Orbit = MakeDefaultOrbit4Meridian();
+	if (MeridianActor)
+	{
+		if (const UOrbitalOrbitComponent* OrbitComp = MeridianActor->FindComponentByClass<UOrbitalOrbitComponent>())
+		{
+			Orbit = OrbitComp->Orbit;
+		}
+	}
+
+	const FTransform InitT = Orbit.EvaluateTransform(0.0, Stage.GetSunLocation());
+	AOrbitalOrbitPivot* Pivot = SpawnPivot(InitT);
+	if (!Pivot) return;
+	BeginBodyBuild(Pivot);
+
+	FVector Scale = FVector::OneVector;
+	if (MeridianActor)
+	{
+		if (UStaticMeshComponent* Hull = MeridianActor->GetStaticMeshComponent())
+		{
+			Hull->SetMobility(EComponentMobility::Movable);
+		}
+		MeridianActor->SetActorLocationAndRotation(
+			InitT.GetLocation(), InitT.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
+		MeridianActor->AttachToActor(Pivot, FAttachmentTransformRules::KeepWorldTransform);
+		Scale = MeridianActor->GetActorScale3D().GetAbs();
+	}
+
+	TArray<TWeakObjectPtr<AOrbitalGravityZone>> MeridianZones;
+	const auto AddDeck = [&](double Roof, double Floor, double HalfWidth, const TCHAR* Name)
+	{
+		Frame = FTransform::Identity;
+		if (AOrbitalGravityZone* Field = Zone())
+		{
+			Field->ConfigureRingZone(
+				Roof * Scale.Y,
+				Floor * Scale.Y,
+				HalfWidth * Scale.X,
+				.86f * Floor / 68600.,
+				5,
+				Name,
+				FLinearColor(0.88f, 0.93f, 1.0f));
+			MeridianZones.Add(Field);
+		}
+	};
+	AddDeck(66400., 68600., 2000., TEXT("子午外环"));
+	AddDeck(34100., 35300., 1200., TEXT("子午内环"));
+
+	// Three tactical beacon cores around Meridian's wheel & docking spindles.
+	Frame = FTransform::Identity;
+	Target(FVector(-160000.0, 0.0, 5200.0), Violet);
+	Target(FVector(0.0, 50500.0, 0.0), Cyan);
+	Target(FVector(88000.0, 0.0, 5200.0), Amber);
+
+	Frame = FTransform(FRotator(0.f, -15.f, 24.f), FVector(-198000.f, 14000.f, 9000.f));
+	Satellite(FRandomStream(Seed ^ 0x5344), false, 0);
+
+	FlushBody(Pivot);
+
+	FOrbitalBodyRuntime Runtime;
+	Runtime.BodyIndex = Stage.Bodies.Num();
+	Runtime.BodyKind = EOrbitalBodyKind::WheelStation;
+	Runtime.Label = TEXT("Meridian 环站");
+	Runtime.AccentColor = FLinearColor(0.88f, 0.93f, 1.0f);
+	Runtime.Orbit = Orbit;
+	Runtime.Pivot = Pivot;
+	Runtime.PrimaryActor = MeridianActor;
+	Runtime.PrimaryZone = MeridianZones.Num() > 0 ? MeridianZones[0] : nullptr;
+	Runtime.Zones = MoveTemp(MeridianZones);
+	Runtime.bCylindricalFrame = true;
+	Runtime.CylinderHalfLength = 190000.f * float(Scale.X);
+	Runtime.FrameCaptureRadius = 86000.f * float(Scale.Y);
+	Runtime.PrevTransform = InitT;
+	Runtime.CurrTransform = InitT;
+	Stage.Bodies.Add(MoveTemp(Runtime));
 }
 
 // Branch into paired outriggers. Only the parent bears collision.
@@ -98,250 +537,6 @@ void FOrbitalBuilder::Rib(FVector Base, double Height, double Width, int32 Depth
 	Box(Basalt, Base + FVector(0,0,Height*.78), {2.4*Width,.84*Width,.22*Height});
 	for (double S : {-1.,1.})
 		Rib(Base + FVector(S*Width,0,.84*Height), Height*.59, Width*.48, Depth-1);
-}
-
-void FOrbitalBuilder::Bay(int32 Index, EFinish Light, FRandomStream Stream)
-{
-	const double Half = 840 + 60*Stream.RandRange(0,2);
-	const double Span = 514 + 36*Stream.RandRange(0,2);
-	const double Window = Stream.RandRange(405,530);
-	const int32 Bays = Stream.RandRange(3,5);
-	const TCHAR* Names[] = {TEXT("主舱"), TEXT("倾覆舱"), TEXT("倒悬舱")};
-	if (auto* Field = Zone())
-		Field->ConfigureZone({Half,Span,270}, {0,0,-1}, 1.25f, Index, Names[Index], Hues[Light]);
-
-	// Structural floor, ceiling, central light trough & exterior hull fractal brutalism.
-	Box(Basalt, {0,0,-300}, {2*Half,2*Span+100,60}, true);
-	Box(Ivory, {0,0,302}, {2*Half,2*Span+100,64}, true);
-	Box(Basalt, {0,0,263}, {2*Half,274,14});
-	Box(Light, {0,0,255}, {2*Half-150,8,3});
-
-	PanelFace(Ivory, {0,0,334}, {0,0,1}, FVector::ForwardVector, -Half+60, -Span, 2*Half-120, 2*Span, 40., 420., Stream);
-	PanelFace(Basalt, {0,0,-330}, {0,0,-1}, FVector::ForwardVector, -Half+60, -Span, 2*Half-120, 2*Span, 42., 400., Stream);
-
-	for (double S : {-1.,1.})
-	{
-		const double Y = S*(Span+25);
-		Box(Ivory, {0,Y,-192}, {2*Half,50,156}, true);
-		Box(Ivory, {0,Y,215}, {2*Half,50,110}, true);
-		Box(Glass, {0,Y,23}, {2*Window,9,282}, true);
-		Box(Gold, {0,S*(Span-2),-113}, {2*Half,12,9});
-		Box(Light, {0,S*(Span-124),-269}, {2*Half-18,8,3});
-		Box(Gold, {0,S*(Span-140),-269}, {2*Half-18,3,2});
-
-		// Interior ceiling soffit & upper/lower wall fractal relief.
-		PanelFace(Ivory, {0,S*(145+Span*.5),270}, {0,0,-1}, FVector::ForwardVector,
-			-Half+90, -(Span-160)*.5, 2*Half-180, Span-160, 20., 340., Stream);
-		PanelFace(Ivory, {0,S*Span,-192}, {0,-S,0}, FVector::UpVector,
-			-Half+90, -68, 2*Half-180, 136, 14., 260., Stream);
-		PanelFace(Ivory, {0,S*Span,215}, {0,-S,0}, FVector::UpVector,
-			-Half+90, -44, 2*Half-180, 88, 12., 260., Stream);
-		// Exterior side armor cladding.
-		PanelFace(Basalt, {0,S*(Span+50),-192}, {0,S,0}, FVector::UpVector,
-			-Half+80, -70, 2*Half-160, 140, 32., 340., Stream);
-		PanelFace(Ivory, {0,S*(Span+50),215}, {0,S,0}, FVector::UpVector,
-			-Half+80, -48, 2*Half-160, 96, 30., 340., Stream);
-
-		for (double End : {-1.,1.})
-		{
-			const double X = End*(Half+Window)*.5;
-			Box(Basalt, {X,Y,23}, {Half-Window,50,274}, true);
-			Box(Ivory, {X,S*(Span-14),0}, {94,28,540}, true);
-			PanelFlutes(Ivory, {X,S*(Span-28),0}, {0,-S,0}, FVector::UpVector, 76, 480, 12., 180., Stream);
-			for (int32 J = 0; J < 5; ++J)
-				Box(Gold, {X+16*(J-2),S*(Span-29),0}, {4,4,487});
-		}
-		for (int32 I = 0; I <= Bays; ++I)
-		{
-			const double X = Window*(2.*I/Bays-1);
-			Box(Gold, {X,Y,23}, {14,56,284});
-			Box(Basalt, {X,0,245}, {26,2*Span,28});
-			Box(Light, {X,S*(Span-41),-210}, {9,60,94});
-		}
-		// Recessed, stepped portal. Nothing protrudes above the floor threshold.
-		if (Index == 0 && S < 0.)
-			Box(Ivory, {-Half-30,0,0}, {60,2*Span+100,540}, true);
-		for (int32 I = 0; I < 3; ++I)
-		{
-			const double X = S*(Half-22-46*I);
-			const double Inset = 25 + 17*I;
-			const EFinish M = I == 1 ? Gold : Ivory;
-			for (double Edge : {-1.,1.})
-			{
-				Box(M, {X,Edge*(Span-Inset*.5),0}, {43,Inset,540}, true);
-				Box(Light, {X,Edge*(Span-Inset-1),-185}, {16,3,128});
-			}
-			Box(M, {X,0,270-Inset*.5}, {43,2*Span-2*Inset,Inset}, true);
-		}
-		// Interior curved Sanctum arch near ends, clear of ViewSmoke & center flight corridor.
-		Kit(Arch, {S*(Half-185),0,-270}, {0.40,0.52,0.72}, FRotator(0,90,0).Quaternion());
-
-		// Side cover, clear of both the central flight path and the view-test positions.
-		const double CoverX = S*Stream.RandRange(250,420);
-		const double CoverH = Stream.RandRange(94,144);
-		Box(Ivory, {CoverX,S*314,-270+CoverH*.5}, {172,104,CoverH}, true);
-		Box(Gold, {CoverX,S*314,-268+CoverH}, {171,103,5});
-		PanelFlutes(Ivory, {CoverX,S*262,-270+CoverH*.5}, {0,-S,0}, FVector::UpVector, 146, CoverH-16, 10., 120., Stream);
-		Lamp({S*435,0,178}, Light);
-	}
-	for (int32 I = 0; I < Bays; ++I)
-	{
-		const double X = Half*((2.*I+1)/Bays-1.);
-		for (double S : {-1.,1.})
-			Rib({X,S*(Span-65),333}, Stream.RandRange(90,190), 65, 2);
-	}
-	Target(Index == 0 ? FVector(730,0,20) : FVector(144,0,0), Light);
-}
-
-void FOrbitalBuilder::Centrifuge(FRandomStream Stream)
-{
-	// Local X is the spin axis. Four axial gates lead to a free 0G hub.
-	AOrbitalCentrifugeActor* RingActor = nullptr;
-	if (UWorld* World = Stage.GetWorld())
-	{
-		for (TActorIterator<AOrbitalCentrifugeActor> It(World); It; ++It)
-		{
-			if (IsValid(*It))
-			{
-				RingActor = *It;
-				break;
-			}
-		}
-	}
-
-	double Radius = Stream.RandRange(4440, 4860);
-	double HalfWidth = Stream.RandRange(1125, 1365);
-	double BandDepth = 1650.;
-	double Tilt = Stream.FRandRange(-12.f, 12.f);
-	FTransform Hub(FRotator(Tilt, 0, 0), FVector(5800, 10600, 1600));
-	float GravScale = 0.86f;
-	int32 GravPriority = 5;
-	FString Label = TEXT("回廊");
-	FLinearColor Accent = Hues[Mint];
-	int32 Segments = 8 * Stream.RandRange(9, 12);
-
-	if (RingActor)
-	{
-		RingActor->ConsumeForRuntime();
-		const double BaseRadius = RingActor->GetEffectiveRadius();
-		const double BaseHalfWidth = RingActor->GetEffectiveHalfWidth();
-		BandDepth = RingActor->GetEffectiveBandDepth();
-		Radius = RingActor->bRandomizeInPlay ? BaseRadius * Stream.FRandRange(0.96f, 1.04f) : BaseRadius;
-		HalfWidth = RingActor->bRandomizeInPlay ? BaseHalfWidth * Stream.FRandRange(0.94f, 1.06f) : BaseHalfWidth;
-		const double CosLimit = FMath::Clamp(1. - 5. / FMath::Max(400., Radius), 0.5, 0.99999);
-		const int32 MinSeg = ((FMath::CeilToInt(UE_PI / FMath::Acos(CosLimit)) + 7) / 8) * 8;
-		Segments = FMath::Clamp(
-			RingActor->bRandomizeInPlay ? (MinSeg + 8 * Stream.RandRange(0, 2)) : FMath::Max(MinSeg, (RingActor->PreviewSegments / 8) * 8),
-			32, 128);
-		const FQuat ActorQ = RingActor->GetActorQuat();
-		if (ActorQ.IsIdentity(1e-3f) && RingActor->bRandomizeInPlay)
-		{
-			Hub = FTransform(FRotator(Tilt, 0, 0), RingActor->GetActorLocation());
-		}
-		else
-		{
-			Tilt = RingActor->GetActorRotation().Pitch;
-			Hub = FTransform(ActorQ, RingActor->GetActorLocation());
-		}
-		GravScale = RingActor->GravityScale;
-		GravPriority = RingActor->GravityPriority;
-		Label = RingActor->ZoneLabel;
-		Accent = RingActor->AccentColor;
-	}
-
-	const double HubR = FMath::Clamp(Radius * 0.145, 220., 1100.);
-	const double FractalScale = FMath::Clamp(HubR / 70., 3.0, 16.0);
-	const double SpokeEnd = FMath::Max(720., Radius - HubR - 55.);
-
-	Frame = Hub;
-	if (auto* Field = Zone())
-		Field->ConfigureRingZone(FMath::Max(HubR + 120., Radius - BandDepth), Radius, HalfWidth, GravScale, GravPriority, Label, Accent);
-	const int32 Objective = Stream.RandRange(0, 3) * Segments / 4 + Segments / 8;
-	const double Arc = 2. * FMath::Tan(UE_PI / Segments);
-
-	// Central 0G axial hub core & fractal sculpture suspended inside the ring void.
-	const int32 HubSides = 8;
-	const double HubSegW = 2. * HubR * FMath::Tan(UE_PI / HubSides) + 18.;
-	for (int32 H = 0; H < HubSides; ++H)
-	{
-		const FQuat HRot(FVector::ForwardVector, H * UE_TWO_PI / HubSides);
-		Frame = FTransform(HRot, HRot.RotateVector({0, 0, -HubR})) * Hub;
-		Box(Basalt, {0,0,0}, {640, HubSegW, 96}, true);
-		Box(Ivory, {0,0,-56}, {560, HubSegW * .84, 34});
-		Box(Mint, {0,0,50}, {580, 16, 8});
-		Box(Gold, {316,0,0}, {18, HubSegW * .9, 108});
-		Box(Gold, {-316,0,0}, {18, HubSegW * .9, 108});
-		PanelFace(Ivory, {0,0,-74}, {0,0,-1}, FVector::ForwardVector, -250, -HubSegW * .4, 500, HubSegW * .8, 32., 240., Stream);
-	}
-	Frame = Hub;
-	Kit(Fractal, {0,0,0}, FVector(FractalScale), FRotator(12, 28, 0).Quaternion());
-	Lamp({0,0,0}, Mint);
-
-	for (int32 I = 0; I < Segments; ++I)
-	{
-		const FQuat Rot(FVector::ForwardVector, I * UE_TWO_PI / Segments);
-		Frame = FTransform(Rot, Rot.RotateVector({0, 0, -Radius})) * Hub;
-		const bool bGate = I % (Segments / 4) == 0;
-		// Tangent plates overlap below the walking surface, leaving no step at the joints.
-		// Keep Local Z in [0, 340] clear along X=+155 for the 96-angle deck probe & landing drop.
-		Box(Basalt, {0,0,-45}, {2 * HalfWidth, Arc * (Radius + 90) + 4, 90}, true);
-		for (double S : {-1., 1.})
-		{
-			Box(Mint, {S * (HalfWidth - 180), 0, 2}, {12, Arc * Radius, 4});
-			Box(Gold, {S * (HalfWidth - 220), 0, 2}, {8, Arc * Radius, 3});
-			Box(Ivory, {S * (HalfWidth - 70), 0, -135}, {180, Arc * (Radius + 140) - 4, 90}, true);
-			if (bGate) continue;
-			const double X = S * (HalfWidth - 24);
-			Box(Ivory, {X, 0, 42}, {48, Arc * Radius, 84}, true);
-			Box(Glass, {X, 0, 224}, {12, Arc * (Radius - 68), 280}, true);
-			Box(Gold, {X, 0, 370}, {44, Arc * (Radius - 202), 18});
-			Box(Ivory, {X, Arc * (Radius - 138) * .5, 190}, {48, 28, 360});
-			if (I % 2 == 0)
-			{
-				PanelFlutes(Ivory, {X - S * 26, 0, 42}, {-S, 0, 0}, FVector::UpVector, Arc * (Radius - 40), 72, 12., 160., Stream);
-			}
-		}
-		if (bGate)
-		{
-			for (double S : {-1., 1.})
-			{
-				Box(Ivory, {-HalfWidth + 45, S * Arc * (Radius - 220) * .5, 310}, {90, 56, 620}, true);
-				Box(Mint, {-HalfWidth - 1, S * Arc * (Radius - 220) * .5, 310}, {5, 18, 560});
-			}
-			Box(Ivory, {-HalfWidth + 45, 0, 620}, {90, Arc * (Radius - 220) + 56, 68}, true);
-			Lamp({0, 0, 520}, Mint);
-
-			// Radial brutalist truss spoke connecting gate crown (Z=660) inward to Hub rim.
-			const double SpokeStart = 660.;
-			const double SpokeLen = FMath::Max(240., SpokeEnd - SpokeStart);
-			const double SpokeMid = (SpokeStart + SpokeEnd) * 0.5;
-			Box(Basalt, {0, 0, SpokeMid}, {140, 110, SpokeLen});
-			Box(Ivory, {0, 0, SpokeMid}, {188, 52, SpokeLen - 48});
-			Box(Mint, {0, 58, SpokeMid}, {18, 7, SpokeLen - 70});
-			Box(Gold, {0, -58, SpokeMid}, {24, 7, SpokeLen - 70});
-			PanelFlutes(Ivory, {95, 0, SpokeMid}, FVector::ForwardVector, FVector::UpVector, 44, SpokeLen - 64, 18., 280., Stream);
-		}
-		else
-		{
-			if (I % 8 == 0)
-			{
-				// High overhead brutalist arch rib + skylight glass strip (strictly above Z=340).
-				Box(Ivory, {0, 0, 580}, {2 * HalfWidth - 28, 76, 56});
-				Box(Glass, {0, 0, 552}, {2 * HalfWidth - 160, 44, 12});
-				Box(Gold, {0, 0, 612}, {2 * HalfWidth - 80, 32, 10});
-			}
-			if (I % 4 == 0)
-			{
-				Box(Ivory, {0, 0, -165}, {2 * HalfWidth - 360, 140, 130}, true);
-				for (double S : {-1., 1.})
-					Box(Gold, {S * (HalfWidth * 0.42), 0, -270}, {160, 86, 110});
-				PanelFace(Basalt, {0, 0, -230}, {0, 0, -1}, FVector::ForwardVector,
-					-(HalfWidth - 220), -62, 2 * (HalfWidth - 220), 124, 34., 320., Stream);
-			}
-		}
-		if (I == Objective) Target({0, 0, 264}, Mint);
-	}
-	UE_LOG(LogERWFC, Log, TEXT("[Orbital] Ring facets=%d radius=%.0f tilt=%.1f core=%d"), Segments, Radius, Tilt, Objective);
 }
 
 void FOrbitalBuilder::Satellite(FRandomStream Stream, bool bObjective, int32 Index)

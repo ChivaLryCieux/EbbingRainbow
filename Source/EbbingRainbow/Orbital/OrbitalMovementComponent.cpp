@@ -1,10 +1,12 @@
 #include "Orbital/OrbitalMovementComponent.h"
+#include "Orbital/OrbitalCharacter.h"
 #include "GameFramework/Character.h"
 
 UOrbitalMovementComponent::UOrbitalMovementComponent()
 {
 	bOrientRotationToMovement = false;
 	bUseControllerDesiredRotation = false;
+	bIgnoreBaseRotation = true;
 	AirControl = 0.55f;
 	JumpZVelocity = 500.f;
 	MaxStepHeight = 70.f;
@@ -35,11 +37,22 @@ bool UOrbitalMovementComponent::IsInZeroG() const
 		&& CustomMovementMode == static_cast<uint8>(EOrbitalCustomMoveMode::ZeroG);
 }
 
-void UOrbitalMovementComponent::SetZeroGThrustInput(const FVector& WorldAccel, bool bInBoosting, bool bInBraking)
+void UOrbitalMovementComponent::SetZeroGThrustInput(
+	const FVector& WorldAccel,
+	bool bInBoosting,
+	bool bInBraking,
+	float InCruiseSpeedCap)
 {
 	PendingZeroGAccel = WorldAccel;
 	bBoosting = bInBoosting;
 	bBraking = bInBraking;
+	ActiveZeroGCruiseCap = FMath::Max(MaxZeroGSpeed, InCruiseSpeedCap);
+}
+
+void UOrbitalMovementComponent::SetMatchTargetVelocity(bool bEnabled, const FVector& InTargetVelocity)
+{
+	bHasMatchTarget = bEnabled;
+	MatchTargetVelocity = InTargetVelocity;
 }
 
 void UOrbitalMovementComponent::AddZeroGImpulse(const FVector& DeltaVelocity)
@@ -50,11 +63,41 @@ void UOrbitalMovementComponent::AddZeroGImpulse(const FVector& DeltaVelocity)
 	}
 }
 
+void UOrbitalMovementComponent::SyncSavedBaseTransform()
+{
+	SaveBaseLocation();
+}
+
+void UOrbitalMovementComponent::UpdateBasedMovement(float DeltaSeconds)
+{
+	if (bSuppressBuiltInBaseMovement)
+	{
+		SaveBaseLocation();
+		return;
+	}
+	Super::UpdateBasedMovement(DeltaSeconds);
+}
+
+void UOrbitalMovementComponent::TickComponent(
+	float DeltaTime,
+	enum ELevelTick TickType,
+	FActorComponentTickFunction* ThisTickFunction)
+{
+	if (DeltaTime > 0.f && HasValidData() && !ShouldSkipUpdate(DeltaTime))
+	{
+		if (AOrbitalCharacter* OrbitalChar = Cast<AOrbitalCharacter>(GetCharacterOwner()))
+		{
+			OrbitalChar->PreMovementOrbitalStep(DeltaTime);
+		}
+	}
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+}
+
 float UOrbitalMovementComponent::GetMaxSpeed() const
 {
 	if (IsInZeroG())
 	{
-		return bBoosting ? MaxZeroGBoostSpeed : MaxZeroGSpeed;
+		return bBoosting ? FMath::Min(MaxZeroGBoostSpeed, ActiveZeroGCruiseCap) : MaxZeroGSpeed;
 	}
 	return Super::GetMaxSpeed();
 }
@@ -74,31 +117,59 @@ void UOrbitalMovementComponent::PhysCustom(float deltaTime, int32 Iterations)
 
 	RestorePreAdditiveRootMotionVelocity();
 
-	Velocity += PendingZeroGAccel * deltaTime;
+	const float EffectiveLimit = bBoosting
+		? FMath::Min(MaxZeroGBoostSpeed, ActiveZeroGCruiseCap)
+		: MaxZeroGSpeed;
 
-	if (bBraking)
+	if (!PendingZeroGAccel.IsNearlyZero())
 	{
-		const float Speed = Velocity.Size();
-		if (Speed <= 8.f)
+		const FVector CandidateVel = Velocity + PendingZeroGAccel * deltaTime;
+		const float PrevSpeed = Velocity.Size();
+		const float CandSpeed = CandidateVel.Size();
+		if (CandSpeed <= EffectiveLimit)
 		{
-			Velocity = FVector::ZeroVector;
+			Velocity = CandidateVel;
+		}
+		else if (CandSpeed < PrevSpeed)
+		{
+			// Allow thrusters to slow down / redirect even while above cruise cap.
+			Velocity = CandidateVel;
 		}
 		else
 		{
-			const float NewSpeed = FMath::Max(0.f, Speed - ZeroGBrakeDecel * deltaTime);
-			Velocity *= (NewSpeed / Speed);
+			// Preserve inherited orbital momentum instead of snapping velocity; only cap thruster growth.
+			const FVector VelDir = CandidateVel / FMath::Max(1.f, CandSpeed);
+			const float TargetSpeed = FMath::Max(PrevSpeed, EffectiveLimit);
+			Velocity = VelDir * FMath::Min(CandSpeed, TargetSpeed);
+		}
+	}
+
+	if (bBraking)
+	{
+		const FVector TargetVel = bHasMatchTarget ? MatchTargetVelocity : FVector::ZeroVector;
+		const FVector RelVel = Velocity - TargetVel;
+		const float RelSpeed = RelVel.Size();
+		if (RelSpeed <= 12.f)
+		{
+			Velocity = TargetVel;
+		}
+		else
+		{
+			const float DecelStep = ZeroGBrakeDecel * deltaTime;
+			const float NewRelSpeed = FMath::Max(0.f, RelSpeed - DecelStep);
+			Velocity = TargetVel + RelVel * (NewRelSpeed / RelSpeed);
 		}
 	}
 	else if (bInertialDampeners && PendingZeroGAccel.IsNearlyZero())
 	{
-		Velocity = FMath::VInterpTo(Velocity, FVector::ZeroVector, deltaTime, ZeroGDampenerRate);
+		const FVector TargetVel = bHasMatchTarget ? MatchTargetVelocity : FVector::ZeroVector;
+		Velocity = FMath::VInterpTo(Velocity, TargetVel, deltaTime, ZeroGDampenerRate);
 	}
 
-	const float SpeedLimit = bBoosting ? MaxZeroGBoostSpeed : MaxZeroGSpeed;
-	const float CurrentSpeedSq = Velocity.SizeSquared();
-	if (CurrentSpeedSq > FMath::Square(SpeedLimit))
+	constexpr float HardSafetySpeed = 24000.f;
+	if (Velocity.SizeSquared() > FMath::Square(HardSafetySpeed))
 	{
-		Velocity = Velocity.GetSafeNormal() * SpeedLimit;
+		Velocity = Velocity.GetSafeNormal() * HardSafetySpeed;
 	}
 
 	ApplyRootMotionToVelocity(deltaTime);

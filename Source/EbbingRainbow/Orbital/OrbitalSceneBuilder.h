@@ -2,9 +2,11 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Orbital/OrbitalSolarSystem.h"
 #include "OrbitalSceneBuilder.generated.h"
 
 class AOrbitalGravityZone;
+class AOrbitalSunActor;
 class UMaterialInstanceDynamic;
 class UPointLightComponent;
 class UProceduralMeshComponent;
@@ -23,7 +25,7 @@ EBBINGRAINBOW_API UProceduralMeshComponent* CreateOrbitalDustRingMesh(
 	bool bTransientPreview = false);
 
 /**
- * Shootable floating orbital target core placed inside gravity segments and Zero-G space.
+ * Shootable floating orbital target core placed on orbiting planets and space stations.
  */
 UCLASS()
 class EBBINGRAINBOW_API AOrbitalTargetCore : public AActor
@@ -43,6 +45,7 @@ public:
 
 	bool IsShattered() const { return bShattered; }
 	int32 GetTargetIndex() const { return TargetIndex; }
+	float GetHitRadius() const;
 
 private:
 	UPROPERTY()
@@ -68,7 +71,11 @@ private:
 	bool bShattered = false;
 };
 
-/** Owns the playable gravity fields and the nine campaign objectives. */
+/**
+ * Owns the Outer Wilds-style solar system: the central Sun, 4 concentric orbiting bodies
+ * (Planet 1 Caldera -> Barrel Station Oasis -> Planet 2 Glacier -> Wheel Station Meridian),
+ * their gravity fields, and the 9 campaign target objectives.
+ */
 UCLASS()
 class EBBINGRAINBOW_API AOrbitalStageActor : public AActor
 {
@@ -77,7 +84,27 @@ class EBBINGRAINBOW_API AOrbitalStageActor : public AActor
 public:
 	AOrbitalStageActor();
 
+	virtual void Tick(float DeltaSeconds) override;
+
 	void BuildStage(int32 Seed);
+
+	void SetOrbitsPaused(bool bPaused) { bOrbitsPaused = bPaused; }
+	bool AreOrbitsPaused() const { return bOrbitsPaused; }
+	double GetSolarSimTime() const { return SolarSimTime; }
+
+	AOrbitalSunActor* GetSunActor() const { return SunActor.Get(); }
+	FVector GetSunLocation() const;
+	float GetSunHeatAlpha(const FVector& WorldPoint) const;
+
+	const TArray<FOrbitalBodyRuntime>& GetBodies() const { return Bodies; }
+	const FOrbitalBodyRuntime* GetBody(int32 Index) const { return Bodies.IsValidIndex(Index) ? &Bodies[Index] : nullptr; }
+	const FOrbitalBodyRuntime* FindBodyByKind(EOrbitalBodyKind Kind) const;
+	const FOrbitalBodyRuntime* FindBodyForActor(const AActor* QueryActor) const;
+	bool TryGetBodyTransformsForActor(const AActor* QueryActor, FTransform& OutPrev, FTransform& OutCurr) const;
+	int32 FindReferenceBody(const FVector& WorldPoint, int32 CurrentBodyIndex, bool& bOutCoRotate) const;
+	FVector GetBodyVelocityAt(int32 BodyIndex, const FVector& WorldPoint, bool bIncludeSpin) const;
+	FVector GetBodyVelocityForActor(const AActor* QueryActor) const;
+	AActor* GetBodyHostActor(int32 BodyIndex) const;
 
 	const TArray<TObjectPtr<AOrbitalGravityZone>>& GetZones() const { return Zones; }
 	const TArray<TObjectPtr<AOrbitalTargetCore>>& GetTargets() const { return Targets; }
@@ -87,6 +114,20 @@ public:
 private:
 	friend class FOrbitalBuilder;
 
-	UPROPERTY() TArray<TObjectPtr<AOrbitalGravityZone>> Zones;
-	UPROPERTY() TArray<TObjectPtr<AOrbitalTargetCore>> Targets;
+	UPROPERTY()
+	TObjectPtr<AOrbitalSunActor> SunActor;
+
+	UPROPERTY()
+	TObjectPtr<AOrbitalGravityZone> SunGravityZone;
+
+	UPROPERTY()
+	TArray<TObjectPtr<AOrbitalGravityZone>> Zones;
+
+	UPROPERTY()
+	TArray<TObjectPtr<AOrbitalTargetCore>> Targets;
+
+	TArray<FOrbitalBodyRuntime> Bodies;
+
+	double SolarSimTime = 0.0;
+	bool bOrbitsPaused = false;
 };

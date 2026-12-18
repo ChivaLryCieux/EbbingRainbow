@@ -8,12 +8,14 @@
 #include "Orbital/OrbitalMovementComponent.h"
 #include "Orbital/OrbitalPlayerController.h"
 #include "Orbital/OrbitalSceneBuilder.h"
+#include "Orbital/OrbitalSolarSystem.h"
 #include "Sanctum/SanctumAudio.h"
 #include "Sanctum/SanctumEnemy.h"
 #include "Sanctum/SanctumRelicDrop.h"
 #include "Sanctum/SanctumRifle.h"
 #include "Camera/CameraComponent.h"
 #include "Core/ERLog.h"
+#include "Engine/DamageEvents.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -49,6 +51,12 @@ void AOrbitalGameMode::StartPlay()
 		if (StageActor)
 		{
 			StageActor->BuildStage(Seed);
+#if !UE_BUILD_SHIPPING
+			if (FParse::Param(FCommandLine::Get(), TEXT("ViewSmoke")))
+			{
+				StageActor->SetOrbitsPaused(true);
+			}
+#endif
 		}
 	}
 
@@ -63,7 +71,29 @@ void AOrbitalGameMode::StartPlay()
 
 	if (AOrbitalCharacter* Hero = Cast<AOrbitalCharacter>(PC->GetPawn()))
 	{
-		Hero->SetSpawnHome(FVector(-550.f, 0.f, 112.f), FQuat::Identity);
+		Hero->BindStageActor(StageActor.Get());
+		if (const FOrbitalBodyRuntime* OasisBody = StageActor ? StageActor->FindBodyByKind(EOrbitalBodyKind::BarrelStation) : nullptr)
+		{
+			if (AActor* OasisPivot = OasisBody->Pivot.Get())
+			{
+				const FTransform OasisT = OasisPivot->GetActorTransform();
+				FVector LocalSpawn(0.f, 1468.f, -44760.f);
+				FHitResult FloorHit;
+				const FVector TraceStart = OasisT.TransformPosition(FVector(0.f, 1468.f, -42200.f));
+				const FVector TraceEnd = OasisT.TransformPosition(FVector(0.f, 1468.f, -45500.f));
+				if (World->LineTraceSingleByChannel(FloorHit, TraceStart, TraceEnd, ECC_Visibility))
+				{
+					const float HalfH = Hero->GetSimpleCollisionHalfHeight();
+					LocalSpawn = OasisT.InverseTransformPosition(FloorHit.ImpactPoint + FloorHit.ImpactNormal * (HalfH + 8.f));
+				}
+				Hero->SetSpawnHost(OasisPivot, LocalSpawn, FQuat::Identity);
+				Hero->RecallToStartBay();
+			}
+		}
+		else
+		{
+			Hero->SetSpawnHome(Hero->GetActorLocation(), Hero->GetActorQuat());
+		}
 	}
 
 	SpawnOrbitalDrones(Seed);
@@ -87,30 +117,44 @@ void AOrbitalGameMode::StartPlay()
 void AOrbitalGameMode::SpawnOrbitalDrones(int32 Seed)
 {
 	UWorld* World = GetWorld();
-	if (!World)
+	if (!World || !StageActor)
 	{
 		return;
 	}
 	const int32 Pressure = UERRunSubsystem::Get(this) ? UERRunSubsystem::Get(this)->GetPressure() : 0;
+
 	struct FOrbitalDroneSpec
 	{
-		FVector Pos;
+		int32 BodyIndex;
+		FVector LocalOffset;
+		float RoomHalf;
 		EDroneKind Kind;
 	};
 	const FOrbitalDroneSpec Specs[] = {
-		{ FVector(1900.f, 450.f, 760.f), EDroneKind::Concept },
-		{ FVector(2850.f, -450.f, 1180.f), EDroneKind::SciFi },
-		{ FVector(4250.f, -1850.f, 1520.f), EDroneKind::Concept },
-		{ FVector(5750.f, 650.f, 2240.f), EDroneKind::SciFi }
+		{ 0, FVector(0.f, 0.f, 30500.f), 2200.f, EDroneKind::Concept },         // Orbit 1: Caldera
+		{ 1, FVector(-34000.f, 0.f, 0.f), 2600.f, EDroneKind::SciFi },          // Orbit 2: Oasis interior void
+		{ 2, FVector(28500.f, 0.f, 6500.f), 2400.f, EDroneKind::Concept },      // Orbit 3: Glacier ring gap
+		{ 3, FVector(-142000.f, 0.f, 7500.f), 2800.f, EDroneKind::SciFi }       // Orbit 4: Meridian docking approach
 	};
 	for (int32 I = 0; I < int32(UE_ARRAY_COUNT(Specs)); ++I)
 	{
+		const FOrbitalBodyRuntime* Body = StageActor->GetBody(Specs[I].BodyIndex);
+		AActor* Host = Body ? Body->Pivot.Get() : nullptr;
+		const FVector WorldPos = Host
+			? Host->GetActorTransform().TransformPosition(Specs[I].LocalOffset)
+			: Specs[I].LocalOffset;
+
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		if (ASanctumDrone* Drone = World->SpawnActor<ASanctumDrone>(Specs[I].Pos, FRotator::ZeroRotator, Params))
+		if (ASanctumDrone* Drone = World->SpawnActor<ASanctumDrone>(WorldPos, FRotator::ZeroRotator, Params))
 		{
-			Drone->InitDrone(Specs[I].Kind, Specs[I].Pos, 1100.f, 1100.f, INDEX_NONE, Seed ^ (0x5011 + I * 97), Pressure);
+			Drone->InitDrone(Specs[I].Kind, WorldPos, Specs[I].RoomHalf, Specs[I].RoomHalf, INDEX_NONE, Seed ^ (0x5011 + I * 97), Pressure);
 			Drone->SetZeroGMode(true);
+			if (Host)
+			{
+				Drone->SetOrbitHost(Host);
+			}
+			Drone->AddTickPrerequisiteActor(StageActor.Get());
 			Drones.Add(Drone);
 		}
 	}
@@ -199,6 +243,102 @@ void AOrbitalGameMode::TickLayer(APlayerController* PC, float Dt)
 void AOrbitalGameMode::NotifyTargetHit()
 {
 	NotifyHitFeedback();
+}
+
+void AOrbitalGameMode::OnProjectileActivated(AActor* Projectile)
+{
+	if (Projectile && StageActor)
+	{
+		Projectile->AddTickPrerequisiteActor(StageActor.Get());
+	}
+}
+
+bool AOrbitalGameMode::TryHitCustomProjectileTarget(
+	const FVector& Start,
+	const FVector& End,
+	float Radius,
+	float Damage,
+	AActor* ShooterActor,
+	AActor* ProjectileActor,
+	float MaxFraction)
+{
+	UWorld* World = GetWorld();
+	if (!World || !StageActor || StageActor->GetSolarSimTime() <= 0.0 || StageActor->AreOrbitsPaused())
+	{
+		return false;
+	}
+
+	float BestFrac = MaxFraction + 1e-4f;
+	AOrbitalTargetCore* BestTarget = nullptr;
+	FVector BestRelStart = Start;
+	FVector BestHitPt = End;
+
+	for (AOrbitalTargetCore* Target : StageActor->GetTargets())
+	{
+		if (!IsValid(Target) || Target->IsShattered())
+		{
+			continue;
+		}
+		FTransform PrevT, CurrT;
+		if (!StageActor->TryGetBodyTransformsForActor(Target, PrevT, CurrT) || CurrT.Equals(PrevT, 1e-4f))
+		{
+			continue;
+		}
+
+		// Express the projectile's tick-start position in the body's current rest frame so discrete orbital steps never miss.
+		const FVector RelStart = CurrT.TransformPosition(PrevT.InverseTransformPosition(Start));
+		const FVector Seg = End - RelStart;
+		const FVector CoreCenter = Target->GetActorLocation();
+		const float HitRad = Target->GetHitRadius() + Radius;
+
+		const float SegLenSq = Seg.SizeSquared();
+		const float S = (SegLenSq > 1e-4f)
+			? FMath::Clamp(FVector::DotProduct(CoreCenter - RelStart, Seg) / SegLenSq, 0.f, MaxFraction)
+			: 0.f;
+		const FVector ClosestPt = RelStart + Seg * S;
+		if (FVector::DistSquared(ClosestPt, CoreCenter) > FMath::Square(HitRad))
+		{
+			continue;
+		}
+
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(OrbitalCoreRestTrace), false);
+		if (ProjectileActor)
+		{
+			Params.AddIgnoredActor(ProjectileActor);
+		}
+		if (ShooterActor)
+		{
+			Params.AddIgnoredActor(ShooterActor);
+		}
+		FHitResult RestHit;
+		const FVector RestEnd = FMath::Lerp(RelStart, End, MaxFraction);
+		const bool bHitRest = World->SweepSingleByChannel(
+			RestHit, RelStart, RestEnd, FQuat::Identity, ECC_Visibility,
+			FCollisionShape::MakeSphere(Radius), Params);
+		if (bHitRest && RestHit.GetActor() != Target)
+		{
+			continue;
+		}
+
+		if (S < BestFrac)
+		{
+			BestFrac = S;
+			BestTarget = Target;
+			BestRelStart = RelStart;
+			BestHitPt = bHitRest ? FVector(RestHit.ImpactPoint) : ClosestPt;
+		}
+	}
+
+	if (!BestTarget)
+	{
+		return false;
+	}
+
+	FHitResult SynthHit(BestTarget, nullptr, BestHitPt, (BestRelStart - End).GetSafeNormal());
+	FPointDamageEvent DamageEvent(Damage, SynthHit, (End - BestRelStart).GetSafeNormal(), nullptr);
+	AController* InstigatorCtrl = ShooterActor ? ShooterActor->GetInstigatorController() : nullptr;
+	BestTarget->TakeDamage(Damage, DamageEvent, InstigatorCtrl, ProjectileActor ? ProjectileActor : ShooterActor);
+	return true;
 }
 
 void AOrbitalGameMode::NotifyTargetShattered(AOrbitalTargetCore* Target)

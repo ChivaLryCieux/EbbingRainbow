@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Orbital/OrbitalSolarSystem.h"
 #include "OrbitalEditableActors.generated.h"
 
 class UInstancedStaticMeshComponent;
@@ -30,7 +31,12 @@ public:
 	void EnsureRuntimeSky();
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Skybox", meta = (ClampMin = "10000.0"))
-	float SkyRadius = 300000.f;
+	float SkyRadius = 4000000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Skybox")
+	bool bFollowCameraInPlay = true;
+
+	virtual void Tick(float DeltaSeconds) override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Skybox", meta = (ClampMin = "0.0"))
 	float EmissiveScale = 1.f;
@@ -121,6 +127,12 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (ClampMin = "0", ClampMax = "2"))
 	int32 ObservatoryCount = 2;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Orbit")
+	bool bUseOrbit = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Orbit", meta = (EditCondition = "bUseOrbit"))
+	FOrbitalKeplerOrbit Orbit;
 
 private:
 	UPROPERTY(Transient)

@@ -36,6 +36,7 @@ public:
 	void DoReload();
 
 	FVector GetWeaponTargetLocation() const;
+	virtual FVector GetProjectileInertialVelocity() const { return FVector::ZeroVector; }
 	void PlayFiringMontage(UAnimMontage* Montage);
 	virtual void AddWeaponRecoil(float Recoil);
 

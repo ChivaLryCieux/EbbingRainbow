@@ -5,12 +5,14 @@
 #include "Sanctum/SanctumCharacter.h"
 #include "OrbitalCharacter.generated.h"
 
+class AOrbitalStageActor;
 class UOrbitalMovementComponent;
 
 /**
- * First-person shooter character for the Lvl_Orbital demo.
- * Supports arbitrary directional gravity inside station segments and
- * Outer Wilds-style 6DOF Zero-G thrusters + full quaternion orientation outside.
+ * First-person shooter character for Lvl_Orbital.
+ * Supports arbitrary directional gravity inside orbiting stations/planets,
+ * Outer Wilds-style orbital reference frames (with velocity conservation),
+ * target lock-on + Match Velocity, and 6DOF Zero-G thrusters outside.
  */
 UCLASS()
 class EBBINGRAINBOW_API AOrbitalCharacter : public ASanctumCharacter
@@ -24,11 +26,18 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 	virtual void AddWeaponRecoil(float Recoil) override;
+	virtual FVector GetProjectileInertialVelocity() const override;
 
+	void BindStageActor(AOrbitalStageActor* InStage);
 	void ApplyLookDelta(float YawDeg, float PitchDeg, float RollDeg);
 	void SetSpawnHome(const FVector& InLocation, const FQuat& InRotation);
+	void SetSpawnHost(AActor* InHost, const FVector& InLocalLocation, const FQuat& InLocalRotation);
 	void RecallToStartBay();
 	void ToggleInertialDampeners();
+	void ToggleTargetLock();
+	void SetLockedTargetIndex(int32 InTargetIndex);
+	void RefreshOrbitalFrameAfterTeleport();
+	void PreMovementOrbitalStep(float DeltaSeconds);
 
 	bool IsInZeroG() const { return bInZeroG; }
 	const FQuat& GetViewQuat() const { return ViewQuat; }
@@ -44,7 +53,19 @@ public:
 	bool IsBoostActive() const { return bBoostActive; }
 	bool IsRetroBrakeActive() const { return bRetroBrakeActive; }
 	bool AreDampenersEnabled() const;
+
+	int32 GetReferenceBodyIndex() const { return ReferenceBodyIndex; }
+	bool IsReferenceCoRotating() const { return bRefCoRotating; }
+	int32 GetLockedTargetIndex() const { return LockedTargetIndex; }
+	float GetSunHeatAlpha() const { return SunHeatAlpha; }
+	FVector GetLockedTargetWorldLocation() const;
+	FVector GetLockedTargetVelocity() const;
+	FLinearColor GetLockedTargetAccent() const;
+	FString GetLockedTargetLabel() const;
+	float GetDisplaySpeedCmPerSec() const;
+
 	UOrbitalMovementComponent* GetOrbitalMovement() const;
+	AOrbitalStageActor* GetStageActor() const { return StageActor.Get(); }
 
 #if !UE_BUILD_SHIPPING
 	void SetSmokeControlOverride(bool bEnable, const FVector& InLocalThrust, bool bInBoost, bool bInBrake, float InRollInput);
@@ -59,10 +80,20 @@ protected:
 	virtual void UpdateMovementFeedback(float DeltaSeconds) override;
 
 private:
+	void EnsureStageBinding();
+	void UpdateOrbitalReferenceFrame(float DeltaSeconds);
+	void UpdateSolarHazard(float DeltaSeconds);
 	void UpdateGravityZone(float DeltaSeconds, bool bInitialSnap);
 	void UpdateOrientation(float DeltaSeconds);
 	void UpdateThrustersAndFuel(float DeltaSeconds);
-	void SyncCameraAndBodyTransform();
+	void SyncCameraAndBodyTransform(bool bTeleport = false);
+
+	TWeakObjectPtr<AOrbitalStageActor> StageActor;
+	int32 ReferenceBodyIndex = INDEX_NONE;
+	bool bRefCoRotating = false;
+	int32 LockedTargetIndex = INDEX_NONE; // 0..3 = orbits, 4 = Sun
+	float SunHeatAlpha = 0.f;
+	float SunScorchCooldown = 0.f;
 
 	FQuat BodyQuat = FQuat::Identity;
 	FQuat ViewQuat = FQuat::Identity;
@@ -87,7 +118,9 @@ private:
 	bool bThrusterActive = false;
 	bool bBoostActive = false;
 	bool bRetroBrakeActive = false;
+	bool bPreStepCompletedForTick = false;
 
+	TWeakObjectPtr<AActor> SpawnHostActor;
 	FVector SpawnHomeLocation = FVector(-550.f, 0.f, 112.f);
 	FQuat SpawnHomeRotation = FQuat::Identity;
 

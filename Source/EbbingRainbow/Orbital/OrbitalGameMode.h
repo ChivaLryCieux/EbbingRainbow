@@ -22,11 +22,20 @@ public:
 	virtual void StartPlay() override;
 
 	virtual bool IsCombatActive() const override;
-	virtual bool ShouldToggleMapWithTab() const override { return false; }
+	virtual bool ShouldToggleMapWithTab() const override { return true; }
 	virtual bool ShouldDrawHUD() const override { return bEntered && StageActor != nullptr; }
 	virtual EERLayerMusicTheme GetMusicTheme() const override { return EERLayerMusicTheme::Orbital; }
 	virtual float GetMusicThreatIntensity() const override;
 	virtual float GetMusicObjectiveIntensity() const override;
+	virtual void OnProjectileActivated(AActor* Projectile) override;
+	virtual bool TryHitCustomProjectileTarget(
+		const FVector& Start,
+		const FVector& End,
+		float Radius,
+		float Damage,
+		AActor* ShooterActor,
+		AActor* ProjectileActor,
+		float MaxFraction) override;
 
 	void NotifyTargetHit();
 	void NotifyTargetShattered(AOrbitalTargetCore* Target);

@@ -51,8 +51,12 @@ namespace
 
 AOrbitalSkyboxActor::AOrbitalSkyboxActor()
 {
-	PrimaryActorTick.bCanEverTick = false;
-	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = true;
+	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
+	USceneComponent* Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	Root->SetMobility(EComponentMobility::Movable);
+	RootComponent = Root;
 }
 
 void AOrbitalSkyboxActor::ClearPreview()
@@ -75,7 +79,8 @@ void AOrbitalSkyboxActor::ConfigureSkyComponent(UStaticMeshComponent* Comp)
 		Comp->SetStaticMesh(Sphere);
 	}
 	Comp->SetRelativeLocation(FVector::ZeroVector);
-	Comp->SetRelativeScale3D(FVector(FMath::Max(10000.f, SkyRadius) / 50.f));
+	Comp->SetMobility(EComponentMobility::Movable);
+	Comp->SetRelativeScale3D(FVector(FMath::Max(3500000.f, SkyRadius) / 50.f));
 	Comp->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 	Comp->SetCastShadow(false);
 	Comp->SetCanEverAffectNavigation(false);
@@ -101,6 +106,22 @@ void AOrbitalSkyboxActor::EnsureRuntimeSky()
 	RuntimeMesh->SetupAttachment(RootComponent);
 	ConfigureSkyComponent(RuntimeMesh);
 	RuntimeMesh->RegisterComponent();
+}
+
+void AOrbitalSkyboxActor::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (!bFollowCameraInPlay || !RuntimeMesh || !GetWorld() || !GetWorld()->IsGameWorld())
+	{
+		return;
+	}
+	if (const APlayerController* PC = GetWorld()->GetFirstPlayerController())
+	{
+		FVector CamLoc;
+		FRotator CamRot;
+		PC->GetPlayerViewPoint(CamLoc, CamRot);
+		SetActorLocation(CamLoc, false, nullptr, ETeleportType::None);
+	}
 }
 
 void AOrbitalSkyboxActor::BeginPlay()

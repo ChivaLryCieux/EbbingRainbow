@@ -1,26 +1,42 @@
 #include "Orbital/OrbitalSceneBuilder.h"
-#include "Orbital/OrbitalGameMode.h"
 #include "Orbital/OrbitalBuilder.h"
 #include "Orbital/OrbitalEditableActors.h"
-#include "Core/ERLog.h"
+#include "Orbital/OrbitalGameMode.h"
 #include "Orbital/OrbitalGravityZone.h"
+#include "Orbital/OrbitalSolarSystem.h"
 #include "Sanctum/SanctumAudio.h"
-#include "Components/DirectionalLightComponent.h"
+#include "Core/ERLog.h"
 #include "Components/PointLightComponent.h"
 #include "Components/PostProcessComponent.h"
+#include "Components/SkyLightComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
-#include "Engine/DirectionalLight.h"
 #include "Engine/PostProcessVolume.h"
+#include "Engine/SkyLight.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
 #include "Rendering/Texture2DResource.h"
+
+#if !UE_BUILD_SHIPPING
+static TAutoConsoleVariable<int32> CVarOrbitalFreezeOrbits(
+	TEXT("Orbital.FreezeOrbits"),
+	0,
+	TEXT("Freeze solar system orbital motion when nonzero."),
+	ECVF_Cheat);
+
+static TAutoConsoleVariable<float> CVarOrbitalTimeScale(
+	TEXT("Orbital.TimeScale"),
+	1.0f,
+	TEXT("Time scale multiplier for orbital revolution and axial spin."),
+	ECVF_Cheat);
+#endif
 
 namespace
 {
@@ -105,6 +121,7 @@ AOrbitalTargetCore::AOrbitalTargetCore()
 	PrimaryActorTick.bCanEverTick = true;
 
 	HitSphere = CreateDefaultSubobject<USphereComponent>(TEXT("HitSphere"));
+	HitSphere->SetMobility(EComponentMobility::Movable);
 	RootComponent = HitSphere;
 	HitSphere->InitSphereRadius(68.f);
 	HitSphere->SetCollisionProfileName(UCollisionProfile::BlockAllDynamic_ProfileName);
@@ -116,6 +133,7 @@ AOrbitalTargetCore::AOrbitalTargetCore()
 
 	CoreMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CoreMesh"));
 	CoreMesh->SetupAttachment(RootComponent);
+	CoreMesh->SetMobility(EComponentMobility::Movable);
 	CoreMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 	CoreMesh->SetCastShadow(false);
 	CoreMesh->SetRelativeScale3D(FVector(0.62f));
@@ -126,6 +144,7 @@ AOrbitalTargetCore::AOrbitalTargetCore()
 
 	FrameMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FrameMesh"));
 	FrameMesh->SetupAttachment(RootComponent);
+	FrameMesh->SetMobility(EComponentMobility::Movable);
 	FrameMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 	FrameMesh->SetCastShadow(false);
 	FrameMesh->SetRelativeScale3D(FVector(0.88f, 0.88f, 0.14f));
@@ -136,6 +155,7 @@ AOrbitalTargetCore::AOrbitalTargetCore()
 
 	GlowLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("GlowLight"));
 	GlowLight->SetupAttachment(RootComponent);
+	GlowLight->SetMobility(EComponentMobility::Movable);
 	GlowLight->SetIntensity(3600.f);
 	GlowLight->SetAttenuationRadius(680.f);
 	GlowLight->SetCastShadows(false);
@@ -197,6 +217,11 @@ void AOrbitalTargetCore::Tick(float DeltaSeconds)
 	}
 }
 
+float AOrbitalTargetCore::GetHitRadius() const
+{
+	return HitSphere ? HitSphere->GetScaledSphereRadius() : 68.f;
+}
+
 float AOrbitalTargetCore::TakeDamage(
 	float DamageAmount,
 	FDamageEvent const& DamageEvent,
@@ -244,20 +269,217 @@ float AOrbitalTargetCore::TakeDamage(
 
 AOrbitalStageActor::AOrbitalStageActor()
 {
-	PrimaryActorTick.bCanEverTick = false;
-	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = true;
+	PrimaryActorTick.TickGroup = TG_PrePhysics;
+	USceneComponent* Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	Root->SetMobility(EComponentMobility::Movable);
+	RootComponent = Root;
 }
 
 void AOrbitalStageActor::BuildStage(int32 Seed)
 {
 	const double Start = FPlatformTime::Seconds();
+	SolarSimTime = 0.0;
+	Bodies.Reset();
+	Zones.Reset();
+	Targets.Reset();
+
 	FOrbitalBuilder Builder(*this);
 	Builder.BuildSky();
-	Builder.BuildStation(Seed);
-	Builder.BuildPlanets();
-	Builder.Flush();
-	UE_LOG(LogERWFC, Log, TEXT("[Orbital] Stage seed=%d zones=%d cores=%d build=%.1fms"),
-		Seed, Zones.Num(), Targets.Num(), 1000. * (FPlatformTime::Seconds() - Start));
+	Builder.BuildSolarSystem(Seed);
+
+	UE_LOG(LogERWFC, Log, TEXT("[Orbital] SolarStage seed=%d bodies=%d zones=%d cores=%d build=%.1fms"),
+		Seed, Bodies.Num(), Zones.Num(), Targets.Num(), 1000. * (FPlatformTime::Seconds() - Start));
+}
+
+void AOrbitalStageActor::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	float EffectiveScale = 1.f;
+#if !UE_BUILD_SHIPPING
+	if (CVarOrbitalFreezeOrbits.GetValueOnGameThread() != 0)
+	{
+		EffectiveScale = 0.f;
+	}
+	else
+	{
+		EffectiveScale = FMath::Max(0.f, CVarOrbitalTimeScale.GetValueOnGameThread());
+	}
+#endif
+
+	const double EffectiveDt = bOrbitsPaused ? 0.0 : (double(DeltaSeconds) * double(EffectiveScale));
+	if (EffectiveDt <= 1e-6)
+	{
+		for (FOrbitalBodyRuntime& Body : Bodies)
+		{
+			Body.PrevTransform = Body.CurrTransform;
+			Body.LinearVelocity = FVector::ZeroVector;
+			Body.AngularVelocityWorld = FVector::ZeroVector;
+		}
+		return;
+	}
+
+	SolarSimTime += EffectiveDt;
+	const FVector SunLoc = GetSunLocation();
+
+	for (FOrbitalBodyRuntime& Body : Bodies)
+	{
+		if (!IsValid(Body.Pivot))
+		{
+			continue;
+		}
+		Body.PrevTransform = Body.CurrTransform;
+		const FTransform NextTransform = Body.Orbit.EvaluateTransform(SolarSimTime, SunLoc);
+		Body.CurrTransform = NextTransform;
+
+		const FVector DeltaPos = NextTransform.GetLocation() - Body.PrevTransform.GetLocation();
+		Body.LinearVelocity = DeltaPos / EffectiveDt;
+
+		const FQuat DeltaQuat = (NextTransform.GetRotation() * Body.PrevTransform.GetRotation().Inverse()).GetNormalized();
+		FVector Axis = FVector::UpVector;
+		float AngleRad = 0.f;
+		DeltaQuat.ToAxisAndAngle(Axis, AngleRad);
+		Body.AngularVelocityWorld = (AngleRad > 1e-6f) ? (Axis * (AngleRad / float(EffectiveDt))) : FVector::ZeroVector;
+
+		// Use ETeleportType::None during continuous orbital revolution so UE5 preserves PreviousLocalToWorld
+		// for TSR and Motion Blur velocity buffers (making co-moving trees/structures stationary in the pilot's view).
+		Body.Pivot->SetActorLocationAndRotation(
+			NextTransform.GetLocation(),
+			NextTransform.GetRotation(),
+			false,
+			nullptr,
+			ETeleportType::None);
+	}
+}
+
+FVector AOrbitalStageActor::GetSunLocation() const
+{
+	return IsValid(SunActor) ? SunActor->GetActorLocation() : FVector::ZeroVector;
+}
+
+float AOrbitalStageActor::GetSunHeatAlpha(const FVector& WorldPoint) const
+{
+	return IsValid(SunActor) ? SunActor->GetHeatAlphaAtLocation(WorldPoint) : 0.f;
+}
+
+const FOrbitalBodyRuntime* AOrbitalStageActor::FindBodyByKind(EOrbitalBodyKind Kind) const
+{
+	for (const FOrbitalBodyRuntime& Body : Bodies)
+	{
+		if (Body.BodyKind == Kind)
+		{
+			return &Body;
+		}
+	}
+	return nullptr;
+}
+
+int32 AOrbitalStageActor::FindReferenceBody(const FVector& WorldPoint, int32 CurrentBodyIndex, bool& bOutCoRotate) const
+{
+	bOutCoRotate = false;
+
+	auto EvaluateBody = [&](int32 Index, float Margin) -> bool
+	{
+		if (!Bodies.IsValidIndex(Index))
+		{
+			return false;
+		}
+		const FOrbitalBodyRuntime& Body = Bodies[Index];
+		for (const TWeakObjectPtr<AOrbitalGravityZone>& WeakZone : Body.Zones)
+		{
+			if (const AOrbitalGravityZone* Zone = WeakZone.Get())
+			{
+				if (Zone->ContainsWorldPoint(WorldPoint))
+				{
+					bOutCoRotate = true;
+					return true;
+				}
+			}
+		}
+		if (Body.ContainsReferencePoint(WorldPoint, Margin))
+		{
+			// Inside a station's 0G intake or just outside a planet's atmosphere, carry translation cleanly without rolling the camera.
+			bOutCoRotate = false;
+			return true;
+		}
+		return false;
+	};
+
+	// Check current body first with hysteresis so boundary crossings never chatter.
+	if (Bodies.IsValidIndex(CurrentBodyIndex) && EvaluateBody(CurrentBodyIndex, 4500.f))
+	{
+		return CurrentBodyIndex;
+	}
+
+	for (int32 I = 0; I < Bodies.Num(); ++I)
+	{
+		if (I == CurrentBodyIndex)
+		{
+			continue;
+		}
+		if (EvaluateBody(I, 0.f))
+		{
+			return I;
+		}
+	}
+	return INDEX_NONE;
+}
+
+FVector AOrbitalStageActor::GetBodyVelocityAt(int32 BodyIndex, const FVector& WorldPoint, bool bIncludeSpin) const
+{
+	if (!Bodies.IsValidIndex(BodyIndex))
+	{
+		return FVector::ZeroVector;
+	}
+	return Bodies[BodyIndex].GetVelocityAtPoint(WorldPoint, bIncludeSpin);
+}
+
+const FOrbitalBodyRuntime* AOrbitalStageActor::FindBodyForActor(const AActor* QueryActor) const
+{
+	if (!QueryActor)
+	{
+		return nullptr;
+	}
+	const AActor* RootAttach = QueryActor;
+	while (RootAttach->GetAttachParentActor())
+	{
+		RootAttach = RootAttach->GetAttachParentActor();
+	}
+	for (const FOrbitalBodyRuntime& Body : Bodies)
+	{
+		if (Body.Pivot == RootAttach || Body.PrimaryActor.Get() == RootAttach)
+		{
+			return &Body;
+		}
+	}
+	return nullptr;
+}
+
+bool AOrbitalStageActor::TryGetBodyTransformsForActor(const AActor* QueryActor, FTransform& OutPrev, FTransform& OutCurr) const
+{
+	if (const FOrbitalBodyRuntime* Body = FindBodyForActor(QueryActor))
+	{
+		OutPrev = Body->PrevTransform;
+		OutCurr = Body->CurrTransform;
+		return true;
+	}
+	return false;
+}
+
+FVector AOrbitalStageActor::GetBodyVelocityForActor(const AActor* QueryActor) const
+{
+	if (const FOrbitalBodyRuntime* Body = FindBodyForActor(QueryActor))
+	{
+		return Body->GetVelocityAtPoint(QueryActor->GetActorLocation(), true);
+	}
+	return FVector::ZeroVector;
+}
+
+AActor* AOrbitalStageActor::GetBodyHostActor(int32 BodyIndex) const
+{
+	return Bodies.IsValidIndex(BodyIndex) ? Bodies[BodyIndex].Pivot.Get() : nullptr;
 }
 
 int32 AOrbitalStageActor::GetShatteredCount() const
@@ -277,6 +499,7 @@ void FOrbitalBuilder::Shell(FVector Center, float Radius, UMaterialInterface* Ma
 {
 	auto* Comp = NewObject<UStaticMeshComponent>(&Stage);
 	Comp->SetupAttachment(Stage.GetRootComponent());
+	Comp->SetMobility(EComponentMobility::Movable);
 	Comp->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")));
 	Comp->SetMaterial(0, Mat);
 	Comp->SetRelativeLocation(Center);
@@ -291,8 +514,9 @@ void FOrbitalBuilder::BuildSky()
 {
 	UWorld* World = Stage.GetWorld();
 	bool bHasOutlinerSky = false;
-	bool bHasOutlinerDirectionalLight = false;
+	bool bHasOutlinerSkyLight = false;
 	bool bHasOutlinerUnboundPP = false;
+	AOrbitalSunActor* FoundSun = nullptr;
 
 	if (World)
 	{
@@ -304,11 +528,20 @@ void FOrbitalBuilder::BuildSky()
 				bHasOutlinerSky = true;
 			}
 		}
-		for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+		for (TActorIterator<AOrbitalSunActor> It(World); It; ++It)
 		{
 			if (IsValid(*It))
 			{
-				bHasOutlinerDirectionalLight = true;
+				FoundSun = *It;
+				FoundSun->EnsureRuntimeSun();
+				break;
+			}
+		}
+		for (TActorIterator<ASkyLight> It(World); It; ++It)
+		{
+			if (IsValid(*It))
+			{
+				bHasOutlinerSkyLight = true;
 				break;
 			}
 		}
@@ -322,32 +555,61 @@ void FOrbitalBuilder::BuildSky()
 		}
 	}
 
+	if (!FoundSun && World)
+	{
+		FActorSpawnParameters SunParams;
+		SunParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		FoundSun = World->SpawnActor<AOrbitalSunActor>(FVector::ZeroVector, FRotator::ZeroRotator, SunParams);
+		if (FoundSun)
+		{
+			FoundSun->EnsureRuntimeSun();
+		}
+	}
+	Stage.SunActor = FoundSun;
+
+	if (FoundSun && World)
+	{
+		FActorSpawnParameters ZoneParams;
+		ZoneParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (AOrbitalGravityZone* SunZone = World->SpawnActor<AOrbitalGravityZone>(
+			FoundSun->GetActorLocation(), FRotator::ZeroRotator, ZoneParams))
+		{
+			SunZone->AttachToActor(FoundSun, FAttachmentTransformRules::KeepWorldTransform);
+			SunZone->ConfigureSphereZone(
+				FoundSun->SunRadius,
+				FoundSun->GravityOuterRadius,
+				FoundSun->GravityScale,
+				1,
+				TEXT("Sol | 恒星"),
+				FoundSun->SunColor);
+			Stage.SunGravityZone = SunZone;
+			Stage.Zones.Add(SunZone);
+		}
+	}
+
 	if (!bHasOutlinerSky)
 	{
 		if (auto* Sky = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalSkybox.M_OrbitalSkybox")))
 		{
 			auto* MID = UMaterialInstanceDynamic::Create(Sky, &Stage);
 			MID->SetScalarParameterValue(TEXT("EmissiveScale"), 1.f);
-			Shell(FVector::ZeroVector, 300000.f, MID);
+			Shell(FVector::ZeroVector, 4000000.f, MID);
 		}
 	}
 
-	if (!bHasOutlinerDirectionalLight)
+	if (!bHasOutlinerSkyLight)
 	{
-		auto Sun = [&](FRotator Direction, float Intensity, FLinearColor Color, bool Shadows)
-		{
-			auto* Light = NewObject<UDirectionalLightComponent>(&Stage);
-			Light->SetupAttachment(Stage.GetRootComponent());
-			Light->SetRelativeRotation(Direction);
-			Light->SetIntensity(Intensity);
-			Light->SetLightColor(Color);
-			Light->SetAtmosphereSunLight(false);
-			Light->SetForwardShadingPriority(Shadows ? 1 : 0);
-			Light->SetCastShadows(Shadows);
-			Light->RegisterComponent();
-		};
-		Sun({-31, -36, 0}, 6.4f, {1.f, .92f, .78f}, true);
-		Sun({28, 155, 0}, 1.85f, {.4f, .64f, 1.f}, false);
+		auto* SkyLight = NewObject<USkyLightComponent>(&Stage);
+		SkyLight->SetupAttachment(Stage.GetRootComponent());
+		SkyLight->SetMobility(EComponentMobility::Movable);
+		SkyLight->SourceType = ESkyLightSourceType::SLS_CapturedScene;
+		SkyLight->SkyDistanceThreshold = 100000.f;
+		SkyLight->bLowerHemisphereIsBlack = false;
+		SkyLight->LowerHemisphereColor = FLinearColor(0.05f, 0.08f, 0.14f);
+		SkyLight->SetLightColor(FLinearColor(0.24f, 0.36f, 0.62f));
+		SkyLight->SetIntensity(0.28f);
+		SkyLight->SetCastShadows(false);
+		SkyLight->RegisterComponent();
 	}
 
 	if (!bHasOutlinerUnboundPP)
@@ -361,7 +623,7 @@ void FOrbitalBuilder::BuildSky()
 		PP->Settings.bOverride_AutoExposureMaxBrightness = true;
 		PP->Settings.AutoExposureMaxBrightness = 1.4f;
 		PP->Settings.bOverride_BloomIntensity = true;
-		PP->Settings.BloomIntensity = 0.55f;
+		PP->Settings.BloomIntensity = 0.65f;
 	}
 }
 
@@ -421,6 +683,7 @@ UProceduralMeshComponent* CreateOrbitalDustRingMesh(
 		Dust->bIsEditorOnly = true;
 	}
 #endif
+	Dust->SetMobility(EComponentMobility::Movable);
 	Dust->SetupAttachment(Parent);
 	Dust->SetRelativeLocationAndRotation(LocalPos, LocalRot);
 	Dust->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -431,7 +694,8 @@ UProceduralMeshComponent* CreateOrbitalDustRingMesh(
 	return Dust;
 }
 
-void FOrbitalBuilder::DustRing(FVector Center, float InnerRadius, float OuterRadius, FRotator Rotation)
+void FOrbitalBuilder::DustRing(AActor* Owner, FVector LocalCenter, float InnerRadius, float OuterRadius, FRotator Rotation)
 {
-	CreateOrbitalDustRingMesh(&Stage, Stage.GetRootComponent(), Center, Rotation, InnerRadius, OuterRadius, 192, false);
+	AActor* TargetOwner = Owner ? Owner : static_cast<AActor*>(&Stage);
+	CreateOrbitalDustRingMesh(TargetOwner, TargetOwner->GetRootComponent(), LocalCenter, Rotation, InnerRadius, OuterRadius, 192, false);
 }

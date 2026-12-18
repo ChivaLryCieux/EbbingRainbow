@@ -8,6 +8,7 @@ AOrbitalGravityZone::AOrbitalGravityZone()
 	PrimaryActorTick.bCanEverTick = false;
 
 	VolumeBox = CreateDefaultSubobject<UBoxComponent>(TEXT("VolumeBox"));
+	VolumeBox->SetMobility(EComponentMobility::Movable);
 	RootComponent = VolumeBox;
 	VolumeBox->InitBoxExtent(BoxExtent);
 	VolumeBox->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
@@ -160,7 +161,8 @@ bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbit
 			return false;
 		}
 		const FVector RadialDir = (bInvertRadial ? -ToCenter : ToCenter) / Dist;
-		const float Ground = GetSurfaceRadiusAt(-ToCenter / Dist);
+		const FVector WorldOut = -ToCenter / Dist;
+		const float Ground = GetSurfaceRadiusAt(GetActorQuat().UnrotateVector(WorldOut));
 		float EffectiveScale = GravityScale;
 		if (Dist > Ground)
 		{

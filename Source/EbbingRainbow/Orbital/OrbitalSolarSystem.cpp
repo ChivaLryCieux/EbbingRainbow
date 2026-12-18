@@ -1,0 +1,329 @@
+#include "Orbital/OrbitalSolarSystem.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/CollisionProfile.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+
+namespace
+{
+	FQuat BuildOrbitPlaneQuat(float AscendingNodeDeg, float InclinationDeg, float ArgPeriapsisDeg)
+	{
+		const FQuat QNode(FVector::UpVector, FMath::DegreesToRadians(AscendingNodeDeg));
+		const FQuat QInc(FVector::ForwardVector, FMath::DegreesToRadians(InclinationDeg));
+		const FQuat QArg(FVector::UpVector, FMath::DegreesToRadians(ArgPeriapsisDeg));
+		return (QNode * QInc * QArg).GetNormalized();
+	}
+}
+
+void FOrbitalKeplerOrbit::EvaluatePositionAndVelocity(
+	double SimTimeSeconds,
+	const FVector& StarCenter,
+	FVector& OutPosition,
+	FVector& OutVelocity) const
+{
+	const double Period = FMath::Max(10.0, double(OrbitalPeriodSeconds));
+	const double A = FMath::Max(10000.0, SemiMajorAxis);
+	const double E = FMath::Clamp(double(Eccentricity), 0.0, 0.45);
+	const double MeanMotion = UE_TWO_PI / Period;
+
+	const double M = FMath::DegreesToRadians(double(InitialMeanAnomalyDeg)) + MeanMotion * SimTimeSeconds;
+	// 4 Newton-Raphson iterations solve Kepler's equation M = E - e*sin(E) to machine precision for e < 0.45.
+	double EccAnom = M + E * FMath::Sin(M);
+	for (int32 Iter = 0; Iter < 4; ++Iter)
+	{
+		const double SinE = FMath::Sin(EccAnom);
+		const double CosE = FMath::Cos(EccAnom);
+		const double Err = EccAnom - E * SinE - M;
+		const double Deriv = FMath::Max(0.1, 1.0 - E * CosE);
+		EccAnom -= Err / Deriv;
+	}
+
+	const double CosE = FMath::Cos(EccAnom);
+	const double SinE = FMath::Sin(EccAnom);
+	const double SqrtOneMinusE2 = FMath::Sqrt(FMath::Max(0.01, 1.0 - E * E));
+
+	const double LocalX = A * (CosE - E);
+	const double LocalY = A * SqrtOneMinusE2 * SinE;
+
+	const double EDot = MeanMotion / FMath::Max(0.1, 1.0 - E * CosE);
+	const double LocalVX = -A * SinE * EDot;
+	const double LocalVY = A * SqrtOneMinusE2 * CosE * EDot;
+
+	const FQuat OrbitQ = BuildOrbitPlaneQuat(AscendingNodeDeg, InclinationDeg, ArgPeriapsisDeg);
+	OutPosition = StarCenter + OrbitQ.RotateVector(FVector(LocalX, LocalY, 0.0));
+	OutVelocity = OrbitQ.RotateVector(FVector(LocalVX, LocalVY, 0.0));
+}
+
+FTransform FOrbitalKeplerOrbit::EvaluateTransform(double SimTimeSeconds, const FVector& StarCenter) const
+{
+	FVector Pos = FVector::ZeroVector;
+	FVector Vel = FVector::ZeroVector;
+	EvaluatePositionAndVelocity(SimTimeSeconds, StarCenter, Pos, Vel);
+
+	const FQuat OrbitQ = BuildOrbitPlaneQuat(AscendingNodeDeg, InclinationDeg, ArgPeriapsisDeg);
+	FQuat BaseRot = FQuat::Identity;
+
+	if (bProgradeAttitude)
+	{
+		const FVector Tangent = Vel.GetSafeNormal();
+		const FVector OrbitUp = OrbitQ.GetAxisZ().GetSafeNormal();
+		if (!Tangent.IsNearlyZero())
+		{
+			BaseRot = FRotationMatrix::MakeFromXZ(Tangent, OrbitUp).ToQuat();
+		}
+		BaseRot = (BaseRot * AttitudeOffset.Quaternion()).GetNormalized();
+	}
+	else
+	{
+		const FQuat TiltQ = FRotator(TiltPitchDeg, 0.f, TiltRollDeg).Quaternion();
+		BaseRot = (TiltQ * AttitudeOffset.Quaternion()).GetNormalized();
+	}
+
+	const FVector SpinAxis = bProgradeAttitude ? FVector::ForwardVector : FVector::UpVector;
+	const double SpinRad = FMath::DegreesToRadians(double(AxialSpinDegPerSec) * SimTimeSeconds);
+	const FQuat SpinQ(SpinAxis, SpinRad);
+
+	return FTransform((BaseRot * SpinQ).GetNormalized(), Pos, FVector::OneVector);
+}
+
+void FOrbitalKeplerOrbit::SampleOrbitPath(const FVector& StarCenter, int32 NumSamples, TArray<FVector>& OutPoints) const
+{
+	OutPoints.Reset();
+	const int32 Count = FMath::Max(16, NumSamples);
+	OutPoints.Reserve(Count);
+
+	const double A = FMath::Max(10000.0, SemiMajorAxis);
+	const double E = FMath::Clamp(double(Eccentricity), 0.0, 0.45);
+	const double SqrtOneMinusE2 = FMath::Sqrt(FMath::Max(0.01, 1.0 - E * E));
+	const FQuat OrbitQ = BuildOrbitPlaneQuat(AscendingNodeDeg, InclinationDeg, ArgPeriapsisDeg);
+
+	for (int32 I = 0; I < Count; ++I)
+	{
+		const double EccAnom = UE_TWO_PI * double(I) / double(Count);
+		const double LocalX = A * (FMath::Cos(EccAnom) - E);
+		const double LocalY = A * SqrtOneMinusE2 * FMath::Sin(EccAnom);
+		OutPoints.Add(StarCenter + OrbitQ.RotateVector(FVector(LocalX, LocalY, 0.0)));
+	}
+}
+
+AOrbitalOrbitPivot::AOrbitalOrbitPivot()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	USceneComponent* Root = CreateDefaultSubobject<USceneComponent>(TEXT("OrbitRoot"));
+	Root->SetMobility(EComponentMobility::Movable);
+	RootComponent = Root;
+}
+
+AOrbitalSunActor::AOrbitalSunActor()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = true;
+
+	USceneComponent* Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	Root->SetMobility(EComponentMobility::Movable);
+	RootComponent = Root;
+
+	SunPointLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("SunPointLight"));
+	SunPointLight->SetupAttachment(RootComponent);
+	SunPointLight->SetMobility(EComponentMobility::Movable);
+	SunPointLight->SetRelativeLocation(FVector::ZeroVector);
+	SunPointLight->bUseInverseSquaredFalloff = false;
+	SunPointLight->LightFalloffExponent = 0.06f;
+	SunPointLight->SetAttenuationRadius(LightAttenuationRadius);
+	SunPointLight->SetIntensity(LightIntensity);
+	SunPointLight->SetLightColor(LightColor);
+	SunPointLight->SetCastShadows(true);
+}
+
+void AOrbitalSunActor::ClearMeshes()
+{
+	if (PhotosphereMesh)
+	{
+		PhotosphereMesh->DestroyComponent();
+		PhotosphereMesh = nullptr;
+	}
+	if (CoronaMesh)
+	{
+		CoronaMesh->DestroyComponent();
+		CoronaMesh = nullptr;
+	}
+}
+
+void AOrbitalSunActor::RebuildVisuals(bool bPreview)
+{
+	ClearMeshes();
+
+	if (SunPointLight)
+	{
+		SunPointLight->bUseInverseSquaredFalloff = false;
+		SunPointLight->LightFalloffExponent = 0.06f;
+		SunPointLight->SetAttenuationRadius(FMath::Max(100000.f, LightAttenuationRadius));
+		SunPointLight->SetIntensity(FMath::Max(0.1f, LightIntensity));
+		SunPointLight->SetLightColor(LightColor);
+		SunPointLight->SetCastShadows(true);
+	}
+
+	UStaticMesh* SphereMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	if (!SphereMesh)
+	{
+		return;
+	}
+
+	const EObjectFlags Flags = bPreview
+		? (RF_Transient | RF_DuplicateTransient | RF_TextExportTransient)
+		: RF_NoFlags;
+
+	PhotosphereMesh = NewObject<UStaticMeshComponent>(this, NAME_None, Flags);
+#if WITH_EDITORONLY_DATA
+	if (bPreview)
+	{
+		PhotosphereMesh->bIsEditorOnly = true;
+	}
+#endif
+	PhotosphereMesh->SetupAttachment(RootComponent);
+	PhotosphereMesh->SetStaticMesh(SphereMesh);
+	PhotosphereMesh->SetRelativeLocation(FVector::ZeroVector);
+	PhotosphereMesh->SetRelativeScale3D(FVector(FMath::Max(5000.f, SunRadius) / 50.f));
+	PhotosphereMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	PhotosphereMesh->SetCastShadow(false);
+	PhotosphereMesh->SetCanEverAffectNavigation(false);
+
+	UMaterialInterface* SunMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalSun.M_OrbitalSun"));
+	if (!SunMat)
+	{
+		SunMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/Materials/M_Voxel_Glow.M_Voxel_Glow"));
+	}
+	if (SunMat)
+	{
+		UMaterialInstanceDynamic* SunMID = UMaterialInstanceDynamic::Create(SunMat, this);
+		SunMID->SetVectorParameterValue(TEXT("ColorA"), SunColor);
+		SunMID->SetVectorParameterValue(TEXT("ColorB"), FLinearColor(1.0f, 0.25f, 0.02f));
+		SunMID->SetScalarParameterValue(TEXT("EmissiveScale"), 1.0f);
+		SunMID->SetScalarParameterValue(TEXT("EmissiveStrength"), 9.5f);
+		PhotosphereMesh->SetMaterial(0, SunMID);
+	}
+	PhotosphereMesh->RegisterComponent();
+
+	const float EffCorona = FMath::Max(SunRadius + 1500.f, CoronaRadius);
+	CoronaMesh = NewObject<UStaticMeshComponent>(this, NAME_None, Flags);
+#if WITH_EDITORONLY_DATA
+	if (bPreview)
+	{
+		CoronaMesh->bIsEditorOnly = true;
+	}
+#endif
+	CoronaMesh->SetupAttachment(RootComponent);
+	CoronaMesh->SetStaticMesh(SphereMesh);
+	CoronaMesh->SetRelativeLocation(FVector::ZeroVector);
+	CoronaMesh->SetRelativeScale3D(FVector(EffCorona / 50.f));
+	CoronaMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	CoronaMesh->SetCastShadow(false);
+	CoronaMesh->SetCanEverAffectNavigation(false);
+
+	UMaterialInterface* CoronaMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalCorona.M_OrbitalCorona"));
+	if (!CoronaMat)
+	{
+		CoronaMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalAtmosphere.M_OrbitalAtmosphere"));
+	}
+	if (CoronaMat)
+	{
+		UMaterialInstanceDynamic* CoronaMID = UMaterialInstanceDynamic::Create(CoronaMat, this);
+		CoronaMID->SetVectorParameterValue(TEXT("AtmosphereColor"), SunColor);
+		CoronaMID->SetVectorParameterValue(TEXT("CoronaColor"), SunColor);
+		CoronaMID->SetScalarParameterValue(TEXT("EmissiveScale"), 4.2f);
+		CoronaMID->SetScalarParameterValue(TEXT("OpacityScale"), 0.55f);
+		CoronaMesh->SetMaterial(0, CoronaMID);
+	}
+	CoronaMesh->RegisterComponent();
+}
+
+void AOrbitalSunActor::EnsureRuntimeSun()
+{
+	RebuildVisuals(false);
+}
+
+void AOrbitalSunActor::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+	if (HasAnyFlags(RF_ClassDefaultObject) || !GetWorld())
+	{
+		return;
+	}
+	if (GetWorld()->IsGameWorld())
+	{
+		EnsureRuntimeSun();
+		return;
+	}
+	RebuildVisuals(true);
+}
+
+void AOrbitalSunActor::BeginPlay()
+{
+	Super::BeginPlay();
+	if (GetWorld() && GetWorld()->IsGameWorld())
+	{
+		EnsureRuntimeSun();
+	}
+}
+
+void AOrbitalSunActor::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (PhotosphereMesh && GetWorld() && GetWorld()->IsGameWorld())
+	{
+		PhotosphereMesh->AddRelativeRotation(FRotator(0.f, DeltaSeconds * 1.4f, 0.f));
+	}
+}
+
+float AOrbitalSunActor::GetHeatAlphaAtLocation(const FVector& WorldPoint) const
+{
+	const float Dist = FVector::Dist(WorldPoint, GetActorLocation());
+	if (Dist >= HeatHazardRadius)
+	{
+		return 0.f;
+	}
+	return FMath::Clamp((HeatHazardRadius - Dist) / FMath::Max(1000.f, HeatHazardRadius - SunRadius), 0.f, 1.f);
+}
+
+void FOrbitalBodyRuntime::InitializeKinematicsAt(double SimTimeSeconds, const FVector& StarCenter)
+{
+	CurrTransform = Orbit.EvaluateTransform(SimTimeSeconds, StarCenter);
+	PrevTransform = CurrTransform;
+
+	FVector Pos = FVector::ZeroVector;
+	Orbit.EvaluatePositionAndVelocity(SimTimeSeconds, StarCenter, Pos, LinearVelocity);
+
+	constexpr double ProbeDt = 0.016;
+	const FTransform NextT = Orbit.EvaluateTransform(SimTimeSeconds + ProbeDt, StarCenter);
+	const FQuat DeltaQ = (NextT.GetRotation() * CurrTransform.GetRotation().Inverse()).GetNormalized();
+	FVector Axis = FVector::UpVector;
+	float AngleRad = 0.f;
+	DeltaQ.ToAxisAndAngle(Axis, AngleRad);
+	AngularVelocityWorld = (AngleRad > 1e-6f) ? (Axis * (AngleRad / float(ProbeDt))) : FVector::ZeroVector;
+}
+
+FVector FOrbitalBodyRuntime::GetVelocityAtPoint(const FVector& WorldPoint, bool bIncludeSpin) const
+{
+	if (!bIncludeSpin)
+	{
+		return LinearVelocity;
+	}
+	return LinearVelocity + FVector::CrossProduct(AngularVelocityWorld, WorldPoint - CurrTransform.GetLocation());
+}
+
+bool FOrbitalBodyRuntime::ContainsReferencePoint(const FVector& WorldPoint, float ExtraMargin) const
+{
+	if (bCylindricalFrame)
+	{
+		const FVector Local = CurrTransform.InverseTransformPositionNoScale(WorldPoint);
+		if (FMath::Abs(Local.X) > CylinderHalfLength + ExtraMargin)
+		{
+			return false;
+		}
+		return FVector2D(Local.Y, Local.Z).Size() <= (FrameCaptureRadius + ExtraMargin);
+	}
+	return FVector::DistSquared(WorldPoint, CurrTransform.GetLocation()) <= FMath::Square(FrameCaptureRadius + ExtraMargin);
+}

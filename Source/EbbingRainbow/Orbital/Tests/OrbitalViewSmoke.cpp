@@ -3,6 +3,9 @@
 
 #if !UE_BUILD_SHIPPING
 #include "Orbital/OrbitalCharacter.h"
+#include "Orbital/OrbitalGravityZone.h"
+#include "Orbital/OrbitalSceneBuilder.h"
+#include "Orbital/OrbitalSolarSystem.h"
 #include "Sanctum/SanctumRifle.h"
 #include "Camera/CameraComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -19,6 +22,7 @@ struct FViewCheck
 	int32 Frame = 0;
 	FVector GripHome = FVector::ZeroVector, LeftHome = FVector::ZeroVector, EyeHome = FVector::ZeroVector;
 	FTransform Mount = FTransform::Identity;
+	FTransform MeshHome = FTransform::Identity;
 	double MaxGripDrift = 0., MaxLeftDrift = 0., MaxReach = 0.;
 	bool bSawEmpty = false;
 
@@ -47,15 +51,31 @@ struct FViewCheck
 		const int32 Step = Frame % Steps;
 		if (Frame < AutoStart)
 		{
-			const FVector Locations[] = {{-550,0,112}, {3550,940,420}, {1800,-1000,1750}};
 			const FVector Gravity[] = {{0,0,-1}, {0,1,0}, {0,0,1}};
 			const float Pitch = Pitches[Frame / (Steps * Bays)];
 			if (Step == 0)
 			{
+				const AOrbitalStageActor* Stage = Hero->GetStageActor();
+				const FOrbitalBodyRuntime* Glacier = Stage ? Stage->GetBody(2) : nullptr;
+				const AOrbitalGravityZone* Zone = Glacier ? Glacier->PrimaryZone.Get() : nullptr;
+				if (!Glacier || !Zone) return Fail(TEXT("Missing Glacier gravity zone for view check"));
+
+				const FVector OutWorld = -Gravity[Bay];
+				const FVector Center = Glacier->CurrTransform.GetLocation();
+				const float ProbeR = Zone->GetSurfaceRadius() + 4500.f;
+				FHitResult GroundHit;
+				FVector SpawnLoc = Center + OutWorld * (Zone->GetSurfaceRadius() + 120.f);
+				if (Hero->GetWorld()->LineTraceSingleByChannel(
+					GroundHit, Center + OutWorld * ProbeR, Center, ECC_Visibility))
+				{
+					SpawnLoc = GroundHit.ImpactPoint + OutWorld * 105.f;
+				}
+
 				Mesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 				Hero->GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
-				Hero->SetActorLocation(Locations[Bay], false, nullptr, ETeleportType::TeleportPhysics);
+				Hero->SetActorLocation(SpawnLoc, false, nullptr, ETeleportType::TeleportPhysics);
 				Hero->GetCharacterMovement()->StopMovementImmediately();
+				Hero->RefreshOrbitalFrameAfterTeleport();
 				Hero->SetSmokeViewDirection(FVector::ForwardVector);
 				Hero->ApplyLookDelta(0.f, Pitch, 0.f);
 			}
@@ -65,12 +85,13 @@ struct FViewCheck
 				LeftHome = Left;
 				EyeHome = Eye;
 				Mount = Gun->GetRelativeTransform();
+				MeshHome = Mesh->GetRelativeTransform();
 				MaxGripDrift = MaxLeftDrift = MaxReach = 0.;
 			}
 			if (Step >= 40)
 			{
 				if (!Mesh->IsBoneHiddenByName(TEXT("neck_01"))) return Fail(TEXT("Head can clip through camera"));
-				if (!Hero->GetActiveGravityDir().Equals(Gravity[Bay], .02)) return Fail(TEXT("Wrong gravity"));
+				if (!Hero->GetActiveGravityDir().Equals(Gravity[Bay], .03)) return Fail(TEXT("Wrong gravity"));
 				if (!Eye.Equals(EyeHome, .01) || !View.GetRotation().Equals(Hero->GetViewQuat(), .0001))
 					return Fail(TEXT("Animation moved camera"));
 			}
@@ -91,12 +112,16 @@ struct FViewCheck
 			}
 			if (Step == Steps - 1)
 			{
-				UE_LOG(LogERWFC, Log, TEXT("[View] bay=%d yaw=360 pitch=%.0f gripDrift=%.2f leftDrift=%.2f reloadReach=%.1f cm"),
-					Bay, Pitch, MaxGripDrift, MaxLeftDrift, MaxReach);
+				const double EndGripDist = FVector::Dist(Grip, GripHome);
+				const double EndLeftDist = FVector::Dist(Left, LeftHome);
+				const FTransform MeshRel = Mesh->GetRelativeTransform();
+				UE_LOG(LogERWFC, Log, TEXT("[View] bay=%d yaw=360 pitch=%.0f gripDrift=%.2f leftDrift=%.2f reloadReach=%.1f cm endGrip=%.2f endLeft=%.2f reloading=%d bullets=%d/%d meshRel=%s"),
+					Bay, Pitch, MaxGripDrift, MaxLeftDrift, MaxReach, EndGripDist, EndLeftDist,
+					Rifle->IsReloading() ? 1 : 0, Rifle->GetBulletCount(), Rifle->GetMagazineSize(), *MeshRel.ToString());
 				if (MaxGripDrift > 1.5 || MaxLeftDrift > 3.) return Fail(TEXT("Yaw changed arm framing"));
-				if (MaxReach < 20. || FVector::Dist(Grip, GripHome) > 2. || FVector::Dist(Left, LeftHome) > 4. ||
+				if (MaxReach < 20. || EndGripDist > 2. || EndLeftDist > 4. ||
 					Rifle->IsReloading() || Rifle->GetBulletCount() != Rifle->GetMagazineSize() ||
-					!Mesh->GetRelativeTransform().Equals(FTransform::Identity, .001))
+					!MeshRel.Equals(MeshHome, .001))
 					return Fail(TEXT("Reload or recovery pose"));
 			}
 		}

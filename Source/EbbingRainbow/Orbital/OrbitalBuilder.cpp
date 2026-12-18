@@ -2,6 +2,8 @@
 #include "Orbital/OrbitalEditableActors.h"
 #include "Orbital/OrbitalGravityZone.h"
 #include "Orbital/OrbitalSceneBuilder.h"
+#include "Orbital/OrbitalSolarSystem.h"
+#include "Orbital/OrbitalTerrainMesh.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Core/ERLog.h"
@@ -11,7 +13,6 @@
 #include "EngineUtils.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "Orbital/OrbitalTerrainMesh.h"
 
 namespace
 {
@@ -185,7 +186,9 @@ namespace
 	};
 }
 
-FOrbitalBuilder::FOrbitalBuilder(AOrbitalStageActor& InStage) : Stage(InStage)
+FOrbitalBuilder::FOrbitalBuilder(AOrbitalStageActor& InStage)
+	: Stage(InStage)
+	, CurrentAttachmentOwner(&InStage)
 {
 	Hues[Ivory] = {.73f, .735f, .705f};
 	Hues[Basalt] = {.039f, .047f, .067f};
@@ -255,6 +258,28 @@ FOrbitalBuilder::FOrbitalBuilder(AOrbitalStageActor& InStage) : Stage(InStage)
 	}
 }
 
+AOrbitalOrbitPivot* FOrbitalBuilder::SpawnPivot(const FTransform& InitialWorldTransform)
+{
+	UWorld* World = Stage.GetWorld();
+	if (!World)
+	{
+		return nullptr;
+	}
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	return World->SpawnActor<AOrbitalOrbitPivot>(
+		InitialWorldTransform.GetLocation(),
+		InitialWorldTransform.Rotator(),
+		Params);
+}
+
+void FOrbitalBuilder::BeginBodyBuild(AOrbitalOrbitPivot* Pivot)
+{
+	CurrentAttachmentOwner = Pivot ? static_cast<AActor*>(Pivot) : static_cast<AActor*>(&Stage);
+	BodyWorldTransform = Pivot ? Pivot->GetActorTransform() : FTransform::Identity;
+	Frame = FTransform::Identity;
+}
+
 void FOrbitalBuilder::Box(EFinish Finish, FVector Local, FVector Size, bool bSolid, FQuat Rotation)
 {
 	check(Size.GetMin() > 0.);
@@ -289,17 +314,20 @@ void FOrbitalBuilder::PanelFlutes(EFinish Finish, FVector LocalOrigin, FVector L
 	Field.Flutes(0., 0., W, H);
 }
 
-void FOrbitalBuilder::Flush()
+void FOrbitalBuilder::FlushBody(AActor* BodyOwner)
 {
+	AActor* TargetOwner = BodyOwner ? BodyOwner : static_cast<AActor*>(&Stage);
+	USceneComponent* ParentComp = TargetOwner->GetRootComponent();
 	auto* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	int32 Batches = 0, Instances = 0, Blocking = 0;
 	for (int32 I = 0; I < Count; ++I)
 	for (bool bSolid : {false, true})
 	{
-		const TArray<FTransform>& Parts = bSolid ? Solids[I] : Details[I];
+		TArray<FTransform>& Parts = bSolid ? Solids[I] : Details[I];
 		if (Parts.IsEmpty()) continue;
-		auto* Batch = NewObject<UInstancedStaticMeshComponent>(&Stage);
-		Batch->SetupAttachment(Stage.GetRootComponent());
+		auto* Batch = NewObject<UInstancedStaticMeshComponent>(TargetOwner);
+		Batch->SetMobility(EComponentMobility::Movable);
+		Batch->SetupAttachment(ParentComp);
 		Batch->SetStaticMesh(Cube);
 		Batch->SetMaterial(0, Materials[I]);
 		Batch->SetCanEverAffectNavigation(false);
@@ -311,6 +339,7 @@ void FOrbitalBuilder::Flush()
 		++Batches;
 		Instances += Parts.Num();
 		if (bSolid) Blocking += Parts.Num();
+		Parts.Reset();
 	}
 
 	const TCHAR* KitPaths[KitCount] = {
@@ -322,44 +351,53 @@ void FOrbitalBuilder::Flush()
 	{
 		if (Kits[K].IsEmpty()) continue;
 		UStaticMesh* KitMesh = LoadObject<UStaticMesh>(nullptr, KitPaths[K]);
-		if (!KitMesh) continue;
-		if (K == Fractal)
+		if (KitMesh)
 		{
-			const FBox Bounds = KitMesh->GetBoundingBox();
-			const double Inv = 100. / FMath::Max(1., Bounds.GetSize().GetMax());
-			for (FTransform& T : Kits[K])
+			if (K == Fractal)
 			{
-				const FVector DesiredScale = T.GetScale3D() * Inv;
-				const FVector CenterOffset = T.GetRotation().RotateVector(Bounds.GetCenter() * DesiredScale);
-				T.SetLocation(T.GetLocation() - CenterOffset);
-				T.SetScale3D(DesiredScale);
+				const FBox Bounds = KitMesh->GetBoundingBox();
+				const double Inv = 100. / FMath::Max(1., Bounds.GetSize().GetMax());
+				for (FTransform& T : Kits[K])
+				{
+					const FVector DesiredScale = T.GetScale3D() * Inv;
+					const FVector CenterOffset = T.GetRotation().RotateVector(Bounds.GetCenter() * DesiredScale);
+					T.SetLocation(T.GetLocation() - CenterOffset);
+					T.SetScale3D(DesiredScale);
+				}
 			}
+			auto* Batch = NewObject<UInstancedStaticMeshComponent>(TargetOwner);
+			Batch->SetMobility(EComponentMobility::Movable);
+			Batch->SetupAttachment(ParentComp);
+			Batch->SetStaticMesh(KitMesh);
+			if (K != Arch && Materials[Gold])
+			{
+				Batch->SetMaterial(0, Materials[Gold]);
+			}
+			Batch->SetCanEverAffectNavigation(false);
+			Batch->SetGenerateOverlapEvents(false);
+			Batch->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+			Batch->SetCastShadow(true);
+			Batch->AddInstances(Kits[K], false, false, false);
+			Batch->RegisterComponent();
+			++Batches;
+			Instances += Kits[K].Num();
 		}
-		auto* Batch = NewObject<UInstancedStaticMeshComponent>(&Stage);
-		Batch->SetupAttachment(Stage.GetRootComponent());
-		Batch->SetStaticMesh(KitMesh);
-		if (K != Arch && Materials[Gold])
-		{
-			Batch->SetMaterial(0, Materials[Gold]);
-		}
-		Batch->SetCanEverAffectNavigation(false);
-		Batch->SetGenerateOverlapEvents(false);
-		Batch->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
-		Batch->SetCastShadow(true);
-		Batch->AddInstances(Kits[K], false, false, false);
-		Batch->RegisterComponent();
-		++Batches;
-		Instances += Kits[K].Num();
+		Kits[K].Reset();
 	}
 
-	UE_LOG(LogERWFC, Log, TEXT("[Orbital] ISM batches=%d instances=%d solid=%d glass=%d"),
-		Batches, Instances, Blocking, Solids[Glass].Num());
+	if (Batches > 0)
+	{
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Body=%s ISM batches=%d instances=%d solid=%d"),
+			*GetNameSafe(TargetOwner), Batches, Instances, Blocking);
+	}
 }
 
 void FOrbitalBuilder::Lamp(FVector Local, EFinish Light)
 {
-	auto* Comp = NewObject<UPointLightComponent>(&Stage);
-	Comp->SetupAttachment(Stage.GetRootComponent());
+	AActor* TargetOwner = CurrentAttachmentOwner ? CurrentAttachmentOwner : static_cast<AActor*>(&Stage);
+	auto* Comp = NewObject<UPointLightComponent>(TargetOwner);
+	Comp->SetMobility(EComponentMobility::Movable);
+	Comp->SetupAttachment(TargetOwner->GetRootComponent());
 	Comp->SetRelativeLocation(Frame.TransformPosition(Local));
 	Comp->SetLightColor(FMath::Lerp(FLinearColor::White, Hues[Light], .43f));
 	Comp->SetIntensity(6800.f);
@@ -372,8 +410,16 @@ AOrbitalGravityZone* FOrbitalBuilder::Zone()
 {
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	auto* Field = Stage.GetWorld()->SpawnActor<AOrbitalGravityZone>(Frame.GetLocation(), Frame.Rotator(), Params);
-	if (Field) Stage.Zones.Add(Field);
+	const FTransform WorldT = Frame * BodyWorldTransform;
+	auto* Field = Stage.GetWorld()->SpawnActor<AOrbitalGravityZone>(WorldT.GetLocation(), WorldT.Rotator(), Params);
+	if (Field)
+	{
+		if (CurrentAttachmentOwner && CurrentAttachmentOwner != &Stage)
+		{
+			Field->AttachToActor(CurrentAttachmentOwner, FAttachmentTransformRules::KeepWorldTransform);
+		}
+		Stage.Zones.Add(Field);
+	}
 	return Field;
 }
 
@@ -381,131 +427,20 @@ void FOrbitalBuilder::Target(FVector Local, EFinish Light)
 {
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	auto* Core = Stage.GetWorld()->SpawnActor<AOrbitalTargetCore>(Frame.TransformPosition(Local), FRotator::ZeroRotator, Params);
+	const FVector WorldPos = BodyWorldTransform.TransformPosition(Frame.TransformPosition(Local));
+	auto* Core = Stage.GetWorld()->SpawnActor<AOrbitalTargetCore>(WorldPos, FRotator::ZeroRotator, Params);
 	if (Core)
 	{
+		if (CurrentAttachmentOwner && CurrentAttachmentOwner != &Stage)
+		{
+			Core->AttachToActor(CurrentAttachmentOwner, FAttachmentTransformRules::KeepWorldTransform);
+		}
 		Core->InitTarget(Hues[Light], Stage.Targets.Num());
 		Stage.Targets.Add(Core);
 	}
 }
 
-void FOrbitalBuilder::BuildPlanets()
-{
-	auto* Strata = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalStrata.M_OrbitalStrata"));
-	const FVector MonolithDirs[] = {
-		FVector(0.62, 0.56, 0.55).GetSafeNormal(),
-		FVector(-0.58, 0.64, -0.50).GetSafeNormal(),
-		FVector(0.55, -0.68, -0.49).GetSafeNormal(),
-		FVector(-0.52, -0.55, 0.65).GetSafeNormal()
-	};
-
-	struct FPlanetSpec
-	{
-		FVector Center;
-		float Radius;
-		float OuterRadius;
-		float Relief;
-		int32 Steps;
-		float GravityScale;
-		int32 Priority;
-		FString Label;
-		FString HeightFile;
-		FLinearColor Accent;
-		bool bIce;
-		bool bDustRing;
-		float DustInner;
-		float DustOuter;
-		FRotator DustRot;
-		int32 Observatories;
-	};
-
-	TArray<FPlanetSpec> Specs;
-	if (UWorld* World = Stage.GetWorld())
-	{
-		TArray<AOrbitalPlanetActor*> Actors;
-		for (TActorIterator<AOrbitalPlanetActor> It(World); It; ++It)
-		{
-			if (IsValid(*It)) Actors.Add(*It);
-		}
-		Actors.Sort([](const AOrbitalPlanetActor& A, const AOrbitalPlanetActor& B)
-		{
-			return A.GravityPriority != B.GravityPriority ? A.GravityPriority < B.GravityPriority : A.GetFName().LexicalLess(B.GetFName());
-		});
-		for (AOrbitalPlanetActor* Planet : Actors)
-		{
-			Planet->ConsumeForRuntime();
-			Specs.Add({
-				Planet->GetActorLocation(),
-				Planet->GetEffectiveRadius(),
-				Planet->GetEffectiveOuterRadius(),
-				Planet->GetEffectiveRelief(),
-				Planet->GetClampedSteps(),
-				Planet->GravityScale,
-				Planet->GravityPriority,
-				Planet->PlanetLabel,
-				Planet->HeightFile,
-				Planet->AccentColor,
-				Planet->bIceWorld,
-				Planet->bHasDustRing,
-				Planet->GetEffectiveDustInner(),
-				Planet->GetEffectiveDustOuter(),
-				Planet->DustRingRotation,
-				FMath::Clamp(Planet->ObservatoryCount, 0, 2)
-			});
-		}
-	}
-
-	if (Specs.IsEmpty())
-	{
-		Specs.Add({FVector(11800, -11200, 3600), 4950.f, 9600.f, 552.f, 96, 1.15f, 3,
-			TEXT("冰川星"), TEXT("glacier.u16"), Hues[Cyan], true, true, 6330.f, 8550.f, FRotator(17, -15, 32), 2});
-		Specs.Add({FVector(16400, 4600, 6200), 2940.f, 6450.f, 396.f, 72, 0.48f, 4,
-			TEXT("赤砾星"), TEXT("caldera.u16"), Hues[Amber], false, false, 0.f, 0.f, FRotator::ZeroRotator, 1});
-	}
-
-	for (const FPlanetSpec& Spec : Specs)
-	{
-		const FVector Center = Spec.Center;
-		const float Radius = Spec.Radius;
-		const EFinish Light = Spec.bIce ? Cyan : Amber;
-		Frame = FTransform(Center);
-		AOrbitalGravityZone* Field = Zone();
-		if (!Field) continue;
-		Field->ConfigureSphereZone(Radius, Spec.OuterRadius, Spec.GravityScale, Spec.Priority, Spec.Label, Spec.Accent);
-		Field->GetTerrain().Load(*Spec.HeightFile, Spec.Relief);
-		auto* Mesh = NewObject<UOrbitalTerrainMesh>(&Stage);
-		Mesh->SetupAttachment(Stage.GetRootComponent());
-		Mesh->SetRelativeLocation(Center);
-		Mesh->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
-		Mesh->SetCanEverAffectNavigation(false);
-		Field->GetTerrain().Build(*Mesh, Radius, Spec.Steps, Spec.bIce);
-		if (Strata)
-		{
-			auto* Surface = UMaterialInstanceDynamic::Create(Strata, &Stage);
-			ApplyOrbitalStrataMaterialParams(Surface, Spec.bIce);
-			Mesh->SetMaterial(0, Surface);
-		}
-		Mesh->RegisterComponent();
-		if (Spec.bDustRing)
-		{
-			DustRing(Center, Spec.DustInner, Spec.DustOuter, Spec.DustRot);
-		}
-		for (int32 I = 0; I < Spec.Observatories; ++I)
-		{
-			const FVector Up = Spec.Observatories == 1
-				? (Spec.bIce ? FVector::UpVector : -FVector::ForwardVector)
-				: (I ? -FVector::UpVector : FVector::UpVector);
-			Frame = FTransform(FQuat::FindBetweenNormals(FVector::UpVector, Up), Center + Up * Field->GetSurfaceRadiusAt(Up));
-			Observatory(Light, FRandomStream((Spec.bIce ? 0x7100 : 0x7200) + I * 37));
-		}
-		for (int32 M = 0; M < int32(UE_ARRAY_COUNT(MonolithDirs)); ++M)
-		{
-			PlanetMonolith(Center, *Field, MonolithDirs[M], Light, FRandomStream((Spec.bIce ? 0x7300 : 0x7400) + M * 53));
-		}
-	}
-}
-
-void FOrbitalBuilder::Observatory(EFinish Light, FRandomStream Stream)
+void FOrbitalBuilder::Observatory(EFinish Light, FRandomStream Stream, bool bSpawnTarget)
 {
 	// Keep the landing axis empty. Stepped brutalist meridians, glass screens and arches bracket the core.
 	for (double Side : {-1., 1.})
@@ -534,14 +469,17 @@ void FOrbitalBuilder::Observatory(EFinish Light, FRandomStream Stream)
 		Kit(Tetra, {Side * 138, Side * 262, 412}, FVector(0.52), FRotator(15, Side * 35, 22).Quaternion());
 	}
 	Lamp({0, 0, 290}, Light);
-	Target({0, 0, 325}, Light);
+	if (bSpawnTarget)
+	{
+		Target({0, 0, 325}, Light);
+	}
 }
 
-void FOrbitalBuilder::PlanetMonolith(FVector Center, const AOrbitalGravityZone& Field, FVector UnitDir, EFinish Light, FRandomStream Stream)
+void FOrbitalBuilder::PlanetMonolith(const AOrbitalGravityZone& Field, FVector UnitDir, EFinish Light, FRandomStream Stream)
 {
 	const FQuat Align = FQuat::FindBetweenNormals(FVector::UpVector, UnitDir);
 	const double SurfaceR = Field.GetSurfaceRadiusAt(UnitDir);
-	Frame = FTransform(Align, Center + UnitDir * (SurfaceR - 45.));
+	Frame = FTransform(Align, UnitDir * (SurfaceR - 45.));
 	const double SpireH = Stream.FRandRange(220.f, 340.f);
 	const double SpireW = Stream.FRandRange(64.f, 88.f);
 	Box(Basalt, {0, 0, 48}, {SpireW * 1.55, SpireW * 1.55, 96}, true);

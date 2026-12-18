@@ -11,7 +11,8 @@ enum class EOrbitalCustomMoveMode : uint8
 
 /**
  * CharacterMovementComponent extended with an Outer Wilds-inspired 6DOF Zero-G
- * custom movement mode alongside UE 5.9's arbitrary directional gravity walking/falling.
+ * custom movement mode, Newtonian momentum preservation, Match-Velocity braking,
+ * and coordinated orbital reference-frame handling alongside UE 5.9 arbitrary gravity.
  */
 UCLASS()
 class EBBINGRAINBOW_API UOrbitalMovementComponent : public UCharacterMovementComponent
@@ -25,12 +26,22 @@ public:
 	void ExitZeroG(const FVector& GravityDir, float NewGravityScale);
 	bool IsInZeroG() const;
 
-	void SetZeroGThrustInput(const FVector& WorldAccel, bool bInBoosting, bool bInBraking);
+	void SetZeroGThrustInput(
+		const FVector& WorldAccel,
+		bool bInBoosting,
+		bool bInBraking,
+		float InCruiseSpeedCap = 16000.f);
+	void SetMatchTargetVelocity(bool bEnabled, const FVector& InTargetVelocity);
 	void AddZeroGImpulse(const FVector& DeltaVelocity);
 	void SetInertialDampeners(bool bEnabled) { bInertialDampeners = bEnabled; }
 	bool AreInertialDampenersEnabled() const { return bInertialDampeners; }
 
+	void SetSuppressBuiltInBaseMovement(bool bSuppress) { bSuppressBuiltInBaseMovement = bSuppress; }
+	void SyncSavedBaseTransform();
+
 	virtual float GetMaxSpeed() const override;
+	virtual void UpdateBasedMovement(float DeltaSeconds) override;
+	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 protected:
 	virtual void PhysCustom(float deltaTime, int32 Iterations) override;
@@ -40,9 +51,13 @@ private:
 	bool bBoosting = false;
 	bool bBraking = false;
 	bool bInertialDampeners = false;
+	bool bHasMatchTarget = false;
+	FVector MatchTargetVelocity = FVector::ZeroVector;
+	bool bSuppressBuiltInBaseMovement = false;
 
-	float MaxZeroGSpeed = 1450.f;
-	float MaxZeroGBoostSpeed = 2200.f;
-	float ZeroGBrakeDecel = 1500.f;
+	float MaxZeroGSpeed = 2400.f;
+	float MaxZeroGBoostSpeed = 16000.f;
+	float ActiveZeroGCruiseCap = 16000.f;
+	float ZeroGBrakeDecel = 4500.f;
 	float ZeroGDampenerRate = 1.65f;
 };

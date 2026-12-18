@@ -52,7 +52,8 @@ void CheckDestination(UWorld* World)
 					FCollisionShape::MakeSphere(10.f)) || Hit.GetActor() != Target) continue;
 				if (auto* Shot = World->SpawnActor<ASanctumProjectile>(Start, (-Axis).Rotation()))
 				{
-					Shot->InitProjectile(GM, true, -Axis * 6800., 100.f, 10.f, FLinearColor::White, 1.f, FVector(.1), 1.f);
+					const FVector TargetVel = Stage->GetBodyVelocityForActor(Target);
+					Shot->InitProjectile(GM, true, -Axis * 6800. + TargetVel, 100.f, 10.f, FLinearColor::White, 1.f, FVector(.1), 1.f);
 					bFired = true;
 					break;
 				}

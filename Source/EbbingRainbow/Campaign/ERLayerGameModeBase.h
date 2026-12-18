@@ -82,6 +82,16 @@ public:
 	float GetNoticeTime() const { return NoticeTime; }
 	float GetNoticeAlpha() const;
 
+	virtual void OnProjectileActivated(AActor* Projectile) {}
+	virtual bool TryHitCustomProjectileTarget(
+		const FVector& Start,
+		const FVector& End,
+		float Radius,
+		float Damage,
+		AActor* ShooterActor,
+		AActor* ProjectileActor,
+		float MaxFraction) { return false; }
+
 	static int32 HitTestRewardCard(float MouseX, float MouseY, float ViewW, float ViewH);
 
 protected:

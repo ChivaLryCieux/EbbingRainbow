@@ -82,6 +82,10 @@ void ASanctumProjectile::InitProjectile(
 	Visual->SetRelativeScale3D(VisualScale);
 
 	UWorld* World = GetWorld();
+	if (AERLayerGameModeBase* GM = World ? World->GetAuthGameMode<AERLayerGameModeBase>() : nullptr)
+	{
+		GM->OnProjectileActivated(this);
+	}
 	if (UERProjectilePoolSubsystem* Pool = UERProjectilePoolSubsystem::Get(World))
 	{
 		if (UMaterialInstanceDynamic* SharedMID = Pool->GetSharedGlowMaterial(Color, EmissiveStrength))
@@ -167,6 +171,16 @@ void ASanctumProjectile::Tick(float Dt)
 	{
 		// Allow rifle shots to also shatter active floating trial cores along the swept path.
 		if (SanctumGM->TryHitTrialCore(Current, EndPos, FMath::Max(1, FMath::RoundToInt(Damage / 12.f))))
+		{
+			Deactivate();
+			return;
+		}
+	}
+
+	if (bFromPlayer && GM)
+	{
+		const float MaxFrac = bBlocked ? Hit.Time : 1.f;
+		if (GM->TryHitCustomProjectileTarget(Current, Next, Radius, Damage, Shooter.Get(), this, MaxFrac))
 		{
 			Deactivate();
 			return;
@@ -531,6 +545,17 @@ void ASanctumDrone::SetZeroGMode(bool bInZeroG)
 	PickRoamTarget();
 }
 
+void ASanctumDrone::SetOrbitHost(AActor* InHost)
+{
+	OrbitHost = InHost;
+	HostLinearVelocity = FVector::ZeroVector;
+	if (InHost)
+	{
+		LastHostLocation = InHost->GetActorLocation();
+		AddTickPrerequisiteActor(InHost);
+	}
+}
+
 float ASanctumDrone::TakeDamage(
 	float DamageAmount,
 	FDamageEvent const& DamageEvent,
@@ -610,7 +635,7 @@ void ASanctumDrone::SpawnOrb(const FVector& Dir, float Speed, float ProjRadius, 
 			? FLinearColor(1.f, 0.34f, 0.06f)
 			: FLinearColor(1.f, 0.08f, 0.24f);
 		const float Vis = (ProjRadius / 50.f) * 1.1f;
-		Orb->InitProjectile(this, false, Dir * Speed, ProjDamage, ProjRadius, OrbCol, 6.f, FVector(Vis), 5.5f);
+		Orb->InitProjectile(this, false, Dir * Speed + HostLinearVelocity, ProjDamage, ProjRadius, OrbCol, 6.f, FVector(Vis), 5.5f);
 	}
 }
 
@@ -716,6 +741,23 @@ void ASanctumDrone::Tick(float Dt)
 	if (!World)
 	{
 		return;
+	}
+
+	if (AActor* Host = OrbitHost.Get())
+	{
+		const FVector CurrHostLoc = Host->GetActorLocation();
+		const FVector HostDelta = CurrHostLoc - LastHostLocation;
+		LastHostLocation = CurrHostLoc;
+		HostLinearVelocity = (Dt > KINDA_SMALL_NUMBER) ? (HostDelta / Dt) : FVector::ZeroVector;
+		if (!HostDelta.IsNearlyZero())
+		{
+			RoomCenter += HostDelta;
+			RoamTarget += HostDelta;
+			if (!bDead)
+			{
+				SetActorLocation(GetActorLocation() + HostDelta, false, nullptr, ETeleportType::None);
+			}
+		}
 	}
 
 	// 血条生命周期：受击后保持若干秒再淡出

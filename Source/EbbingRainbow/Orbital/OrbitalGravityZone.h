@@ -76,7 +76,8 @@ public:
 	EOrbitalGravityShape GetShape() const { return Shape; }
 	float GetGravityScale() const { return GravityScale; }
 	float GetSurfaceRadius() const { return SurfaceRadius; }
-	float GetSurfaceRadiusAt(const FVector& Unit) const { return SurfaceRadius + Terrain.Offset(Unit); }
+	float GetSurfaceRadiusAt(const FVector& LocalUnit) const { return SurfaceRadius + Terrain.Offset(LocalUnit); }
+	float GetSurfaceRadiusAtWorld(const FVector& WorldUnit) const { return GetSurfaceRadiusAt(GetActorQuat().UnrotateVector(WorldUnit)); }
 	FOrbitalTerrain& GetTerrain() { return Terrain; }
 	float GetRingOuterRadius() const { return RingOuterRadius; }
 	float GetRingInnerRadius() const { return RingInnerRadius; }

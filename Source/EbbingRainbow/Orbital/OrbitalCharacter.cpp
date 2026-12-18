@@ -6,8 +6,11 @@
 #include "Orbital/OrbitalGravitySubsystem.h"
 #include "Orbital/OrbitalGravityZone.h"
 #include "Orbital/OrbitalMovementComponent.h"
+#include "Orbital/OrbitalSceneBuilder.h"
+#include "Orbital/OrbitalSolarSystem.h"
 #include "Camera/CameraComponent.h"
 #include "Components/InputComponent.h"
+#include "Engine/DamageEvents.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
@@ -17,6 +20,7 @@ AOrbitalCharacter::AOrbitalCharacter(const FObjectInitializer& ObjectInitializer
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UOrbitalMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
 	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PrePhysics;
 
 	bUseControllerRotationYaw = false;
 	bUseControllerRotationPitch = false;
@@ -50,9 +54,52 @@ bool AOrbitalCharacter::AreDampenersEnabled() const
 	return Move && Move->AreInertialDampenersEnabled();
 }
 
+void AOrbitalCharacter::BindStageActor(AOrbitalStageActor* InStage)
+{
+	if (!InStage || StageActor.Get() == InStage)
+	{
+		return;
+	}
+	StageActor = InStage;
+	AddTickPrerequisiteActor(InStage);
+	if (UOrbitalMovementComponent* Move = GetOrbitalMovement())
+	{
+		Move->PrimaryComponentTick.AddPrerequisite(InStage, InStage->PrimaryActorTick);
+	}
+}
+
+void AOrbitalCharacter::EnsureStageBinding()
+{
+	if (StageActor.IsValid())
+	{
+		return;
+	}
+	if (UWorld* World = GetWorld())
+	{
+		if (const AOrbitalGameMode* GM = World->GetAuthGameMode<AOrbitalGameMode>())
+		{
+			if (GM->GetStageActor())
+			{
+				BindStageActor(GM->GetStageActor());
+				return;
+			}
+		}
+		for (TActorIterator<AOrbitalStageActor> It(World); It; ++It)
+		{
+			if (IsValid(*It))
+			{
+				BindStageActor(*It);
+				return;
+			}
+		}
+	}
+}
+
 void AOrbitalCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+
+	EnsureStageBinding();
 
 	BodyQuat = GetActorQuat().GetNormalized();
 	ViewQuat = BodyQuat;
@@ -60,8 +107,9 @@ void AOrbitalCharacter::BeginPlay()
 	SpawnHomeLocation = GetActorLocation();
 	SpawnHomeRotation = BodyQuat;
 
+	RefreshOrbitalFrameAfterTeleport();
 	UpdateGravityZone(0.f, true);
-	SyncCameraAndBodyTransform();
+	SyncCameraAndBodyTransform(true);
 }
 
 void AOrbitalCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -72,20 +120,39 @@ void AOrbitalCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCo
 	{
 		PlayerInputComponent->BindKey(EKeys::V, IE_Pressed, this, &AOrbitalCharacter::ToggleInertialDampeners);
 		PlayerInputComponent->BindKey(EKeys::B, IE_Pressed, this, &AOrbitalCharacter::RecallToStartBay);
+		PlayerInputComponent->BindKey(EKeys::T, IE_Pressed, this, &AOrbitalCharacter::ToggleTargetLock);
+		PlayerInputComponent->BindKey(EKeys::MiddleMouseButton, IE_Pressed, this, &AOrbitalCharacter::ToggleTargetLock);
 	}
 }
 
 void AOrbitalCharacter::SetSpawnHome(const FVector& InLocation, const FQuat& InRotation)
 {
+	SpawnHostActor.Reset();
 	SpawnHomeLocation = InLocation;
 	SpawnHomeRotation = InRotation.GetNormalized();
 }
 
+void AOrbitalCharacter::SetSpawnHost(AActor* InHost, const FVector& InLocalLocation, const FQuat& InLocalRotation)
+{
+	SpawnHostActor = InHost;
+	SpawnHomeLocation = InLocalLocation;
+	SpawnHomeRotation = InLocalRotation.GetNormalized();
+}
+
 void AOrbitalCharacter::RecallToStartBay()
 {
-	SetActorLocation(SpawnHomeLocation, false, nullptr, ETeleportType::TeleportPhysics);
-	BodyQuat = SpawnHomeRotation;
-	ViewQuat = SpawnHomeRotation;
+	FVector WorldLoc = SpawnHomeLocation;
+	FQuat WorldRot = SpawnHomeRotation;
+	if (AActor* Host = SpawnHostActor.Get())
+	{
+		const FTransform HostT = Host->GetActorTransform();
+		WorldLoc = HostT.TransformPosition(SpawnHomeLocation);
+		WorldRot = (HostT.GetRotation() * SpawnHomeRotation).GetNormalized();
+	}
+
+	SetActorLocation(WorldLoc, false, nullptr, ETeleportType::TeleportPhysics);
+	BodyQuat = WorldRot;
+	ViewQuat = WorldRot;
 	GravityLocalPitch = 0.f;
 	RollAngularVel = 0.f;
 	JetpackFuel = 1.0f;
@@ -93,8 +160,9 @@ void AOrbitalCharacter::RecallToStartBay()
 	{
 		Move->StopMovementImmediately();
 	}
+	RefreshOrbitalFrameAfterTeleport();
 	UpdateGravityZone(0.f, true);
-	SyncCameraAndBodyTransform();
+	SyncCameraAndBodyTransform(true);
 }
 
 void AOrbitalCharacter::ToggleInertialDampeners()
@@ -103,6 +171,281 @@ void AOrbitalCharacter::ToggleInertialDampeners()
 	{
 		const bool bNext = !Move->AreInertialDampenersEnabled();
 		Move->SetInertialDampeners(bNext);
+	}
+}
+
+void AOrbitalCharacter::ToggleTargetLock()
+{
+	EnsureStageBinding();
+	AOrbitalStageActor* Stage = StageActor.Get();
+	const UCameraComponent* Cam = GetFirstPersonCameraComponent();
+	if (!Stage || !Cam)
+	{
+		LockedTargetIndex = INDEX_NONE;
+		return;
+	}
+
+	const FVector CamLoc = Cam->GetComponentLocation();
+	const FVector CamFwd = Cam->GetForwardVector();
+	const float MinDot = FMath::Cos(FMath::DegreesToRadians(20.f));
+
+	int32 BestIdx = INDEX_NONE;
+	float BestDot = MinDot;
+
+	const TArray<FOrbitalBodyRuntime>& Bodies = Stage->GetBodies();
+	for (int32 I = 0; I < Bodies.Num(); ++I)
+	{
+		if (I == ReferenceBodyIndex)
+		{
+			continue;
+		}
+		const FVector ToTarget = (Bodies[I].CurrTransform.GetLocation() - CamLoc).GetSafeNormal();
+		const float Dot = FVector::DotProduct(CamFwd, ToTarget);
+		if (Dot > BestDot)
+		{
+			BestDot = Dot;
+			BestIdx = I;
+		}
+	}
+
+	if (Stage->GetSunActor())
+	{
+		const FVector ToSun = (Stage->GetSunLocation() - CamLoc).GetSafeNormal();
+		const float Dot = FVector::DotProduct(CamFwd, ToSun);
+		if (Dot > BestDot)
+		{
+			BestDot = Dot;
+			BestIdx = Bodies.Num(); // Sun index
+		}
+	}
+
+	if (BestIdx == LockedTargetIndex)
+	{
+		LockedTargetIndex = INDEX_NONE;
+	}
+	else
+	{
+		LockedTargetIndex = BestIdx;
+	}
+}
+
+void AOrbitalCharacter::SetLockedTargetIndex(int32 InTargetIndex)
+{
+	EnsureStageBinding();
+	const AOrbitalStageActor* Stage = StageActor.Get();
+	const int32 MaxIdx = Stage ? Stage->GetBodies().Num() : -1;
+	LockedTargetIndex = (InTargetIndex >= 0 && InTargetIndex <= MaxIdx) ? InTargetIndex : INDEX_NONE;
+}
+
+FVector AOrbitalCharacter::GetLockedTargetWorldLocation() const
+{
+	const AOrbitalStageActor* Stage = StageActor.Get();
+	if (!Stage || LockedTargetIndex < 0)
+	{
+		return FVector::ZeroVector;
+	}
+	if (const FOrbitalBodyRuntime* Body = Stage->GetBody(LockedTargetIndex))
+	{
+		return Body->CurrTransform.GetLocation();
+	}
+	if (LockedTargetIndex == Stage->GetBodies().Num())
+	{
+		return Stage->GetSunLocation();
+	}
+	return FVector::ZeroVector;
+}
+
+FVector AOrbitalCharacter::GetLockedTargetVelocity() const
+{
+	const AOrbitalStageActor* Stage = StageActor.Get();
+	if (!Stage || LockedTargetIndex < 0)
+	{
+		return FVector::ZeroVector;
+	}
+	if (const FOrbitalBodyRuntime* Body = Stage->GetBody(LockedTargetIndex))
+	{
+		return Body->LinearVelocity;
+	}
+	return FVector::ZeroVector;
+}
+
+FLinearColor AOrbitalCharacter::GetLockedTargetAccent() const
+{
+	const AOrbitalStageActor* Stage = StageActor.Get();
+	if (!Stage || LockedTargetIndex < 0)
+	{
+		return FLinearColor(0.18f, 0.85f, 1.0f);
+	}
+	if (const FOrbitalBodyRuntime* Body = Stage->GetBody(LockedTargetIndex))
+	{
+		return Body->AccentColor;
+	}
+	if (const AOrbitalSunActor* Sun = Stage->GetSunActor())
+	{
+		return Sun->SunColor;
+	}
+	return FLinearColor(1.0f, 0.62f, 0.16f);
+}
+
+FString AOrbitalCharacter::GetLockedTargetLabel() const
+{
+	const AOrbitalStageActor* Stage = StageActor.Get();
+	if (!Stage || LockedTargetIndex < 0)
+	{
+		return FString();
+	}
+	if (const FOrbitalBodyRuntime* Body = Stage->GetBody(LockedTargetIndex))
+	{
+		return Body->Label;
+	}
+	return TEXT("Sol");
+}
+
+float AOrbitalCharacter::GetDisplaySpeedCmPerSec() const
+{
+	const UOrbitalMovementComponent* Move = GetOrbitalMovement();
+	if (!Move)
+	{
+		return 0.f;
+	}
+	if (bInZeroG && ReferenceBodyIndex == INDEX_NONE && LockedTargetIndex != INDEX_NONE)
+	{
+		return (Move->Velocity - GetLockedTargetVelocity()).Size();
+	}
+	return Move->Velocity.Size();
+}
+
+FVector AOrbitalCharacter::GetProjectileInertialVelocity() const
+{
+	const AOrbitalStageActor* Stage = StageActor.Get();
+	if (Stage && ReferenceBodyIndex != INDEX_NONE)
+	{
+		return Stage->GetBodyVelocityAt(ReferenceBodyIndex, GetActorLocation(), bRefCoRotating);
+	}
+	return FVector::ZeroVector;
+}
+
+void AOrbitalCharacter::RefreshOrbitalFrameAfterTeleport()
+{
+	EnsureStageBinding();
+	AOrbitalStageActor* Stage = StageActor.Get();
+	UOrbitalMovementComponent* Move = GetOrbitalMovement();
+	if (!Stage || !Move)
+	{
+		ReferenceBodyIndex = INDEX_NONE;
+		bRefCoRotating = false;
+		if (Move) Move->SetSuppressBuiltInBaseMovement(false);
+		return;
+	}
+
+	bool bNextCoRotate = false;
+	ReferenceBodyIndex = Stage->FindReferenceBody(GetActorLocation(), INDEX_NONE, bNextCoRotate);
+	bRefCoRotating = bNextCoRotate;
+	Move->SetSuppressBuiltInBaseMovement(ReferenceBodyIndex != INDEX_NONE);
+	Move->SyncSavedBaseTransform();
+}
+
+void AOrbitalCharacter::UpdateOrbitalReferenceFrame(float DeltaSeconds)
+{
+	EnsureStageBinding();
+	AOrbitalStageActor* Stage = StageActor.Get();
+	UOrbitalMovementComponent* Move = GetOrbitalMovement();
+	if (!Stage || !Move)
+	{
+		return;
+	}
+
+	// Guard against external teleports (smoke tests or recall) so we never carry by the old body's delta.
+	if (ReferenceBodyIndex != INDEX_NONE)
+	{
+		const FOrbitalBodyRuntime* PrevBody = Stage->GetBody(ReferenceBodyIndex);
+		if (!PrevBody || !PrevBody->ContainsReferencePoint(GetActorLocation(), 12000.f))
+		{
+			RefreshOrbitalFrameAfterTeleport();
+			return;
+		}
+	}
+
+	if (ReferenceBodyIndex != INDEX_NONE && DeltaSeconds > 0.f)
+	{
+		if (const FOrbitalBodyRuntime* Body = Stage->GetBody(ReferenceBodyIndex))
+		{
+			const FTransform& PrevT = Body->PrevTransform;
+			const FTransform& CurrT = Body->CurrTransform;
+			if (!CurrT.Equals(PrevT, 1e-4f))
+			{
+				FVector NewLoc = GetActorLocation() + (CurrT.GetLocation() - PrevT.GetLocation());
+				if (bRefCoRotating)
+				{
+					NewLoc = CurrT.TransformPosition(PrevT.InverseTransformPosition(GetActorLocation()));
+					const FQuat DeltaQuat = (CurrT.GetRotation() * PrevT.GetRotation().Inverse()).GetNormalized();
+					BodyQuat = (DeltaQuat * BodyQuat).GetNormalized();
+					ViewQuat = (DeltaQuat * ViewQuat).GetNormalized();
+					Move->Velocity = DeltaQuat.RotateVector(Move->Velocity);
+				}
+				// Preserve PreviousLocalToWorld on the camera and viewmodel across continuous co-orbital carry.
+				SetActorLocation(NewLoc, false, nullptr, ETeleportType::None);
+				Move->SyncSavedBaseTransform();
+			}
+		}
+	}
+
+	bool bNextCoRotate = false;
+	const int32 NextBody = Stage->FindReferenceBody(GetActorLocation(), ReferenceBodyIndex, bNextCoRotate);
+	if (NextBody != ReferenceBodyIndex || bNextCoRotate != bRefCoRotating)
+	{
+		const FVector Loc = GetActorLocation();
+		const FVector OldFrameVel = Stage->GetBodyVelocityAt(ReferenceBodyIndex, Loc, bRefCoRotating);
+		const FVector NewFrameVel = Stage->GetBodyVelocityAt(NextBody, Loc, bNextCoRotate);
+		Move->Velocity = (Move->Velocity + OldFrameVel) - NewFrameVel;
+
+		ReferenceBodyIndex = NextBody;
+		bRefCoRotating = bNextCoRotate;
+		Move->SetSuppressBuiltInBaseMovement(ReferenceBodyIndex != INDEX_NONE);
+		Move->SyncSavedBaseTransform();
+
+		if (ReferenceBodyIndex != INDEX_NONE && LockedTargetIndex == ReferenceBodyIndex)
+		{
+			LockedTargetIndex = INDEX_NONE;
+		}
+	}
+}
+
+void AOrbitalCharacter::UpdateSolarHazard(float DeltaSeconds)
+{
+	SunScorchCooldown = FMath::Max(0.f, SunScorchCooldown - DeltaSeconds);
+	AOrbitalStageActor* Stage = StageActor.Get();
+	if (!Stage)
+	{
+		SunHeatAlpha = 0.f;
+		return;
+	}
+	const AOrbitalSunActor* Sun = Stage->GetSunActor();
+	if (!Sun)
+	{
+		SunHeatAlpha = 0.f;
+		return;
+	}
+
+	const FVector SunLoc = Sun->GetActorLocation();
+	SunHeatAlpha = Sun->GetHeatAlphaAtLocation(GetActorLocation());
+
+	const float Dist = FVector::Dist(GetActorLocation(), SunLoc);
+	const float SafeMinDist = Sun->SunRadius + 2400.f;
+	if (Dist < SafeMinDist)
+	{
+		const FVector OutDir = (GetActorLocation() - SunLoc).GetSafeNormal(1e-4f, FVector::UpVector);
+		SetActorLocation(SunLoc + OutDir * SafeMinDist, false, nullptr, ETeleportType::TeleportPhysics);
+		if (UOrbitalMovementComponent* Move = GetOrbitalMovement())
+		{
+			Move->Velocity = OutDir * 2400.f;
+		}
+		if (SunScorchCooldown <= 0.f)
+		{
+			SunScorchCooldown = 0.65f;
+			FPointDamageEvent Dmg(12.f, FHitResult(), -OutDir, nullptr);
+			TakeDamage(12.f, Dmg, nullptr, const_cast<AOrbitalSunActor*>(Sun));
+		}
 	}
 }
 
@@ -182,17 +525,36 @@ void AOrbitalCharacter::AddWeaponRecoil(float Recoil)
 	}
 }
 
-void AOrbitalCharacter::Tick(float DeltaSeconds)
+void AOrbitalCharacter::PreMovementOrbitalStep(float DeltaSeconds)
 {
-	Super::Tick(DeltaSeconds);
+	if (bPreStepCompletedForTick)
+	{
+		return;
+	}
+	bPreStepCompletedForTick = true;
 
+	UpdateOrbitalReferenceFrame(DeltaSeconds);
+	UpdateSolarHazard(DeltaSeconds);
 	UpdateGravityZone(DeltaSeconds, false);
 	UpdateOrientation(DeltaSeconds);
 	UpdateThrustersAndFuel(DeltaSeconds);
-	SyncCameraAndBodyTransform();
+	SyncCameraAndBodyTransform(false);
+}
+
+void AOrbitalCharacter::Tick(float DeltaSeconds)
+{
+	if (!bPreStepCompletedForTick)
+	{
+		PreMovementOrbitalStep(DeltaSeconds);
+	}
+
+	Super::Tick(DeltaSeconds);
+
+	SyncCameraAndBodyTransform(false);
 
 	PendingMoveForward = 0.f;
 	PendingMoveRight = 0.f;
+	bPreStepCompletedForTick = false;
 }
 
 void AOrbitalCharacter::UpdateMovementFeedback(float DeltaSeconds)
@@ -217,7 +579,7 @@ void AOrbitalCharacter::UpdateMovementFeedback(float DeltaSeconds)
 		float TargetFOV = BaseFOV;
 		if (bInZeroG && bBoostActive)
 		{
-			TargetFOV = 106.f;
+			TargetFOV = (ReferenceBodyIndex == INDEX_NONE) ? 110.f : 104.f;
 		}
 		else if (!bInZeroG && bSprinting && GetVelocity().SizeSquared() > FMath::Square(200.f))
 		{
@@ -397,6 +759,7 @@ void AOrbitalCharacter::UpdateThrustersAndFuel(float DeltaSeconds)
 	}
 
 	const bool bInputBlocked = PC && (PC->bShowMouseCursor || PC->IsMoveInputIgnored());
+	const bool bDeepSpace = (ReferenceBodyIndex == INDEX_NONE);
 
 	if (bInZeroG)
 	{
@@ -447,18 +810,23 @@ void AOrbitalCharacter::UpdateThrustersAndFuel(float DeltaSeconds)
 			ThrustDir.Normalize();
 		}
 
+		const bool bMatchMode = bDeepSpace && LockedTargetIndex != INDEX_NONE;
+		const FVector MatchVel = bMatchMode ? GetLockedTargetVelocity() : FVector::ZeroVector;
+		Move->SetMatchTargetVelocity(bMatchMode, MatchVel);
+
 		const bool bHasThrust = !ThrustDir.IsNearlyZero(0.01f);
 		const bool bHasFuel = JetpackFuel > 0.005f;
 		const bool bApplyThrust = bHasThrust && bHasFuel;
-		const bool bApplyBrake = bBrake && bHasFuel && Move->Velocity.SizeSquared() > 64.f;
+		const bool bApplyBrake = bBrake && bHasFuel && (Move->Velocity - MatchVel).SizeSquared() > 144.f;
 
 		bThrusterActive = bApplyThrust;
 		bBoostActive = bApplyThrust && bBoost;
 		bRetroBrakeActive = bApplyBrake;
 
-		const float AccelMag = bBoostActive ? 1700.f : 940.f;
+		const float CruiseCap = bDeepSpace ? 16000.f : 4800.f;
+		const float AccelMag = bBoostActive ? (bDeepSpace ? 3800.f : 1850.f) : (bDeepSpace ? 1400.f : 940.f);
 		const FVector WorldAccel = bApplyThrust ? (ThrustDir * AccelMag) : FVector::ZeroVector;
-		Move->SetZeroGThrustInput(WorldAccel, bBoostActive, bApplyBrake);
+		Move->SetZeroGThrustInput(WorldAccel, bBoostActive, bApplyBrake, CruiseCap);
 
 		const float FuelMult = (UERRunSubsystem::Get(this))
 			? FMath::Max(0.5f, UERRunSubsystem::Get(this)->GetStats().JetpackFuelMult)
@@ -466,9 +834,10 @@ void AOrbitalCharacter::UpdateThrustersAndFuel(float DeltaSeconds)
 
 		if (bApplyThrust || bApplyBrake)
 		{
-			const float DrainRate = (bBoostActive ? 0.15f : (bApplyThrust ? 0.06f : 0.04f)) / FuelMult;
+			const float BaseDrain = bBoostActive ? (bDeepSpace ? 0.075f : 0.12f) : (bApplyThrust ? 0.045f : 0.035f);
+			const float DrainRate = BaseDrain / FuelMult;
 			JetpackFuel = FMath::Max(0.f, JetpackFuel - DrainRate * DeltaSeconds);
-			FuelRegenDelay = 0.85f;
+			FuelRegenDelay = 0.75f;
 
 			if (UOrbitalAudioSubsystem* Audio = UOrbitalAudioSubsystem::Get(this))
 			{
@@ -480,12 +849,13 @@ void AOrbitalCharacter::UpdateThrustersAndFuel(float DeltaSeconds)
 			FuelRegenDelay = FMath::Max(0.f, FuelRegenDelay - DeltaSeconds);
 			if (FuelRegenDelay <= 0.f)
 			{
-				JetpackFuel = FMath::Min(1.0f, JetpackFuel + 0.22f * FuelMult * DeltaSeconds);
+				JetpackFuel = FMath::Min(1.0f, JetpackFuel + 0.25f * FuelMult * DeltaSeconds);
 			}
 		}
 	}
 	else
 	{
+		Move->SetMatchTargetVelocity(false, FVector::ZeroVector);
 		LocalThrustAxes = FVector::ZeroVector;
 		bRetroBrakeActive = false;
 		bBoostActive = false;
@@ -525,12 +895,13 @@ void AOrbitalCharacter::UpdateThrustersAndFuel(float DeltaSeconds)
 	}
 }
 
-void AOrbitalCharacter::SyncCameraAndBodyTransform()
+void AOrbitalCharacter::SyncCameraAndBodyTransform(bool bTeleport)
 {
-	SetActorRotation(BodyQuat, ETeleportType::TeleportPhysics);
+	const ETeleportType TeleportMode = bTeleport ? ETeleportType::TeleportPhysics : ETeleportType::None;
+	SetActorRotation(BodyQuat, TeleportMode);
 	if (UCameraComponent* Cam = GetFirstPersonCameraComponent())
 	{
-		Cam->SetWorldRotation(ViewQuat, false, nullptr, ETeleportType::TeleportPhysics);
+		Cam->SetWorldRotation(ViewQuat, false, nullptr, TeleportMode);
 	}
 	if (APlayerController* PC = GetController<APlayerController>())
 	{
@@ -556,6 +927,7 @@ void AOrbitalCharacter::SetSmokeViewDirection(const FVector& WorldDir)
 	{
 		return;
 	}
+	RefreshOrbitalFrameAfterTeleport();
 	UpdateGravityZone(0.f, true);
 	if (!bInZeroG && !ActiveGravityDir.IsNearlyZero())
 	{
@@ -576,6 +948,6 @@ void AOrbitalCharacter::SetSmokeViewDirection(const FVector& WorldDir)
 		ViewQuat = Fwd.ToOrientationQuat().GetNormalized();
 		BodyQuat = ViewQuat;
 	}
-	SyncCameraAndBodyTransform();
+	SyncCameraAndBodyTransform(true);
 }
 #endif
