@@ -6,6 +6,8 @@
 #include "Camera/CameraComponent.h"
 #include "Core/ERLog.h"
 #include "Engine/World.h"
+#include "Engine/StaticMesh.h"
+#include "EngineUtils.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/Material.h"
@@ -16,11 +18,161 @@
 #include "Orbital/OrbitalGameMode.h"
 #include "Orbital/OrbitalGravitySubsystem.h"
 #include "Orbital/OrbitalGravityZone.h"
+#include "Orbital/OrbitalHabitat.h"
 #include "Orbital/OrbitalMovementComponent.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Sanctum/SanctumEnemy.h"
 #include "Sanctum/SanctumRelicDrop.h"
 #include "Sanctum/SanctumRifle.h"
+
+namespace
+{
+	bool CheckOasis(UWorld* World, const UOrbitalGravitySubsystem* Gravity, const AOrbitalGravityZone& Field)
+	{
+		TActorIterator<AOrbitalHabitat> It(World);
+		if (!It) return false;
+		const AOrbitalHabitat* Habitat = *It;
+		const FTransform Frame = Habitat->GetActorTransform();
+		const auto Local = [&](FVector P) { return Frame.TransformPosition(P); };
+		FOrbitalGravitySample Sample;
+		const FVector Mouth = Local({-109000, 0, 0});
+		const FVector Inside = Local({-76500, 0, 0});
+		if (Gravity->SampleGravity(Inside, Sample) || World->SweepTestByChannel(Mouth, Inside,
+			FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(200.f)))
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis entrance blocked or under gravity"));
+			return false;
+		}
+		FCollisionQueryParams Query;
+		Query.bReturnFaceIndex = true;
+		for (int32 I = 0; I < 6; ++I)
+		{
+			const double A = I * UE_PI / 3 + .047;
+			const FVector Out(0, -FMath::Sin(A), -FMath::Cos(A));
+			const FVector Center(12345, 0, 0);
+			const FVector Probe = Local(Center + Out*42500.);
+			FHitResult Hit;
+			if (!Gravity->SampleGravity(Probe, Sample) || Sample.SourceZone.Get() != &Field ||
+				!Sample.GravityDir.Equals(Frame.TransformVectorNoScale(Out), .001) ||
+				!World->LineTraceSingleByChannel(Hit, Probe, Local(Center + Out*45500.), ECC_Visibility, Query) ||
+				Hit.GetActor() != Habitat || Hit.Distance < 1350 || Hit.Distance > 2505)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis sector %d hit=%s distance=%.1f"), I, *GetNameSafe(Hit.GetActor()), Hit.Distance);
+				return false;
+			}
+			int32 Section;
+			const auto* Mat = Hit.GetComponent()->GetMaterialFromCollisionFaceIndex(Hit.FaceIndex, Section);
+			if (!Mat || (I % 2 ? Mat->GetBlendMode() != BLEND_Translucent : Mat->GetFName() != TEXT("M_OasisMeadow")))
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis sector %d material %s"), I, *GetNameSafe(Mat));
+				return false;
+			}
+		}
+		int32 Trees = 0, Grass = 0;
+		TInlineComponentArray<UInstancedStaticMeshComponent*> Groups(Habitat);
+		for (const auto* Group : Groups)
+		{
+			const int32 Count = Group->GetInstanceCount();
+			const FString Name = GetNameSafe(Group->GetStaticMesh());
+			if (Name.StartsWith(TEXT("SM_Fir_Tree"))) Trees += Count;
+			else if (Name.Contains(TEXT("Grass"))) Grass += Count;
+			else continue;
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				FTransform Plant;
+				if (!Group->GetInstanceTransform(Index, Plant, true)) return false;
+				const FVector P = Frame.InverseTransformPosition(Plant.GetLocation());
+				const FVector Radial(0, P.Y, P.Z);
+				const FVector Up = Frame.InverseTransformVectorNoScale(Plant.GetUnitAxis(EAxis::Z));
+				const double Angle = FMath::Atan2(-P.Y, -P.Z);
+				if (FMath::Cos(3*Angle) <= 0 || Radial.Size() < 43900 || Radial.Size() > 45030
+					|| (Radial.GetSafeNormal() | Up) > -.999)
+				{
+					UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis %s misplaced %s up=%s"), *Name, *P.ToCompactString(), *Up.ToCompactString());
+					return false;
+				}
+			}
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis sectors=6 trees=%d grass=%d"), Trees, Grass);
+		return Trees > 5000 && Grass > 50000;
+	}
+
+	// Check the imported hull itself, including its holes, in the placed actor's frame.
+	bool CheckMeridianDeck(UWorld* World, const UOrbitalGravitySubsystem* Gravity,
+		const AOrbitalGravityZone& Field, int32 Count, double HalfWidth)
+	{
+		const FTransform Hub = Field.GetActorTransform();
+		const double Deck = Field.GetRingOuterRadius();
+		const double Roof = Field.GetRingInnerRadius();
+		const FVector Axis = Hub.GetUnitAxis(EAxis::X);
+		FCollisionQueryParams Params;
+		Params.bReturnFaceIndex = true;
+		const FCollisionShape Capsule = FCollisionShape::MakeCapsule(48, 100);
+		// Sweep continuously over every deck seam and test support at the seam itself.
+		FVector Last = Hub.GetLocation() + Hub.GetUnitAxis(EAxis::Z)*(Deck-125);
+		for (int32 I = 1; I <= Count*8; ++I)
+		{
+			const double A = UE_TWO_PI * I / (Count*8);
+			const FVector Out = Hub.TransformVectorNoScale({0, FMath::Sin(A), FMath::Cos(A)});
+			const FVector Here = Hub.GetLocation() + Out*(Deck-125);
+			const FQuat Rotation = FQuat::FindBetweenNormals(FVector::UpVector, -Out);
+			FHitResult Support;
+			if (World->SweepTestByChannel(Last, Here, Rotation, ECC_Pawn, Capsule)
+				|| !World->SweepSingleByChannel(Support, Here, Here+Out*50, Rotation, ECC_Pawn, Capsule)
+				|| (Support.ImpactNormal | Out) > -.98 || FMath::Abs(Support.Distance-25) > 3)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian seam %d/%d support=%.2f"), I, Count*8, Support.Distance);
+				return false;
+			}
+			Last = Here;
+		}
+		for (int32 I = 0; I < Count; ++I)
+		{
+			// Probe away from shared triangle edges at the exact bay center.
+			const double A = UE_TWO_PI * (I + .53) / Count;
+			const FVector Out = Hub.TransformVectorNoScale({0, FMath::Sin(A), FMath::Cos(A)});
+			const FVector Probe = Hub.GetLocation() + Out * (Deck-220) + Axis*33.;
+			FOrbitalGravitySample Sample;
+			FHitResult Hit;
+			if (!Gravity->SampleGravity(Probe, Sample) || Sample.SourceZone.Get() != &Field
+				|| !Sample.GravityDir.Equals(Out, .001) || Gravity->SampleGravity(Probe + Axis*(HalfWidth+500), Sample))
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian gravity mismatch %d/%d"), I, Count);
+				return false;
+			}
+			if (!World->LineTraceSingleByChannel(Hit, Probe, Probe+Out*350, ECC_Visibility)
+				|| !Hit.GetActor() || !Hit.GetActor()->ActorHasTag(TEXT("Orbital_Meridian"))
+				|| FMath::Abs(Hit.Distance-220) > 4)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian floor %d/%d hit=%s d=%.1f"), I, Count, *GetNameSafe(Hit.GetActor()), Hit.Distance);
+				return false;
+			}
+			// Fly all the way through each paired portal with room for a standing capsule.
+			if (I % 8 == 4 && World->SweepTestByChannel(Probe-Axis*(HalfWidth+850), Probe+Axis*(HalfWidth+850),
+				FQuat::FindBetweenNormals(FVector::UpVector, -Out), ECC_Pawn, Capsule))
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian hatch %d/%d blocked"), I, Count);
+				return false;
+			}
+			const FVector End = I % 2 == 0 ? Probe-Out*(Deck-Roof+100) :
+				Probe + Axis*((I % 4 == 1 ? -1. : 1.)*(HalfWidth+500));
+			if (!World->LineTraceSingleByChannel(Hit, Probe, End, ECC_Visibility, Params) || !Hit.GetComponent())
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian glazing missing %d/%d"), I, Count);
+				return false;
+			}
+			int32 Section = INDEX_NONE;
+			const auto* Pane = Hit.GetComponent()->GetMaterialFromCollisionFaceIndex(Hit.FaceIndex, Section);
+			if (!Pane || Pane->GetBlendMode() != BLEND_Translucent)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian window %d/%d face=%d"), I, Count, Hit.FaceIndex);
+				return false;
+			}
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Meridian PASS deck=%.0f windows=%d entrances=%d seams=%d"), Deck, Count, Count/4, Count*8);
+		return true;
+	}
+}
 
 void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 {
@@ -67,43 +219,31 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 
 	switch (SmokePhase)
 	{
-	case 0: // Verify intentional ring-gravity spawn, rifle exists, fire shots & check ammo decrement
+	case 0: // PlayerStart can be on a ring or outside a Meridian airlock.
 	{
 		if (SmokePhaseTime < 0.2f)
 		{
 			break;
 		}
-		const AOrbitalGravityZone* SpawnRing = nullptr;
-		if (StageActor)
+		const auto* Gravity = UOrbitalGravitySubsystem::Get(World);
+		FOrbitalGravitySample Spawn;
+		if (!Gravity || !StageActor)
 		{
-			for (const AOrbitalGravityZone* Field : StageActor->GetZones())
-			{
-				if (Field && Field->GetShape() == EOrbitalGravityShape::CentrifugalRing)
-				{
-					SpawnRing = Field;
-					break;
-				}
-			}
-		}
-		if (!SpawnRing)
-		{
-			Fail(TEXT("Missing centrifuge ring zone at spawn"));
+			Fail(TEXT("Missing stage or gravity subsystem at spawn"));
 			return;
 		}
-		const FVector RingLocal = SpawnRing->GetActorTransform().InverseTransformPositionNoScale(Hero->GetActorLocation());
-		const float RingRadial = FVector2D(RingLocal.Y, RingLocal.Z).Size();
-		const FVector ExpectedDir = SpawnRing->GetActorQuat().RotateVector(
-			FVector(0.f, RingLocal.Y, RingLocal.Z) / FMath::Max(RingRadial, 1.f)).GetSafeNormal();
-		if (Hero->IsInZeroG()
-			|| Hero->GetActiveZone() != SpawnRing
-			|| Hero->GetActiveGravityShape() != EOrbitalGravityShape::CentrifugalRing
-			|| !Hero->GetActiveGravityDir().Equals(ExpectedDir, 0.02f)
-			|| !FMath::IsNearlyEqual(Hero->GetActiveGravityScale(), SpawnRing->GetGravityScale(), 0.02f))
+		const bool bOnRing = Gravity->SampleGravity(Hero->GetActorLocation(), Spawn);
+		if (Hero->IsInZeroG() == bOnRing || Move->IsInZeroG() == bOnRing
+			|| Hero->GetActiveZone() != Spawn.SourceZone.Get()
+			|| (bOnRing && (Spawn.Shape != EOrbitalGravityShape::CentrifugalRing
+				|| Hero->GetActiveGravityShape() != Spawn.Shape
+				|| !Hero->GetActiveGravityDir().Equals(Spawn.GravityDir, 0.02f)
+				|| !FMath::IsNearlyEqual(Hero->GetActiveGravityScale(), Spawn.GravityScale, 0.02f))))
 		{
-			Fail(FString::Printf(TEXT("Expected ring-gravity spawn at %s: ZeroG=%d Shape=%d Scale=%.2f Dir=%s ExpectedDir=%s"),
+			Fail(FString::Printf(TEXT("Incorrect spawn gravity at %s: ZeroG=%d Shape=%d Scale=%.2f Dir=%s ExpectedDir=%s"),
 				*Hero->GetActorLocation().ToCompactString(), Hero->IsInZeroG() ? 1 : 0,
 				int32(Hero->GetActiveGravityShape()), Hero->GetActiveGravityScale(),
-				*Hero->GetActiveGravityDir().ToCompactString(), *ExpectedDir.ToCompactString()));
+				*Hero->GetActiveGravityDir().ToCompactString(), *Spawn.GravityDir.ToCompactString()));
 			return;
 		}
 		ASanctumRifle* Rifle = Hero->GetSanctumRifle();
@@ -370,16 +510,36 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			return;
 		}
 
-		if (!StageActor || StageActor->GetZones().Num() != 6 || StageActor->GetTotalTargetCount() != 9)
+		if (!StageActor || StageActor->GetZones().Num() != 9 || StageActor->GetTotalTargetCount() != 9)
 		{
-			Fail(TEXT("Expected three bays, two planets, one centrifuge and nine cores"));
+			Fail(TEXT("Expected three bays, two planets, three rings, one habitat and nine cores"));
 			return;
 		}
 		const AOrbitalGravityZone* Ring = nullptr;
 		const AOrbitalGravityZone* Caldera = nullptr;
 		for (const AOrbitalGravityZone* Field : StageActor->GetZones())
 		{
-			if (Field->GetShape() == EOrbitalGravityShape::CentrifugalRing) Ring = Field;
+			if (Field->GetShape() == EOrbitalGravityShape::CentrifugalRing)
+			{
+				if (Field->ActorHasTag(TEXT("Orbital_Oasis")))
+				{
+					if (!CheckOasis(World, GravSub, *Field))
+					{
+						Fail(TEXT("Oasis entrance, PCG or surface validation failed"));
+						return;
+					}
+				}
+				else if (Field->GetRingOuterRadius() < 30000.) Ring = Field;
+				else
+				{
+					const bool bOuter = Field->GetRingOuterRadius() > 50000.;
+					if (!CheckMeridianDeck(World, GravSub, *Field, bOuter ? 120 : 72, bOuter ? 2000. : 1200.))
+					{
+						Fail(TEXT("Meridian deck, window cadence, hatch clearance or gravity failed"));
+						return;
+					}
+				}
+			}
 			if (Field->GetShape() == EOrbitalGravityShape::SphericalPoint && Field->GetGravityScale() < 1.f) Caldera = Field;
 		}
 		FOrbitalGravitySample Sample;
@@ -492,12 +652,17 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			Hero->SetActorLocation(Field->GetActorTransform().TransformPosition({155,0,240-Field->GetRingOuterRadius()}),
 				false, nullptr, ETeleportType::TeleportPhysics);
 			Move->StopMovementImmediately();
+			break;
 		}
 		SmokePhase = 10;
 		SmokePhaseTime = 0.f;
 		break;
 	}
 	case 10:
+	case 11:
+	case 12:
+	case 13:
+	case 14:
 	{
 		if (SmokePhaseTime < 1.f) break;
 		if (!Move->IsMovingOnGround() || Hero->GetActiveGravityShape() != EOrbitalGravityShape::CentrifugalRing
@@ -508,6 +673,50 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				*Hero->GetActiveGravityDir().ToCompactString()));
 			return;
 		}
+
+		if (SmokePhase < 12)
+		{
+			const double DesiredRadius = SmokePhase == 10 ? 68600. : 35300.;
+			for (const auto& Field : StageActor->GetZones())
+			{
+				if (Field->GetShape() != EOrbitalGravityShape::CentrifugalRing
+					|| !FMath::IsNearlyEqual(double(Field->GetRingOuterRadius()), DesiredRadius)) continue;
+				Hero->SetActorLocation(Field->GetActorTransform().TransformPosition({0, DesiredRadius-230, 0}),
+					false, nullptr, ETeleportType::TeleportPhysics);
+				Move->StopMovementImmediately();
+				++SmokePhase;
+				SmokePhaseTime = 0.f;
+				return;
+			}
+			Fail(TEXT("Missing Meridian landing zone"));
+			return;
+		}
+
+		// Land first on an inverted meadow, then on the transparent strip opposite.
+		if (SmokePhase < 14)
+		{
+			for (const auto& Field : StageActor->GetZones())
+			{
+				if (!Field->ActorHasTag(TEXT("Orbital_Oasis"))) continue;
+				const double A = (SmokePhase == 12 ? 2. : 5.)*UE_PI/3 + .047;
+				const FVector Out = Field->GetActorQuat().RotateVector({0, -FMath::Sin(A), -FMath::Cos(A)});
+				const FVector Center = Field->GetActorTransform().TransformPosition({12345, 0, 0});
+				FHitResult Hit;
+				if (!World->LineTraceSingleByChannel(Hit, Center+Out*42500., Center+Out*45500., ECC_Visibility))
+				{
+					Fail(TEXT("Oasis landing surface missing"));
+					return;
+				}
+				Hero->SetActorLocation(Hit.ImpactPoint-Out*240., false, nullptr, ETeleportType::TeleportPhysics);
+				Move->StopMovementImmediately();
+				++SmokePhase;
+				SmokePhaseTime = 0.f;
+				return;
+			}
+			Fail(TEXT("Missing Oasis gravity zone"));
+			return;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis meadow and glass landings PASS"));
 
 		// Verify orbital patrol drones, player HealthComponent, and Zero-G relic drop + selection
 		if (GM->GetDrones().Num() < 4 || !GM->GetDrones()[0] || !GM->GetDrones()[0]->IsZeroGMode())

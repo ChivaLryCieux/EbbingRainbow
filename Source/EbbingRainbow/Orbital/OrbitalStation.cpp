@@ -1,8 +1,11 @@
 #include "Orbital/OrbitalBuilder.h"
 #include "Orbital/OrbitalEditableActors.h"
 #include "Orbital/OrbitalGravityZone.h"
+#include "Orbital/OrbitalHabitat.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Core/ERLog.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 
@@ -38,6 +41,39 @@ void FOrbitalBuilder::BuildStation(int32 Seed)
 		}
 	}
 	Centrifuge(FRandomStream(Seed ^ 0x10af));
+	// Match gallery() in model_meridian.py. Both decks share the spindle's
+	// angular velocity, so centrifugal acceleration scales with deck radius.
+	for (TActorIterator<AStaticMeshActor> It(Stage.GetWorld()); It; ++It)
+	{
+		if (!It->ActorHasTag(TEXT("Orbital_Meridian"))) continue;
+		auto* Hull = It->GetStaticMeshComponent();
+		if (!Hull || !Hull->GetStaticMesh()) continue;
+		Frame = Hull->GetComponentTransform();
+		const FVector Scale = Frame.GetScale3D().GetAbs();
+		const auto Deck = [&](double Roof, double Floor, double HalfWidth, const TCHAR* Name)
+		{
+			if (auto* Field = Zone())
+			{
+				Field->ConfigureRingZone(Roof*Scale.Y, Floor*Scale.Y, HalfWidth*Scale.X,
+					.86f * Floor/68600., 5, Name, FLinearColor::White);
+			}
+		};
+		Deck(66400., 68600., 2000., TEXT("子午外环"));
+		Deck(34100., 35300., 1200., TEXT("子午内环"));
+	}
+	for (TActorIterator<AOrbitalHabitat> It(Stage.GetWorld()); It; ++It)
+	{
+		Frame = It->GetActorTransform();
+		const FVector Scale = Frame.GetScale3D().GetAbs();
+		// The last 40 m capture incoming pilots. A full jetpack can still
+		// climb out to the zero-g axis and return through the axial airlock.
+		if (auto* Field = Zone())
+		{
+			Field->Tags.Add(TEXT("Orbital_Oasis"));
+			Field->ConfigureRingZone(41000.*Scale.Y, 45000.*Scale.Y, 88000.*Scale.X,
+				.80f, 5, TEXT("森筒"), FLinearColor(.68f, .87f, .59f));
+		}
+	}
 	const FVector Anchors[] = {{1570,-2350,350}, {1220,2500,2030}, {-2050,-520,1850},
 		{4250,620,4050}, {7550,-850,820}, {-1150,5020,-1180}};
 	FRandomStream Layout(Seed ^ 0x61d4);
