@@ -1,4 +1,5 @@
 #include "Orbital/OrbitalSolarSystem.h"
+#include "Orbital/OrbitalDetailGrid.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
@@ -22,14 +23,15 @@ void FOrbitalKeplerOrbit::EvaluatePositionAndVelocity(
 	double SimTimeSeconds,
 	const FVector& StarCenter,
 	FVector& OutPosition,
-	FVector& OutVelocity) const
+	FVector& OutVelocity,
+	double* OutTangentRate) const
 {
 	const double Period = FMath::Max(10.0, double(OrbitalPeriodSeconds));
 	const double A = FMath::Max(10000.0, SemiMajorAxis);
 	const double E = FMath::Clamp(double(Eccentricity), 0.0, 0.45);
-	const double MeanMotion = UE_TWO_PI / Period;
+	const double MeanMotion = UE_DOUBLE_TWO_PI / Period;
 
-	const double M = FMath::DegreesToRadians(double(InitialMeanAnomalyDeg)) + MeanMotion * SimTimeSeconds;
+	const double M = FMath::DegreesToRadians(double(InitialMeanAnomalyDeg)) + MeanMotion * FMath::Fmod(SimTimeSeconds, Period);
 	// 4 Newton-Raphson iterations solve Kepler's equation M = E - e*sin(E) to machine precision for e < 0.45.
 	double EccAnom = M + E * FMath::Sin(M);
 	for (int32 Iter = 0; Iter < 4; ++Iter)
@@ -49,6 +51,11 @@ void FOrbitalKeplerOrbit::EvaluatePositionAndVelocity(
 	const double LocalY = A * SqrtOneMinusE2 * SinE;
 
 	const double EDot = MeanMotion / FMath::Max(0.1, 1.0 - E * CosE);
+	// Angular speed of the *velocity* tangent in the orbital plane, not the true anomaly.
+	if (OutTangentRate)
+	{
+		*OutTangentRate = SqrtOneMinusE2 * EDot / (1.0 - FMath::Square(E * CosE));
+	}
 	const double LocalVX = -A * SinE * EDot;
 	const double LocalVY = A * SqrtOneMinusE2 * CosE * EDot;
 
@@ -57,11 +64,14 @@ void FOrbitalKeplerOrbit::EvaluatePositionAndVelocity(
 	OutVelocity = OrbitQ.RotateVector(FVector(LocalVX, LocalVY, 0.0));
 }
 
-FTransform FOrbitalKeplerOrbit::EvaluateTransform(double SimTimeSeconds, const FVector& StarCenter) const
+FTransform FOrbitalKeplerOrbit::EvaluateTransform(double SimTimeSeconds, const FVector& StarCenter,
+	FVector* OutVelocity, FVector* OutAngularVelocity) const
 {
 	FVector Pos = FVector::ZeroVector;
 	FVector Vel = FVector::ZeroVector;
-	EvaluatePositionAndVelocity(SimTimeSeconds, StarCenter, Pos, Vel);
+	double TangentRate = 0.0;
+	EvaluatePositionAndVelocity(SimTimeSeconds, StarCenter, Pos, Vel, &TangentRate);
+	if (OutVelocity) *OutVelocity = Vel;
 
 	const FQuat OrbitQ = BuildOrbitPlaneQuat(AscendingNodeDeg, InclinationDeg, ArgPeriapsisDeg);
 	FQuat BaseRot = FQuat::Identity;
@@ -83,7 +93,13 @@ FTransform FOrbitalKeplerOrbit::EvaluateTransform(double SimTimeSeconds, const F
 	}
 
 	const FVector SpinAxis = bProgradeAttitude ? FVector::ForwardVector : FVector::UpVector;
-	const double SpinRad = FMath::DegreesToRadians(double(AxialSpinDegPerSec) * SimTimeSeconds);
+	const double SpinRate = FMath::DegreesToRadians(double(AxialSpinDegPerSec));
+	if (OutAngularVelocity)
+	{
+		*OutAngularVelocity = BaseRot.RotateVector(SpinAxis) * SpinRate;
+		if (bProgradeAttitude) *OutAngularVelocity += OrbitQ.GetAxisZ() * TangentRate;
+	}
+	const double SpinRad = FMath::Fmod(SpinRate * SimTimeSeconds, UE_DOUBLE_TWO_PI);
 	const FQuat SpinQ(SpinAxis, SpinRad);
 
 	return FTransform((BaseRot * SpinQ).GetNormalized(), Pos, FVector::OneVector);
@@ -102,7 +118,7 @@ void FOrbitalKeplerOrbit::SampleOrbitPath(const FVector& StarCenter, int32 NumSa
 
 	for (int32 I = 0; I < Count; ++I)
 	{
-		const double EccAnom = UE_TWO_PI * double(I) / double(Count);
+		const double EccAnom = UE_DOUBLE_TWO_PI * double(I) / double(Count);
 		const double LocalX = A * (FMath::Cos(EccAnom) - E);
 		const double LocalY = A * SqrtOneMinusE2 * FMath::Sin(EccAnom);
 		OutPoints.Add(StarCenter + OrbitQ.RotateVector(FVector(LocalX, LocalY, 0.0)));
@@ -112,6 +128,7 @@ void FOrbitalKeplerOrbit::SampleOrbitPath(const FVector& StarCenter, int32 NumSa
 AOrbitalOrbitPivot::AOrbitalOrbitPivot()
 {
 	PrimaryActorTick.bCanEverTick = false;
+	DetailGrid = CreateDefaultSubobject<UOrbitalDetailGrid>(TEXT("DetailGrid"));
 	USceneComponent* Root = CreateDefaultSubobject<USceneComponent>(TEXT("OrbitRoot"));
 	Root->SetMobility(EComponentMobility::Movable);
 	RootComponent = Root;
@@ -135,7 +152,7 @@ AOrbitalSunActor::AOrbitalSunActor()
 	SunPointLight->SetAttenuationRadius(LightAttenuationRadius);
 	SunPointLight->SetIntensity(LightIntensity);
 	SunPointLight->SetLightColor(LightColor);
-	SunPointLight->SetCastShadows(true);
+	SunPointLight->SetCastShadows(bCastSolarShadows);
 }
 
 void AOrbitalSunActor::ClearMeshes()
@@ -163,7 +180,7 @@ void AOrbitalSunActor::RebuildVisuals(bool bPreview)
 		SunPointLight->SetAttenuationRadius(FMath::Max(100000.f, LightAttenuationRadius));
 		SunPointLight->SetIntensity(FMath::Max(0.1f, LightIntensity));
 		SunPointLight->SetLightColor(LightColor);
-		SunPointLight->SetCastShadows(true);
+		SunPointLight->SetCastShadows(bCastSolarShadows);
 	}
 
 	UStaticMesh* SphereMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
@@ -288,21 +305,19 @@ float AOrbitalSunActor::GetHeatAlphaAtLocation(const FVector& WorldPoint) const
 	return FMath::Clamp((HeatHazardRadius - Dist) / FMath::Max(1000.f, HeatHazardRadius - SunRadius), 0.f, 1.f);
 }
 
+void FOrbitalBodyRuntime::AdvanceKinematics(double SimTimeSeconds, const FVector& StarCenter, double TimeScale)
+{
+	PrevTransform = CurrTransform;
+	CurrTransform = Orbit.EvaluateTransform(SimTimeSeconds, StarCenter, &LinearVelocity, &AngularVelocityWorld);
+	// Consumers integrate velocity in game seconds, even when the simulation clock is scaled.
+	LinearVelocity *= TimeScale;
+	AngularVelocityWorld *= TimeScale;
+}
+
 void FOrbitalBodyRuntime::InitializeKinematicsAt(double SimTimeSeconds, const FVector& StarCenter)
 {
-	CurrTransform = Orbit.EvaluateTransform(SimTimeSeconds, StarCenter);
+	AdvanceKinematics(SimTimeSeconds, StarCenter, 1.0);
 	PrevTransform = CurrTransform;
-
-	FVector Pos = FVector::ZeroVector;
-	Orbit.EvaluatePositionAndVelocity(SimTimeSeconds, StarCenter, Pos, LinearVelocity);
-
-	constexpr double ProbeDt = 0.016;
-	const FTransform NextT = Orbit.EvaluateTransform(SimTimeSeconds + ProbeDt, StarCenter);
-	const FQuat DeltaQ = (NextT.GetRotation() * CurrTransform.GetRotation().Inverse()).GetNormalized();
-	FVector Axis = FVector::UpVector;
-	float AngleRad = 0.f;
-	DeltaQ.ToAxisAndAngle(Axis, AngleRad);
-	AngularVelocityWorld = (AngleRad > 1e-6f) ? (Axis * (AngleRad / float(ProbeDt))) : FVector::ZeroVector;
 }
 
 FVector FOrbitalBodyRuntime::GetVelocityAtPoint(const FVector& WorldPoint, bool bIncludeSpin) const
@@ -314,16 +329,17 @@ FVector FOrbitalBodyRuntime::GetVelocityAtPoint(const FVector& WorldPoint, bool 
 	return LinearVelocity + FVector::CrossProduct(AngularVelocityWorld, WorldPoint - CurrTransform.GetLocation());
 }
 
-bool FOrbitalBodyRuntime::ContainsReferencePoint(const FVector& WorldPoint, float ExtraMargin) const
+bool FOrbitalBodyRuntime::ContainsReferencePoint(const FVector& WorldPoint, float ExtraMargin, bool bPrevious) const
 {
+	const FTransform& Frame = bPrevious ? PrevTransform : CurrTransform;
 	if (bCylindricalFrame)
 	{
-		const FVector Local = CurrTransform.InverseTransformPositionNoScale(WorldPoint);
+		const FVector Local = Frame.InverseTransformPositionNoScale(WorldPoint);
 		if (FMath::Abs(Local.X) > CylinderHalfLength + ExtraMargin)
 		{
 			return false;
 		}
-		return FVector2D(Local.Y, Local.Z).Size() <= (FrameCaptureRadius + ExtraMargin);
+		return FMath::Square(Local.Y) + FMath::Square(Local.Z) <= FMath::Square(double(FrameCaptureRadius) + ExtraMargin);
 	}
-	return FVector::DistSquared(WorldPoint, CurrTransform.GetLocation()) <= FMath::Square(FrameCaptureRadius + ExtraMargin);
+	return FVector::DistSquared(WorldPoint, Frame.GetLocation()) <= FMath::Square(double(FrameCaptureRadius) + ExtraMargin);
 }

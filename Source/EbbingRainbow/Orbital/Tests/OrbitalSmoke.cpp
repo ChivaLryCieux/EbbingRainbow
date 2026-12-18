@@ -9,16 +9,20 @@
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/InstancedSkinnedMeshComponent.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/Material.h"
 #include "ProceduralMeshComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Orbital/OrbitalCharacter.h"
+#include "Orbital/OrbitalDetailGrid.h"
+#include "Misc/CommandLine.h"
 #include "Orbital/OrbitalGameMode.h"
 #include "Orbital/OrbitalGravitySubsystem.h"
 #include "Orbital/OrbitalGravityZone.h"
 #include "Orbital/OrbitalHabitat.h"
+#include "Orbital/OrbitalMeadowStreamer.h"
 #include "Orbital/OrbitalMovementComponent.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalSkiff.h"
@@ -33,8 +37,88 @@ namespace
 	FVector GSmokeInitHeroRelOasis = FVector::ZeroVector;
 	FVector GSmokeInitCamRelOasis = FVector::ZeroVector;
 	FVector GSmokeInitHeroRelCaldera = FVector::ZeroVector;
+	TWeakObjectPtr<UInstancedSkinnedMeshComponent> GSmokeMeadowTreeComponent;
+	FPrimitiveInstanceId GSmokeMeadowTreeId;
+	FVector GSmokeInitMeadowTreeRelOasis = FVector::ZeroVector;
 	FTransform GSkiffStart;
+	FVector GFreeFlightForward;
 	float GSkiffFuel = 0.f;
+	FVector GJumpStartLocal = FVector::ZeroVector;
+	FVector GJumpStartCamLocal = FVector::ZeroVector;
+	double GJumpMaxAirDrift = 0.0;
+	bool bJumpSawAirborne = false;
+
+	bool CheckEphemerides(const TArray<FOrbitalBodyRuntime>& Bodies)
+	{
+		const FVector Center(3.e8, -4.e8, 1.e8);
+		const FVector Local(42000., -19000., 45000.);
+		for (const FOrbitalBodyRuntime& Source : Bodies)
+		{
+			FOrbitalBodyRuntime Probe;
+			Probe.Orbit = Source.Orbit;
+			for (double Scale : {1., 100.})
+			{
+				Probe.Orbit.SemiMajorAxis = Source.Orbit.SemiMajorAxis * Scale;
+				for (double Rate : {0., 0.5, 1., 2.})
+				for (double T : {0., 0.25, 0.75, 274.93, double(Probe.Orbit.OrbitalPeriodSeconds)})
+				{
+					Probe.AdvanceKinematics(T, Center, Rate);
+					const FVector P = Probe.CurrTransform.TransformPosition(Local);
+					constexpr double H = 0.001;
+					const FVector A = Probe.Orbit.EvaluateTransform(T - Rate*H, Center).TransformPosition(Local);
+					const FVector B = Probe.Orbit.EvaluateTransform(T + Rate*H, Center).TransformPosition(Local);
+					const double Error = FVector::Dist((B-A)/(2.*H), Probe.GetVelocityAtPoint(P, true));
+					if (!FMath::IsFinite(Error) || Error > 0.05 || !Probe.CurrTransform.InverseTransformPosition(P).Equals(Local, 0.001))
+					{
+						UE_LOG(LogERWFC, Error, TEXT("[Orbital] ephemeris idx=%d scale=%.0f t=%.3f rate=%.1f err=%.5f"),
+							Source.BodyIndex, Scale, T, Rate, Error);
+						return false;
+					}
+				}
+			}
+		}
+		return true;
+	}
+
+	bool CheckDetailGrid(UWorld* World)
+	{
+		AOrbitalOrbitPivot* Pivot = World->SpawnActor<AOrbitalOrbitPivot>();
+		if (!Pivot) return false;
+		UOrbitalDetailGrid* Grid = Pivot->DetailGrid;
+		FOrbitalDetailPlacement Entry;
+		Entry.ActorClass = AOrbitalLocalLamp::StaticClass();
+		for (int32 I = 0; I < 10000; ++I)
+		{
+			Entry.LocalTransform.SetLocation(FVector(200000. + I*200., 500., 100.));
+			if (!Grid->RegisterDetail(Entry)) return false;
+		}
+		for (int32 I = 0; I < 12; ++I)
+		{
+			Entry.LocalTransform.SetLocation(FVector(100. + I*200., 500., 100.));
+			if (!Grid->RegisterDetail(Entry)) return false;
+		}
+		auto Check = [Grid](double X, int32 Expected)
+		{
+			int32 Budget = 5;
+			Grid->UpdateViewer(FVector(X, 0., 0.), Budget);
+			return Grid->GetResidentCount() == Expected && Budget >= 0;
+		};
+		bool bOk = Check(-1.e12, 0) && Check(0., 5) && Check(0., 10) && Check(0., 12)
+			&& Check(41000., 12) && Check(-1.e12, 7) && Check(0., 12);
+		TArray<AActor*> Children;
+		Pivot->GetAttachedActors(Children);
+		bOk &= Children.Num() == 12;
+		Pivot->SetActorLocationAndRotation(FVector(5.e7, -2.e7, 3.e7), FRotator(7., 56., 40.));
+		for (AActor* Child : Children)
+		{
+			const FVector Local = Pivot->GetActorTransform().InverseTransformPosition(Child->GetActorLocation());
+			bOk &= FMath::Abs(Local.Y - 500.) < 0.01 && FMath::Abs(Local.Z - 100.) < 0.01;
+		}
+		bOk &= Check(-1.e12, 7) && Check(-1.e12, 2) && Check(-1.e12, 0);
+		Pivot->Destroy();
+		if (bOk) UE_LOG(LogERWFC, Log, TEXT("[Orbital] DetailGrid PASS placements=10012 resident=12 ops=5 evacuated=0"));
+		return bOk;
+	}
 
 	bool CheckOasis(UWorld* World, const UOrbitalGravitySubsystem* Gravity, const AOrbitalGravityZone& Field)
 	{
@@ -77,33 +161,163 @@ namespace
 				return false;
 			}
 		}
-		int32 Trees = 0, Grass = 0;
+		const auto ValidPlant = [&](const TCHAR* Name, const FTransform& Plant, double UpDotLimit = -.999)
+		{
+			const FVector P = Frame.InverseTransformPosition(Plant.GetLocation());
+			const FVector Radial(0, P.Y, P.Z);
+			const FVector Up = Frame.InverseTransformVectorNoScale(Plant.GetUnitAxis(EAxis::Z));
+			const double Angle = FMath::Atan2(-P.Y, -P.Z);
+			if (FMath::Cos(3 * Angle) <= 0 || Radial.Size() < 43900 || Radial.Size() > 45030
+				|| (Radial.GetSafeNormal() | Up) > UpDotLimit)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis %s misplaced %s up=%s"), Name, *P.ToCompactString(), *Up.ToCompactString());
+				return false;
+			}
+			return true;
+		};
+		if (Habitat->GetStaticMeshComponent()->CanEverAffectNavigation())
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis 700k-tri hull must not affect dynamic NavMesh"));
+			return false;
+		}
+		int32 Firs = 0, Bushes = 0;
+		TSet<FString> FirVariants, BushVariants;
 		TInlineComponentArray<UInstancedStaticMeshComponent*> Groups(Habitat);
 		for (const auto* Group : Groups)
 		{
 			const int32 Count = Group->GetInstanceCount();
 			const FString Name = GetNameSafe(Group->GetStaticMesh());
-			if (Name.StartsWith(TEXT("SM_Fir_Tree"))) Trees += Count;
-			else if (Name.Contains(TEXT("Grass"))) Grass += Count;
-			else continue;
+			const bool bIsFir = Name.StartsWith(TEXT("SM_Fir_Tree"));
+			const bool bIsBush = Name.StartsWith(TEXT("SM_Bush_"));
+			if (!bIsFir && !bIsBush) continue;
+			if (bIsFir) { Firs += Count; if (Count) FirVariants.Add(Name); }
+			if (bIsBush) { Bushes += Count; if (Count) BushVariants.Add(Name); }
+			if (!Count) continue;
+			if (Group->GetAttachParent() != Habitat->GetStaticMeshComponent())
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis %s is not attached to the hull root"), *Name);
+				return false;
+			}
+			if (Group->CanEverAffectNavigation() || Group->bAffectDistanceFieldLighting || Group->bVisibleInRayTracing)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis %s has expensive dynamic flags nav=%d df=%d rt=%d"),
+					*Name, Group->CanEverAffectNavigation() ? 1 : 0,
+					Group->bAffectDistanceFieldLighting ? 1 : 0,
+					Group->bVisibleInRayTracing ? 1 : 0);
+				return false;
+			}
+			if (bIsBush && Group->CastShadow)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis bush %s should not cast dynamic VSM shadows"), *Name);
+				return false;
+			}
+			for (int32 Slot = 0; Slot < Group->GetNumMaterials(); ++Slot)
+			{
+				const UMaterialInterface* SlotMat = Group->GetMaterial(Slot);
+				const UMaterial* BaseMat = SlotMat ? SlotMat->GetMaterial() : nullptr;
+				const FName BaseName = BaseMat ? BaseMat->GetFName() : NAME_None;
+				if (BaseName == TEXT("M_Foliage") || BaseName == TEXT("MTL_MWAM_CoverFoliage_MASTER"))
+				{
+					UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis %s slot %d still uses world-space wind material %s"),
+						*Name, Slot, *BaseName.ToString());
+					return false;
+				}
+			}
+			const double UpLimit = bIsBush ? -.86 : -.999;
 			for (int32 Index = 0; Index < Count; ++Index)
 			{
 				FTransform Plant;
-				if (!Group->GetInstanceTransform(Index, Plant, true)) return false;
-				const FVector P = Frame.InverseTransformPosition(Plant.GetLocation());
-				const FVector Radial(0, P.Y, P.Z);
-				const FVector Up = Frame.InverseTransformVectorNoScale(Plant.GetUnitAxis(EAxis::Z));
-				const double Angle = FMath::Atan2(-P.Y, -P.Z);
-				if (FMath::Cos(3 * Angle) <= 0 || Radial.Size() < 43900 || Radial.Size() > 45030
-					|| (Radial.GetSafeNormal() | Up) > -.999)
+				if (!Group->GetInstanceTransform(Index, Plant, true) || !ValidPlant(*Name, Plant, UpLimit))
 				{
-					UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis %s misplaced %s up=%s"), *Name, *P.ToCompactString(), *Up.ToCompactString());
 					return false;
 				}
 			}
 		}
-		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis sectors=6 trees=%d grass=%d"), Trees, Grass);
-		return Trees > 5000 && Grass > 50000;
+
+		// Level 2's Megaplant species + flowering Knotweed shrub live in InstancedSkinnedMeshComponents.
+		static const TCHAR* SpeciesKeys[] = { TEXT("Tree_Himalayan_Cedar"), TEXT("Tree_Japanese_Cypress"),
+			TEXT("Tree_Black_Alder"), TEXT("Tree_Ginkgo"), TEXT("Tree_Yoshino_Cherry"),
+			TEXT("Shrub_Japanese_Knotweed") };
+		int32 Species[UE_ARRAY_COUNT(SpeciesKeys)] = {};
+		int32 MeadowTrees = 0;
+		TInlineComponentArray<UInstancedSkinnedMeshComponent*> SkinnedGroups(Habitat);
+		for (const UInstancedSkinnedMeshComponent* Group : SkinnedGroups)
+		{
+			if (!Group) continue;
+			const FString Name = Group->GetSkinnedAsset() ? Group->GetSkinnedAsset()->GetName() : FString();
+			int32 Which = INDEX_NONE;
+			for (int32 I = 0; I < static_cast<int32>(UE_ARRAY_COUNT(SpeciesKeys)); ++I)
+			{
+				if (Name.Contains(SpeciesKeys[I])) Which = I;
+			}
+			if (Which == INDEX_NONE)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis unexpected skinned foliage %s"), *Name);
+				return false;
+			}
+			const int32 Count = Group->GetInstanceCount();
+			Species[Which] += Count;
+			if (Which < 5) MeadowTrees += Count;
+			if (Count && Group->GetAttachParent() != Habitat->GetStaticMeshComponent())
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis Megaplant %s is not attached to the hull root"), *Name);
+				return false;
+			}
+			if (Group->CanEverAffectNavigation() || Group->bAffectDistanceFieldLighting || Group->bVisibleInRayTracing)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis Megaplant %s has expensive dynamic flags nav=%d df=%d rt=%d"),
+					*Name, Group->CanEverAffectNavigation() ? 1 : 0,
+					Group->bAffectDistanceFieldLighting ? 1 : 0,
+					Group->bVisibleInRayTracing ? 1 : 0);
+				return false;
+			}
+			const double UpLimit = (Which == 5) ? -.86 : -.999;
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				FTransform Plant;
+				if (!Group->GetInstanceTransform(Group->GetInstanceId(Index), Plant, true) || !ValidPlant(*Name, Plant, UpLimit))
+				{
+					UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis Megaplant %s[%d] has no valid world transform"), *Name, Index);
+					return false;
+				}
+			}
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis sectors=6 firs=%d (%d vars) bushes=%d (%d vars) mega=%d [cedar=%d cypress=%d alder=%d ginkgo=%d cherry=%d knotweed=%d]"),
+			Firs, FirVariants.Num(), Bushes, BushVariants.Num(), MeadowTrees,
+			Species[0], Species[1], Species[2], Species[3], Species[4], Species[5]);
+		for (int32 I = 0; I < 5; ++I)
+		{
+			if (Species[I] < 180)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis species %s has only %d instances"), SpeciesKeys[I], Species[I]);
+				return false;
+			}
+		}
+		if (Species[5] < 150)
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis Knotweed shrub has only %d instances"), Species[5]);
+			return false;
+		}
+		// While player stands on Glacier in phase 7, the streamed meadow MUST be culled to 0.
+		if (const UOrbitalMeadowStreamer* Streamer = Habitat->MeadowStreamer)
+		{
+			const int32 ActiveOut = Streamer->GetActiveNearGrassCount() + Streamer->GetActiveNearFlowerCount()
+				+ Streamer->GetActiveFineGrassCount() + Streamer->GetActiveMidGrassCount() + Streamer->GetActiveMidFlowerCount()
+				+ Streamer->GetActiveFarGrassCount() + Streamer->GetActiveFarFlowerCount();
+			if (Streamer->IsStreamingActive() || ActiveOut != 0)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis MeadowStreamer should cull outside Oasis (active=%d count=%d)"),
+					Streamer->IsStreamingActive() ? 1 : 0, ActiveOut);
+				return false;
+			}
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis MeadowStreamer distant-planet cull PASS (0 active instances)"));
+		}
+		else
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis missing UOrbitalMeadowStreamer"));
+			return false;
+		}
+		return Firs > 7500 && FirVariants.Num() == 8 && Bushes > 1800 && BushVariants.Num() == 4 && MeadowTrees > 1500;
 	}
 
 	bool CheckMeridianDeck(UWorld* World, const UOrbitalGravitySubsystem* Gravity,
@@ -229,6 +443,13 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			return;
 		}
 		const TArray<FOrbitalBodyRuntime>& Bodies = StageActor->GetBodies();
+		if (!CheckEphemerides(Bodies) ||
+			(FParse::Param(FCommandLine::Get(), TEXT("OrbitalScaleTest")) && !CheckDetailGrid(World)))
+		{
+			Fail(TEXT("Orbital velocity or detail residency regression"));
+			return;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Ephemeris PASS 1x/100x radii, off-axis point velocities, pause/half/double rate"));
 		if (Bodies.Num() != 4 || StageActor->GetTotalTargetCount() != 9)
 		{
 			Fail(FString::Printf(TEXT("Expected 4 orbital bodies and 9 cores, got bodies=%d cores=%d"),
@@ -261,6 +482,94 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		if (const UCameraComponent* Cam = Hero->GetFirstPersonCameraComponent())
 		{
 			GSmokeInitCamRelOasis = Bodies[1].CurrTransform.InverseTransformPosition(Cam->GetComponentLocation());
+		}
+		// Sample one level-2 Megaplant instance AND verify the streamed meadow carpet right around spawn.
+		for (TActorIterator<AOrbitalHabitat> FollowIt(World); FollowIt; ++FollowIt)
+		{
+			const AOrbitalHabitat* Hab = *FollowIt;
+			if (const UOrbitalMeadowStreamer* Streamer = Hab->MeadowStreamer)
+			{
+				const int32 NearGrass = Streamer->GetActiveNearGrassCount();
+				const int32 NearFlowers = Streamer->GetActiveNearFlowerCount();
+				const int32 FineGrass = Streamer->GetActiveFineGrassCount();
+				const int32 MidGrass = Streamer->GetActiveMidGrassCount();
+				const int32 MidFlowers = Streamer->GetActiveMidFlowerCount();
+				const int32 FarGrass = Streamer->GetActiveFarGrassCount();
+				const int32 FarFlowers = Streamer->GetActiveFarFlowerCount();
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis streamed meadow at spawn: nearGrass=%d nearFlowers=%d fineGrass=%d midGrass=%d midFlowers=%d farGrass=%d farFlowers=%d cells=%d localWind=%d"),
+					NearGrass, NearFlowers, FineGrass, MidGrass, MidFlowers, FarGrass, FarFlowers, Streamer->GetActiveCellCount(), Streamer->HasLocalWindMaterials() ? 1 : 0);
+				if (!Streamer->IsStreamingActive() || NearGrass < 14000 || NearFlowers < 6000 || MidGrass < 4000 || FarGrass < 3000 || !Streamer->HasLocalWindMaterials())
+				{
+					Fail(FString::Printf(TEXT("Streamed Oasis meadow too sparse at spawn: active=%d nearGrass=%d nearFlowers=%d fineGrass=%d midGrass=%d farGrass=%d localWind=%d"),
+						Streamer->IsStreamingActive() ? 1 : 0, NearGrass, NearFlowers, FineGrass, MidGrass, FarGrass, Streamer->HasLocalWindMaterials() ? 1 : 0));
+					return;
+				}
+				const FTransform HabT = Hab->GetActorTransform();
+				TInlineComponentArray<UInstancedStaticMeshComponent*> StreamedComps(Hab);
+				for (const UInstancedStaticMeshComponent* Comp : StreamedComps)
+				{
+					if (!Comp) continue;
+					const FString CName = Comp->GetName();
+					if (!CName.StartsWith(TEXT("OasisNear_")) && !CName.StartsWith(TEXT("OasisFine_"))
+						&& !CName.StartsWith(TEXT("OasisMid_")) && !CName.StartsWith(TEXT("OasisFar_")))
+					{
+						continue;
+					}
+					if (Comp->CastShadow || Comp->CanEverAffectNavigation() || Comp->bAffectDistanceFieldLighting || Comp->bVisibleInRayTracing)
+					{
+						Fail(FString::Printf(TEXT("Streamed meadow %s has expensive flags shadow=%d nav=%d df=%d rt=%d"),
+							*CName, Comp->CastShadow ? 1 : 0, Comp->CanEverAffectNavigation() ? 1 : 0,
+							Comp->bAffectDistanceFieldLighting ? 1 : 0, Comp->bVisibleInRayTracing ? 1 : 0));
+						return;
+					}
+					const int32 NCheck = FMath::Min(Comp->GetInstanceCount(), 64);
+					for (int32 K = 0; K < NCheck; ++K)
+					{
+						FTransform P;
+						if (!Comp->GetInstanceTransform(K, P, true)) continue;
+						const FBox InstanceBox = Comp->GetStaticMesh()->GetBounds().GetBox().TransformBy(P);
+						const FBox BatchBox = Comp->CalcBounds(Comp->GetComponentTransform()).GetBox().ExpandBy(0.1);
+						if (!BatchBox.IsInsideOrOn(InstanceBox.Min) || !BatchBox.IsInsideOrOn(InstanceBox.Max))
+						{
+							Fail(FString::Printf(TEXT("Streamed instance outside batch bounds: %s[%d]"), *CName, K));
+							return;
+						}
+						const FVector L = HabT.InverseTransformPosition(P.GetLocation());
+						const FVector Rad(0, L.Y, L.Z);
+						const FVector Up = HabT.InverseTransformVectorNoScale(P.GetUnitAxis(EAxis::Z));
+						const double Ang = FMath::Atan2(-L.Y, -L.Z);
+						if (FMath::Cos(3 * Ang) <= 0 || Rad.Size() < 43900 || Rad.Size() > 45030 || (Rad.GetSafeNormal() | Up) > -.86)
+						{
+							Fail(FString::Printf(TEXT("Streamed meadow %s[%d] misplaced %s"), *CName, K, *L.ToCompactString()));
+							return;
+						}
+					}
+				}
+			}
+			else
+			{
+				Fail(TEXT("Oasis missing UOrbitalMeadowStreamer"));
+				return;
+			}
+			TInlineComponentArray<UInstancedSkinnedMeshComponent*> Skinned(Hab);
+			for (UInstancedSkinnedMeshComponent* Group : Skinned)
+			{
+				FTransform Plant;
+				if (!Group || Group->GetInstanceCount() <= 0) continue;
+				GSmokeMeadowTreeComponent = Group;
+				GSmokeMeadowTreeId = Group->GetInstanceId(0);
+				if (Group->GetInstanceTransform(GSmokeMeadowTreeId, Plant, true))
+				{
+					GSmokeInitMeadowTreeRelOasis = Bodies[1].CurrTransform.InverseTransformPosition(Plant.GetLocation());
+				}
+				break;
+			}
+			break;
+		}
+		if (StageActor->GetSunActor() && StageActor->GetSunActor()->bCastSolarShadows)
+		{
+			Fail(TEXT("SunActor bCastSolarShadows should default to false for VSM performance"));
+			return;
 		}
 		for (TActorIterator<AOrbitalHabitat> HabIt(World); HabIt; ++HabIt)
 		{
@@ -340,6 +649,27 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				return;
 			}
 		}
+		if (UInstancedSkinnedMeshComponent* Mega = GSmokeMeadowTreeComponent.Get())
+		{
+			FTransform Plant;
+			if (!Mega->GetInstanceTransform(GSmokeMeadowTreeId, Plant, true))
+			{
+				Fail(TEXT("Megaplant instance lost its transform during orbit"));
+				return;
+			}
+			const double Drift = FVector::Dist(Bodies[1].CurrTransform.InverseTransformPosition(Plant.GetLocation()), GSmokeInitMeadowTreeRelOasis);
+			if (Drift > 50.0)
+			{
+				Fail(FString::Printf(TEXT("Megaplant instance drifted relative to orbiting Oasis: delta=%.2f cm"), Drift));
+				return;
+			}
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis Megaplant instance rides orbit drift=%.2f cm"), Drift);
+		}
+		else
+		{
+			Fail(TEXT("No level-2 Megaplant skinned batch found in Oasis"));
+			return;
+		}
 		for (TActorIterator<AOrbitalHabitat> HabIt(World); HabIt; ++HabIt)
 		{
 			TInlineComponentArray<UPrimitiveComponent*> Prims(*HabIt);
@@ -373,8 +703,59 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			return;
 		}
 		GSkiffStart = Ship->GetActorTransform().GetRelativeTransform(Bodies[1].CurrTransform);
-		SmokePhase = 20;
+		SmokePhase = 15;
 		SmokePhaseTime = 0.f;
+		break;
+	}
+	case 15: // In-place jump on the Oasis meadow must keep station-relative position.
+	{
+		if (SmokePhaseTime < 0.12f) break;
+		const FOrbitalBodyRuntime* Oasis = StageActor->GetBody(1);
+		GJumpStartLocal = Oasis->CurrTransform.InverseTransformPosition(Hero->GetActorLocation());
+		GJumpStartCamLocal = Oasis->CurrTransform.InverseTransformPosition(Hero->GetFirstPersonCameraComponent()->GetComponentLocation());
+		GJumpMaxAirDrift = 0.0;
+		bJumpSawAirborne = false;
+		Hero->SetSmokeJumpHeld(true);
+		SmokePhase = 16;
+		SmokePhaseTime = 0.f;
+		break;
+	}
+	case 16:
+	{
+		const FOrbitalBodyRuntime* Oasis = StageActor->GetBody(1);
+		const FVector Local = Oasis->CurrTransform.InverseTransformPosition(Hero->GetActorLocation());
+		if (SmokePhaseTime > 0.10f)
+		{
+			Hero->SetSmokeJumpHeld(false);
+		}
+		if (!Move->IsMovingOnGround())
+		{
+			bJumpSawAirborne = true;
+			GJumpMaxAirDrift = FMath::Max(GJumpMaxAirDrift, FVector::Dist(Local, GJumpStartLocal));
+		}
+		if (bJumpSawAirborne && Move->IsMovingOnGround() && SmokePhaseTime > 0.15f)
+		{
+			const double Drift = FVector::Dist(Local, GJumpStartLocal);
+			const FVector CamLocal = Oasis->CurrTransform.InverseTransformPosition(Hero->GetFirstPersonCameraComponent()->GetComponentLocation());
+			const double CamDrift = FVector::Dist(CamLocal, GJumpStartCamLocal);
+			if (Drift > 20.0 || CamDrift > 30.0)
+			{
+				Fail(FString::Printf(TEXT("Oasis in-place jump drifted %.1f cm (cam %.1f cm), peak air %.1f cm, local %s -> %s"),
+					Drift, CamDrift, GJumpMaxAirDrift, *GJumpStartLocal.ToCompactString(), *Local.ToCompactString()));
+				return;
+			}
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis in-place jump landing drift %.2f cm (cam %.2f cm, peak air %.1f cm) PASS"),
+				Drift, CamDrift, GJumpMaxAirDrift);
+			SmokePhase = 20;
+			SmokePhaseTime = 0.f;
+			break;
+		}
+		if (SmokePhaseTime > 3.0f)
+		{
+			Fail(FString::Printf(TEXT("Oasis in-place jump did not land (airborne=%d mode=%d)"),
+				bJumpSawAirborne ? 1 : 0, int32(Move->MovementMode)));
+			return;
+		}
 		break;
 	}
 	case 20: // Walk from spawn up the aft stair. Do not teleport into the seat.
@@ -505,6 +886,9 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		Hero->SetActorLocation(FVector(0.f, -230000.f, 55000.f), false, nullptr, ETeleportType::TeleportPhysics);
 		Move->StopMovementImmediately();
 		Hero->RefreshOrbitalFrameAfterTeleport();
+		// The departure station attitude depends on its orbital period. Measure the actual pitch sweep.
+		GFreeFlightForward = Hero->GetViewQuat().GetForwardVector();
+		SmokePeakPitchCos = 1.f;
 		SmokePhase = 2;
 		SmokePhaseTime = 0.f;
 		break;
@@ -528,7 +912,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		{
 			Hero->SetSmokeControlOverride(true, FVector(1.f, 0.f, 0.f), true, false, 1.f);
 		}
-		SmokePeakPitchCos = FMath::Min(SmokePeakPitchCos, FVector::DotProduct(Hero->GetViewQuat().GetForwardVector(), FVector::ForwardVector));
+		SmokePeakPitchCos = FMath::Min(SmokePeakPitchCos, FVector::DotProduct(Hero->GetViewQuat().GetForwardVector(), GFreeFlightForward));
 		if (!FMath::IsNearlyZero(Hero->GetViewQuat().Rotator().Roll, 5.f))
 		{
 			bSmokeSawRoll = true;
@@ -826,6 +1210,26 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		}
 		if (SmokePhase < 11)
 		{
+			if (SmokePhase == 10)
+			{
+				if (TActorIterator<AOrbitalHabitat> HabLandIt(World); HabLandIt)
+				{
+					if (const UOrbitalMeadowStreamer* Streamer = HabLandIt->MeadowStreamer)
+					{
+						const int32 NearGrassNow = Streamer->GetActiveNearGrassCount();
+						const int32 NearFlowersNow = Streamer->GetActiveNearFlowerCount();
+						const int32 MidGrassNow = Streamer->GetActiveMidGrassCount();
+						if (!Streamer->IsStreamingActive() || NearGrassNow < 14000 || NearFlowersNow < 5000 || MidGrassNow < 4000)
+						{
+							Fail(FString::Printf(TEXT("Oasis meadow failed to re-stream on strip 1 landing (active=%d nearGrass=%d nearFlowers=%d midGrass=%d)"),
+								Streamer->IsStreamingActive() ? 1 : 0, NearGrassNow, NearFlowersNow, MidGrassNow));
+							return;
+						}
+						UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis MeadowStreamer re-stream on strip 1 landing PASS (nearGrass=%d nearFlowers=%d midGrass=%d)"),
+							NearGrassNow, NearFlowersNow, MidGrassNow);
+					}
+				}
+			}
 			const AOrbitalGravityZone* OasisZone = OasisBody->PrimaryZone.Get();
 			const double A = (SmokePhase == 9 ? 2. : 5.) * UE_PI / 3 + .047;
 			const FVector Out = OasisZone->GetActorQuat().RotateVector({0, -FMath::Sin(A), -FMath::Cos(A)});

@@ -110,7 +110,6 @@ void AOrbitalCharacter::BeginPlay()
 	SpawnHomeRotation = BodyQuat;
 
 	RefreshOrbitalFrameAfterTeleport();
-	UpdateGravityZone(0.f, true);
 	SyncCameraAndBodyTransform(true);
 }
 
@@ -179,7 +178,6 @@ bool AOrbitalCharacter::TogglePilot(AOrbitalSkiff& Skiff)
 		LeaveSeat(Skiff);
 		SetActorLocation(Exit, false, nullptr, ETeleportType::TeleportPhysics);
 		RefreshOrbitalFrameAfterTeleport();
-		UpdateGravityZone(0.f, true);
 	}
 	else
 	{
@@ -238,7 +236,6 @@ void AOrbitalCharacter::RecallToStartBay()
 		Move->StopMovementImmediately();
 	}
 	RefreshOrbitalFrameAfterTeleport();
-	UpdateGravityZone(0.f, true);
 	SyncCameraAndBodyTransform(true);
 }
 
@@ -407,28 +404,31 @@ void AOrbitalCharacter::RefreshOrbitalFrameAfterTeleport()
 	EnsureStageBinding();
 	AOrbitalStageActor* Stage = StageActor.Get();
 	UOrbitalMovementComponent* Move = GetOrbitalMovement();
-	if (!Stage || !Move)
+	if (!Move) return;
+	FOrbitalGravitySample Sample;
+	if (!Stage)
 	{
 		ReferenceBodyIndex = INDEX_NONE;
 		bRefCoRotating = false;
-		if (Move) Move->SetSuppressBuiltInBaseMovement(false);
-		return;
+		if (const auto* Gravity = UOrbitalGravitySubsystem::Get(this)) Gravity->SampleGravity(GetActorLocation(), Sample);
 	}
-
-	bool bNextCoRotate = false;
-	ReferenceBodyIndex = Stage->FindReferenceBody(GetActorLocation(), INDEX_NONE, bNextCoRotate);
-	bRefCoRotating = bNextCoRotate;
+	else
+	{
+		ReferenceBodyIndex = Stage->FindReferenceBody(GetActorLocation(), INDEX_NONE, bRefCoRotating, &Sample);
+	}
 	Move->SetSuppressBuiltInBaseMovement(ReferenceBodyIndex != INDEX_NONE);
 	Move->SyncSavedBaseTransform();
+	if (!IsPiloting()) UpdateGravityZone(Sample, true);
 }
 
-void AOrbitalCharacter::UpdateOrbitalReferenceFrame(float DeltaSeconds)
+void AOrbitalCharacter::UpdateOrbitalReferenceFrame(float DeltaSeconds, FOrbitalGravitySample& Sample)
 {
 	EnsureStageBinding();
 	AOrbitalStageActor* Stage = StageActor.Get();
 	UOrbitalMovementComponent* Move = GetOrbitalMovement();
 	if (!Stage || !Move)
 	{
+		if (const auto* Gravity = UOrbitalGravitySubsystem::Get(this)) Gravity->SampleGravity(GetActorLocation(), Sample);
 		return;
 	}
 
@@ -436,9 +436,11 @@ void AOrbitalCharacter::UpdateOrbitalReferenceFrame(float DeltaSeconds)
 	if (ReferenceBodyIndex != INDEX_NONE)
 	{
 		const FOrbitalBodyRuntime* PrevBody = Stage->GetBody(ReferenceBodyIndex);
-		if (!PrevBody || !PrevBody->ContainsReferencePoint(GetActorLocation(), 12000.f))
+		if (!PrevBody || !PrevBody->ContainsReferencePoint(GetActorLocation(), 12000.f, true))
 		{
-			RefreshOrbitalFrameAfterTeleport();
+			ReferenceBodyIndex = Stage->FindReferenceBody(GetActorLocation(), INDEX_NONE, bRefCoRotating, &Sample);
+			Move->SetSuppressBuiltInBaseMovement(ReferenceBodyIndex != INDEX_NONE);
+			Move->SyncSavedBaseTransform();
 			return;
 		}
 	}
@@ -468,7 +470,7 @@ void AOrbitalCharacter::UpdateOrbitalReferenceFrame(float DeltaSeconds)
 	}
 
 	bool bNextCoRotate = false;
-	const int32 NextBody = Stage->FindReferenceBody(GetActorLocation(), ReferenceBodyIndex, bNextCoRotate);
+	const int32 NextBody = Stage->FindReferenceBody(GetActorLocation(), ReferenceBodyIndex, bNextCoRotate, &Sample);
 	if (NextBody != ReferenceBodyIndex || bNextCoRotate != bRefCoRotating)
 	{
 		const FVector Loc = GetActorLocation();
@@ -609,16 +611,19 @@ void AOrbitalCharacter::AddWeaponRecoil(float Recoil)
 
 void AOrbitalCharacter::PreMovementOrbitalStep(float DeltaSeconds)
 {
-	if (bPreStepCompletedForTick)
+	// Tick order between the character actor and its movement component is not guaranteed; keying off the frame
+	// counter keeps the co-rotating carry / gravity / thruster update at exactly one pass per frame.
+	if (LastOrbitalStepFrame == GFrameCounter)
 	{
 		return;
 	}
-	bPreStepCompletedForTick = true;
+	LastOrbitalStepFrame = GFrameCounter;
 
-	UpdateOrbitalReferenceFrame(DeltaSeconds);
 	UpdateSolarHazard(DeltaSeconds);
+	FOrbitalGravitySample Sample;
+	UpdateOrbitalReferenceFrame(DeltaSeconds, Sample);
 	// The skiff counteracts local gravity, retaining orbital carry and frame changes.
-	if (!IsPiloting()) UpdateGravityZone(DeltaSeconds, false);
+	if (!IsPiloting()) UpdateGravityZone(Sample, false);
 	UpdateOrientation(DeltaSeconds);
 	UpdateThrustersAndFuel(DeltaSeconds);
 	SyncCameraAndBodyTransform(false);
@@ -626,10 +631,7 @@ void AOrbitalCharacter::PreMovementOrbitalStep(float DeltaSeconds)
 
 void AOrbitalCharacter::Tick(float DeltaSeconds)
 {
-	if (!bPreStepCompletedForTick)
-	{
-		PreMovementOrbitalStep(DeltaSeconds);
-	}
+	PreMovementOrbitalStep(DeltaSeconds);
 
 	Super::Tick(DeltaSeconds);
 
@@ -637,7 +639,6 @@ void AOrbitalCharacter::Tick(float DeltaSeconds)
 
 	PendingMoveForward = 0.f;
 	PendingMoveRight = 0.f;
-	bPreStepCompletedForTick = false;
 }
 
 void AOrbitalCharacter::UpdateMovementFeedback(float DeltaSeconds)
@@ -676,20 +677,10 @@ void AOrbitalCharacter::UpdateMovementFeedback(float DeltaSeconds)
 	}
 }
 
-void AOrbitalCharacter::UpdateGravityZone(float DeltaSeconds, bool bInitialSnap)
+void AOrbitalCharacter::UpdateGravityZone(const FOrbitalGravitySample& Sample, bool bInitialSnap)
 {
-	UWorld* World = GetWorld();
 	UOrbitalMovementComponent* Move = GetOrbitalMovement();
-	if (!World || !Move)
-	{
-		return;
-	}
-
-	FOrbitalGravitySample Sample;
-	if (const UOrbitalGravitySubsystem* GravSub = UOrbitalGravitySubsystem::Get(this))
-	{
-		GravSub->SampleGravity(GetActorLocation(), Sample);
-	}
+	if (!Move) return;
 
 	const bool bPrevZeroG = bInZeroG;
 	AOrbitalGravityZone* PrevZone = ActiveZone.Get();
@@ -1029,7 +1020,6 @@ void AOrbitalCharacter::SetSmokeViewDirection(const FVector& WorldDir)
 		return;
 	}
 	RefreshOrbitalFrameAfterTeleport();
-	UpdateGravityZone(0.f, true);
 	if (!bInZeroG && !ActiveGravityDir.IsNearlyZero())
 	{
 		const FVector TargetUp = -ActiveGravityDir.GetSafeNormal();
@@ -1050,5 +1040,17 @@ void AOrbitalCharacter::SetSmokeViewDirection(const FVector& WorldDir)
 		BodyQuat = ViewQuat;
 	}
 	SyncCameraAndBodyTransform(true);
+}
+
+void AOrbitalCharacter::SetSmokeJumpHeld(bool bHeld)
+{
+	if (bHeld)
+	{
+		DoJumpStart();
+	}
+	else
+	{
+		DoJumpEnd();
+	}
 }
 #endif

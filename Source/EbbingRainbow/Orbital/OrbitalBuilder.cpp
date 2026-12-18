@@ -1,4 +1,6 @@
 #include "Orbital/OrbitalBuilder.h"
+#include "Orbital/OrbitalLocalISM.h"
+#include "Orbital/OrbitalDetailGrid.h"
 #include "Orbital/OrbitalEditableActors.h"
 #include "Orbital/OrbitalGravityZone.h"
 #include "Orbital/OrbitalSceneBuilder.h"
@@ -325,7 +327,7 @@ void FOrbitalBuilder::FlushBody(AActor* BodyOwner)
 	{
 		TArray<FTransform>& Parts = bSolid ? Solids[I] : Details[I];
 		if (Parts.IsEmpty()) continue;
-		auto* Batch = NewObject<UInstancedStaticMeshComponent>(TargetOwner);
+		auto* Batch = NewObject<UOrbitalLocalISM>(TargetOwner);
 		Batch->SetMobility(EComponentMobility::Movable);
 		Batch->SetupAttachment(ParentComp);
 		Batch->SetStaticMesh(Cube);
@@ -334,6 +336,11 @@ void FOrbitalBuilder::FlushBody(AActor* BodyOwner)
 		Batch->SetGenerateOverlapEvents(false);
 		Batch->SetCollisionProfileName(bSolid ? UCollisionProfile::BlockAll_ProfileName : UCollisionProfile::NoCollision_ProfileName);
 		Batch->SetCastShadow(I < Glass);
+		if (I >= Glass)
+		{
+			Batch->SetAffectDistanceFieldLighting(false);
+			Batch->SetVisibleInRayTracing(false);
+		}
 		Batch->AddInstances(Parts, false, false, false);
 		Batch->RegisterComponent();
 		++Batches;
@@ -365,7 +372,7 @@ void FOrbitalBuilder::FlushBody(AActor* BodyOwner)
 					T.SetScale3D(DesiredScale);
 				}
 			}
-			auto* Batch = NewObject<UInstancedStaticMeshComponent>(TargetOwner);
+			auto* Batch = NewObject<UOrbitalLocalISM>(TargetOwner);
 			Batch->SetMobility(EComponentMobility::Movable);
 			Batch->SetupAttachment(ParentComp);
 			Batch->SetStaticMesh(KitMesh);
@@ -394,16 +401,14 @@ void FOrbitalBuilder::FlushBody(AActor* BodyOwner)
 
 void FOrbitalBuilder::Lamp(FVector Local, EFinish Light)
 {
-	AActor* TargetOwner = CurrentAttachmentOwner ? CurrentAttachmentOwner : static_cast<AActor*>(&Stage);
-	auto* Comp = NewObject<UPointLightComponent>(TargetOwner);
-	Comp->SetMobility(EComponentMobility::Movable);
-	Comp->SetupAttachment(TargetOwner->GetRootComponent());
-	Comp->SetRelativeLocation(Frame.TransformPosition(Local));
-	Comp->SetLightColor(FMath::Lerp(FLinearColor::White, Hues[Light], .43f));
-	Comp->SetIntensity(6800.f);
-	Comp->SetAttenuationRadius(1240.f);
-	Comp->SetCastShadows(false);
-	Comp->RegisterComponent();
+	if (AOrbitalOrbitPivot* Pivot = Cast<AOrbitalOrbitPivot>(CurrentAttachmentOwner))
+	{
+		FOrbitalDetailPlacement Detail;
+		Detail.ActorClass = AOrbitalLocalLamp::StaticClass();
+		Detail.LocalTransform = FTransform(Frame.TransformPosition(Local));
+		Detail.Tint = FMath::Lerp(FLinearColor::White, Hues[Light], .43f);
+		Pivot->DetailGrid->RegisterDetail(Detail);
+	}
 }
 
 AOrbitalGravityZone* FOrbitalBuilder::Zone()

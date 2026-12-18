@@ -6,6 +6,7 @@
 #include "OrbitalSolarSystem.generated.h"
 
 class AOrbitalGravityZone;
+class UOrbitalDetailGrid;
 class UPointLightComponent;
 class UStaticMeshComponent;
 
@@ -70,9 +71,11 @@ struct EBBINGRAINBOW_API FOrbitalKeplerOrbit
 		double SimTimeSeconds,
 		const FVector& StarCenter,
 		FVector& OutPosition,
-		FVector& OutVelocity) const;
+		FVector& OutVelocity,
+		double* OutTangentRate = nullptr) const;
 
-	FTransform EvaluateTransform(double SimTimeSeconds, const FVector& StarCenter) const;
+	FTransform EvaluateTransform(double SimTimeSeconds, const FVector& StarCenter,
+		FVector* OutVelocity = nullptr, FVector* OutAngularVelocity = nullptr) const;
 
 	void SampleOrbitPath(const FVector& StarCenter, int32 NumSamples, TArray<FVector>& OutPoints) const;
 };
@@ -100,6 +103,11 @@ class EBBINGRAINBOW_API AOrbitalOrbitPivot : public AActor
 
 public:
 	AOrbitalOrbitPivot();
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Orbital")
+	TObjectPtr<UOrbitalDetailGrid> DetailGrid;
+
+	int32 BodyIndex = INDEX_NONE;
 };
 
 /**
@@ -149,6 +157,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Sun")
 	FLinearColor LightColor = FLinearColor(1.0f, 0.93f, 0.80f);
 
+	/** Disabled by default: a 25 km movable PointLight cubemap forces 6 full-scene VSM shadow passes every frame over orbiting planets and foliage. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Sun")
+	bool bCastSolarShadows = false;
+
 private:
 	void RebuildVisuals(bool bPreview);
 	void ClearMeshes();
@@ -189,7 +201,8 @@ struct FOrbitalBodyRuntime
 	FVector LinearVelocity = FVector::ZeroVector;
 	FVector AngularVelocityWorld = FVector::ZeroVector;
 
+	void AdvanceKinematics(double SimTimeSeconds, const FVector& StarCenter, double TimeScale);
 	void InitializeKinematicsAt(double SimTimeSeconds, const FVector& StarCenter);
 	FVector GetVelocityAtPoint(const FVector& WorldPoint, bool bIncludeSpin) const;
-	bool ContainsReferencePoint(const FVector& WorldPoint, float ExtraMargin) const;
+	bool ContainsReferencePoint(const FVector& WorldPoint, float ExtraMargin, bool bPrevious = false) const;
 };

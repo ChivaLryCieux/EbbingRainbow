@@ -155,11 +155,13 @@ bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbit
 	case EOrbitalGravityShape::SphericalPoint:
 	{
 		const FVector ToCenter = GetActorLocation() - WorldPoint;
-		const float Dist = ToCenter.Size();
-		if (Dist > OuterRadius || Dist < 10.f)
+		const double DistSq = ToCenter.SizeSquared();
+		const double OuterR = double(OuterRadius);
+		if (DistSq > OuterR * OuterR || DistSq < 100.0)
 		{
 			return false;
 		}
+		const float Dist = float(FMath::Sqrt(DistSq));
 		const FVector RadialDir = (bInvertRadial ? -ToCenter : ToCenter) / Dist;
 		const FVector WorldOut = -ToCenter / Dist;
 		const float Ground = GetSurfaceRadiusAt(GetActorQuat().UnrotateVector(WorldOut));
@@ -187,11 +189,14 @@ bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbit
 		{
 			return false;
 		}
-		const float RadialDist = FVector2D(Local.Y, Local.Z).Size();
-		if (RadialDist < RingInnerRadius || RadialDist > RingOuterRadius || RadialDist < 10.f)
+		const double RadialSq = Local.Y * Local.Y + Local.Z * Local.Z;
+		const double MinR = FMath::Max(10.0, double(RingInnerRadius));
+		const double MaxR = double(RingOuterRadius);
+		if (RadialSq < MinR * MinR || RadialSq > MaxR * MaxR)
 		{
 			return false;
 		}
+		const float RadialDist = float(FMath::Sqrt(RadialSq));
 		FVector LocalDir = FVector(0.f, Local.Y, Local.Z) / RadialDist;
 		if (bInvertRadial)
 		{
@@ -199,7 +204,7 @@ bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbit
 		}
 
 		OutSample.bHasGravity = true;
-		OutSample.GravityDir = GetActorQuat().RotateVector(LocalDir).GetSafeNormal();
+		OutSample.GravityDir = GetActorQuat().RotateVector(LocalDir);
 		OutSample.GravityScale = GravityScale;
 		OutSample.SurfaceAltitude = FMath::Max(0.f, RingOuterRadius - RadialDist);
 		OutSample.Priority = Priority;

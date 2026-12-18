@@ -6,6 +6,7 @@
 #include "OrbitalSceneBuilder.generated.h"
 
 class AOrbitalGravityZone;
+struct FOrbitalGravitySample;
 class AOrbitalSunActor;
 class UMaterialInstanceDynamic;
 class UPointLightComponent;
@@ -101,7 +102,8 @@ public:
 	const FOrbitalBodyRuntime* FindBodyByKind(EOrbitalBodyKind Kind) const;
 	const FOrbitalBodyRuntime* FindBodyForActor(const AActor* QueryActor) const;
 	bool TryGetBodyTransformsForActor(const AActor* QueryActor, FTransform& OutPrev, FTransform& OutCurr) const;
-	int32 FindReferenceBody(const FVector& WorldPoint, int32 CurrentBodyIndex, bool& bOutCoRotate) const;
+	int32 FindReferenceBody(const FVector& WorldPoint, int32 CurrentBodyIndex, bool& bOutCoRotate,
+		FOrbitalGravitySample* OutGravity = nullptr) const;
 	FVector GetBodyVelocityAt(int32 BodyIndex, const FVector& WorldPoint, bool bIncludeSpin) const;
 	FVector GetBodyVelocityForActor(const AActor* QueryActor) const;
 	AActor* GetBodyHostActor(int32 BodyIndex) const;
@@ -128,6 +130,8 @@ private:
 
 	TArray<FOrbitalBodyRuntime> Bodies;
 
+	void StreamDetails();
+	int32 FirstStreamBody = 0;
 	double SolarSimTime = 0.0;
 	bool bOrbitsPaused = false;
 };

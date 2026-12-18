@@ -8,6 +8,13 @@ UOrbitalMovementComponent::UOrbitalMovementComponent()
 	bOrientRotationToMovement = false;
 	bUseControllerDesiredRotation = false;
 	bIgnoreBaseRotation = true;
+	// Orbital bodies are carried manually in their co-rotating frame (AOrbitalCharacter::UpdateOrbitalReferenceFrame),
+	// so Velocity is already station-relative. Imparting the movement base's world velocity on jump / edge-off would
+	// inject the station's full orbital speed (~57 m/s) and fling the player backwards relative to the station.
+	bImpartBaseVelocityX = false;
+	bImpartBaseVelocityY = false;
+	bImpartBaseVelocityZ = false;
+	bImpartBaseAngularVelocity = false;
 	AirControl = 0.55f;
 	JumpZVelocity = 500.f;
 	MaxStepHeight = 70.f;

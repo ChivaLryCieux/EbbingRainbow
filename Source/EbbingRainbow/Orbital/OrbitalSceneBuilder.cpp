@@ -1,5 +1,9 @@
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalBuilder.h"
+#include "Orbital/OrbitalDetailGrid.h"
+#include "Orbital/OrbitalGravitySubsystem.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/Pawn.h"
 #include "Orbital/OrbitalEditableActors.h"
 #include "Orbital/OrbitalGameMode.h"
 #include "Orbital/OrbitalGravityZone.h"
@@ -288,6 +292,21 @@ void AOrbitalStageActor::BuildStage(int32 Seed)
 	FOrbitalBuilder Builder(*this);
 	Builder.BuildSky();
 	Builder.BuildSolarSystem(Seed);
+	for (FOrbitalBodyRuntime& Body : Bodies)
+	{
+		Body.Pivot->BodyIndex = Body.BodyIndex;
+		if (AActor* Source = Body.PrimaryActor.Get())
+		{
+			TInlineComponentArray<UOrbitalDetailSource*> Sources(Source);
+			for (const UOrbitalDetailSource* Details : Sources)
+			{
+				for (const FOrbitalDetailPlacement& Placement : Details->Placements)
+				{
+					Body.Pivot->DetailGrid->RegisterDetail(Placement);
+				}
+			}
+		}
+	}
 
 	UE_LOG(LogERWFC, Log, TEXT("[Orbital] SolarStage seed=%d bodies=%d zones=%d cores=%d build=%.1fms"),
 		Seed, Bodies.Num(), Zones.Num(), Targets.Num(), 1000. * (FPlatformTime::Seconds() - Start));
@@ -318,31 +337,27 @@ void AOrbitalStageActor::Tick(float DeltaSeconds)
 			Body.LinearVelocity = FVector::ZeroVector;
 			Body.AngularVelocityWorld = FVector::ZeroVector;
 		}
+		StreamDetails();
 		return;
 	}
 
 	SolarSimTime += EffectiveDt;
 	const FVector SunLoc = GetSunLocation();
 
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(Orbital_EvaluateBodies);
+		for (FOrbitalBodyRuntime& Body : Bodies)
+		{
+			Body.AdvanceKinematics(SolarSimTime, SunLoc, EffectiveScale);
+		}
+	}
+
+	// Publish all ephemerides before any component transform or overlap callbacks run.
 	for (FOrbitalBodyRuntime& Body : Bodies)
 	{
-		if (!IsValid(Body.Pivot))
-		{
-			continue;
-		}
-		Body.PrevTransform = Body.CurrTransform;
-		const FTransform NextTransform = Body.Orbit.EvaluateTransform(SolarSimTime, SunLoc);
-		Body.CurrTransform = NextTransform;
-
-		const FVector DeltaPos = NextTransform.GetLocation() - Body.PrevTransform.GetLocation();
-		Body.LinearVelocity = DeltaPos / EffectiveDt;
-
-		const FQuat DeltaQuat = (NextTransform.GetRotation() * Body.PrevTransform.GetRotation().Inverse()).GetNormalized();
-		FVector Axis = FVector::UpVector;
-		float AngleRad = 0.f;
-		DeltaQuat.ToAxisAndAngle(Axis, AngleRad);
-		Body.AngularVelocityWorld = (AngleRad > 1e-6f) ? (Axis * (AngleRad / float(EffectiveDt))) : FVector::ZeroVector;
-
+		if (!IsValid(Body.Pivot)) continue;
+		TRACE_CPUPROFILER_EVENT_SCOPE(Orbital_MoveHierarchy);
+		const FTransform& NextTransform = Body.CurrTransform;
 		// Use ETeleportType::None during continuous orbital revolution so UE5 preserves PreviousLocalToWorld
 		// for TSR and Motion Blur velocity buffers (making co-moving trees/structures stationary in the pilot's view).
 		Body.Pivot->SetActorLocationAndRotation(
@@ -352,6 +367,24 @@ void AOrbitalStageActor::Tick(float DeltaSeconds)
 			nullptr,
 			ETeleportType::None);
 	}
+	StreamDetails();
+}
+
+void AOrbitalStageActor::StreamDetails()
+{
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	const APawn* Viewer = PC ? PC->GetPawn() : nullptr;
+	if (!Viewer || Bodies.IsEmpty()) return;
+
+	int32 RemainingOps = 24;
+	const FVector Location = Viewer->GetActorLocation();
+	for (int32 I = 0; I < Bodies.Num() && RemainingOps > 0; ++I)
+	{
+		const FOrbitalBodyRuntime& Body = Bodies[(FirstStreamBody + I) % Bodies.Num()];
+		if (!IsValid(Body.Pivot)) continue;
+		Body.Pivot->DetailGrid->UpdateViewer(Body.CurrTransform.InverseTransformPositionNoScale(Location), RemainingOps);
+	}
+	FirstStreamBody = (FirstStreamBody + 1) % Bodies.Num();
 }
 
 FVector AOrbitalStageActor::GetSunLocation() const
@@ -376,53 +409,30 @@ const FOrbitalBodyRuntime* AOrbitalStageActor::FindBodyByKind(EOrbitalBodyKind K
 	return nullptr;
 }
 
-int32 AOrbitalStageActor::FindReferenceBody(const FVector& WorldPoint, int32 CurrentBodyIndex, bool& bOutCoRotate) const
+int32 AOrbitalStageActor::FindReferenceBody(const FVector& WorldPoint, int32 CurrentBodyIndex, bool& bOutCoRotate,
+	FOrbitalGravitySample* OutGravity) const
 {
 	bOutCoRotate = false;
-
-	auto EvaluateBody = [&](int32 Index, float Margin) -> bool
+	FOrbitalGravitySample Scratch;
+	FOrbitalGravitySample& Sample = OutGravity ? *OutGravity : Scratch;
+	const UOrbitalGravitySubsystem* Gravity = UOrbitalGravitySubsystem::Get(this);
+	if (Gravity && Gravity->SampleGravity(WorldPoint, Sample))
 	{
-		if (!Bodies.IsValidIndex(Index))
+		// The winning field owns the frame, even inside another body's retention band.
+		if (const auto* Host = FindBodyForActor(Sample.SourceZone.Get()))
 		{
-			return false;
+			bOutCoRotate = true;
+			return Host->BodyIndex;
 		}
-		const FOrbitalBodyRuntime& Body = Bodies[Index];
-		for (const TWeakObjectPtr<AOrbitalGravityZone>& WeakZone : Body.Zones)
-		{
-			if (const AOrbitalGravityZone* Zone = WeakZone.Get())
-			{
-				if (Zone->ContainsWorldPoint(WorldPoint))
-				{
-					bOutCoRotate = true;
-					return true;
-				}
-			}
-		}
-		if (Body.ContainsReferencePoint(WorldPoint, Margin))
-		{
-			// Inside a station's 0G intake or just outside a planet's atmosphere, carry translation cleanly without rolling the camera.
-			bOutCoRotate = false;
-			return true;
-		}
-		return false;
-	};
-
-	// Check current body first with hysteresis so boundary crossings never chatter.
-	if (Bodies.IsValidIndex(CurrentBodyIndex) && EvaluateBody(CurrentBodyIndex, 4500.f))
+		return INDEX_NONE; // Solar or independent world-space field.
+	}
+	if (Bodies.IsValidIndex(CurrentBodyIndex) && Bodies[CurrentBodyIndex].ContainsReferencePoint(WorldPoint, 4500.f))
 	{
 		return CurrentBodyIndex;
 	}
-
-	for (int32 I = 0; I < Bodies.Num(); ++I)
+	for (const FOrbitalBodyRuntime& Body : Bodies)
 	{
-		if (I == CurrentBodyIndex)
-		{
-			continue;
-		}
-		if (EvaluateBody(I, 0.f))
-		{
-			return I;
-		}
+		if (Body.ContainsReferencePoint(WorldPoint, 0.f)) return Body.BodyIndex;
 	}
 	return INDEX_NONE;
 }
@@ -446,6 +456,11 @@ const FOrbitalBodyRuntime* AOrbitalStageActor::FindBodyForActor(const AActor* Qu
 	while (RootAttach->GetAttachParentActor())
 	{
 		RootAttach = RootAttach->GetAttachParentActor();
+	}
+	if (const auto* Pivot = Cast<AOrbitalOrbitPivot>(RootAttach))
+	{
+		const auto* Body = GetBody(Pivot->BodyIndex);
+		return Body && Body->Pivot == Pivot ? Body : nullptr;
 	}
 	for (const FOrbitalBodyRuntime& Body : Bodies)
 	{

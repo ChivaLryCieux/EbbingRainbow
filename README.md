@@ -38,18 +38,30 @@
 
 ### 第三层 · 轨道失重区（`Lvl_Orbital`，`Orbital/`）
 
-基于统一 FPS 战斗内核拓展的**多向人工重力 ＋ 6DOF 零重力太空飘浮**终局关卡，亦可单独打开 `/Game/Battle/Maps/Lvl_Orbital` 自由探索，或运行 [`Scripts/Orbital/orbital_smoke.ps1`](Scripts/Orbital/orbital_smoke.ps1) 进行自动化验证：
+赤砾星 Caldera、奥尼尔生态筒 Oasis、冰川星 Glacier 和子午环站 Meridian 沿四条椭圆轨道绕恒星 Sol 公转。玩家可以在旋转的筒壁上行走，驾驶小艇穿过零重力轴心，进入深空后锁定另一颗天体并匹配速度。单独打开 `/Game/Battle/Maps/Lvl_Orbital` 即可探索。
+
+第三层采用**天体局部坐标**组织场景。扩大轨道间距时，地表建筑的相对位置和近景加载网格保持不变。详见[太空开放世界底层架构](#太空开放世界底层架构)和[内容接入指南](Docs/Orbital_Runtime.md)。
 
 - **多向人工重力与 6DOF 零重力移动**：
   - `UOrbitalGravitySubsystem` + `AOrbitalGravityZone` 统一支持 `DirectionalBox`（任意 3D 朝向舱段重力，含 `1.25G ↓`、`90° 侧壁 →`、`180° 倒悬 ↑`）、`SphericalPoint`（Cube-Sphere 可降落巨构星球重力井，带高度衰减）及 `CentrifugalRing`（径向离心重力）。
   - 离舱进入 0G 太空后切换为自定义 `MOVE_Custom (ZeroG)` 全四元数无万向节锁控制，支持三轴喷气推进、360° 滚转、惯性阻尼开关、反向制动与开火牛顿反冲。
 - **两颗非随机巨构星球（冰川星 `Planet_Glacier` ＋ 赤砾星 `Planet_Caldera`）**：
-  - 采用 [`Scripts/Orbital/bake_orbital_heights.py`](Scripts/Orbital/bake_orbital_heights.py) 确定性烘焙的 16-bit 等距圆柱高度图（`glacier.u16`、`caldera.u16`）与 Cube-Sphere 焊接网格（`UOrbitalTerrainMesh` 通过 Blake3 `GetMeshId()` 隔离 Chaos 碰撞体缓存），配合双尺度世界坐标三平面材质 `M_OrbitalStrata`（冰川星配备冰盆高光与倾斜尘环，赤砾星配备多层撞击坑与低洼地热脉络，无大气球壳），地表布置极地观测站与斜向粗野主义勘测方尖碑。
+  - 采用[预烘焙的 16-bit 等距圆柱高度图](Content/Orbital/Heights/)（`glacier.u16`、`caldera.u16`）与 Cube-Sphere 焊接网格（`UOrbitalTerrainMesh` 通过 Blake3 `GetMeshId()` 隔离 Chaos 碰撞体缓存），配合双尺度世界坐标三平面材质 `M_OrbitalStrata`（冰川星配备冰盆高光与倾斜尘环，赤砾星配备多层撞击坑与低洼地热脉络，无大气球壳），地表布置极地观测站与斜向粗野主义勘测方尖碑。
 - **分形粗野主义空间站、巨型离心回廊与随机卫星**：
-  - 沿用第一层箱庭材质（`M_TemplePrecast`、`M_SanctumAshlar`、`M_TempleInlay`）与构件（`SM_SanctumArch`、`SM_SanctumTetra`、`frac_03`），引入面向 3D 任意法向面的 `FOrbitalPanelField` 递归 BSP 浮雕与写实透明玻璃材质 `MI_GlassClean_NoCaustic`；离心回廊内置 0G 八角轴心核与 4 条径向高空桁架辐条；每局随机生成 4～6 座多原型卫星（太阳能阵列 / 玻璃观测舱 / 竖向中继塔）。
-- **关卡大纲实时预览与尺度调节（`AOrbitalPlanetActor` / `AOrbitalCentrifugeActor`）**：
-  - 两颗星球与离心环已直接置于 `Lvl_Orbital` 关卡大纲，支持编辑器视口 `W/E/R` 拖拽与细节面板实时预览并调整尺寸、位置与重力参数，进入 PIE / 运行时自动消费大纲配置并同步碰撞体、星环与自适应环段平滑度。
+  - 沿用第一层箱庭材质（`M_TemplePrecast`、`M_SanctumAshlar`、`M_TempleInlay`）与构件（`SM_SanctumArch`、`SM_SanctumTetra`、`frac_03`），引入面向 3D 任意法向面的 `FOrbitalPanelField` 递归 BSP 浮雕与写实透明玻璃材质 `MI_GlassClean_NoCaustic`。Meridian 内外两层环形甲板各有独立的径向引力区。四个公转主体各带一座由关卡种子驱动的卫星。
+- **轨道与尺度配置**由 [`OrbitalStation.cpp`](Source/EbbingRainbow/Orbital/OrbitalStation.cpp) 读取。两颗行星和 Oasis 可在主体 Actor 上启用并编辑轨道，Meridian 通过 `UOrbitalOrbitComponent` 配置。运行时以轨道参数计算初始位姿。
+
+- **Oasis 生态筒 · 大尺度地编技术路径（四层远景融合 + 实时流式）**：
+  - 针对封闭旋转圆柱内壁（`2.49M m²`、对角线 `1.98 km`）无法使用平面 `ALandscape`、且静态 5% 烘焙“又稀又卡”的限制，采用**四层开放世界生态管线**（详参 [`Docs/Orbital_Redesign.md`](Docs/Orbital_Redesign.md)）：
+    1. **三层圆柱面实时流式草花（`UOrbitalMeadowStreamer`）**：与 `oasis_surface.py` 同源的预缓存三角面插值与道路 SDF，经 UE 5.9 `AddInstancesById` / `RemoveInstancesById` 挂载站体根节点分帧流式生成——近景 `0–72 m`（直接读取第二关 `LGT_MWAM_Grass` 100% 满密度 + 生态野花漂移与 `SM_MWAM_GrassA..D` 细草）、中景 `56–145 m` 与远景放大簇 `122–260 m`（中远景关闭 WPO 与阴影，筒外自动清零至 `0`）；出生点约 `129,281` 实例（较原 `475,920` 静态烘焙下降 `3.7×`，脚下密度提升约 `20×`）。
+    2. **持久林地与灌木（`PCG_Oasis`，`41.88 MB → 1.46 MB`）**：扩充为 **全部 8 种冷杉**（`8,430` 株）+ **5 种 Megaplant 乔木 / 21 变体**（`2,346` 株：雪松 / 扁柏 / 黑桤木 / 银杏 / 吉野樱）+ **4 种 `SM_Bush` 灌木**（`2,057` 株）+ 开花虎杖 `Shrub_Japanese_Knotweed`（`531` 株）；树木裁剪拉满至 `2200–2600 m`（灌木 `500–750 m`），保证整筒树木全程不消失。
+    3. **UE 5.9 Nanite 形态保留**：`SM_Fir_Tree_01..08` 与 `SM_Bush_*` 启用 **`VOXELIZE`**（解决 900 m 对面筒壁冷杉抽稀“消失”问题），全部草花启用 **`PRESERVE_AREA`**；全部植被切用站体局部风材质（`/Game/Orbital/Foliage`）。
+    4. **远景地表宏观着色器（`M_OasisMeadow`）**：三尺度草地贴图 + 草浪与林荫色调 + 有机草肩土径 + 动态粗糙度，并按公转不变的相机距离在 `65–260 m` 平滑淡入远景野花漂移与微噪点（自发光 `0.24 → 0.045`）。
+  - **公转与引力性能治理**：默认关闭 `Sol` 恒星 25 km 全向六面 VSM 阴影（`bCastSolarShadows = false`），为引力场采样添加平方距离早退，强制关闭 `SM_Oasis` / `Meridian` 壳体及全部植被的动态 NavMesh、Lumen SDF 与光追 TLAS 更新，并按距离滞回控制 `AxialLight0..4` 显隐；`Lvl_Orbital.umap` 由 `62.30 MB` 降至 `1.61 MB`，真实 D3D12 烟测总耗时由 `118.6 s` 降至 **`18.8 s`（提速 `6.3×`）** 且材质/Nanite/NavMesh 告警清零。
 - **零重力敌机、藏品与终局目标**：外太空与碎裂环脊巡逻着零重力弹幕无人机（`ASanctumDrone`），击毁无人机与部分信标核心后会掉落 0G 悬停的黑白渐变藏品立方体（按 `F` 打开三选一构筑）。沿琥珀色太空路标追击并摧毁全部 **9 个信标核心**（`AOrbitalTargetCore`），连战模式下自动结算并返回大厅 `Lvl_Hall`。
+
+> **已知问题（待办）**
+> - **Oasis 植被局部风场的可见摆动**：`/Game/Orbital/Foliage/`（由 [`Scripts/Orbital/build_orbital_foliage_wind.py`](Scripts/Orbital/build_orbital_foliage_wind.py) 生成，运行时代码在 `Source/EbbingRainbow/Orbital/OrbitalHabitat.cpp`）已把 `SimpleGrassWind` 的风场采样从世界坐标换成 `LocalPosition(Primitive)`，消除了公转导致的世界坐标风场抖动。局部化后摆动只由 `Time` 项驱动，现已在**轨道专用实例**上调大：`MI_OrbitalTreeLeaves` / `MI_OrbitalGroundCover`（`WindWeight (S) 0.1→0.4`、`Leaf Wind Speed 0.25→0.8`）、`MI_OrbitalBushLeaves`（`0.35 / 0.75`）、`MI_OrbitalGrass`（`MW_WindIntensity 0.2→0.7`、`MW_WindSpeed 0.5→1.2`），其它关卡原版材质未动。如需再调强弱/快慢，改脚本中 `set_scalar(...)` 即可。
 
 | 按键 | 第一/二层（圣殿 / 山谷） | 第三层（轨道重力场内） | 第三层（0G 太空飘浮） |
 | :--- | :--- | :--- | :--- |
@@ -75,7 +87,8 @@
 | [`Docs/Gameplay_Sanctum.md`](Docs/Gameplay_Sanctum.md) | **三层连战试玩指南**：入口、键位、圣殿箱庭机制、藏品掉落与自动化烟测说明 |
 | [`Docs/Design_TempleInterior.md`](Docs/Design_TempleInterior.md) | **第一层空间设计案**：*Blackshard* 巨构美学、体验目标、封闭箱庭与生成算法原则 |
 | [`Docs/Sanctum_Catalog.md`](Docs/Sanctum_Catalog.md) | **圣殿数据总表**：10 类箱庭 / 遗物 / 怪物池 CSV 源表说明与热重载工作流 |
-| [`Docs/Orbital_Redesign.md`](Docs/Orbital_Redesign.md) | **第三关重构方案**：球面高度图、双尺度三平面材质、分形粗野主义与透明玻璃建筑管线 |
+| [`Docs/Orbital_Runtime.md`](Docs/Orbital_Runtime.md) | **太空开放世界运行与内容接入** · 轨道尺度、参考系切换、局部实例批次、按需生成 Actor 与扩容测试 |
+| [`Docs/Orbital_Redesign.md`](Docs/Orbital_Redesign.md) | **第三关重构与大尺度地编方案**：球面高度图、双尺度三平面材质、Oasis 四层远景生态（三层圆柱面实时流式草花 + Nanite `VOXELIZE`/`PRESERVE_AREA` + `M_OasisMeadow` 远景着色器）、公转/引力性能优化与实测对比 |
 | [`Docs/TempleInteriorStudy.html`](Docs/TempleInteriorStudy.html) | **交互式平面推演**：双路楼层连通图与局部 WFC 平面概念推演工具（浏览器直接打开） |
 
 ### 专项视听与渲染文档
@@ -110,10 +123,42 @@
 6. **分层 HUD 架构（`Campaign/ERLayerHUD`）**
    - `AERLayerHUD` 统一绘制三层共享战斗界面（血条、藏品叠层栏、弹匣/换弹状态、受击反馈、掉落交互提示、三选一弹窗与胜负结算）；各层派生 `ASanctumHUD`、`ANatureHUD`、`AOrbitalHUD` 仅叠加本层专属 Overlay（圣殿拓扑图、山谷雷达与传送门方位、轨道重力/0G 遥测与路标）。
 
+### 太空开放世界底层架构
+
+**星系坐标描述天体在哪里，天体局部坐标描述物件在地表或舱内的哪里。** 例如，Oasis 停机坪只需记录相对生态筒的位置。空间站绕恒星运行时，停机坪、舱壁和引力区共用同一个运动根节点 `AOrbitalOrbitPivot`。玩家按 `B` 召回时，系统用当前根节点的位姿计算出生点。
+
+#### 每帧如何更新轨道与角色
+
+1. **求解所有天体的运动。** [`AOrbitalStageActor`](Source/EbbingRainbow/Orbital/OrbitalSceneBuilder.cpp) 在物理模拟前推进双精度时钟。[`FOrbitalKeplerOrbit`](Source/EbbingRainbow/Orbital/OrbitalSolarSystem.cpp) 根据同一时刻的轨道参数解析求出位置、姿态、线速度和角速度。顺行空间站的角速度包含轨道切线转向和轴向自转。全部状态写入 `FOrbitalBodyRuntime` 后，才移动各天体根节点。
+2. **确定角色由谁携带。** [`AOrbitalCharacter`](Source/EbbingRainbow/Orbital/OrbitalCharacter.cpp) 先按上一参考系随动，再由[引力子系统](Source/EbbingRainbow/Orbital/OrbitalGravitySubsystem.cpp) 一次采样选出主引力场。进入天体引力区时，角色随天体平移和旋转。离开引力区但仍在捕获范围内时，只跟随平移。当前天体有 45 m 的额外退出余量，减少边界附近的反复切换。
+3. **切换参考系时保持世界速度连续。** 参考系在角色位置的速度等于天体质心速度加上 `ω × r`，其中 `r` 从天体中心指向角色，仅共转时计入旋转项。切换时按 `新相对速度 = 旧相对速度 + 旧参考系点速度 − 新参考系点速度` 换算。[移动组件](Source/EbbingRainbow/Orbital/OrbitalMovementComponent.cpp) 在手动随动时抑制引擎重复施加基座运动，避免跳跃时再次叠加公转速度。
+
+#### 增加天体上的物件
+
+| 内容 | 运行方式 | 接入位置 |
+| :--- | :--- | :--- |
+| 地表、主体轮廓、碰撞、引力区、任务核心 | 常驻并随根节点移动，保留远距离射击和着陆所需的几何与目标 | [`FOrbitalBuilder`](Source/EbbingRainbow/Orbital/OrbitalBuilder.cpp) |
+| 大量重复的刚性构件 | 缓存局部包围盒。仅发生公转或自转时，直接变换整批包围盒 | [`UOrbitalLocalISM`](Source/EbbingRainbow/Orbital/OrbitalLocalISM.h) |
+| 可反复生成的灯具和近景装饰 | 按玩家在天体局部空间的位置生成与回收 Actor，内置灯具见 `FOrbitalBuilder::Lamp` | [`UOrbitalDetailSource` 与 `UOrbitalDetailGrid`](Source/EbbingRainbow/Orbital/OrbitalDetailGrid.h) |
+| Oasis 草花 | 按筒壁分块从近到远构建，细草独立维护覆盖范围，同一帧按品种合并提交实例 | [`UOrbitalMeadowStreamer`](Source/EbbingRainbow/Orbital/OrbitalMeadowStreamer.cpp) |
+
+[局部网格](Source/EbbingRainbow/Orbital/OrbitalDetailGrid.cpp)以当前单人玩家的 Pawn 为加载中心。每格边长 **200 m**，跨格时查询周围 **3 × 3 × 3** 个格，已加载物件额外保留一圈。所有天体合计每帧最多处理 **24 次**创建或销毁操作，按帧轮换优先处理的天体。远处仍保留放置记录和类引用，类资产继续驻留内存。需要保留的血量、拾取记录和任务进度应由常驻系统管理。
+
+#### 扩容与验证
+
+从工程根目录运行[轨道烟测](Scripts/Orbital/orbital_smoke.ps1)。`-ScaleTest` 只在本次测试进程中将四条轨道的半长轴和周期同时放大 **100 倍**，保持公转线速度量级。关卡根据轨道远点和捕获范围下调 `KillZ`，避免倾斜轨道穿过默认销毁平面。
+
+```powershell
+& ./Scripts/Orbital/orbital_smoke.ps1 -ScaleTest
+& ./Scripts/Orbital/orbital_smoke.ps1 -Fps 60 -Profile
+```
+
+[扩容烟测](Source/EbbingRainbow/Orbital/Tests/OrbitalSmoke.cpp)已在约 **708 km** 的系统范围内通过随动、飞行、着陆和射击检查。独立网格测试注册 **10,012 条放置记录**，验证附近 12 个 Actor 分批生成、折返时恢复、远离后全部回收。`-Profile` 采集前 18 秒的 CSV 数据，`-Fps` 指定固定模拟步长。测试使用 NullRHI，不测量 GPU 渲染帧率。
+
 ### 特色管线：可扩展箱庭生成与无头烟测
 
 - **可扩展箱庭生成管线（`SanctumPlan` ＋ `Sanctum/Architecture/`）**：`SanctumPlan` 通过双随机流确定性规划双路汇合的 7/9/11 室房间图并做图论可达性校验（楼层拓扑与单室 `DetailSeed` 解耦）；`FSanctumRoomRegistry` 将 10 类箱庭拆分为可注册生成器与有序装饰 Pass，外观由 `UInstancedStaticMeshComponent` 合批，行走面/掩体与装饰细节碰撞分离。
-- **多层级无头自动化烟测**：覆盖 [`Scripts/Sanctum/sanctum_smoke.ps1`](Scripts/Sanctum/sanctum_smoke.ps1)（10,000 组规划 + 实景碰撞/Recast 导航 + 输入闭环）、[`Scripts/Sanctum/campaign_smoke.ps1`](Scripts/Sanctum/campaign_smoke.ps1)（山谷到轨道连战回大厅闭环）与 [`Scripts/Orbital/orbital_smoke.ps1`](Scripts/Orbital/orbital_smoke.ps1)（支持 `-Mode Orbital / View / Campaign`）。
+- **多层级无头自动化烟测**：覆盖 [`Scripts/Sanctum/sanctum_smoke.ps1`](Scripts/Sanctum/sanctum_smoke.ps1)（10,000 组规划 + 实景碰撞/Recast 导航 + 输入闭环）、[`Scripts/Sanctum/campaign_smoke.ps1`](Scripts/Sanctum/campaign_smoke.ps1)（山谷到轨道连战回大厅闭环）与 [`Scripts/Orbital/orbital_smoke.ps1`](Scripts/Orbital/orbital_smoke.ps1)（支持 `-ScaleTest`、`-Fps` 和 `-Profile`）。
 
 ### Source 目录布局
 
@@ -123,7 +168,7 @@
 | :--- | :--- |
 | `Campaign/` | **跨关六大核心公共底座**：跨关状态与战役流（`ERRunSubsystem`）、192 槽弹丸对象池（`ERProjectilePoolSubsystem`）、统一生命组件（`ERHealthComponent`）、通用第一人称角色底座（`ERFirstPersonCharacter`）、平级三层模式与分层 HUD 基类（`ERLayerGameModeBase`、`ERLayerHUD`）、独立无头烟测驱动（`Tests/ERSmokeDriverSubsystem`） |
 | `Sanctum/` | **肉鸽 FPS 主线（第一、二层与通用战斗实体）**：楼层规划（`SanctumPlan`）、建筑管线（`Architecture/`）、数据总表（`SanctumCatalog`）、角色与步枪（`SanctumCharacter`、`SanctumRifle`）、弹幕无人机与共用池弹丸（`SanctumEnemy`）、物理黑白渐变藏品掉落（`SanctumRelicDrop`）、程序化音效（`SanctumAudio`）、过渡加载屏（`SanctumLoadingScreen`）、大厅接驳台（`SanctumDispatchActor`、`SanctumDispatchPanel`）、圣殿/山谷局内循环与 HUD（`SanctumGameMode`、`NatureGameMode`、`ASanctumHUD`、`ANatureHUD`）、烟测实现（`Tests/SanctumSmoke.cpp`、`Tests/CampaignSmoke.cpp`） |
-| `Orbital/` | **第三层 · 轨道失重区（`Lvl_Orbital`）**：通用重力场与采样服务（`OrbitalGravityZone`、`OrbitalGravitySubsystem`）、6DOF 零重力移动与四元数第一人称控制（`OrbitalMovementComponent`、`OrbitalPlayerController`、`OrbitalCharacter`）、分形粗野主义空间站/离心回廊/星球建造（`OrbitalBuilder`、`OrbitalStation`、`OrbitalTerrain` / `OrbitalTerrainMesh`、`OrbitalEditableActors`、`OrbitalSceneBuilder`）、程序化喷气音效（`OrbitalAudio`）、HUD 遥测与路标（`OrbitalHUD`）、轨道模式入口（`OrbitalGameMode`）及轨道烟测实现（`Tests/OrbitalSmoke.cpp`、`Tests/OrbitalViewSmoke.cpp`） |
+| `Orbital/` | **第三层 · 轨道失重区（`Lvl_Orbital`）**：轨道运动与局部内容加载（`OrbitalSolarSystem`、`OrbitalDetailGrid`、`OrbitalLocalISM`）、通用重力场与采样服务（`OrbitalGravityZone`、`OrbitalGravitySubsystem`）、6DOF 零重力移动与四元数第一人称控制（`OrbitalMovementComponent`、`OrbitalPlayerController`、`OrbitalCharacter`）、分形粗野主义空间站/离心回廊/星球建造（`OrbitalBuilder`、`OrbitalStation`、`OrbitalTerrain` / `OrbitalTerrainMesh`、`OrbitalEditableActors`、`OrbitalSceneBuilder`）、奥尼尔生态筒与圆柱面三层实时流式草花（`OrbitalHabitat`、`OrbitalMeadowStreamer`）、程序化喷气音效（`OrbitalAudio`）、HUD 遥测与路标（`OrbitalHUD`）、轨道模式入口（`OrbitalGameMode`）及轨道烟测实现（`Tests/OrbitalSmoke.cpp`、`Tests/OrbitalViewSmoke.cpp`） |
 | `Core/` | 日志分类 `ERLog`、调试开关 `ERDebug`、资产目录 `ERAssetCatalog`、碰撞通道 `ERCollisionChannels` |
 | `Audio/` | 共用程序化 PCM 合成底座 `ERProceduralAudioBase` 与神性配乐子系统 `ERSacredMusicSubsystem` |
 | `Rendering/` | Painterly 后处理子系统 `PainterlyStyleSubsystem` |

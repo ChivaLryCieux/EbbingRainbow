@@ -74,6 +74,7 @@ public:
 #if !UE_BUILD_SHIPPING
 	void SetSmokeControlOverride(bool bEnable, const FVector& InLocalThrust, bool bInBoost, bool bInBrake, float InRollInput);
 	void SetSmokeViewDirection(const FVector& WorldDir);
+	void SetSmokeJumpHeld(bool bHeld);
 #endif
 
 protected:
@@ -90,9 +91,9 @@ private:
 	bool bSuitDampeners = false;
 	FVector StandingCameraOffset = FVector::ZeroVector;
 	void EnsureStageBinding();
-	void UpdateOrbitalReferenceFrame(float DeltaSeconds);
+	void UpdateOrbitalReferenceFrame(float DeltaSeconds, FOrbitalGravitySample& Sample);
 	void UpdateSolarHazard(float DeltaSeconds);
-	void UpdateGravityZone(float DeltaSeconds, bool bInitialSnap);
+	void UpdateGravityZone(const FOrbitalGravitySample& Sample, bool bInitialSnap);
 	void UpdateOrientation(float DeltaSeconds);
 	void UpdateThrustersAndFuel(float DeltaSeconds);
 	void SyncCameraAndBodyTransform(bool bTeleport = false);
@@ -127,7 +128,8 @@ private:
 	bool bThrusterActive = false;
 	bool bBoostActive = false;
 	bool bRetroBrakeActive = false;
-	bool bPreStepCompletedForTick = false;
+	/** GFrameCounter of the last PreMovementOrbitalStep so the co-rotating carry runs exactly once per frame. */
+	uint64 LastOrbitalStepFrame = TNumericLimits<uint64>::Max();
 
 	TWeakObjectPtr<AActor> SpawnHostActor;
 	FVector SpawnHomeLocation = FVector(-550.f, 0.f, 112.f);

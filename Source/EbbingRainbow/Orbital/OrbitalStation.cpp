@@ -11,10 +11,25 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/WorldSettings.h"
+#include "Misc/CommandLine.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 namespace
 {
+	FTransform InitialOrbitPose(FOrbitalKeplerOrbit& Orbit, const FVector& Sun)
+	{
+#if !UE_BUILD_SHIPPING
+		if (FParse::Param(FCommandLine::Get(), TEXT("OrbitalScaleTest")))
+		{
+			// Preserve orbital cruise speeds while exercising real collisions at 100x separation.
+			Orbit.SemiMajorAxis *= 100.0;
+			Orbit.OrbitalPeriodSeconds *= 100.f;
+		}
+#endif
+		return Orbit.EvaluateTransform(0.0, Sun);
+	}
+
 	FOrbitalKeplerOrbit MakeDefaultOrbit1Caldera()
 	{
 		FOrbitalKeplerOrbit Orbit;
@@ -108,10 +123,24 @@ void FOrbitalBuilder::BuildSolarSystem(int32 Seed)
 	BuildOrbit4Meridian(Seed);
 
 	const FVector SunLoc = Stage.GetSunLocation();
+	double Extent = 0.0;
 	for (FOrbitalBodyRuntime& Body : Stage.Bodies)
 	{
 		Body.InitializeKinematicsAt(0.0, SunLoc);
+		const double Apoapsis = Body.Orbit.SemiMajorAxis * (1.0 + Body.Orbit.Eccentricity);
+		Extent = FMath::Max(Extent, Apoapsis + Body.CylinderHalfLength + Body.FrameCaptureRadius);
 	}
+	// The default flat-world kill plane can cut through inclined outer orbits.
+	if (AWorldSettings* Settings = Stage.GetWorld()->GetWorldSettings())
+	{
+		Settings->KillZ = FMath::Min(Settings->KillZ, float(SunLoc.Z - Extent - 100000.0));
+	}
+#if !UE_BUILD_SHIPPING
+	if (FParse::Param(FCommandLine::Get(), TEXT("OrbitalScaleTest")))
+	{
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] ScaleTest 100x spacing, system envelope %.1f km"), Extent / 100000.0);
+	}
+#endif
 }
 
 void FOrbitalBuilder::BuildOrbit1Caldera(int32 Seed)
@@ -160,7 +189,7 @@ void FOrbitalBuilder::BuildOrbit1Caldera(int32 Seed)
 		}
 	}
 
-	const FTransform InitT = Orbit.EvaluateTransform(0.0, Stage.GetSunLocation());
+	const FTransform InitT = InitialOrbitPose(Orbit, Stage.GetSunLocation());
 	AOrbitalOrbitPivot* Pivot = SpawnPivot(InitT);
 	if (!Pivot) return;
 	BeginBodyBuild(Pivot);
@@ -252,7 +281,7 @@ void FOrbitalBuilder::BuildOrbit2Oasis(int32 Seed)
 		Orbit = OasisActor->Orbit;
 	}
 
-	const FTransform InitT = Orbit.EvaluateTransform(0.0, Stage.GetSunLocation());
+	const FTransform InitT = InitialOrbitPose(Orbit, Stage.GetSunLocation());
 	AOrbitalOrbitPivot* Pivot = SpawnPivot(InitT);
 	if (!Pivot) return;
 	BeginBodyBuild(Pivot);
@@ -363,7 +392,7 @@ void FOrbitalBuilder::BuildOrbit3Glacier(int32 Seed)
 		}
 	}
 
-	const FTransform InitT = Orbit.EvaluateTransform(0.0, Stage.GetSunLocation());
+	const FTransform InitT = InitialOrbitPose(Orbit, Stage.GetSunLocation());
 	AOrbitalOrbitPivot* Pivot = SpawnPivot(InitT);
 	if (!Pivot) return;
 	BeginBodyBuild(Pivot);
@@ -462,7 +491,7 @@ void FOrbitalBuilder::BuildOrbit4Meridian(int32 Seed)
 		}
 	}
 
-	const FTransform InitT = Orbit.EvaluateTransform(0.0, Stage.GetSunLocation());
+	const FTransform InitT = InitialOrbitPose(Orbit, Stage.GetSunLocation());
 	AOrbitalOrbitPivot* Pivot = SpawnPivot(InitT);
 	if (!Pivot) return;
 	BeginBodyBuild(Pivot);
@@ -473,6 +502,8 @@ void FOrbitalBuilder::BuildOrbit4Meridian(int32 Seed)
 		if (UStaticMeshComponent* Hull = MeridianActor->GetStaticMeshComponent())
 		{
 			Hull->SetMobility(EComponentMobility::Movable);
+			Hull->SetCanEverAffectNavigation(false);
+			Hull->SetGenerateOverlapEvents(false);
 		}
 		MeridianActor->SetActorLocationAndRotation(
 			InitT.GetLocation(), InitT.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
