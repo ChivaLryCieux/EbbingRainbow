@@ -22,6 +22,7 @@
 #include "InputMappingContext.h"
 #include "PhysicsEngine/PhysicsHandleComponent.h"
 #include "Legacy/RelicDeck/RelicGoBoardActor.h"
+#include "Sanctum/SanctumCharacterSelectActor.h"
 #include "Sanctum/SanctumDispatchActor.h"
 #include "Sanctum/SanctumLoadingScreen.h"
 #include "Campaign/ERRunSubsystem.h"
@@ -155,7 +156,8 @@ bool AHallPlayerController::IsAnyHallPanelOpen() const
 		return HallHUD->IsGalacticPanelOpen()
 			|| HallHUD->IsPersonnelPanelOpen()
 			|| HallHUD->IsRelicDeckPanelOpen()
-			|| HallHUD->IsSanctumDispatchPanelOpen();
+			|| HallHUD->IsSanctumDispatchPanelOpen()
+			|| HallHUD->IsCharacterSelectPanelOpen();
 	}
 	return false;
 }
@@ -338,6 +340,11 @@ void AHallPlayerController::ExitDiegeticGoBoard()
 		if (HallHUD->IsSanctumDispatchPanelOpen())
 		{
 			HallHUD->CloseSanctumDispatchPanel();
+			return;
+		}
+		if (HallHUD->IsCharacterSelectPanelOpen())
+		{
+			HallHUD->CloseCharacterSelectPanel();
 			return;
 		}
 		if (HallHUD->IsRelicDeckPanelOpen())
@@ -574,6 +581,37 @@ void AHallPlayerController::UpdateInteractionFocus(float DeltaTime)
 		BestDispatch = nullptr;
 	}
 
+	ASanctumCharacterSelectActor* BestSelect = nullptr;
+	float BestSelectDistanceSq = TNumericLimits<float>::Max();
+	for (TActorIterator<ASanctumCharacterSelectActor> It(World); It; ++It)
+	{
+		ASanctumCharacterSelectActor* SelectActor = *It;
+		float DistanceSq = 0.0f;
+		if (SelectActor && SelectActor->IsInteractionCandidate(ViewLocation, ViewForward, DistanceSq) && DistanceSq < BestSelectDistanceSq)
+		{
+			BestSelect = SelectActor;
+			BestSelectDistanceSq = DistanceSq;
+		}
+	}
+	{
+		float OtherSq = TNumericLimits<float>::Max();
+		if (BestConsole) { OtherSq = FMath::Min(OtherSq, BestConsoleDistanceSq); }
+		if (BestScreen) { OtherSq = FMath::Min(OtherSq, BestScreenDistanceSq); }
+		if (BestGoBoard) { OtherSq = FMath::Min(OtherSq, BestGoBoardDistanceSq); }
+		if (BestDispatch) { OtherSq = FMath::Min(OtherSq, BestDispatchDistanceSq); }
+		if (BestSelect && BestSelectDistanceSq < OtherSq)
+		{
+			BestConsole = nullptr;
+			BestScreen = nullptr;
+			BestGoBoard = nullptr;
+			BestDispatch = nullptr;
+		}
+		else
+		{
+			BestSelect = nullptr;
+		}
+	}
+
 	AHallResourceMachine* BestMachine = nullptr;
 	float BestMachineDistanceSq = TNumericLimits<float>::Max();
 	for (TActorIterator<AHallResourceMachine> It(World); It; ++It)
@@ -628,6 +666,7 @@ void AHallPlayerController::UpdateInteractionFocus(float DeltaTime)
 	FocusedScreen = BestScreen;
 	FocusedGoBoard = BestGoBoard;
 	FocusedDispatchActor = BestDispatch;
+	FocusedCharacterSelect = BestSelect;
 	FocusedMachine = BestMachine;
 	FocusedPickup = BestPickup;
 
@@ -664,6 +703,10 @@ void AHallPlayerController::UpdateInteractionFocus(float DeltaTime)
 	{
 		Prompt = BestGoBoard->GetInteractionPrompt();
 	}
+	else if (BestSelect)
+	{
+		Prompt = BestSelect->GetInteractionPrompt();
+	}
 	else if (BestDispatch)
 	{
 		Prompt = BestDispatch->GetInteractionPrompt();
@@ -698,6 +741,7 @@ void AHallPlayerController::ClearInteractionFocus()
 	FocusedScreen = nullptr;
 	FocusedGoBoard = nullptr;
 	FocusedDispatchActor = nullptr;
+	FocusedCharacterSelect = nullptr;
 	FocusedPickup = nullptr;
 	FocusedMachine = nullptr;
 	if (bLastPromptVisible)
@@ -846,6 +890,11 @@ void AHallPlayerController::OnKeyEscape()
 			HallHUD->CloseSanctumDispatchPanel();
 			return;
 		}
+		if (HallHUD->IsCharacterSelectPanelOpen())
+		{
+			HallHUD->CloseCharacterSelectPanel();
+			return;
+		}
 		if (HallHUD->IsRelicDeckPanelOpen())
 		{
 			HallHUD->CloseRelicDeckPanel();
@@ -907,6 +956,15 @@ void AHallPlayerController::OnKeyInteract()
 	if (ARelicGoBoardActor* GoBoard = FocusedGoBoard.Get())
 	{
 		EnterDiegeticGoBoard(GoBoard);
+		return;
+	}
+	if (ASanctumCharacterSelectActor* SelectActor = FocusedCharacterSelect.Get())
+	{
+		SelectActor->Interact(this);
+		if (AHallHUD* HallHUD = Cast<AHallHUD>(GetHUD()))
+		{
+			HallHUD->OpenCharacterSelectPanel(SelectActor);
+		}
 		return;
 	}
 	if (ASanctumDispatchActor* DispatchActor = FocusedDispatchActor.Get())

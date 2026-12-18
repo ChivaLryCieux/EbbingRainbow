@@ -12,6 +12,7 @@ class AHallPhysicsPickup;
 class AHallResourceMachine;
 class ARelicGoBoardActor;
 class ASanctumDispatchActor;
+class ASanctumCharacterSelectActor;
 class UInputMappingContext;
 class UPhysicsHandleComponent;
 class UWidgetInteractionComponent;
@@ -135,6 +136,7 @@ private:
 	TWeakObjectPtr<ARelicGoBoardActor> FocusedGoBoard;
 	TWeakObjectPtr<ARelicGoBoardActor> ActiveGoBoard;
 	TWeakObjectPtr<ASanctumDispatchActor> FocusedDispatchActor;
+	TWeakObjectPtr<ASanctumCharacterSelectActor> FocusedCharacterSelect;
 	TWeakObjectPtr<AHallPhysicsPickup> FocusedPickup;
 	TWeakObjectPtr<AHallResourceMachine> FocusedMachine;
 	TWeakObjectPtr<AHallPhysicsPickup> HeldPickup;

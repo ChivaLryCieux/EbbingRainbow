@@ -11,6 +11,7 @@
 #include "Legacy/Hall/HallResourceMachine.h"
 #include "Legacy/Hall/HallStockpileActor.h"
 #include "Legacy/RelicDeck/RelicGoBoardActor.h"
+#include "Sanctum/SanctumCharacterSelectActor.h"
 #include "Sanctum/SanctumDispatchActor.h"
 #include "Legacy/DroneSystem/RecycleStashSubsystem.h"
 #include "Legacy/DroneSystem/RecycleUpgradeSubsystem.h"
@@ -188,6 +189,33 @@ void AHallGameMode::StartPlay()
 			if (ASanctumDispatchActor* SpawnedDispatch = World->SpawnActor<ASanctumDispatchActor>(Candidate, FacingRot, SpawnParams))
 			{
 				UE_LOG(LogERHall, Log, TEXT("[Hall] SanctumDispatch fallback spawned at %s"), *Candidate.ToString());
+			}
+		}
+
+		// 若大厅未手动摆放角色选择台, 在出生点右前方兜底生成一个 (胶囊中心离地 96cm)
+		bool bHasCharacterSelect = false;
+		for (TActorIterator<ASanctumCharacterSelectActor> It(World); It; ++It)
+		{
+			bHasCharacterSelect = true;
+			break;
+		}
+		if (!bHasCharacterSelect)
+		{
+			const FVector StartLoc = StartTransform.GetLocation();
+			FVector Candidate = StartLoc + Forward * 300.0f + Right * 280.0f;
+			FHitResult FloorHit;
+			FCollisionQueryParams FloorParams(SCENE_QUERY_STAT(HallCharacterSelectGround), false);
+			if (World->LineTraceSingleByChannel(FloorHit, Candidate + FVector(0.0f, 0.0f, 220.0f), Candidate - FVector(0.0f, 0.0f, 1200.0f), ECC_WorldStatic, FloorParams))
+			{
+				Candidate = FloorHit.ImpactPoint;
+			}
+			Candidate.Z += 96.0f;
+			const FRotator FacingRot = (StartLoc - Candidate).GetSafeNormal2D().Rotation();
+			FActorSpawnParameters SpawnParams;
+			SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			if (World->SpawnActor<ASanctumCharacterSelectActor>(Candidate, FacingRot, SpawnParams))
+			{
+				UE_LOG(LogERHall, Log, TEXT("[Hall] CharacterSelect fallback spawned at %s"), *Candidate.ToString());
 			}
 		}
 	}

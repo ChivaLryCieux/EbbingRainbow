@@ -14,6 +14,8 @@
 #include "Legacy/RelicDeck/RelicDeckMatch.h"
 #include "Legacy/RelicDeck/RelicGoBoardActor.h"
 #include "Legacy/RelicDeck/RelicPillarActor.h"
+#include "Sanctum/SanctumCharacterSelectActor.h"
+#include "Sanctum/SanctumCharacterSelectPanel.h"
 #include "Sanctum/SanctumDispatchActor.h"
 #include "Sanctum/SanctumDispatchPanel.h"
 #include "Engine/Texture2D.h"
@@ -673,6 +675,86 @@ void AHallHUD::HandleSanctumDispatchConfirmed()
 	{
 		HallPC->RequestLaunchSanctum();
 	}
+}
+
+void AHallHUD::OpenCharacterSelectPanel(ASanctumCharacterSelectActor* SourceActor)
+{
+	APlayerController* PC = GetOwningPlayerController();
+	if (!PC) { return; }
+
+	if (!CharacterSelectPanel)
+	{
+		CharacterSelectPanel = CreateWidget<USanctumCharacterSelectPanel>(PC, USanctumCharacterSelectPanel::StaticClass());
+		if (!CharacterSelectPanel)
+		{
+			UE_LOG(LogERHall, Error, TEXT("[Hall] Failed to create CharacterSelectPanel."));
+			return;
+		}
+		CharacterSelectPanel->OnPanelClosed.AddUniqueDynamic(this, &AHallHUD::HandleCharacterSelectClosed);
+		CharacterSelectPanel->OnSelectionConfirmed.AddUniqueDynamic(this, &AHallHUD::HandleCharacterSelectConfirmed);
+		CharacterSelectPanel->AddToViewport(35);
+	}
+
+	if (CharacterSelectPanel->IsPanelOpen())
+	{
+		return;
+	}
+
+	if (SourceActor)
+	{
+		CharacterSelectPanel->ConfigureFromActor(SourceActor);
+	}
+
+	bCursorWasVisibleBeforePanel = PC->bShowMouseCursor;
+	if (HallWidget)
+	{
+		HallWidget->SetDiegeticFocusMode(true);
+	}
+	ApplyPanelInputMode(true);
+	CharacterSelectPanel->OpenPanel();
+	UE_LOG(LogERHall, Log, TEXT("[Hall] Character Select Panel opened."));
+}
+
+void AHallHUD::CloseCharacterSelectPanel()
+{
+	if (!CharacterSelectPanel || !CharacterSelectPanel->IsPanelOpen())
+	{
+		return;
+	}
+
+	CharacterSelectPanel->ClosePanel();
+	ApplyPanelInputMode(false);
+	if (HallWidget)
+	{
+		HallWidget->SetDiegeticFocusMode(false);
+	}
+}
+
+bool AHallHUD::IsCharacterSelectPanelOpen() const
+{
+	return CharacterSelectPanel && CharacterSelectPanel->IsPanelOpen();
+}
+
+void AHallHUD::HandleCharacterSelectClosed()
+{
+	if (AHallPlayerController* HallPC = Cast<AHallPlayerController>(GetOwningPlayerController()))
+	{
+		if (!HallPC->IsAnyHallPanelOpen())
+		{
+			ApplyPanelInputMode(false);
+			if (HallWidget)
+			{
+				HallWidget->SetDiegeticFocusMode(false);
+			}
+		}
+	}
+	UE_LOG(LogERHall, Log, TEXT("[Hall] Character Select Panel closed."));
+}
+
+void AHallHUD::HandleCharacterSelectConfirmed()
+{
+	// 目前只有一个角色，确认后仅退出面板；后续在此写入所选角色。
+	CloseCharacterSelectPanel();
 }
 
 void AHallHUD::ApplyPanelInputMode(bool bPanelOpen)

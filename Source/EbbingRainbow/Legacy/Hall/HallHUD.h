@@ -13,6 +13,8 @@ class UERGalaCommandPanel;
 class UERPersonnelPanel;
 class UERRelicDeckPanel;
 class USanctumDispatchPanel;
+class ASanctumCharacterSelectActor;
+class USanctumCharacterSelectPanel;
 class UUserWidget;
 
 /**
@@ -89,6 +91,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Hall|Sanctum")
 	USanctumDispatchPanel* GetSanctumDispatchPanel() const { return SanctumDispatchPanel; }
 
+	/** 打开角色选择电影画幅面板 (走近角色台按 F) */
+	void OpenCharacterSelectPanel(ASanctumCharacterSelectActor* SourceActor = nullptr);
+	void CloseCharacterSelectPanel();
+	bool IsCharacterSelectPanelOpen() const;
+	USanctumCharacterSelectPanel* GetCharacterSelectPanel() const { return CharacterSelectPanel; }
+
 private:
 	UFUNCTION()
 	void HandlePersonnelPanelClosed();
@@ -104,6 +112,12 @@ private:
 
 	UFUNCTION()
 	void HandleSanctumDispatchConfirmed();
+
+	UFUNCTION()
+	void HandleCharacterSelectClosed();
+
+	UFUNCTION()
+	void HandleCharacterSelectConfirmed();
 
 	/** 面板打开时强制释放光标; 关闭时恢复到打开前的输入状态 */
 	void ApplyPanelInputMode(bool bPanelOpen);
@@ -122,6 +136,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<USanctumDispatchPanel> SanctumDispatchPanel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USanctumCharacterSelectPanel> CharacterSelectPanel;
 
 	/** 打开面板前的光标状态 (关闭时精确还原) */
 	bool bCursorWasVisibleBeforePanel = true;
