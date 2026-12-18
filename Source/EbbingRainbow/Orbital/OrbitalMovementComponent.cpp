@@ -1,5 +1,6 @@
 #include "Orbital/OrbitalMovementComponent.h"
 #include "Orbital/OrbitalCharacter.h"
+#include "Orbital/OrbitalSkiff.h"
 #include "GameFramework/Character.h"
 
 UOrbitalMovementComponent::UOrbitalMovementComponent()
@@ -97,6 +98,10 @@ float UOrbitalMovementComponent::GetMaxSpeed() const
 {
 	if (IsInZeroG())
 	{
+		if (const auto* Hero = Cast<AOrbitalCharacter>(GetCharacterOwner()); Hero && Hero->IsPiloting())
+		{
+			return bBoosting ? ActiveZeroGCruiseCap : 6400.f;
+		}
 		return bBoosting ? FMath::Min(MaxZeroGBoostSpeed, ActiveZeroGCruiseCap) : MaxZeroGSpeed;
 	}
 	return Super::GetMaxSpeed();
@@ -117,9 +122,9 @@ void UOrbitalMovementComponent::PhysCustom(float deltaTime, int32 Iterations)
 
 	RestorePreAdditiveRootMotionVelocity();
 
-	const float EffectiveLimit = bBoosting
-		? FMath::Min(MaxZeroGBoostSpeed, ActiveZeroGCruiseCap)
-		: MaxZeroGSpeed;
+	const auto* Hero = Cast<AOrbitalCharacter>(GetCharacterOwner());
+	const auto* Ship = Hero ? Hero->GetPilotedSkiff() : nullptr;
+	const float EffectiveLimit = GetMaxSpeed();
 
 	if (!PendingZeroGAccel.IsNearlyZero())
 	{
@@ -155,7 +160,7 @@ void UOrbitalMovementComponent::PhysCustom(float deltaTime, int32 Iterations)
 		}
 		else
 		{
-			const float DecelStep = ZeroGBrakeDecel * deltaTime;
+			const float DecelStep = (Ship ? 12500.f : ZeroGBrakeDecel) * deltaTime;
 			const float NewRelSpeed = FMath::Max(0.f, RelSpeed - DecelStep);
 			Velocity = TargetVel + RelVel * (NewRelSpeed / RelSpeed);
 		}
@@ -166,7 +171,7 @@ void UOrbitalMovementComponent::PhysCustom(float deltaTime, int32 Iterations)
 		Velocity = FMath::VInterpTo(Velocity, TargetVel, deltaTime, ZeroGDampenerRate);
 	}
 
-	constexpr float HardSafetySpeed = 24000.f;
+	const float HardSafetySpeed = Ship ? 48000.f : 24000.f;
 	if (Velocity.SizeSquared() > FMath::Square(HardSafetySpeed))
 	{
 		Velocity = Velocity.GetSafeNormal() * HardSafetySpeed;
@@ -175,7 +180,8 @@ void UOrbitalMovementComponent::PhysCustom(float deltaTime, int32 Iterations)
 	ApplyRootMotionToVelocity(deltaTime);
 
 	bJustTeleported = false;
-	const FVector Adjusted = Velocity * deltaTime;
+	FVector Adjusted = Velocity * deltaTime;
+	if (Ship) Ship->LimitTravel(Adjusted, Velocity);
 	FHitResult Hit(1.f);
 	SafeMoveUpdatedComponent(Adjusted, UpdatedComponent->GetComponentQuat(), true, Hit);
 

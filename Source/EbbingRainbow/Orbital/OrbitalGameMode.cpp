@@ -8,6 +8,7 @@
 #include "Orbital/OrbitalMovementComponent.h"
 #include "Orbital/OrbitalPlayerController.h"
 #include "Orbital/OrbitalSceneBuilder.h"
+#include "Orbital/OrbitalSkiff.h"
 #include "Orbital/OrbitalSolarSystem.h"
 #include "Sanctum/SanctumAudio.h"
 #include "Sanctum/SanctumEnemy.h"
@@ -88,6 +89,18 @@ void AOrbitalGameMode::StartPlay()
 				}
 				Hero->SetSpawnHost(OasisPivot, LocalSpawn, FQuat::Identity);
 				Hero->RecallToStartBay();
+
+				// Park on the curved trail with the boarding stair facing the player.
+				FHitResult Pad;
+				const FVector PadTop = OasisT.TransformPosition({1250, 2400, -42000});
+				const FVector PadBottom = OasisT.TransformPosition({1250, 2400, -45500});
+				if (World->LineTraceSingleByChannel(Pad, PadTop, PadBottom, ECC_Visibility))
+				{
+					const FVector Along = OasisT.TransformVectorNoScale({1250, 932, 0});
+					const FRotator Facing = FRotationMatrix::MakeFromZX(Pad.ImpactNormal, Along).Rotator();
+					Skiff = World->SpawnActor<AOrbitalSkiff>(Pad.ImpactPoint + Pad.ImpactNormal * 150., Facing);
+					if (Skiff) Skiff->SetHomeDock(*OasisPivot);
+				}
 			}
 		}
 		else
@@ -158,6 +171,12 @@ void AOrbitalGameMode::SpawnOrbitalDrones(int32 Seed)
 			Drones.Add(Drone);
 		}
 	}
+}
+
+bool AOrbitalGameMode::HandleLayerInteract(APlayerController* PC)
+{
+	auto* Hero = PC ? Cast<AOrbitalCharacter>(PC->GetPawn()) : nullptr;
+	return Hero && Skiff && Hero->TogglePilot(*Skiff);
 }
 
 bool AOrbitalGameMode::IsCombatActive() const

@@ -7,6 +7,8 @@
 #include "Orbital/OrbitalGravityZone.h"
 #include "Orbital/OrbitalMovementComponent.h"
 #include "Orbital/OrbitalSceneBuilder.h"
+#include "Orbital/OrbitalSkiff.h"
+#include "Sanctum/SanctumRifle.h"
 #include "Orbital/OrbitalSolarSystem.h"
 #include "Camera/CameraComponent.h"
 #include "Components/InputComponent.h"
@@ -139,8 +141,83 @@ void AOrbitalCharacter::SetSpawnHost(AActor* InHost, const FVector& InLocalLocat
 	SpawnHomeRotation = InLocalRotation.GetNormalized();
 }
 
+AOrbitalSkiff* AOrbitalCharacter::GetPilotedSkiff() const
+{
+	return PilotedSkiff.Get();
+}
+
+bool AOrbitalCharacter::CanFireWeapon() const
+{
+	return !IsPiloting() && Super::CanFireWeapon();
+}
+
+void AOrbitalCharacter::LeaveSeat(AOrbitalSkiff& Skiff)
+{
+	AOrbitalStageActor* Stage = StageActor.Get();
+	Skiff.Park(Stage ? Stage->GetBodyHostActor(ReferenceBodyIndex) : nullptr);
+	PilotedSkiff.Reset();
+	GetFirstPersonCameraComponent()->SetRelativeLocation(StandingCameraOffset);
+	SetActorHiddenInGame(false);
+	if (auto* Rifle = GetSanctumRifle()) Rifle->SetActorHiddenInGame(false);
+	auto* Move = GetOrbitalMovement();
+	Move->StopMovementImmediately();
+	Move->SetInertialDampeners(bSuitDampeners);
+	Move->SetMatchTargetVelocity(false, FVector::ZeroVector);
+	Move->EnterZeroG();
+	RollAngularVel = 0.f;
+	bJumpHeld = false;
+}
+
+bool AOrbitalCharacter::TogglePilot(AOrbitalSkiff& Skiff)
+{
+	auto* Move = GetOrbitalMovement();
+	if (!Move) return false;
+	if (IsPiloting())
+	{
+		FVector Exit;
+		if (&Skiff != GetPilotedSkiff() || !Skiff.FindExit(*this, Exit)) return false;
+		LeaveSeat(Skiff);
+		SetActorLocation(Exit, false, nullptr, ETeleportType::TeleportPhysics);
+		RefreshOrbitalFrameAfterTeleport();
+		UpdateGravityZone(0.f, true);
+	}
+	else
+	{
+		if (!Skiff.CanBoard(*this)) return false;
+		DoStopFiring();
+		StopJumping();
+		SetBase(static_cast<FMovementBaseInterfaceData*>(nullptr));
+		SetActorHiddenInGame(true);
+		if (auto* Rifle = GetSanctumRifle()) Rifle->SetActorHiddenInGame(true);
+		Move->StopMovementImmediately();
+		bSuitDampeners = Move->AreInertialDampenersEnabled();
+		Move->SetInertialDampeners(false);
+		Move->EnterZeroG();
+		PilotedSkiff = &Skiff;
+		auto* Eye = GetFirstPersonCameraComponent();
+		StandingCameraOffset = Eye->GetRelativeLocation();
+		Eye->SetRelativeLocation(FVector(-13., 0., 56.));
+		bInZeroG = true;
+		ActiveZone.Reset();
+		ActiveGravityDir = FVector::ZeroVector;
+		ActiveGravityScale = ActiveSurfaceAltitude = 0.f;
+		GravityLocalPitch = RollAngularVel = AirborneHoldTime = 0.f;
+		BodyQuat = ViewQuat = Skiff.GetActorQuat();
+		SetActorLocationAndRotation(Skiff.GetActorLocation(), BodyQuat, false, nullptr, ETeleportType::TeleportPhysics);
+		Skiff.Board(*this);
+		RefreshOrbitalFrameAfterTeleport();
+	}
+	SyncCameraAndBodyTransform(true);
+	return true;
+}
+
 void AOrbitalCharacter::RecallToStartBay()
 {
+	if (auto* Ship = GetPilotedSkiff()) LeaveSeat(*Ship);
+	if (const auto* Mode = GetWorld()->GetAuthGameMode<AOrbitalGameMode>())
+	{
+		if (auto* Ship = Mode->GetSkiff()) Ship->RecallToDock();
+	}
 	FVector WorldLoc = SpawnHomeLocation;
 	FQuat WorldRot = SpawnHomeRotation;
 	if (AActor* Host = SpawnHostActor.Get())
@@ -469,7 +546,12 @@ void AOrbitalCharacter::ApplyLookDelta(float YawDeg, float PitchDeg, float RollD
 		const FQuat DeltaYaw = FRotator(0.f, YawDeg, 0.f).Quaternion();
 		const FQuat DeltaPitch = FRotator(PitchDeg, 0.f, 0.f).Quaternion();
 		const FQuat DeltaRoll = FRotator(0.f, 0.f, RollDeg).Quaternion();
-		ViewQuat = (ViewQuat * DeltaYaw * DeltaPitch * DeltaRoll).GetNormalized();
+		const FQuat Next = (ViewQuat * DeltaYaw * DeltaPitch * DeltaRoll).GetNormalized();
+		if (auto* Ship = GetPilotedSkiff())
+		{
+			if (!Next.Equals(ViewQuat) && Ship->AllowsAttitude(Next)) BodyQuat = ViewQuat = Next;
+		}
+		else ViewQuat = Next;
 	}
 	else
 	{
@@ -535,7 +617,8 @@ void AOrbitalCharacter::PreMovementOrbitalStep(float DeltaSeconds)
 
 	UpdateOrbitalReferenceFrame(DeltaSeconds);
 	UpdateSolarHazard(DeltaSeconds);
-	UpdateGravityZone(DeltaSeconds, false);
+	// The skiff counteracts local gravity, retaining orbital carry and frame changes.
+	if (!IsPiloting()) UpdateGravityZone(DeltaSeconds, false);
 	UpdateOrientation(DeltaSeconds);
 	UpdateThrustersAndFuel(DeltaSeconds);
 	SyncCameraAndBodyTransform(false);
@@ -577,7 +660,11 @@ void AOrbitalCharacter::UpdateMovementFeedback(float DeltaSeconds)
 	if (UCameraComponent* Cam = GetFirstPersonCameraComponent())
 	{
 		float TargetFOV = BaseFOV;
-		if (bInZeroG && bBoostActive)
+		if (IsPiloting())
+		{
+			TargetFOV = 100.f;
+		}
+		else if (bInZeroG && bBoostActive)
 		{
 			TargetFOV = (ReferenceBodyIndex == INDEX_NONE) ? 110.f : 104.f;
 		}
@@ -709,10 +796,12 @@ void AOrbitalCharacter::UpdateOrientation(float DeltaSeconds)
 		RollAngularVel = FMath::FInterpTo(RollAngularVel, TargetRollVel, DeltaSeconds, 8.f);
 		if (!FMath::IsNearlyZero(RollAngularVel, 0.05f))
 		{
-			ViewQuat = (ViewQuat * FRotator(0.f, 0.f, RollAngularVel * DeltaSeconds).Quaternion()).GetNormalized();
+			const FQuat Next = (ViewQuat * FRotator(0.f, 0.f, RollAngularVel * DeltaSeconds).Quaternion()).GetNormalized();
+			auto* Ship = GetPilotedSkiff();
+			if (!Ship || Ship->AllowsAttitude(Next)) ViewQuat = Next;
 		}
 
-		BodyQuat = FMath::QInterpTo(BodyQuat, ViewQuat, DeltaSeconds, 12.f).GetNormalized();
+		BodyQuat = IsPiloting() ? ViewQuat : FMath::QInterpTo(BodyQuat, ViewQuat, DeltaSeconds, 12.f).GetNormalized();
 	}
 	else
 	{
@@ -815,7 +904,7 @@ void AOrbitalCharacter::UpdateThrustersAndFuel(float DeltaSeconds)
 		Move->SetMatchTargetVelocity(bMatchMode, MatchVel);
 
 		const bool bHasThrust = !ThrustDir.IsNearlyZero(0.01f);
-		const bool bHasFuel = JetpackFuel > 0.005f;
+		const bool bHasFuel = IsPiloting() || JetpackFuel > 0.005f;
 		const bool bApplyThrust = bHasThrust && bHasFuel;
 		const bool bApplyBrake = bBrake && bHasFuel && (Move->Velocity - MatchVel).SizeSquared() > 144.f;
 
@@ -823,6 +912,18 @@ void AOrbitalCharacter::UpdateThrustersAndFuel(float DeltaSeconds)
 		bBoostActive = bApplyThrust && bBoost;
 		bRetroBrakeActive = bApplyBrake;
 
+		if (auto* Ship = GetPilotedSkiff())
+		{
+			const float Accel = bBoostActive ? (bDeepSpace ? 9500.f : 5300.f) : 2450.f;
+			Move->SetZeroGThrustInput(ThrustDir * Accel, bBoostActive, bApplyBrake, bDeepSpace ? 36000.f : 13000.f);
+			Ship->SetJets(LocalThrustAxes, bBoostActive);
+			if (bApplyThrust || bApplyBrake)
+			{
+				if (auto* Audio = UOrbitalAudioSubsystem::Get(this))
+					Audio->PlayThrusterPulse(bBoostActive ? 1.f : .82f, bBoostActive, bApplyBrake);
+			}
+			return;
+		}
 		const float CruiseCap = bDeepSpace ? 16000.f : 4800.f;
 		const float AccelMag = bBoostActive ? (bDeepSpace ? 3800.f : 1850.f) : (bDeepSpace ? 1400.f : 940.f);
 		const FVector WorldAccel = bApplyThrust ? (ThrustDir * AccelMag) : FVector::ZeroVector;

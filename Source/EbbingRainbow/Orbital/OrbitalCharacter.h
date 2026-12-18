@@ -6,6 +6,7 @@
 #include "OrbitalCharacter.generated.h"
 
 class AOrbitalStageActor;
+class AOrbitalSkiff;
 class UOrbitalMovementComponent;
 
 /**
@@ -33,6 +34,9 @@ public:
 	void SetSpawnHome(const FVector& InLocation, const FQuat& InRotation);
 	void SetSpawnHost(AActor* InHost, const FVector& InLocalLocation, const FQuat& InLocalRotation);
 	void RecallToStartBay();
+	bool TogglePilot(AOrbitalSkiff& Skiff);
+	bool IsPiloting() const { return PilotedSkiff.IsValid(); }
+	AOrbitalSkiff* GetPilotedSkiff() const;
 	void ToggleInertialDampeners();
 	void ToggleTargetLock();
 	void SetLockedTargetIndex(int32 InTargetIndex);
@@ -73,6 +77,7 @@ public:
 #endif
 
 protected:
+	virtual bool CanFireWeapon() const override;
 	virtual void DoAim(float Yaw, float Pitch) override;
 	virtual void DoMove(float Right, float Forward) override;
 	virtual void DoJumpStart() override;
@@ -80,6 +85,10 @@ protected:
 	virtual void UpdateMovementFeedback(float DeltaSeconds) override;
 
 private:
+	void LeaveSeat(AOrbitalSkiff& Skiff);
+	TWeakObjectPtr<AOrbitalSkiff> PilotedSkiff;
+	bool bSuitDampeners = false;
+	FVector StandingCameraOffset = FVector::ZeroVector;
 	void EnsureStageBinding();
 	void UpdateOrbitalReferenceFrame(float DeltaSeconds);
 	void UpdateSolarHazard(float DeltaSeconds);

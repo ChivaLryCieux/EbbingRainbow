@@ -44,7 +44,7 @@ public:
 	UERHealthComponent* GetHealthComponent() const { return HealthComponent; }
 
 protected:
-	bool CanFireWeapon() const;
+	virtual bool CanFireWeapon() const;
 	float MaxAimDistance = 10000.0f;
 
 private:

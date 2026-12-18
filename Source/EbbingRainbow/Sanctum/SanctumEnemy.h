@@ -5,6 +5,7 @@
 #include "SanctumEnemy.generated.h"
 
 class UPhysicalMaterial;
+class USanctumDroneExhaust;
 class UPointLightComponent;
 class USkeletalMeshComponent;
 class USphereComponent;
@@ -15,6 +16,13 @@ enum class EDroneKind : uint8
 {
 	Concept,
 	SciFi
+};
+
+enum class ESanctumRound : uint8
+{
+	Standard,
+	Pulse,
+	Tracer
 };
 
 UCLASS()
@@ -34,13 +42,19 @@ public:
 		const FLinearColor& Color,
 		float EmissiveStrength,
 		const FVector& VisualScale,
-		float InLifeSeconds);
+		float InLifeSeconds,
+		ESanctumRound InRound = ESanctumRound::Standard);
 
 	virtual void Tick(float DeltaSeconds) override;
 	void Deactivate();
 	bool IsPoolActive() const { return bActive; }
 
 private:
+	friend class UERSmokeDriverSubsystem;
+	bool TryHitPlayer(APawn* Player, const FVector& Start, const FVector& End, const FHitResult& Hit);
+	void AdvancePulse(float Dt, APawn* Player);
+	ESanctumRound Round = ESanctumRound::Standard;
+
 	UPROPERTY()
 	TObjectPtr<USphereComponent> Collision;
 
@@ -85,7 +99,7 @@ public:
 	bool IsZeroGMode() const { return bZeroGMode; }
 	void SetOrbitHost(AActor* InHost);
 
-	void ApplyDroneDamage(float Amount, const FVector& HitDir);
+	void ApplyDroneDamage(float Amount, const FVector& HitDir, const FHitResult* Hit = nullptr);
 
 	float GetHP() const { return HP; }
 	float GetMaxHP() const { return MaxHP; }
@@ -100,6 +114,8 @@ public:
 	float GetHealthBarAlpha() const { return HealthBarAlpha; }
 
 private:
+	friend class UERSmokeDriverSubsystem;
+
 	struct FPendingShot
 	{
 		float Delay = 0.f;
@@ -113,8 +129,65 @@ private:
 	bool IsPointClear(const FVector& Point, float ExtraMargin) const;
 	void PickRoamTarget();
 	void FireBarrage(const FVector& AimDir);
-	void SpawnOrb(const FVector& Dir, float Speed, float ProjRadius, float ProjDamage);
+	void SpawnOrb(const FVector& Dir, float Speed, float ProjRadius, float ProjDamage,
+		ESanctumRound Round = ESanctumRound::Standard);
+	void TickRoomAttack(float Dt, const FVector& PlayerAim, bool bCanAim);
+	void InitRoomWeapons();
+	void UpdateLaser();
+	void HideWeaponEffects();
+	bool TickPulseCharge(float Dt);
+	void LoadWreckMeshes();
+	void BreakApart();
+	void TickBurst(float Dt);
+	FVector GetGunOrigin() const;
 	void EnterRagdoll(const FVector& HitDir);
+	void SetFlightActive(bool bActive);
+	void FlyWithThrust(float Dt, FVector DesiredVelocity, float Yaw, float FloorZ, float CeilingZ);
+	void DamageFlight(float Amount, const FVector& Direction, const FHitResult* Hit);
+	void CancelVolley();
+	void UpdateExhaust(float Dt);
+	float GetFlightDamage() const;
+
+	// Only the room-based Sanctum encounter uses gravity and paired thrusters.
+	bool bRoomFlight = false;
+	FVector LastSighting = FVector::ZeroVector;
+	FVector LockedAim = FVector::ZeroVector;
+	FRandomStream WeaponRandom;
+	float RoomShotDamage = 4.f;
+	float RoomCadence = 2.3f;
+	float BurstElapsed = -1.f;
+	int32 BurstShots = 0;
+	float SweepSign = 1.f;
+	FVector HoverAnchor = FVector::ZeroVector;
+	bool bBraking = false;
+	bool bLaserLocked = false;
+	bool bBreakupPending = false;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> AimBeams;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> ChargingBall;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<class UStaticMesh>> WreckMeshes;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> WreckPieces;
+
+	FVector VentOffset = FVector::ZeroVector;
+	float LeftDamage = 0.f;
+	float RightDamage = 0.f;
+	float Shock = 0.f;
+	float ImpactRelease = 0.f;
+	float RecoveryTime = 0.f;
+	float AvoidCooldown = 0.f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USanctumDroneExhaust> Exhaust;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UMaterialInterface> ExhaustMaterial;
 
 	UPROPERTY()
 	TObjectPtr<USphereComponent> BodySphere;

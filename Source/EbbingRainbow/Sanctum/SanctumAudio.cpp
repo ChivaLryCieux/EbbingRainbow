@@ -13,6 +13,8 @@ namespace
 		case ESanctumSFX::DroneFire:   return 0.05f;
 		case ESanctumSFX::CubeCharge:  return 0.10f;
 		case ESanctumSFX::DroneCharge: return 0.10f;
+		case ESanctumSFX::DroneLock:   return 0.35f;
+		case ESanctumSFX::DroneImpact: return 0.07f;
 		default:                       return 0.03f;
 		}
 	}
@@ -299,5 +301,41 @@ void USanctumAudioSubsystem::SynthesizeAll()
 		AddChime(Buf, 0.11f, 1.26f, 440.00f, 0.26f, 2.4f, 2.0f, 0.10f);
 		AddChime(Buf, 0.16f, 1.20f, 659.25f, 0.22f, 2.6f, 2.0f, 0.08f);
 		FinalizePCM(Buf, Waveforms[static_cast<int32>(ESanctumSFX::Victory)]);
+	}
+
+	// A short sensor doublet precedes the longer weapon charge.
+	{
+		TArray<float> Buf = MakeFloatBuffer(.31f);
+		AddChime(Buf, 0.f, .11f, 610.f, .36f, 32.f, 1.51f, .48f);
+		AddChime(Buf, .105f, .19f, 915.f, .39f, 24.f, 1.51f, .32f);
+		FinalizePCM(Buf, Waveforms[static_cast<int32>(ESanctumSFX::DroneLock)]);
+	}
+	{
+		TArray<float> Buf = MakeFloatBuffer(.21f);
+		// Short downward pitch sweep under the metal transient gives the hull weight.
+		for (int32 I = 0; I < Buf.Num(); ++I)
+		{
+			const float T = float(I) / SampleRate;
+			const float Cycles = 82.f * T + 2.9f * (1.f - FMath::Exp(-55.f * T));
+			Buf[I] = .78f * FMath::Sin(2.f * PI * Cycles) * FMath::Exp(-29.f * T);
+		}
+		AddClick(Buf, 0.f, .035f, 170.f, .65f);
+		AddChime(Buf, .002f, .19f, 1240.f, .31f, 25.f, 2.73f, 1.8f);
+		AddChime(Buf, .004f, .12f, 2270.f, .22f, 37.f, 1.63f, 1.1f);
+		FinalizePCM(Buf, Waveforms[static_cast<int32>(ESanctumSFX::DroneImpact)]);
+	}
+	// Rotor spin-down with interrupted commutation and a short electrical arc.
+	{
+		TArray<float> Buf = MakeFloatBuffer(.72f);
+		float Phase = 0.f;
+		for (int32 I = 0; I < Buf.Num(); ++I)
+		{
+			const float T = float(I) / SampleRate;
+			Phase += 2.f * PI * (66.f + 395.f * FMath::Exp(-T * 5.f)) / SampleRate;
+			const float Gate = .45f + .55f * FMath::Max(0.f, FMath::Sin(Phase * .11f));
+			const float Rotor = FMath::Sin(Phase) + .43f * FMath::Sin(Phase * 2.04f);
+			Buf[I] = .48f * Rotor * Gate * FMath::Exp(-T * 4.f) + .36f * NextWhite() * FMath::Exp(-T * 26.f);
+		}
+		FinalizePCM(Buf, Waveforms[static_cast<int32>(ESanctumSFX::DroneStall)]);
 	}
 }

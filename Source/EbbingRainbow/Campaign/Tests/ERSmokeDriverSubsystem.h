@@ -25,6 +25,25 @@ private:
 #if !UE_BUILD_SHIPPING
 	void RunSanctumSmoke();
 	void TickSanctumInputSmoke(int32 Step, int32 Frames);
+	void TickDroneSmoke(int32 Frame);
+	TWeakObjectPtr<class ASanctumDrone> TestDrone;
+	FVector TestSighting = FVector::ZeroVector;
+	FVector ShotAxis = FVector::ZeroVector;
+	FVector PreHitVelocity = FVector::ZeroVector;
+	FVector PreHitSpin = FVector::ZeroVector;
+	FVector PreHitPosition = FVector::ZeroVector;
+	float PeakKick = 0.f;
+	float PeakSpin = 0.f;
+	int32 ScanFrames = 0;
+	int32 LockFrames = 0;
+	int32 DarkFrames = 0;
+	int32 FormFrames = 0;
+	int32 HoldFrames = 0;
+	float MaxChargeSpeed = 0.f;
+	FVector HeldBall = FVector::ZeroVector;
+	FTransform FixedRay;
+	int32 BurstFrames = 0;
+	bool bSawPulse = false;
 	void TickCampaignSmoke(int32 Frame);
 	void StartOrbitalViewSmoke();
 	void TickOrbitalSmoke(float DeltaSeconds);

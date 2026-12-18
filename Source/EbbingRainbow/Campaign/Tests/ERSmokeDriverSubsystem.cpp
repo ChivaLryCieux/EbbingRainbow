@@ -24,6 +24,7 @@ bool UERSmokeDriverSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 	}
 	const TCHAR* Cmd = FCommandLine::Get();
 	return FParse::Param(Cmd, TEXT("SanctumSmoke")) ||
+		FParse::Param(Cmd, TEXT("SanctumDroneSmoke")) ||
 		FParse::Param(Cmd, TEXT("SanctumInputSmoke")) ||
 		FParse::Param(Cmd, TEXT("CampaignSmoke")) ||
 		FParse::Param(Cmd, TEXT("OrbitalSmoke")) ||
@@ -41,7 +42,12 @@ void UERSmokeDriverSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 
 	if (InWorld.GetAuthGameMode<ASanctumGameMode>())
 	{
-		if (FParse::Param(Cmd, TEXT("SanctumSmoke")))
+		if (FParse::Param(Cmd, TEXT("SanctumDroneSmoke")) && bNullRhi)
+		{
+			InWorld.GetTimerManager().SetTimerForNextTick(
+				FTimerDelegate::CreateUObject(this, &UERSmokeDriverSubsystem::TickDroneSmoke, 0));
+		}
+		else if (FParse::Param(Cmd, TEXT("SanctumSmoke")))
 		{
 			InWorld.GetTimerManager().SetTimerForNextTick(this, &UERSmokeDriverSubsystem::RunSanctumSmoke);
 		}

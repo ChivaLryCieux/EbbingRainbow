@@ -6,6 +6,7 @@
 
 class AOrbitalStageActor;
 class AOrbitalTargetCore;
+class AOrbitalSkiff;
 
 /**
  * 第三层（轨道失重区 /Game/Battle/Maps/Lvl_Orbital）GameMode：
@@ -41,6 +42,7 @@ public:
 	void NotifyTargetShattered(AOrbitalTargetCore* Target);
 
 	AOrbitalStageActor* GetStageActor() const { return StageActor.Get(); }
+	AOrbitalSkiff* GetSkiff() const { return Skiff.Get(); }
 	float GetHitMarkerTimer() const { return GetHitMarkerTime(); }
 	bool IsCampaign() const { return bCampaign; }
 	int32 GetOrbitalDroneKills() const { return DroneKills; }
@@ -48,6 +50,7 @@ public:
 protected:
 	friend class UERSmokeDriverSubsystem;
 	virtual void TickLayer(APlayerController* PC, float Dt) override;
+	virtual bool HandleLayerInteract(APlayerController* PC) override;
 	virtual void TickVictoryTransition(float DeltaSeconds) override;
 	virtual FName GetLayerRewardTag() const override { return TEXT("Orbital"); }
 	virtual FString GetPostRewardNotice() const override { return FString(); }
@@ -59,6 +62,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<AOrbitalStageActor> StageActor;
+
+	UPROPERTY()
+	TObjectPtr<AOrbitalSkiff> Skiff;
 
 	bool bCampaign = false;
 	float ReturnDelay = 0.f;

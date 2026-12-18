@@ -207,7 +207,7 @@ void FSanctumCatalog::InitDefaults()
 		ConceptDrone.Archetype = TEXT("RoamSkirmisher");
 		ConceptDrone.ThreatCost = 2;
 		ConceptDrone.BaseIntegrity = 90;
-		ConceptDrone.BaseDamage = 8;
+		ConceptDrone.BaseDamage = 4;
 		ConceptDrone.CadenceSeconds = 2.3f;
 		ConceptDrone.ImplementationState = TEXT("Implemented");
 		EnemyIds.Add(TEXT("DroneConcept"));

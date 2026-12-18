@@ -4,6 +4,7 @@
 #include "Orbital/OrbitalGravitySubsystem.h"
 #include "Orbital/OrbitalGravityZone.h"
 #include "Orbital/OrbitalSceneBuilder.h"
+#include "Orbital/OrbitalSkiff.h"
 #include "Orbital/OrbitalSolarSystem.h"
 #include "Camera/CameraComponent.h"
 #include "Engine/Canvas.h"
@@ -67,6 +68,17 @@ bool AOrbitalHUD::ShouldDrawLayerHUD(const AERLayerGameModeBase* GM) const
 
 void AOrbitalHUD::DrawCrosshair(AERLayerGameModeBase* GM, float CX, float CY, float S)
 {
+	const auto* Pilot = PlayerOwner ? Cast<AOrbitalCharacter>(PlayerOwner->GetPawn()) : nullptr;
+	if (Pilot && Pilot->IsPiloting())
+	{
+		for (float Side : {-1.f, 1.f})
+		{
+			DrawLine(CX+Side*6*S, CY+4*S, CX+Side*16*S, CY-3*S, OrbWhite, 1.5f*S);
+			DrawLine(CX+Side*16*S, CY-3*S, CX+Side*34*S, CY-3*S, OrbWhite, 1.5f*S);
+		}
+		DrawDiamond(CX, CY, 2.f*S, S, OrbMint, S, true, false);
+		return;
+	}
 	const float Gap = 6.f * S;
 	const float Arm = 10.f * S;
 	const float Thick = FMath::Max(1.2f, 1.8f * S);
@@ -246,6 +258,30 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 	const bool bZeroG = Hero->IsInZeroG();
 	const FLinearColor Accent = ResolveOrbitalAccent(Hero);
 	const AOrbitalStageActor* Stage = OrbGM->GetStageActor();
+
+	// A wing glyph marks the parked seat. Show the key only when it will work.
+	if (const auto* Ship = OrbGM->GetSkiff(); Ship && !Hero->IsPiloting())
+	{
+		const bool bReady = Ship->CanBoard(*Hero);
+		const FVector P = Canvas->Project(Ship->GetActorLocation()+Ship->GetActorUpVector()*201.);
+		const float Range = FVector::Distance(Ship->GetActorLocation(), Hero->GetActorLocation());
+		if (bReady || (P.Z > 0 && Range < 8500 && Range > 220))
+		{
+			const float X = bReady ? CX : P.X;
+			const float Y = bReady ? CY+60*S : P.Y;
+			for (float Side : {-1.f,1.f})
+			{
+				DrawLine(X, Y-6*S, X+Side*19*S, Y+5*S, OrbMint, 2*S);
+				DrawLine(X+Side*19*S, Y+5*S, X+Side*6*S, Y+2*S, OrbMint, 2*S);
+			}
+			if (bReady)
+			{
+				DrawRect(OrbPanelBg, X-12*S,Y+11*S,24*S,24*S);
+				DrawBoxOutline(X-12*S,Y+11*S,24*S,24*S,S,OrbMint,1.4f*S,false);
+				DrawResonantText(TEXT("F"), X,Y+13*S,15.f,S,OrbWhite,true);
+			}
+		}
+	}
 
 	// 1. Zero-G Prograde (O) & Retrograde (X) Velocity Vector Indicators (relative to locked target in deep space, or active frame)
 	const FVector RawVel = Hero->GetVelocity();
@@ -478,9 +514,10 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 		const float BarY = PY + 34.f * S;
 		const float BarW = PW - 62.f * S;
 		const float BarH = 8.f * S;
-		const float Fuel = FMath::Clamp(Hero->GetJetpackFuel(), 0.f, 1.f);
+		const float Fuel = Hero->IsPiloting() ? (Hero->IsBoostActive() || Hero->IsRetroBrakeActive() ? 1.f :
+			.5f * Hero->GetLocalThrustAxes().GetClampedToMaxSize(1.).Size()) : FMath::Clamp(Hero->GetJetpackFuel(), 0.f, 1.f);
 		DrawRect(FLinearColor(0.08f, 0.10f, 0.14f, 0.9f), BarX, BarY, BarW, BarH);
-		const FLinearColor FuelCol = (Fuel < 0.25f) ? OrbAmber : Accent;
+		const FLinearColor FuelCol = Hero->IsPiloting() ? OrbMint : ((Fuel < 0.25f) ? OrbAmber : Accent);
 		DrawRect(FuelCol, BarX, BarY, BarW * Fuel, BarH);
 		DrawResonantText(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Fuel * 100.f)), BarX + BarW + 8.f * S, BarY - 4.f * S, 12.f, S, OrbWhiteDim);
 

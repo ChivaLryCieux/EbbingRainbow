@@ -21,6 +21,7 @@
 #include "Orbital/OrbitalHabitat.h"
 #include "Orbital/OrbitalMovementComponent.h"
 #include "Orbital/OrbitalSceneBuilder.h"
+#include "Orbital/OrbitalSkiff.h"
 #include "Orbital/OrbitalSolarSystem.h"
 #include "Sanctum/SanctumEnemy.h"
 #include "Sanctum/SanctumRelicDrop.h"
@@ -32,6 +33,8 @@ namespace
 	FVector GSmokeInitHeroRelOasis = FVector::ZeroVector;
 	FVector GSmokeInitCamRelOasis = FVector::ZeroVector;
 	FVector GSmokeInitHeroRelCaldera = FVector::ZeroVector;
+	FTransform GSkiffStart;
+	float GSkiffFuel = 0.f;
 
 	bool CheckOasis(UWorld* World, const UOrbitalGravitySubsystem* Gravity, const AOrbitalGravityZone& Field)
 	{
@@ -191,6 +194,12 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 
 	++SmokeFrames;
 	SmokePhaseTime += DeltaSeconds;
+	AOrbitalSkiff* Ship = GM->GetSkiff();
+	const auto Key = [PC](const FKey& K, bool bDown)
+	{
+		PC->InputKey(FInputKeyEventArgs(nullptr, FInputDeviceId::CreateFromInternalId(0), K,
+			bDown ? IE_Pressed : IE_Released, bDown ? 1.f : 0.f, false, FPlatformTime::Cycles64()));
+	};
 
 	auto Fail = [&](const FString& Reason)
 	{
@@ -358,6 +367,140 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			FVector::Dist(Bodies[1].CurrTransform.GetLocation(), GSmokeInitBodyPos[1]),
 			FVector::Dist(RelOasisNow, GSmokeInitHeroRelOasis));
 
+		if (!Ship || !Ship->HasHull() || Ship->GetAttachParentActor() != Bodies[1].Pivot.Get() || Ship->CanBoard(*Hero))
+		{
+			Fail(TEXT("Skiff missing, unmoored or reachable from outside the cockpit"));
+			return;
+		}
+		GSkiffStart = Ship->GetActorTransform().GetRelativeTransform(Bodies[1].CurrTransform);
+		SmokePhase = 20;
+		SmokePhaseTime = 0.f;
+		break;
+	}
+	case 20: // Walk from spawn up the aft stair. Do not teleport into the seat.
+	{
+		if (Ship->CanBoard(*Hero))
+		{
+			Key(EKeys::F,true);
+			SmokePhase = 21;
+			SmokePhaseTime = 0.f;
+			break;
+		}
+		if (SmokePhaseTime > 7.f)
+		{
+			Fail(FString::Printf(TEXT("Boarding stair blocked at %s"),
+				*Ship->GetActorTransform().InverseTransformPosition(Hero->GetActorLocation()).ToString()));
+			return;
+		}
+		Hero->AddMovementInput((Ship->GetActorLocation()-Hero->GetActorLocation()).GetSafeNormal());
+		break;
+	}
+	case 21:
+	{
+		if (SmokePhaseTime < .10f) break;
+		Key(EKeys::F,false);
+		if (!Hero->IsPiloting() || !Move->IsInZeroG() || Ship->GetAttachParentActor() != Hero ||
+			!Hero->GetSanctumRifle()->IsHidden() || Ship->IsHidden())
+		{
+			Fail(TEXT("F did not transfer control to skiff"));
+			return;
+		}
+		GSkiffFuel = Hero->GetJetpackFuel();
+		SmokeInitialAmmo = Hero->GetSanctumRifle()->GetBulletCount();
+		Hero->DoStartFiring();
+		FVector Down = -Ship->GetActorUpVector()*600.;
+		FVector Descent = Down;
+		Ship->LimitTravel(Down, Descent);
+		if (Down.Size() > 35 || Descent.Size() > 100)
+		{
+			Fail(TEXT("Skiff swept through ground on pad"));
+			return;
+		}
+		Key(EKeys::SpaceBar,true);
+		SmokePhase = 22;
+		SmokePhaseTime = 0.f;
+		break;
+	}
+	case 22:
+	{
+		if (SmokePhaseTime < .74f) break;
+		Key(EKeys::SpaceBar,false);
+		const FVector Pos = StageActor->GetBody(1)->CurrTransform.InverseTransformPosition(Ship->GetActorLocation());
+		if (Pos.Z - GSkiffStart.GetLocation().Z < 400 || Hero->GetSanctumRifle()->GetBulletCount() != SmokeInitialAmmo)
+		{
+			Fail(FString::Printf(TEXT("Skiff lift / weapon safety failed: climb=%.1f speed=%.1f"),
+				Pos.Z-GSkiffStart.GetLocation().Z, Move->Velocity.Size()));
+			return;
+		}
+		Hero->ApplyLookDelta(18.f, 10.f, 0.f);
+		Key(EKeys::W,true);
+		Key(EKeys::LeftShift,true);
+		Key(EKeys::E,true);
+		SmokePhase = 23;
+		SmokePhaseTime = 0.f;
+		break;
+	}
+	case 23:
+	{
+		if (SmokePhaseTime < .54f) break;
+		const auto* Eye = Hero->GetFirstPersonCameraComponent();
+		const FQuat LocalQ = StageActor->GetBody(1)->CurrTransform.GetRotation().Inverse() * Ship->GetActorQuat();
+		if (!Eye || !Eye->GetComponentQuat().Equals(Ship->GetActorQuat(),.0001) ||
+			!Ship->GetActorTransform().InverseTransformPosition(Eye->GetComponentLocation()).Equals(Eye->GetRelativeLocation(),.1) ||
+			FMath::Abs(LocalQ.Rotator().Roll) < 12 || !Hero->IsBoostActive() ||
+			(Move->Velocity | Ship->GetActorForwardVector()) < 2100 || Hero->GetJetpackFuel() != GSkiffFuel)
+		{
+			Fail(FString::Printf(TEXT("Skiff boost, camera or roll: speed=%.1f roll=%.1f"),Move->Velocity.Size(),LocalQ.Rotator().Roll));
+			return;
+		}
+		Key(EKeys::W,false);
+		Key(EKeys::LeftShift,false);
+		Key(EKeys::E,false);
+		Key(EKeys::X,true);
+		SmokePhase = 24;
+		SmokePhaseTime = 0.f;
+		break;
+	}
+	case 24:
+	{
+		if (SmokePhaseTime < .49f) break;
+		Key(EKeys::X,false);
+		if (Move->Velocity.Size() > 30.)
+		{
+			Fail(TEXT("Skiff braking failed"));
+			return;
+		}
+		Key(EKeys::F,true);
+		SmokePhase = 25;
+		SmokePhaseTime = 0.f;
+		break;
+	}
+	case 25:
+	{
+		if (SmokePhaseTime < .12f) break;
+		Key(EKeys::F,false);
+		if (Hero->IsPiloting() || Hero->GetSanctumRifle()->IsHidden() || Hero->IsHidden() ||
+			Ship->GetAttachParentActor() != StageActor->GetBodyHostActor(1) || Hero->IsInZeroG())
+		{
+			Fail(TEXT("Skiff exit did not restore pilot and mooring"));
+			return;
+		}
+		Key(EKeys::B,true);
+		SmokePhase = 26;
+		SmokePhaseTime = 0.f;
+		break;
+	}
+	case 26:
+	{
+		if (SmokePhaseTime < .15f) break;
+		Key(EKeys::B,false);
+		const FTransform Docked = Ship->GetActorTransform().GetRelativeTransform(StageActor->GetBody(1)->CurrTransform);
+		if (!Docked.Equals(GSkiffStart,.01) || FVector::Dist(Hero->GetActorLocation(),Ship->GetActorLocation()) > 1700.)
+		{
+			Fail(TEXT("B recall missed moving dock"));
+			return;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff walk-on + F + ground sweep + lift + fixed cockpit + boost/roll + brake + exit + B recall PASS"));
 		// Teleport to clear Deep Space outside all orbits
 		Hero->SetActorLocation(FVector(0.f, -230000.f, 55000.f), false, nullptr, ETeleportType::TeleportPhysics);
 		Move->StopMovementImmediately();

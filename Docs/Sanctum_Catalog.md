@@ -41,8 +41,8 @@
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :--- | :---: | :--- |
 | `FloatingSeal` | 浮印 | `TargetCore` | 1 | 3 | 0 | 0.27 | `Abbey;Towers;Crypt;Reservoir;Archive;Theatre;Gate` | `Implemented` | 绕房间中心环轨漂浮，主动发射金色弹幕并配合步枪射击摧毁 |
 | `ResonanceRing` | 共鸣环 | `AreaHazard` | 1 | 0 | 12 | 1.30 | `Abbey;Towers;Crypt;Reservoir;Archive;Theatre;Gate` | `Implemented` | 锁定出现瞬间的玩家脚下位置，延时警示后引爆范围伤害，移出圆环即可躲避 |
-| `DroneConcept` | 游隼机兵 | `RoamSkirmisher` | 2 | 90 | 8 | 2.30 | `Hollow;Abbey;Towers;Crypt;Reservoir;Archive;Theatre;Gate` | `Implemented` | 自主漫游并侧移绕飞索敌，发射扇形/扫射非追踪弹幕，可走位或掩体躲避 |
-| `SciFiDrone` | 重型哨卫 | `HeavySentinel` | 3 | 165 | 11 | 3.00 | `Hollow;Abbey;Towers;Crypt;Reservoir;Archive;Theatre;Gate` | `Implemented` | 空中重装哨卫，自主巡航并发射十字菱形/波浪宽幅非追踪弹幕 |
+| `DroneConcept` | 游隼机兵 | `RoamSkirmisher` | 2 | 90 | 4 | 2.30 | `Hollow;Abbey;Towers;Crypt;Reservoir;Archive;Theatre;Gate` | `Implemented` | 棍状机以五束红光扫描并汇聚定点，熄灭后向原区域扫射1秒共12发散布弹 |
+| `SciFiDrone` | 重型哨卫 | `HeavySentinel` | 3 | 165 | 11 | 3.00 | `Hollow;Abbey;Towers;Crypt;Reservoir;Archive;Theatre;Gate` | `Implemented` | 球状机悬停蓄力，白底黑边电磁球成形并短暂停留，发射后8秒内遇墙反弹 |
 
 ---
 

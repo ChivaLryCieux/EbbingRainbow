@@ -47,6 +47,20 @@
 
 离开主舱进入失重区，用 WASD 推进，空格 / Ctrl 升降，Q / E 滚转，右键制动，F 拾取掉落藏品立方体，B 召回主舱。外太空与碎裂环脊巡逻着零重力无人机，击毁无人机与部分核心会掉落 0G 悬停藏品。琥珀色标记指向最近的未击碎信标。射击摧毁全部 9 个信标核心后自动回大厅。棱镜和急拍继续影响射击。通关不写大厅库存或长期存档。单独打开 `Lvl_Orbital` 可自由探索，不触发连战结算。
 
+## 第一关的无人机
+
+游隼机兵和重型哨卫在房间内随机选取巡航点。距离超过 10 米时，从侧后方接近可以避开它们的正面视野。两种机型都需要无遮挡的视线才能锁定。失去视线后，敌机会绕最后目击点搜索，约 5 秒后恢复巡航。
+
+- **球状重型哨卫**先减速悬停并对准玩家。发射口前的白色黑边电磁球用 0.68 秒从小光点长到全尺寸，再停留 0.38 秒后射出。飞行寿命从发射时起算。电磁球以 6.5 米/秒直线飞行，碰到墙壁、地面或天花板会等速反弹，击中玩家或存活满 8 秒时消失。
+- **棍状游隼机兵**在扫描开始时记下玩家位置，瞄准点带有最多 85 厘米的横向误差。5 束红光在 0.70 秒内扫过目标、收拢成一束，停留 0.34 秒后熄灭。再过 0.16 秒，机兵对原定区域扫射 1 秒，共发射 12 发曳光弹。扫描和扫射期间都不会追踪玩家的新位置。看到红线时横向冲刺，或躲进掩体打断攻击。
+- [武器逻辑](../Source/EbbingRainbow/Sanctum/SanctumDroneWeapons.cpp) 从 [敌人数值表](../Content/Sanctum/Data/DT_SanctumEnemies.csv) 读取单发伤害和攻击结束后的基础冷却时间。电磁球材质可用 UE Python Commandlet 加 `-AllowCommandletRendering` 执行 [build_drone_pulse.py](../Scripts/Sanctum/build_drone_pulse.py) 重建。
+
+瞄准同一侧连续射击可以削弱该侧推力。打偏机身中心会产生旋转，轻型机比重型机更容易被击退。受损位置会冒烟，机体会倾斜、掉高并尝试重新拉平。单侧电机损伤达到 75% 时会发出降调声，并中断蓄力和未射出的弹幕。重新拉平后损伤仍然保留。击毁后机体分成带烟的核心和 5 块独立残骸，继承命中时的速度和旋转，与场景碰撞并在 7.5 秒后清理。[残骸生成脚本](../Scripts/Sanctum/build_drone_wrecks.py) 用 UE Geometry Script 从两架原机的网格切出这些部件。
+
+- [飞行与损伤](../Source/EbbingRainbow/Sanctum/SanctumDroneFlight.cpp) 用 Chaos 球形刚体和左右两个施力点模拟机体。左右受损区根据命中点在机体局部坐标中的横向位置计算。山谷、轨道沿用各自的飞行逻辑。
+- [烟雾和火星](../Source/EbbingRainbow/Sanctum/SanctumDroneExhaust.cpp) 使用独立随机流，每架受损机最多保留 48 个粒子。材质为 `/Game/Sanctum/Art/M_DroneExhaust`，需要重建时用 UE Python Commandlet 加 `-AllowCommandletRendering` 执行 [build_drone_exhaust.py](../Scripts/Sanctum/build_drone_exhaust.py)。
+- 在工程根目录运行 `& ./Scripts/Sanctum/sanctum_smoke.ps1 -Seed 1 -DroneTest`，成功时日志显示 `[Sanctum] Drone PASS`。该测试启用敌人实弹，检查两种机型的飞行、遮挡、部位受击、排烟、恢复和坠毁切换。
+
 ## 空间生成
 
 - [SanctumPlan.cpp](../Source/EbbingRainbow/Sanctum/SanctumPlan.cpp) 先生成双路汇合的七、九或十一室楼层，部分种子有跨支路捷径或两头可通的花园。房屋在 92 米间距的粗网格上落位，半宽 30～40 米。连接边使用直廊，门槛同高，房间内部可上下穿行。楼层与建筑细节使用独立的随机流。

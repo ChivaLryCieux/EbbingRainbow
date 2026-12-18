@@ -24,6 +24,9 @@ enum class ESanctumSFX : uint8
 	SilverTreeHeal,
 	DoorUnlock,
 	Victory,
+	DroneLock,
+	DroneImpact,
+	DroneStall,
 	Count
 };
 
