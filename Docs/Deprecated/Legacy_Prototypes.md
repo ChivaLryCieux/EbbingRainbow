@@ -1,6 +1,6 @@
 # 旧案归档：历史玩法原型、局外系统与参考规范
 
-> **状态说明**：本项目早期围绕多类玩法做过原型探索，现已正式确立为**第一人称动作肉鸽射击游戏《虹不我与》（Roguelike FPS，核心模块为 `Sanctum/` + `Orbital/`，关卡 `Lvl_Sanctum` → `Lvl_NatureLevel` → `Lvl_Orbital`）**，详见根目录 [`README.md`](../README.md) 与第一层设计案 [`Design_TempleInterior.md`](Design_TempleInterior.md)。
+> **状态说明**：本项目早期围绕多类玩法做过原型探索，现已正式确立为**第一人称动作肉鸽射击游戏《虹不我与》（Roguelike FPS，核心模块为 `Sanctum/` + `Orbital/`，关卡 `Lvl_Sanctum` → `Lvl_NatureLevel` → `Lvl_Orbital`）**，详见根目录 [`README.md`](../../README.md) 与第一层设计案 [`Design_TempleInterior.md`](../Design_TempleInterior.md)。
 >
 > 本文统一归档 **4 个局内玩法旧案**、**1 个局外资源旧案** 及其共用大厅、UI 美学规范与工程运维备忘。全部旧案 C++ 源码已迁入 `Source/EbbingRainbow/Legacy/`，仅作技术复用与历史对照参考，**不再继续迭代**。
 
@@ -83,7 +83,7 @@
 | :--- | :--- |
 | `Source/EbbingRainbow/Legacy/Hall/` & `Legacy/UI/Hall/` | 第一人称备战大厅 `Lvl_Hall`（`HallGameMode`、`HallFirstPersonCharacter`、实体堆放、加工机与各类 3D 终端入口）。注：FPS 主线已由独立的 `ASanctumCharacter` / `ASanctumGameMode` 承接，保持零 `Legacy/` 代码依赖。 |
 | `Source/EbbingRainbow/Legacy/Motorcycle/`、`ThirdPerson/`、`Spine/` | 更早期的第三人称模板、摩托载具与 Spine 角色试验代码。 |
-| [`Docs/Roadmap.md`](Roadmap.md) | 军事指挥/多玩法时期留存的历史规划文档。 |
+| [`Roadmap.md`](Roadmap.md) | 军事指挥/多玩法时期留存的历史规划文档。 |
 
 > **大厅 `Sci-fi Interior 20` 8K 贴图说明**：`Lvl_Hall` 使用的壳体模型 `Content/Fab/Sci-fi_Interior_20/Sci_fi_interior_20.uasset` 及 12 个材质球在仓库内，其配套 45 张 8K 贴图（约 1.64 GB）未入库；如需恢复大厅完整贴图质感，可从 Fab 下载 `Sci-fi Interior 20` 放回 `Content/Fab/Sci-fi_Interior_20/`（不影响主线战斗关卡运行）。
 
@@ -100,7 +100,7 @@
 2. **色彩体系（`DA_ERUITheme`）**：90%+ 为哑光黑曜石（`InkPanel` / `ObsidianElevated`）、纯墨（`PureInk`）与四阶石膏白（`Bone` / `Secondary` / `Tertiary` / `Ghost`），仅以折射暖金（`Accent`）、冷青（`AllyMark`）、控制朱红（`EnemyMark`）及三段虹彩窄条点睛。
 3. **复合双字体**：`/Game/UI/Fonts/F_ERUI_Composite` 自动分流 **Linux Biolinum Bold**（英文/数字）与 **Noto Sans SC**（中文），禁止裸绑单一 `UFontFace`。
 4. **C++ Slate 图元与动效引擎**：公共层位于 `Source/EbbingRainbow/UI/Primitives/ERTechPrimitives.*`（`UERTechFrame`、`UERTechDivider`、`UERPrismBar`、`UERCornerReticle`）与 `Source/EbbingRainbow/UI/Motion/ERUIMotion.h`（非线性缓动、120Hz 阻尼弹簧、`FERRevealTrack`、`FERCipherReveal`）。
-5. **UI 资产重建脚本**：[`Scripts/UI/upgrade_ui_arknights.py`](../Scripts/UI/upgrade_ui_arknights.py) 可幂等重建字体、`DA_ERUITheme` 与 19 个旧案 WBP 蓝图（运行会重置树结构，手调后勿盲跑）。
+5. **UI 资产重建脚本**：[`Scripts/UI/upgrade_ui_arknights.py`](../../Scripts/UI/upgrade_ui_arknights.py) 可幂等重建字体、`DA_ERUITheme` 与 19 个旧案 WBP 蓝图（运行会重置树结构，手调后勿盲跑）。
 6. **世界空间战场标记规则**（见 [`Design_LegionVFXUpgrade.md`](Design_LegionVFXUpgrade.md)）：同屏只允许一个呼吸元素；线宽固定 `1.5 / 2.5 / 4 px`（屏幕空间 `fwidth()`）；颜色语义固定（冷青我方 / 朱红敌方 / 暖金焦点 / 骨白命令）；敌军标记须有情报来源才绘制。
 
 ---
@@ -117,7 +117,7 @@
   - 部署与性能：`ULegionDeployScreen` 仅统计相机 ~80m 可见泡稳定性，门控在 `ALegionGameMode::bBattleStarted`；性能标尺 `-LegionPerf` / `-LegionForceSkeletal` 见 [`LegionSourceArchitecture.md`](LegionSourceArchitecture.md)。
 - **早期航线图与战棋（`Lvl_Route` / `Lvl_ConcreteArena`）**：
   - 航线图布局唯一来源 `Legacy/Run/RouteLayout.h`，3D 对齐读 `ARouteHUD::GetMapLayout`；仅当前所在节点发光，连线只用细实线，不放零星粒子。
-  - 战棋查 `UBattleContext`（禁 `TActorIterator<ABattleUnit>`），LOS 走 `ER_TRACE_BATTLELOS`，随机走 `FBattleRandomStream`（禁 `FMath::Rand`）；`WFCKitTileTable.h` 由 [`Scripts/Archive/gen_tile_table.py`](../Scripts/Archive/gen_tile_table.py) 生成。
+  - 战棋查 `UBattleContext`（禁 `TActorIterator<ABattleUnit>`），LOS 走 `ER_TRACE_BATTLELOS`，随机走 `FBattleRandomStream`（禁 `FMath::Rand`）；`WFCKitTileTable.h` 由 [`Scripts/Archive/gen_tile_table.py`](../../Scripts/Archive/gen_tile_table.py) 生成。
 - **旧案无头逻辑烟测命令**（在工程根目录执行，`$UE = $env:UE_ROOT`）：
 
 ```powershell

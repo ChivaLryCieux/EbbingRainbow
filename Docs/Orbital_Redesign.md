@@ -69,6 +69,7 @@
 
 ### 3.5 编辑器持久化恒星光系统（`Lvl_Orbital`）
 - **独立 Editor PointLight Actor**：`Sol | 恒星主点光源（物理）`（`AOrbitalSolarPointLight`，继承 `APointLight`）以 `Sol | 太阳恒星` 为父 Actor 持久保存在关卡中，可在 Outliner / Details 中直接选中与调节。`AOrbitalSunActor` 只负责光球、日冕、热危害与引力配置，不再自带 `SunPointLight` 组件；`PhotosphereMesh`、`CoronaMesh` 也改为可在编辑器中直接显示的持久组件。
+- **黑红恒星的画面表现**：`M_OrbitalSun`（无光照不透明）与 `M_OrbitalCorona`（无光照叠加）由 `Scripts/Orbital/build_sun_visuals.py` 幂等重建，全部程序化、无贴图，任何距离都保持锐利。光球用域扭曲 fBm + 梯度噪声生成对流脉络、黑色黑子本影、临边昏暗与一圈被点燃的色球边缘；`CoronaMesh` 改为一张由材质顶点着色器（World Position Offset）转向相机的面片，像素阶段按**撞击参数**（视线到恒星中心的垂距）求光晕与耀斑，在 `HaloRadius`（默认 `134,400 cm`）处精确衰减到 0，不再出现旧版菲涅尔球壳的硬边大气罩；同一张面片还绘制向外流动的日珥火舌与稀疏日冕射线。关卡实际挂的是材质实例 `MI_OrbitalSun` / `MI_OrbitalCorona`（母材质 `M_OrbitalSun` / `M_OrbitalCorona` 只留默认值），配色、强度、流动速度全部在 Details 面板里调，不需要重新编译；`AOrbitalSunActor::RebuildVisuals` 会保留组件上已指定的 `/Game/` 材质，运行时以它为父创建 MID 并只覆盖 `SunRadius` / `HaloRadius` / `HalfSize` 三个几何参数。复制 `MI_OrbitalCorona`（例如 `MI_PlanetAtmosphere`，`FlareScale=0`）即可把同一套日冕面片复用到行星大气。
 - **物理量标定**：主点光使用 `IntensityUnits = Candelas` 与 `bUseInverseSquaredFalloff = true`；`90,000,000 cd` 在 Oasis 的 `3.1 km` 轨道约为 `9.36 lx`（保持旧版曝光标定），`5778 K` 黑体色温，`SourceRadius = 42000 cm` 与太阳光球半径一致，`AttenuationRadius = 5,000,000 cm` 覆盖全部轨道。由于太阳系尺度被压缩到公里级，这是按游戏尺度标定的真实平方反比点光，而不是 1 AU 的太阳照度。
 - **没有定向光**：`Lvl_Orbital` 中不存在任何 `DirectionalLight`；`build_orbital_solar_system.py` 与 `optimize_orbital_lighting.py` 都会清理所有定向光 Actor，PIE 中的 `FOrbitalBuilder::BuildSky` 也不创建任何灯光、`SkyLight` 或 `PostProcessVolume`，只绑定已有 Editor Actor（缺失时记录错误）。
 - **环境光与曝光协同**：`Orbital_CosmicAmbient`（SkyLight）与 `Orbital_PostProcess` 仍为 Editor Actor；曝光范围为 `1.6..5.0 EV100`。太空画面大面积为黑底，不能把自动曝光下限继续降低，否则直方图测光会把白色站体/冰面推到过曝并洗掉晨昏线；`1.6 EV100` 的下限保证亮面不过曝、背光面保持黑暗，`5.0 EV100` 上限允许近太阳的 Caldera 自动压暗。
@@ -93,8 +94,9 @@
 ## 4. 重建与验证命令
 
 ```powershell
+# 先执行 . ./Scripts/Common/_paths.ps1，再使用公共变量
 # 1. 重建两颗星球的确定性高度图
-D:\UE_5.9\Engine\Binaries\ThirdParty\Python3\3.13\Win64\python.exe Scripts/Orbital/bake_orbital_heights.py
+& $UEPythonExe Scripts/Orbital/bake_orbital_heights.py
 
 # 2. 重建并 SM6 验证星球三平面材质
 powershell -ExecutionPolicy Bypass -Command ". ./Scripts/Common/_paths.ps1; & \$EditorCmdExe \$UProject -run=pythonscript `"-script=`$Proj/Scripts/Orbital/build_orbital_material.py`" -unattended -AllowCommandletRendering -d3d12 -nosound -nop4 -SCCProvider=None"

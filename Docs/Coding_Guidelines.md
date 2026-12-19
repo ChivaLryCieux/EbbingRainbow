@@ -1,0 +1,39 @@
+# UE 5.9 编码规范与避坑清单
+
+本文保存修改代码和资产脚本前需要核对的具体约束。目录职责见[架构与源码地图](Architecture.md)，构建与验证命令见[开发与自动化](Development.md)。
+
+1. **UE 5.9 编译与 API 约束**  
+   Target 启用 `BuildSettingsVersion.V8`（`IncludeTestsFolder = false`）与 `EngineIncludeOrderVersion.Unreal5_9`。`FormatStringSan` 严格要求 `%d` 传 32 位整型，`UE_ARRAY_COUNT` 等 `size_t` 须 `static_cast<int32>`；已弃用的 `TIsArray` 改用 `UE::CArray`；PIE 新委托位于 `Editor/EditorEngineDelegates.h`（`UE::Editor::PIE`）。
+
+2. **PIE WorldContext 陷阱**  
+   `GEngine->GetCurrentPlayWorld()` 在 `FTSTicker` 等非 PIE 栈可能返回 `nullptr`，凡 PIE 可触达的调用必须显式传 `WorldContext`。
+
+3. **模块与旧案隔离**  
+   `EbbingRainbow.Build.cs` 只挂模块根 `EbbingRainbow`，所有 `#include` 用模块相对路径。`Sanctum/` 与 `Orbital/` 禁止依赖 `Legacy/`；旧案资料见[归档索引](Deprecated/README.md)。
+
+4. **打包烹饪（`Config/DefaultGame.ini`）**  
+   字符串 / 软引用目录必须列入 `DirectoriesToAlwaysCook`，`OpenLevel` 地图必须列入 `MapsToCook`。新增资产路径时同步检查配置，不假设编辑器能加载就代表打包可用。
+
+5. **Slate `SLATE_ARGUMENT` POD 初始化**  
+   指针、数值、bool、枚举必须在 `SLATE_BEGIN_ARGS` 初始化列表赋默认值；`MakeCustomVerts` 统一通过 `ERUI::GetWhiteTexture()` 获取纹理句柄。
+
+6. **UMG 复合字体与控件树**  
+   字体统一使用 `/Game/UI/Fonts/F_ERUI_Composite` 或 `UERUITheme::GetFont()`；C++ 兜底建树放 `RebuildWidget()`；运行时不得覆盖 Designer 手调布局。
+
+7. **第一人称 AnimBP 绑定**  
+   `/Game/Variant_Shooter/Anims/ABP_FP_Weapon` 内部会尝试 Cast 旧类。`ASanctumCharacter::BindFirstPersonAnimRefs()` 在 `SetAnimInstanceClass` 时临时设置 `bUseRefPoseOnInitAnim = 1`，直接注入 `First Person Camera` 与 `First Person Mesh`，保持零 `Legacy/` 依赖；不要恢复旧 Cast 链。
+
+8. **Python 材质图与只读位**  
+   提取 UV 分量用 `DotProduct(uv, (1,0)/(0,1))`，不要使用无效的 `ComponentMask` 路径；保存 `.uasset` 前清理只读位。资产生成脚本应幂等，并对保存或回读结果做断言。
+
+9. **随机流、表现与模拟**  
+   楼层规划、室内 `DetailSeed`、事件、掉落与表现使用独立随机流。显示层不得消耗会改变玩法模拟的随机数；修改装饰不得影响规划、可达性或藏品结果。
+
+10. **调试隔离与验证**  
+    调试命令 / CVar 加 `#if !UE_BUILD_SHIPPING` 或 `ECVF_Cheat`，测试放 `Tests/`。C++ 改动按最小层级编译并运行对应无头烟测，最终全量构建；NullRHI 结果不用于宣称实际渲染帧率。
+
+11. **UI/UX 美学铁律**  
+    「自解释的 UI/UX，使用图形而非文字」：实时 HUD 禁止长句说明、操作教学框和播报提示。战斗状态、交互与方向统一使用极简几何图元、键帽图标、数字刻度、进度条、色彩语义和世界空间标记；精炼文字只用于藏品三选一、大厅终端等全屏功能面板。
+
+12. **空间验收**  
+    圣殿房间和走廊必须拥有完整地坪、实体墙与顶盖；未用门洞以同厚墙体封闭，圆孔 / 顶槽接背室或挡板。主要行走面和掩体与装饰碰撞分离。详细尺寸、地标和回望验收见[圣殿空间设计](Design_TempleInterior.md)，Oasis 性能边界见[轨道重构设计](Orbital_Redesign.md)。

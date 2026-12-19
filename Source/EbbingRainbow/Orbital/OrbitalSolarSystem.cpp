@@ -17,6 +17,49 @@ namespace
 		const FQuat QArg(FVector::UpVector, FMath::DegreesToRadians(ArgPeriapsisDeg));
 		return (QNode * QInc * QArg).GetNormalized();
 	}
+
+	/**
+	 * Keeps any project material authored on the component (normally a Material Instance such as
+	 * MI_OrbitalSun) and only falls back to the built-in asset when the slot still holds an engine
+	 * default. That way the Details panel owns the look and the star can be re-skinned by swapping
+	 * the instance, without touching code.
+	 *
+	 * A MaterialInstanceDynamic is never a valid parent, so it is skipped here: RebuildVisuals runs
+	 * more than once per world (BeginPlay + EnsureRuntimeSun) and must not nest instances.
+	 */
+	UMaterialInterface* ResolveOrbitalMaterial(UStaticMeshComponent* Comp, const TCHAR* AssetPath, const TCHAR* FallbackPath)
+	{
+		if (Comp)
+		{
+			if (UMaterialInterface* Assigned = Comp->GetMaterial(0))
+			{
+				if (!Assigned->IsA<UMaterialInstanceDynamic>() && Assigned->GetPathName().StartsWith(TEXT("/Game/")))
+				{
+					return Assigned;
+				}
+			}
+		}
+
+		UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, AssetPath);
+		if (!Mat && FallbackPath)
+		{
+			Mat = LoadObject<UMaterialInterface>(nullptr, FallbackPath);
+		}
+		return Mat;
+	}
+
+	/** Reuses the MID already bound to the component so repeated rebuilds never stack instances. */
+	UMaterialInstanceDynamic* GetOrCreateOrbitalMID(UStaticMeshComponent* Comp, UMaterialInterface* Authored, UObject* Outer)
+	{
+		if (Comp)
+		{
+			if (UMaterialInstanceDynamic* Existing = Cast<UMaterialInstanceDynamic>(Comp->GetMaterial(0)))
+			{
+				return Existing;
+			}
+		}
+		return Authored ? UMaterialInstanceDynamic::Create(Authored, Outer) : nullptr;
+	}
 }
 
 void FOrbitalKeplerOrbit::EvaluatePositionAndVelocity(
@@ -189,7 +232,8 @@ void AOrbitalSunActor::RebuildVisuals()
 {
 
 	UStaticMesh* SphereMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-	if (!SphereMesh)
+	UStaticMesh* PlaneMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
+	if (!SphereMesh || !PlaneMesh)
 	{
 		return;
 	}
@@ -203,22 +247,21 @@ void AOrbitalSunActor::RebuildVisuals()
 		PhotosphereMesh->SetCastShadow(false);
 		PhotosphereMesh->SetCanEverAffectNavigation(false);
 
-		UMaterialInterface* SunMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalSun.M_OrbitalSun"));
-		if (!SunMat)
-		{
-			SunMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/Materials/M_Voxel_Glow.M_Voxel_Glow"));
-		}
+		UMaterialInterface* SunMat = ResolveOrbitalMaterial(
+			PhotosphereMesh,
+			TEXT("/Game/Orbital/Materials/M_OrbitalSun.M_OrbitalSun"),
+			TEXT("/Game/Voxel/Materials/M_Voxel_Glow.M_Voxel_Glow"));
 		if (SunMat)
 		{
 			// Keep saved Editor components bound to persistent assets; MIDs are a PIE-only overlay.
+			// The authored material (usually a Material Instance) owns every colour and intensity,
+			// so tuning the star never needs a rebuild.
 			if (GetWorld() && GetWorld()->IsGameWorld())
 			{
-				UMaterialInstanceDynamic* SunMID = UMaterialInstanceDynamic::Create(SunMat, this);
-				SunMID->SetVectorParameterValue(TEXT("ColorA"), SunColor);
-				SunMID->SetVectorParameterValue(TEXT("ColorB"), FLinearColor(1.0f, 0.25f, 0.02f));
-				SunMID->SetScalarParameterValue(TEXT("EmissiveScale"), 1.0f);
-				SunMID->SetScalarParameterValue(TEXT("EmissiveStrength"), 9.5f);
-				PhotosphereMesh->SetMaterial(0, SunMID);
+				if (UMaterialInstanceDynamic* SunMID = GetOrCreateOrbitalMID(PhotosphereMesh, SunMat, this))
+				{
+					PhotosphereMesh->SetMaterial(0, SunMID);
+				}
 			}
 			else
 			{
@@ -227,31 +270,36 @@ void AOrbitalSunActor::RebuildVisuals()
 		}
 	}
 
-	const float EffCorona = FMath::Max(SunRadius + 1500.f, CoronaRadius);
+	// Corona + flares: one camera-facing quad. The material repositions the vertices (WPO) from the
+	// UVs, so the mesh scale below only sizes the bounds; the visible radius comes from HaloRadius.
+	const float EffHalo = FMath::Max(SunRadius * 1.2f, HaloRadius);
 	if (CoronaMesh)
 	{
-		CoronaMesh->SetStaticMesh(SphereMesh);
+		CoronaMesh->SetStaticMesh(PlaneMesh);
 		CoronaMesh->SetRelativeLocation(FVector::ZeroVector);
-		CoronaMesh->SetRelativeScale3D(FVector(EffCorona / 50.f));
+		CoronaMesh->SetRelativeRotation(FRotator::ZeroRotator);
+		CoronaMesh->SetRelativeScale3D(FVector(EffHalo / 50.f));
+		CoronaMesh->SetBoundsScale(2.f);
 		CoronaMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 		CoronaMesh->SetCastShadow(false);
 		CoronaMesh->SetCanEverAffectNavigation(false);
 
-		UMaterialInterface* CoronaMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalCorona.M_OrbitalCorona"));
-		if (!CoronaMat)
-		{
-			CoronaMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalAtmosphere.M_OrbitalAtmosphere"));
-		}
+		UMaterialInterface* CoronaMat = ResolveOrbitalMaterial(
+			CoronaMesh,
+			TEXT("/Game/Orbital/Materials/M_OrbitalCorona.M_OrbitalCorona"),
+			TEXT("/Game/Orbital/Materials/M_OrbitalAtmosphere.M_OrbitalAtmosphere"));
 		if (CoronaMat)
 		{
 			if (GetWorld() && GetWorld()->IsGameWorld())
 			{
-				UMaterialInstanceDynamic* CoronaMID = UMaterialInstanceDynamic::Create(CoronaMat, this);
-				CoronaMID->SetVectorParameterValue(TEXT("AtmosphereColor"), SunColor);
-				CoronaMID->SetVectorParameterValue(TEXT("CoronaColor"), SunColor);
-				CoronaMID->SetScalarParameterValue(TEXT("EmissiveScale"), 4.2f);
-				CoronaMID->SetScalarParameterValue(TEXT("OpacityScale"), 0.55f);
-				CoronaMesh->SetMaterial(0, CoronaMID);
+				if (UMaterialInstanceDynamic* CoronaMID = GetOrCreateOrbitalMID(CoronaMesh, CoronaMat, this))
+				{
+					// Geometry always follows the actor; everything else comes from the authored instance.
+					CoronaMID->SetScalarParameterValue(TEXT("SunRadius"), FMath::Max(5000.f, SunRadius));
+					CoronaMID->SetScalarParameterValue(TEXT("HaloRadius"), EffHalo);
+					CoronaMID->SetScalarParameterValue(TEXT("HalfSize"), EffHalo * 1.02f);
+					CoronaMesh->SetMaterial(0, CoronaMID);
+				}
 			}
 			else
 			{

@@ -2,11 +2,11 @@
 
 > **定位声明**：本模块**仅为毕业设计阶段的实验性技术探索与创新点展示，并非《虹不我与》正式版的核心玩法流程**。
 >
-> 归属《虹不我与》。通用规范（UI 美学、路径约定、构建命令）见根目录 `README.md` 与 `AGENTS.md`。
+> **归档状态**：旧军团与战棋时代资料，不再迭代，源码已迁入 `Source/EbbingRainbow/Legacy/`。现行项目入口见 [README.md](../../README.md)，通用约束见根目录 `AGENTS.md`。
 
 ## 高度独立与一键剥离
 
-- 核心代码全部隔离在 `Source/EbbingRainbow/Experimental/AITacticalCommand/`（`UBattleAICommandService`、`UERAICommandPanel`），不改动 `WBP_BattleHUD` 资产与核心战斗结算规则；
+- 核心代码当时隔离在 `Source/EbbingRainbow/Legacy/Experimental/AITacticalCommand/`（`UBattleAICommandService`、`UERAICommandPanel`），不改动 `WBP_BattleHUD` 资产与核心战斗结算规则；
 - 通过 `Source/EbbingRainbow/EbbingRainbow.Build.cs` 中的 `bEnableExperimentalAI`（控制 `ER_WITH_AI_COMMAND` 编译宏及 `HTTP`/`Json` 模块依赖）统一管理。**正式发布时只需将其设为 `false`**（或删除 `Experimental/AITacticalCommand/` 目录），即可彻底剥离该功能。
 
 ## 实现机制（当前挂载：军团战场等高线地图）

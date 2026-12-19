@@ -1,10 +1,10 @@
 # 🗺️ 历史规划归档（Roadmap）
 
-> **状态：历史早期原型资料（已归档）。** 当前《虹不我与》已正式定位为**第一人称动作肉鸽射击游戏（Roguelike FPS，`Sanctum/` + `Orbital/`）**，详见 [`README.md`](../README.md) 与早期原型总档案 [`Legacy_Prototypes.md`](Legacy_Prototypes.md)。
+> **状态：历史早期原型资料（已归档）。** 当前《虹不我与》已正式定位为**第一人称动作肉鸽射击游戏（Roguelike FPS，`Sanctum/` + `Orbital/`）**，详见 [`README.md`](../../README.md) 与早期原型总档案 [`Legacy_Prototypes.md`](Legacy_Prototypes.md)。
 >
 > 以下保留大兵团银河战役与多玩法时期的进展记录供参考。军团特效升级方案见 [Design_LegionVFXUpgrade.md](Design_LegionVFXUpgrade.md)。
 
-## 大兵团银河战役（当前主线 · 近期进展与规划）
+## 大兵团银河战役（历史原型 · 当时进展与规划）
 
 - [x] **首颗行星局部随机战区出生与局势条件抽选**：已在 `Lvl_Legion` 落地 8 个空间分离候选战区、任意交战轴向旋转（`FLegionOrientedBand` + `GetBattleBasis`），并接入委托 `TacticalProfile` + 星区 `ConflictIntensity` + `DangerRating` 评分筛选。
 - [x] **动态天气与气象光照系统（首版）**：已落地 `FLegionWeatherSystem` 6 套预设、星区/烈度加权抽选、侧光太阳动态调谐、`ExponentialHeightFog` 雾效及 `ALegionHUD` 雨丝/余烬层。
@@ -68,7 +68,7 @@
    - **自然植被与掩体**：同步叠加 **`ALegionForest` 种子化林地**（已实现）与 **巨石掩体群（`SM_MWAM_StoneA~D` HISM）**；
    - **玩法管线零割裂**：只要在 `FLegionTerrainGrid::Build()` 之前生成 `ECC_WorldStatic` 的 WFC 建筑碰撞，2D 坡度/障碍寻路网格、等高线战略图以及 `ALegionGameMode::SimulateBullets` 的弹道射线遮挡都会**自动识别这些建筑墙体作为真实掩体与绕行障碍**。
 
-## 主循环层面待办（2026-12 核对）
+## 历史主循环待办（2026-12 核对）
 
 以下只保留当前仍成立的跨玩法缺口；回收、股市和资源保养的已完成链路不再作为待办重复列出。
 

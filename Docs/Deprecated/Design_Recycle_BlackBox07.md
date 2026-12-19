@@ -1,6 +1,6 @@
 # 虹不我与 · 07 号黑匣子
 
-> **状态：早期搜打撤原型归档（源码已迁入 `Source/EbbingRainbow/Legacy/DroneSystem/`）**。《虹不我与》现已正式定位为第一人称肉鸽射击游戏（Roguelike FPS），详见根目录 [`README.md`](../README.md) 与早期原型总档案 [`Legacy_Prototypes.md`](Legacy_Prototypes.md)。
+> **状态：早期搜打撤原型归档（源码已迁入 `Source/EbbingRainbow/Legacy/DroneSystem/`）**。《虹不我与》现已正式定位为第一人称肉鸽射击游戏（Roguelike FPS），详见根目录 [`README.md`](../../README.md) 与早期原型总档案 [`Legacy_Prototypes.md`](Legacy_Prototypes.md)。
 
 回收与股市联合试玩提案　｜　2026-12-12　｜　基于 Day 4 工作区，以下改动均待实施
 
@@ -94,4 +94,4 @@
 3. **最后才精修表演。** 用 `ERRecycleHUDWidget` 现有信息位替换长按键串，签收时短暂显示差额，`ERIrisTerminalPanel` 回放公私两笔结果。复用现有绞盘、脱钩、门鸣与挽歌。让玩家看见那件货，再看见那根 K 线。
 4. **找 5 人各跑 3 局。** 首局不讲解，第二局替换仓位，第三局降低氧气。观察首次有效指派时间、是否循地标找货、发现门后是否跟机、是否为最后一件货改主意。目标是至少 4 人能解释私人盈亏，至少 3 人因仓位或补给改变路线。若大家只记得找光点，先改构图和回报。若人人等到最后才选择仓位，先改交易时机。
 
-资料入口　[回收玩法](Gameplay_Recycle.md) · [股市玩法](Gameplay_StockMarket.md) · [现有排期](../README.md)
+资料入口　[回收玩法](Gameplay_Recycle.md) · [股市玩法](Gameplay_StockMarket.md) · [返回现行项目 README](../../README.md)

@@ -1,6 +1,6 @@
 # 🛰️ 无人机搜打撤模拟经营（`Lvl_Recycle` + `DroneSystem/`）
 
-> **状态：早期玩法原型归档（源码已迁入 `Source/EbbingRainbow/Legacy/`）**。《虹不我与》现已正式定位为第一人称肉鸽射击游戏（Roguelike FPS），详见根目录 [`README.md`](../README.md) 与早期原型总档案 [`Legacy_Prototypes.md`](Legacy_Prototypes.md)。
+> **状态：早期玩法原型归档（源码已迁入 `Source/EbbingRainbow/Legacy/`）**。《虹不我与》现已正式定位为第一人称肉鸽射击游戏（Roguelike FPS），详见根目录 [`README.md`](../../README.md) 与早期原型总档案 [`Legacy_Prototypes.md`](Legacy_Prototypes.md)。
 
 ## 一句话钩子
 
@@ -110,11 +110,11 @@
 
 普通局在原有 38 件预算中，先尝试向 10 个露天吊装坪各放一件货，再随机补满。除表中的 6 坪外，两座木屋、07 掩体和残骸带各设一个车旁货位。沿用距离权重，具体货种随种子变化。任务从五处林间空地中选择一处作为折跃门，默认 `-RecycleSeed=20261`。回收烟测继续使用近门、14 件目录样本和无敌机设置。
 
-**烘焙层**　`PCG_RecycleForest` 决定基础点位。[RecycleValleyBake.cpp](../Source/EbbingRainbow/DroneSystem/RecycleValleyBake.cpp) 读取地形高度，按林带噪声与位置种子调整树冠，清出建筑、吊装坪和通路。当前地图有 690 棵冷杉、3,035 棵 Megaplant 乔木，另有 3,374 块岩石、4,581 块碎石、3,896 丛灌木、1,047 丛草和 260 丛花。冷杉只挡 Pawn，Megaplant 乔木、低矮植被及 22 根引路灯柱无碰撞。地标主体采用 Fab 的 `MI_sekjcawb` 清水混凝土，点光源不投动态阴影。
+**烘焙层**　`PCG_RecycleForest` 决定基础点位。[RecycleValleyBake.cpp](../../Source/EbbingRainbow/Legacy/DroneSystem/RecycleValleyBake.cpp) 读取地形高度，按林带噪声与位置种子调整树冠，清出建筑、吊装坪和通路。当前地图有 690 棵冷杉、3,035 棵 Megaplant 乔木，另有 3,374 块岩石、4,581 块碎石、3,896 丛灌木、1,047 丛草和 260 丛花。冷杉只挡 Pawn，Megaplant 乔木、低矮植被及 22 根引路灯柱无碰撞。地标主体采用 Fab 的 `MI_sekjcawb` 清水混凝土，点光源不投动态阴影。
 
-**泵站源文件**　[Tideworks.blend](../Art/Recycle/Tideworks.blend) 的前两个集合共享泵站地坪原点。其余三个集合独立导出，默认在 Blender 中隐藏。运行 `blender --background --factory-startup --python-exit-code 1 --python Scripts/Recycle/model_tideworks.py` 会重写该源文件并导出五份 FBX 到 `Saved/Observatory`。关闭占用这些网格的游戏进程，在编辑器执行 `python -m steeragents py Scripts/Recycle/import_tideworks.py`。导入使用现有天文台材质，不重置材质图。网格在 `/Game/Recycle/Observatory/SM_Tide*`。
+**泵站源文件**　[Tideworks.blend](../../Art/Recycle/Tideworks.blend) 的前两个集合共享泵站地坪原点。其余三个集合独立导出，默认在 Blender 中隐藏。运行 `blender --background --factory-startup --python-exit-code 1 --python Scripts/Recycle/model_tideworks.py` 会重写该源文件并导出五份 FBX 到 `Saved/Observatory`。关闭占用这些网格的游戏进程，在编辑器执行 `python -m steeragents py Scripts/Recycle/import_tideworks.py`。导入使用现有天文台材质，不重置材质图。网格在 `/Game/Recycle/Observatory/SM_Tide*`。
 
-**天文台源文件**　[Blender 场景](../Art/Recycle/IrisObservatory.blend) · [山谷远景](../Art/Recycle/IrisObservatory.png) · [阶下仰视](../Art/Recycle/IrisApproach.png) · [侧廊](../Art/Recycle/IrisGallery.png)。前两组为建筑和光学环，第三组仅作布光与山地比例参考。两件网格共享廊道地坪原点。底座使用三角面碰撞，悬环不参与贴地查询。若需要从参数重新生成，先保留手改版本，再在工程根目录运行 `blender --background --factory-startup --python-exit-code 1 --python Scripts/Recycle/model_iris_observatory.py -- --render-study`。该命令将重写源文件并输出 FBX 和预览到 `Saved/Observatory`。使用 `python -m steeragents py Scripts/Recycle/import_iris_observatory.py` 重新导入网格并绑定材质。若改变了建筑外形或位置，还需检查烘焙代码中的场地、台阶与吊装坪。
+**天文台源文件**　[Blender 场景](../../Art/Recycle/IrisObservatory.blend) · [山谷远景](../../Art/Recycle/IrisObservatory.png) · [阶下仰视](../../Art/Recycle/IrisApproach.png) · [侧廊](../../Art/Recycle/IrisGallery.png)。前两组为建筑和光学环，第三组仅作布光与山地比例参考。两件网格共享廊道地坪原点。底座使用三角面碰撞，悬环不参与贴地查询。若需要从参数重新生成，先保留手改版本，再在工程根目录运行 `blender --background --factory-startup --python-exit-code 1 --python Scripts/Recycle/model_iris_observatory.py -- --render-study`。该命令将重写源文件并输出 FBX 和预览到 `Saved/Observatory`。使用 `python -m steeragents py Scripts/Recycle/import_iris_observatory.py` 重新导入网格并绑定材质。若改变了建筑外形或位置，还需检查烘焙代码中的场地、台阶与吊装坪。
 
 **重建**　编译编辑器后，在 `Lvl_Recycle` 内依次执行 `python -m steeragents py Scripts/Recycle/recycle_make_forest_pcg.py`，等 PCG 完成后执行 `python -m steeragents py Scripts/Recycle/recycle_forest_finalize.py`。第二步会替换生成层、调整出生朝向并保存关卡。修改地标布局后要从第一步开始，以恢复原先被清掉的树。手工添加的装饰请与生成层分开保存。
 
@@ -196,8 +196,8 @@
 
 **重建与维护**
 
-1. [FieldStations.blend](../Art/Recycle/FieldStations.blend) 含四处建筑和三件货物。运行 `blender --background --factory-startup --python-exit-code 1 --python Scripts/Recycle/model_field_stations.py` 会覆盖此源文件并输出 FBX。通过 `python -m steeragents py Scripts/Recycle/import_field_stations.py` 导入。木板使用 Fishermans Cabin 外墙贴图，设备使用 Futuristic 金属贴图，地面车辙使用 MWLandscapeAutoMaterial 沙土与噪声。
-2. [FieldChart.blend](../Art/Recycle/FieldChart.blend) 由 [ValleySurvey.json](../Art/Recycle/ValleySurvey.json) 生成。地形或锚点变化时，在已烘焙的关卡运行 `python -m steeragents py Scripts/Recycle/survey_field_chart.py`，随后运行 `blender --background --factory-startup --python-exit-code 1 --python Scripts/Recycle/model_field_chart.py`，最后执行 `python -m steeragents py Scripts/Recycle/import_field_chart.py`。导览牌按 97 × 87 个采样点绘制，修改锚点后需检查字母和货位标记是否重合。
+1. [FieldStations.blend](../../Art/Recycle/FieldStations.blend) 含四处建筑和三件货物。运行 `blender --background --factory-startup --python-exit-code 1 --python Scripts/Recycle/model_field_stations.py` 会覆盖此源文件并输出 FBX。通过 `python -m steeragents py Scripts/Recycle/import_field_stations.py` 导入。木板使用 Fishermans Cabin 外墙贴图，设备使用 Futuristic 金属贴图，地面车辙使用 MWLandscapeAutoMaterial 沙土与噪声。
+2. [FieldChart.blend](../../Art/Recycle/FieldChart.blend) 由 [ValleySurvey.json](../../Art/Recycle/ValleySurvey.json) 生成。地形或锚点变化时，在已烘焙的关卡运行 `python -m steeragents py Scripts/Recycle/survey_field_chart.py`，随后运行 `blender --background --factory-startup --python-exit-code 1 --python Scripts/Recycle/model_field_chart.py`，最后执行 `python -m steeragents py Scripts/Recycle/import_field_chart.py`。导览牌按 97 × 87 个采样点绘制，修改锚点后需检查字母和货位标记是否重合。
 3. 在已烘焙的回收关卡运行 `python -m steeragents py Scripts/Recycle/place_field_stations.py` 会替换标记为 `ER_FieldPass` 的对象并保存当前地图。完整森林烘焙的第二步已包含此操作。8 段路线共 41 个贴花位于 `Recycle/Delivery Tracks`。运行 3.2 节的读回验证可核对牌面坐标、地基、贴花坡向，按 10 厘米间距检测三个入口两侧及档案站绕行空间。
 4. 执行 `python Scripts/Recycle/generate_recycle_sfx.py --field-only` 重建四段单声道 WAV。UE 的 `-ExecutePythonScript` 指向 `Scripts/Recycle/import_recycle_sfx.py` 时，附加 `-FieldSoundsOnly` 可单独导入这四段声音。
 

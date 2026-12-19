@@ -1,6 +1,6 @@
 # 战场视觉特效与 UI 动效升级方案（设计稿 · 待实施）
 
-> **状态：早期军团指挥原型归档（未实施）**。《虹不我与》现已正式定位为第一人称肉鸽射击游戏（Roguelike FPS），详见根目录 [`README.md`](../README.md) 与早期原型总档案 [`Legacy_Prototypes.md`](Legacy_Prototypes.md)。
+> **状态：早期军团指挥原型归档（未实施）**。《虹不我与》现已正式定位为第一人称肉鸽射击游戏（Roguelike FPS），详见根目录 [`README.md`](../../README.md) 与早期原型总档案 [`Legacy_Prototypes.md`](Legacy_Prototypes.md)。
 
 > **状态**：仅为设计方案，尚未落地任何代码或资产，供后续实施者（人或模型）照此执行。动手前先读本节末尾的「8. 交接须知」。
 > 现状结论来自对 `Experimental/LegionBattle/`、`Legion/` 源码与 `Saved/Screenshots/WindowsEditor/Legion*.png` 的走查；引擎能力已对照本机 `D:\UE_5.8`（5.8.4）的源码与插件目录确认存在，但**均未在本工程内跑通**，标注「待验证」的条目必须先做原型再铺开。文中的尺寸、时长、阈值都是设计初值，以实拍调整为准。
@@ -283,7 +283,7 @@ Remedy 公开谈过的几条原则（[PlayStation Blog 美术访谈](https://blo
 
 ## 8. 交接须知
 
-**先读**：仓库根目录 `AGENTS.md`（构建命令、SteerAgents 用法、画面迭代闭环、已知坑）与 `Docs/LegionSourceArchitecture.md`。
+**先读**：仓库根目录 `AGENTS.md`（现行约束）与 `Docs/Deprecated/LegionSourceArchitecture.md`。以下构建和画面验证规则是旧方案的历史交接记录，与现行规范冲突时以根目录 `AGENTS.md` 为准。
 
 **必须遵守的既有约束**
 

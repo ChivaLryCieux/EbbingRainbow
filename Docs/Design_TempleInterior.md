@@ -111,7 +111,7 @@
 | [Legacy/WFC/Temple/TempleGenerator.cpp](../Source/EbbingRainbow/Legacy/WFC/Temple/TempleGenerator.cpp) | 混凝土、实例化、桥体、花树与尺寸适配 | 室外远景、日照、天空、战棋镜头 |
 | [Legacy/Battle/Arena/BattleArena.cpp](../Source/EbbingRainbow/Legacy/Battle/Arena/BattleArena.cpp) | 规划路径与 Recast 逐段比对 | 4 对 4 阵位和回合校验 |
 
-**建筑网格。** `SM_TempleOculus` 是有贯通圆孔的 36 米方墙，须接背室。`SM_TempleArcade` 是约 10.6 米高的双层立面，可沿修院拼接。`SM_TempleBelfry` 从悬点下挂 21 米。这三件通过 [Blender 脚本](../Scripts/WFC/model_temple_orders.py) 和 [UE 导入脚本](../Scripts/WFC/import_temple_orders.py) 重建。独立半圆拱门使用 [Sanctum 构件脚本](../Scripts/Sanctum/build_sanctum_kit.py) 生成的 `SM_SanctumArch`，原型净跨 5.6 米。
+**建筑网格。** `SM_TempleOculus` 是有贯通圆孔的 36 米方墙，须接背室。`SM_TempleArcade` 是约 10.6 米高的双层立面，可沿修院拼接。`SM_TempleBelfry` 从悬点下挂 21 米。这三件通过 [Blender 脚本](../Scripts/WFC/model_temple_orders.py) 和 [UE 导入脚本](../Scripts/WFC/import_temple_orders.py) 重建。独立半圆拱门使用程序生成的成品 `SM_SanctumArch`，原型净跨 5.6 米；早期 `build_sanctum_kit.py` 未随当前脚本目录提供，重建边界见[素材登记](Sanctum_Art.md)。
 
 ## 06　何时引入 NNE
 

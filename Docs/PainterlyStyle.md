@@ -1,6 +1,6 @@
 # 厚涂手绘（Impasto Painterly）渲染风格
 
-> 用一份屏幕空间着色器，把 UE5.8 的实时画面整体转成「厚涂油画 / 手绘」观感：
+> 用一份屏幕空间着色器，把 UE 5.9 的实时画面整体转成「厚涂油画 / 手绘」观感：
 > 扁平化色块、沿结构流动的笔触、真实的颜料堆叠高光、手绘墨线、画布纹理。
 
 ---
@@ -119,7 +119,7 @@ Shade = 1 + Slope * Relief        // 均值恒为 0
 
 ### 3.3 挂载
 
-**默认已经自动挂载**：`UPainterlyStyleSubsystem` 在每个游戏/PIE 世界 `BeginPlay` 时生成一个 unbound 的 PostProcessVolume，把 `MI_PP_Painterly` 塞进去。大厅 / 航线 / 战场三个关卡都会生效，打包后也生效。
+**默认已经自动挂载**：`UPainterlyStyleSubsystem` 在每个游戏/PIE 世界 `BeginPlay` 时生成一个 unbound 的 PostProcessVolume，把 `MI_PP_Painterly` 塞进去。当前大厅与三层关卡都会生效，打包后也生效。
 
 运行时开关与调试命令（都可以在 PIE / 打包后的控制台里用）：
 
@@ -239,7 +239,7 @@ $env:PAINT_STYLE=0; $env:PAINT_SHOT="painterly_off"
 
 ## 7. 已知限制 / 可以继续做的
 
-1. **屏幕空间**：笔触图案固定在屏幕上，镜头快速平移时会有轻微「游动」。本作是回合制，问题不大；若要彻底解决，需要把方向场投影到世界空间（用 SceneDepth 反投影）或加一层速度自适应的笔触淡出（`SceneTexture:Velocity`）。
+1. **屏幕空间**：笔触图案固定在屏幕上，第一人称镜头快速平移时会有轻微「游动」。若要彻底解决，需要把方向场投影到世界空间（用 SceneDepth 反投影）或加一层速度自适应的笔触淡出（`SceneTexture:Velocity`）。
 2. **Forward / Mobile 不支持**：`SceneTextureLookup` 只在 Deferred 下存在。工程是 Windows/DX12 桌面，没问题；如果要上移动端，需要改走 `MobileSceneTextureLookup` 或用降级分支。
 3. **只作用于不透明物体**：半透明（玻璃、粒子、UI）不经过这套滤镜。需要的话可以给半透明材质单独做一套「手绘描边」材质。
 4. **可以进一步做的**：

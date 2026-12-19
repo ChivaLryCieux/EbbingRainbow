@@ -1,6 +1,6 @@
 # Legion C++ source architecture
 
-> **Status: Archived Early Prototype (`Source/EbbingRainbow/Legacy/Legion/`)**. *Ebbing Rainbow* is now formally a Roguelike FPS (`Sanctum/` + `Orbital/`). See [`README.md`](../README.md) and [`Legacy_Prototypes.md`](Legacy_Prototypes.md).
+> **Status: Archived Early Prototype (`Source/EbbingRainbow/Legacy/Legion/`)**. *Ebbing Rainbow* is now formally a Roguelike FPS (`Sanctum/` + `Orbital/`). See [`README.md`](../../README.md) and [`Legacy_Prototypes.md`](Legacy_Prototypes.md).
 
 Current game flow: Hall -> Campaign contract -> Legion battle -> Campaign result. The turn-based Battle, Run and WFC code remains a separate gameplay path.
 

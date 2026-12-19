@@ -140,8 +140,9 @@ public:
 
 /**
  * Central star (Sol) placed at the solar system origin.
- * Renders an animated photosphere + Fresnel corona and owns the inner gravity / thermal hazard zone.
- * The key light is the separate, editor-authored AOrbitalSolarPointLight attached to this actor.
+ * Renders a procedural black-red photosphere plus a camera-facing corona / flare billboard and owns
+ * the inner gravity / thermal hazard zone. The key light is the separate, editor-authored
+ * AOrbitalSolarPointLight attached to this actor.
  */
 UCLASS(Blueprintable, Placeable)
 class EBBINGRAINBOW_API AOrbitalSunActor : public AActor
@@ -161,8 +162,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Sun", meta = (ClampMin = "5000.0"))
 	float SunRadius = 42000.f;
 
+	/** Outer radius of the corona / flare billboard; the glow reaches exactly zero there. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Sun", meta = (ClampMin = "6000.0"))
-	float CoronaRadius = 50500.f;
+	float HaloRadius = 134400.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Sun", meta = (ClampMin = "6000.0"))
 	float HeatHazardRadius = 56000.f;
@@ -173,8 +175,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Sun", meta = (ClampMin = "0.05"))
 	float GravityScale = 0.38f;
 
+	/** Tint used by the HUD waypoint marker for Sol (the rendered star is material driven). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Sun")
-	FLinearColor SunColor = FLinearColor(1.0f, 0.62f, 0.16f);
+	FLinearColor SunColor = FLinearColor(1.0f, 0.28f, 0.10f);
 
 private:
 	void RebuildVisuals();
@@ -182,6 +185,7 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Orbital|Sun")
 	TObjectPtr<UStaticMeshComponent> PhotosphereMesh;
 
+	/** Camera-facing corona + flare billboard (the plane is rotated in the material's vertex shader). */
 	UPROPERTY(VisibleAnywhere, Category = "Orbital|Sun")
 	TObjectPtr<UStaticMeshComponent> CoronaMesh;
 };
