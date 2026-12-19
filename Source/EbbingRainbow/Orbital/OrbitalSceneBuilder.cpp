@@ -11,8 +11,6 @@
 #include "Sanctum/SanctumAudio.h"
 #include "Core/ERLog.h"
 #include "Components/PointLightComponent.h"
-#include "Components/PostProcessComponent.h"
-#include "Components/SkyLightComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
@@ -160,8 +158,11 @@ AOrbitalTargetCore::AOrbitalTargetCore()
 	GlowLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("GlowLight"));
 	GlowLight->SetupAttachment(RootComponent);
 	GlowLight->SetMobility(EComponentMobility::Movable);
-	GlowLight->SetIntensity(3600.f);
+	GlowLight->bUseInverseSquaredFalloff = true;
+	GlowLight->SetIntensityUnits(ELightUnits::Candelas);
+	GlowLight->SetIntensity(OrbitalLighting::TargetGlowCandelas);
 	GlowLight->SetAttenuationRadius(680.f);
+	GlowLight->SetSourceRadius(18.f);
 	GlowLight->SetCastShadows(false);
 }
 
@@ -510,79 +511,89 @@ int32 AOrbitalStageActor::GetShatteredCount() const
 	return Count;
 }
 
-void FOrbitalBuilder::Shell(FVector Center, float Radius, UMaterialInterface* Mat)
-{
-	auto* Comp = NewObject<UStaticMeshComponent>(&Stage);
-	Comp->SetupAttachment(Stage.GetRootComponent());
-	Comp->SetMobility(EComponentMobility::Movable);
-	Comp->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")));
-	Comp->SetMaterial(0, Mat);
-	Comp->SetRelativeLocation(Center);
-	Comp->SetRelativeScale3D(FVector(Radius / 50.f));
-	Comp->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
-	Comp->SetCastShadow(false);
-	Comp->SetCanEverAffectNavigation(false);
-	Comp->RegisterComponent();
-}
-
 void FOrbitalBuilder::BuildSky()
 {
 	UWorld* World = Stage.GetWorld();
-	bool bHasOutlinerSky = false;
-	bool bHasOutlinerSkyLight = false;
-	bool bHasOutlinerUnboundPP = false;
+	if (!World)
+	{
+		return;
+	}
+
+	int32 SkyboxCount = 0;
+	int32 SunCount = 0;
+	int32 SolarLightCount = 0;
+	int32 SkyLightCount = 0;
+	int32 UnboundPPCount = 0;
 	AOrbitalSunActor* FoundSun = nullptr;
 
-	if (World)
+	for (TActorIterator<AOrbitalSkyboxActor> It(World); It; ++It)
 	{
-		for (TActorIterator<AOrbitalSkyboxActor> It(World); It; ++It)
+		if (IsValid(*It))
 		{
-			if (IsValid(*It))
-			{
-				(*It)->EnsureRuntimeSky();
-				bHasOutlinerSky = true;
-			}
+			(*It)->EnsureRuntimeSky();
+			++SkyboxCount;
 		}
-		for (TActorIterator<AOrbitalSunActor> It(World); It; ++It)
+	}
+	for (TActorIterator<AOrbitalSunActor> It(World); It; ++It)
+	{
+		if (IsValid(*It))
 		{
-			if (IsValid(*It))
+			(*It)->EnsureRuntimeSun();
+			if (!FoundSun)
 			{
 				FoundSun = *It;
-				FoundSun->EnsureRuntimeSun();
-				break;
 			}
+			++SunCount;
 		}
-		for (TActorIterator<ASkyLight> It(World); It; ++It)
+	}
+	for (TActorIterator<AOrbitalSolarPointLight> It(World); It; ++It)
+	{
+		if (IsValid(*It))
 		{
-			if (IsValid(*It))
-			{
-				bHasOutlinerSkyLight = true;
-				break;
-			}
+			++SolarLightCount;
 		}
-		for (TActorIterator<APostProcessVolume> It(World); It; ++It)
+	}
+	for (TActorIterator<ASkyLight> It(World); It; ++It)
+	{
+		if (IsValid(*It))
 		{
-			if (IsValid(*It) && It->bUnbound)
-			{
-				bHasOutlinerUnboundPP = true;
-				break;
-			}
+			++SkyLightCount;
+		}
+	}
+	for (TActorIterator<APostProcessVolume> It(World); It; ++It)
+	{
+		if (IsValid(*It) && It->bUnbound)
+		{
+			++UnboundPPCount;
 		}
 	}
 
-	if (!FoundSun && World)
+	// The lighting and post-process rig is authored in Lvl_Orbital (Editor Actors).
+	// BuildSky only binds them; it deliberately never spawns replacements in PIE.
+	if (SkyboxCount == 0)
 	{
-		FActorSpawnParameters SunParams;
-		SunParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		FoundSun = World->SpawnActor<AOrbitalSunActor>(FVector::ZeroVector, FRotator::ZeroRotator, SunParams);
-		if (FoundSun)
-		{
-			FoundSun->EnsureRuntimeSun();
-		}
+		UE_LOG(LogERWFC, Error, TEXT("[Orbital] Lvl_Orbital is missing its editor-authored OrbitalSkyboxActor."));
 	}
+	if (SunCount == 0)
+	{
+		UE_LOG(LogERWFC, Error, TEXT("[Orbital] Lvl_Orbital is missing its editor-authored Sol OrbitalSunActor."));
+	}
+	if (SolarLightCount == 0)
+	{
+		UE_LOG(LogERWFC, Error, TEXT("[Orbital] Lvl_Orbital is missing its editor-authored OrbitalSolarPointLight."));
+	}
+	if (SkyLightCount == 0)
+	{
+		UE_LOG(LogERWFC, Error, TEXT("[Orbital] Lvl_Orbital is missing its editor-authored SkyLight."));
+	}
+	if (UnboundPPCount == 0)
+	{
+		UE_LOG(LogERWFC, Error, TEXT("[Orbital] Lvl_Orbital is missing its editor-authored unbound PostProcessVolume."));
+	}
+
 	Stage.SunActor = FoundSun;
 
-	if (FoundSun && World)
+	if (FoundSun)
 	{
 		FActorSpawnParameters ZoneParams;
 		ZoneParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -600,45 +611,6 @@ void FOrbitalBuilder::BuildSky()
 			Stage.SunGravityZone = SunZone;
 			Stage.Zones.Add(SunZone);
 		}
-	}
-
-	if (!bHasOutlinerSky)
-	{
-		if (auto* Sky = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalSkybox.M_OrbitalSkybox")))
-		{
-			auto* MID = UMaterialInstanceDynamic::Create(Sky, &Stage);
-			MID->SetScalarParameterValue(TEXT("EmissiveScale"), 1.f);
-			Shell(FVector::ZeroVector, 4000000.f, MID);
-		}
-	}
-
-	if (!bHasOutlinerSkyLight)
-	{
-		auto* SkyLight = NewObject<USkyLightComponent>(&Stage);
-		SkyLight->SetupAttachment(Stage.GetRootComponent());
-		SkyLight->SetMobility(EComponentMobility::Movable);
-		SkyLight->SourceType = ESkyLightSourceType::SLS_CapturedScene;
-		SkyLight->SkyDistanceThreshold = 100000.f;
-		SkyLight->bLowerHemisphereIsBlack = false;
-		SkyLight->LowerHemisphereColor = FLinearColor(0.05f, 0.08f, 0.14f);
-		SkyLight->SetLightColor(FLinearColor(0.24f, 0.36f, 0.62f));
-		SkyLight->SetIntensity(0.28f);
-		SkyLight->SetCastShadows(false);
-		SkyLight->RegisterComponent();
-	}
-
-	if (!bHasOutlinerUnboundPP)
-	{
-		UPostProcessComponent* PP = NewObject<UPostProcessComponent>(&Stage);
-		PP->RegisterComponent();
-		PP->AttachToComponent(Stage.GetRootComponent(), FAttachmentTransformRules::KeepWorldTransform);
-		PP->bUnbound = true;
-		PP->Settings.bOverride_AutoExposureMinBrightness = true;
-		PP->Settings.AutoExposureMinBrightness = 0.25f;
-		PP->Settings.bOverride_AutoExposureMaxBrightness = true;
-		PP->Settings.AutoExposureMaxBrightness = 1.4f;
-		PP->Settings.bOverride_BloomIntensity = true;
-		PP->Settings.BloomIntensity = 0.65f;
 	}
 }
 

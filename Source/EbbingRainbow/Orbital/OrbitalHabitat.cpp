@@ -52,11 +52,15 @@ AOrbitalHabitat::AOrbitalHabitat()
 		Sun->SetMobility(EComponentMobility::Movable);
 		Sun->SetRelativeLocation(FVector(34000.*I, 0, 0));
 		Sun->SetCastShadows(false);
-		Sun->bUseInverseSquaredFalloff = false;
-		Sun->LightFalloffExponent = 1.6f;
-		Sun->SetAttenuationRadius(52000.f);
-		Sun->SetIntensity(2.9f);
-		Sun->SetLightColor(FLinearColor(1.f, .98f, .94f));
+		Sun->bUseInverseSquaredFalloff = true;
+		Sun->SetIntensityUnits(ELightUnits::Candelas);
+		Sun->SetIntensity(OrbitalLighting::HabitatAxialCandelas);
+		Sun->SetAttenuationRadius(OrbitalLighting::HabitatAxialAttenuationRadius);
+		Sun->SetUseTemperature(true);
+		Sun->SetTemperature(OrbitalLighting::HabitatAxialTemperatureKelvin);
+		Sun->SetLightColor(FLinearColor::White);
+		Sun->SetSourceRadius(150.f);
+		Sun->SetSoftSourceRadius(0.f);
 		AxialLights.Add(Sun);
 	}
 }

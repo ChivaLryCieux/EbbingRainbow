@@ -7,7 +7,10 @@
 #include "Core/ERLog.h"
 #include "Engine/World.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/PostProcessVolume.h"
 #include "EngineUtils.h"
+#include "Components/PointLightComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "Materials/MaterialInterface.h"
@@ -464,6 +467,104 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			Fail(TEXT("Orbit order mismatch: expected Planet -> Oasis -> Planet -> Meridian"));
 			return;
 		}
+		// Lighting must be authored as Editor Actors in Lvl_Orbital. PIE only binds them, so the
+		// world loaded from the map must already contain the physical solar PointLight Actor.
+		int32 DirectionalLightCount = 0;
+		for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+		{
+			if (IsValid(*It))
+			{
+				++DirectionalLightCount;
+			}
+		}
+		if (DirectionalLightCount != 0)
+		{
+			Fail(FString::Printf(TEXT("Lvl_Orbital contains %d directional light(s); the central star must be the only key source"), DirectionalLightCount));
+			return;
+		}
+		AOrbitalSolarPointLight* SolarLight = nullptr;
+		int32 SolarLightCount = 0;
+		for (TActorIterator<AOrbitalSolarPointLight> It(World); It; ++It)
+		{
+			if (IsValid(*It))
+			{
+				if (!SolarLight) SolarLight = *It;
+				++SolarLightCount;
+			}
+		}
+		const UPointLightComponent* SolarKey = SolarLight ? SolarLight->PointLightComponent.Get() : nullptr;
+		const AOrbitalSunActor* SunActor = StageActor->GetSunActor();
+		if (!SolarLight || SolarLightCount != 1 || !SolarKey || !SunActor ||
+			SolarLight->GetAttachParentActor() != SunActor ||
+			!SolarLight->GetActorLocation().Equals(SunActor->GetActorLocation(), 1.0))
+		{
+			Fail(FString::Printf(TEXT("Missing editor-authored solar PointLight Actor (%d found, attached=%s)"), SolarLightCount,
+				SolarLight && SolarLight->GetAttachParentActor() ? *SolarLight->GetAttachParentActor()->GetName() : TEXT("none")));
+			return;
+		}
+		if (!SolarKey->bUseInverseSquaredFalloff || SolarKey->IntensityUnits != ELightUnits::Candelas ||
+			SolarKey->Intensity < OrbitalLighting::SolarKeyCandelas * 0.99f ||
+			SolarKey->Intensity > OrbitalLighting::SolarKeyCandelas * 1.01f ||
+			!SolarKey->bUseTemperature ||
+			FMath::Abs(SolarKey->Temperature - OrbitalLighting::SolarKeyTemperatureKelvin) > 1.f ||
+			SolarKey->AttenuationRadius < OrbitalLighting::SolarKeyAttenuationRadius * 0.99f ||
+			SolarKey->SourceRadius < OrbitalLighting::SolarKeySourceRadius * 0.99f ||
+			SolarKey->CastShadows)
+		{
+			Fail(FString::Printf(TEXT("Solar key light is not the calibrated inverse-square point light: inverseSq=%d units=%d intensity=%.0f temp=%.0f radius=%.0f sourceRadius=%.0f shadows=%d"),
+				SolarKey->bUseInverseSquaredFalloff ? 1 : 0, int32(SolarKey->IntensityUnits), SolarKey->Intensity,
+				SolarKey->Temperature, SolarKey->AttenuationRadius, SolarKey->SourceRadius, SolarKey->CastShadows ? 1 : 0));
+			return;
+		}
+		if (SunActor->FindComponentByClass<ULightComponent>() != nullptr)
+		{
+			Fail(TEXT("AOrbitalSunActor still owns a light component; the key light must be the separate Editor PointLight Actor"));
+			return;
+		}
+		APostProcessVolume* OrbitalPP = nullptr;
+		for (TActorIterator<APostProcessVolume> It(World); It; ++It)
+		{
+			if (IsValid(*It) && It->bUnbound)
+			{
+				OrbitalPP = *It;
+				break;
+			}
+		}
+		if (!OrbitalPP || !OrbitalPP->Settings.bOverride_AutoExposureMinBrightness ||
+			!OrbitalPP->Settings.bOverride_AutoExposureMaxBrightness ||
+			FMath::Abs(OrbitalPP->Settings.AutoExposureMinBrightness - OrbitalLighting::OrbitalExposureMinEV100) > 0.05f ||
+			FMath::Abs(OrbitalPP->Settings.AutoExposureMaxBrightness - OrbitalLighting::OrbitalExposureMaxEV100) > 0.05f)
+		{
+			Fail(FString::Printf(TEXT("Orbital post-process EV range mismatch: %.2f..%.2f (expected %.2f..%.2f)"),
+				OrbitalPP ? OrbitalPP->Settings.AutoExposureMinBrightness : 0.f,
+				OrbitalPP ? OrbitalPP->Settings.AutoExposureMaxBrightness : 0.f,
+				OrbitalLighting::OrbitalExposureMinEV100, OrbitalLighting::OrbitalExposureMaxEV100));
+			return;
+		}
+		int32 PhysicalHabitatLights = 0;
+		for (TActorIterator<AOrbitalHabitat> HabIt(World); HabIt; ++HabIt)
+		{
+			TInlineComponentArray<UPointLightComponent*> HabitatLights(*HabIt);
+			for (UPointLightComponent* Light : HabitatLights)
+			{
+				if (!Light || !Light->GetName().StartsWith(TEXT("AxialLight"))) continue;
+				++PhysicalHabitatLights;
+				if (!Light->bUseInverseSquaredFalloff || Light->IntensityUnits != ELightUnits::Candelas ||
+					Light->Intensity >= SolarKey->Intensity * 0.001f)
+				{
+					Fail(FString::Printf(TEXT("Habitat %s is not a secondary physical point light (inverseSq=%d units=%d intensity=%.0f)"),
+						*Light->GetName(), Light->bUseInverseSquaredFalloff ? 1 : 0, int32(Light->IntensityUnits), Light->Intensity));
+					return;
+				}
+			}
+		}
+		if (PhysicalHabitatLights < 5)
+		{
+			Fail(FString::Printf(TEXT("Expected 5 editor-authored physical habitat fill lights, got %d"), PhysicalHabitatLights));
+			return;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Editor lighting rig PASS: SolarPointLight cd=%.0f temp=%.0fK source=%.0fcm, directional=0, habitatFill=%d"),
+			SolarKey->Intensity, SolarKey->Temperature, SolarKey->SourceRadius, PhysicalHabitatLights);
 		for (int32 I = 0; I < 3; ++I)
 		{
 			if (Bodies[I].Orbit.SemiMajorAxis >= Bodies[I + 1].Orbit.SemiMajorAxis ||
@@ -565,11 +666,6 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				break;
 			}
 			break;
-		}
-		if (StageActor->GetSunActor() && StageActor->GetSunActor()->bCastSolarShadows)
-		{
-			Fail(TEXT("SunActor bCastSolarShadows should default to false for VSM performance"));
-			return;
 		}
 		for (TActorIterator<AOrbitalHabitat> HabIt(World); HabIt; ++HabIt)
 		{

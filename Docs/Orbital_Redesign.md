@@ -62,12 +62,20 @@
 3. **打包依赖**：`Config/DefaultGame.ini` 已将 `/Game/Fishermans_Cabin/Meshes/Foliage`、`/Game/MWLandscapeAutoMaterial/Procedurals` 与 `/Game/MWLandscapeAutoMaterial/Meshes/Plants` 列入 `DirectoriesToAlwaysCook`，确保打包期可正常加载流式草花资源与 `LGT_MWAM_Grass`。
 
 ### 3.4 公转与自定义引力框架下的性能优化清单
-- **消除全向恒星阴影灾难**：`AOrbitalSunActor::bCastSolarShadows` 默认置为 `false`，避免半径 `25 km` 的可移动 `PointLight` 每帧重绘 6 面动态 VSM 立方体阴影覆盖全部公转天体与生态筒植被。
+- **消除全向恒星阴影灾难**：独立太阳主点光源的 `CastShadows` 保持关闭（默认 `false`），避免可移动 `PointLight` 每帧重绘 6 面动态 VSM 立方体阴影覆盖全部公转天体与生态筒植被。需要局部接触阴影时由小半径点光承担。
 - **自定义引力采样早退**：`AOrbitalGravityZone::SampleGravityAtPoint` 在 `SphericalPoint` 与 `CentrifugalRing` 分支内改为先做平方距离与轴向边界判断，跳过无效区间的开方、`Atan2`/`Acos` 地形高度采样及多余归一化。
 - **隔离动态 NavMesh / Lumen SDF / 光追 TLAS**：`AOrbitalHabitat` 与 `Meridian` 壳体强制关闭 `CanEverAffectNavigation` 与 `GenerateOverlapEvents`（消除 `SM_Oasis` 700,396 三角面动态导航导出警告）；所有移动植被 ISM 与 Megaplant 蒙皮实例化关闭 `CanEverAffectNavigation`、`bAffectDistanceFieldLighting` 与 `bVisibleInRayTracing`；玻璃与发光建筑批次同样关闭 SDF/RT；草花与灌木关闭 `CastShadow` 与 `bAffectDynamicIndirectLighting`。
 - **筒内照明重要性剔除**：`AOrbitalHabitat` 的 5 盏 `AxialLight` 按距离（`3200 m` 滞回）自动显隐，远离生态筒后停止无效点光着色。
 
-### 3.5 实测性能与体量对比
+### 3.5 编辑器持久化恒星光系统（`Lvl_Orbital`）
+- **独立 Editor PointLight Actor**：`Sol | 恒星主点光源（物理）`（`AOrbitalSolarPointLight`，继承 `APointLight`）以 `Sol | 太阳恒星` 为父 Actor 持久保存在关卡中，可在 Outliner / Details 中直接选中与调节。`AOrbitalSunActor` 只负责光球、日冕、热危害与引力配置，不再自带 `SunPointLight` 组件；`PhotosphereMesh`、`CoronaMesh` 也改为可在编辑器中直接显示的持久组件。
+- **物理量标定**：主点光使用 `IntensityUnits = Candelas` 与 `bUseInverseSquaredFalloff = true`；`90,000,000 cd` 在 Oasis 的 `3.1 km` 轨道约为 `9.36 lx`（保持旧版曝光标定），`5778 K` 黑体色温，`SourceRadius = 42000 cm` 与太阳光球半径一致，`AttenuationRadius = 5,000,000 cm` 覆盖全部轨道。由于太阳系尺度被压缩到公里级，这是按游戏尺度标定的真实平方反比点光，而不是 1 AU 的太阳照度。
+- **没有定向光**：`Lvl_Orbital` 中不存在任何 `DirectionalLight`；`build_orbital_solar_system.py` 与 `optimize_orbital_lighting.py` 都会清理所有定向光 Actor，PIE 中的 `FOrbitalBuilder::BuildSky` 也不创建任何灯光、`SkyLight` 或 `PostProcessVolume`，只绑定已有 Editor Actor（缺失时记录错误）。
+- **环境光与曝光协同**：`Orbital_CosmicAmbient`（SkyLight）与 `Orbital_PostProcess` 仍为 Editor Actor；曝光范围为 `1.6..5.0 EV100`。太空画面大面积为黑底，不能把自动曝光下限继续降低，否则直方图测光会把白色站体/冰面推到过曝并洗掉晨昏线；`1.6 EV100` 的下限保证亮面不过曝、背光面保持黑暗，`5.0 EV100` 上限允许近太阳的 Caldera 自动压暗。
+- **其余点光统一物理单位**：Oasis 的 5 盏 `AxialLight` 改为 `30,000 cd / 1500 m / 5600 K` 的辅助点光（单盏低于太阳主光 `0.04%`，不改变主光地位）；任务核心辉光 `6 cd`、局部装饰灯 `11 cd` 也显式使用 `Candelas` 与平方反比。太阳点光没有阴影（`CastShadows = false`），主光保持中心恒星唯一主导。
+- **重建与验证**：`Scripts/Orbital/optimize_orbital_lighting.py` 幂等更新并保存 `Lvl_Orbital`；附加 `-OrbitalLightingVerifyOnly` 可重载地图做持久化校验，`OrbitalSmoke` 则验证运行时无定向光、主点光参数、曝光范围及辅助光强度层级。
+
+### 3.6 实测性能与体量对比
 
 | 指标 | 改造前（静态 5% 烘焙） | 改造后（四层流式 + `VOXELIZE`） | 变化 |
 | :--- | :--- | :--- | :--- |
@@ -97,6 +105,8 @@ powershell -ExecutionPolicy Bypass -Command ". ./Scripts/Common/_paths.ps1; & \$
 powershell -ExecutionPolicy Bypass -File Scripts/Orbital/orbital_smoke.ps1
 powershell -ExecutionPolicy Bypass -File Scripts/Orbital/view_smoke.ps1
 powershell -ExecutionPolicy Bypass -File Scripts/Sanctum/campaign_smoke.ps1 -Seed 8
+# 3.1 编译后重写/校验 Lvl_Orbital 的编辑器持久化光照；只读校验追加 -OrbitalLightingVerifyOnly
+& $EditorCmdExe $UProject -run=pythonscript "-script=$Proj/Scripts/Orbital/optimize_orbital_lighting.py" -AgentMode -nop4 -nosound -nullrhi -unattended -nosplash -nopause -ExitTimeout=300
 
 # 4. Oasis 植被/材质改动后的重建顺序（先 . ./Scripts/Common/_paths.ps1）
 # 4.1 仅重建远景草甸材质 M_OasisMeadow（需渲染）

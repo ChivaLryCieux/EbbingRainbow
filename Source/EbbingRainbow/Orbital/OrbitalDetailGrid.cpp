@@ -1,4 +1,5 @@
 #include "Orbital/OrbitalDetailGrid.h"
+#include "Orbital/OrbitalSolarSystem.h"
 #include "Components/PointLightComponent.h"
 #include "Engine/World.h"
 
@@ -22,8 +23,11 @@ AOrbitalLocalLamp::AOrbitalLocalLamp()
 	Light = CreateDefaultSubobject<UPointLightComponent>(TEXT("Light"));
 	RootComponent = Light;
 	Light->SetMobility(EComponentMobility::Movable);
-	Light->SetIntensity(6800.f);
+	Light->bUseInverseSquaredFalloff = true;
+	Light->SetIntensityUnits(ELightUnits::Candelas);
+	Light->SetIntensity(OrbitalLighting::LocalLampCandelas);
 	Light->SetAttenuationRadius(1240.f);
+	Light->SetSourceRadius(12.f);
 	Light->SetCastShadows(false);
 }
 

@@ -3,12 +3,40 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "GameFramework/Actor.h"
+#include "Engine/PointLight.h"
 #include "OrbitalSolarSystem.generated.h"
 
 class AOrbitalGravityZone;
 class UOrbitalDetailGrid;
 class UPointLightComponent;
 class UStaticMeshComponent;
+
+/**
+ * Lighting profile shared by the editor-authored orbital light rig and the headless smoke checks.
+ * The solar-system distances are compressed (1 UU = 1 cm, Oasis orbits at 3.1 km), so the key light
+ * is calibrated in candelas against the legacy exposure: 9e7 cd gives ~9.36 lx at Oasis rather than
+ * the ~127,000 lx of a true 1 AU sun. Everything else is physically based: inverse-square falloff,
+ * a 5778 K blackbody tint, and a spherical source radius matching AOrbitalSunActor::SunRadius.
+ */
+namespace OrbitalLighting
+{
+	inline constexpr float SolarKeyCandelas = 9.0e7f;
+	inline constexpr float SolarKeyAttenuationRadius = 5000000.f;
+	inline constexpr float SolarKeySourceRadius = 42000.f;
+	inline constexpr float SolarKeyTemperatureKelvin = 5778.f;
+
+	inline constexpr float HabitatAxialCandelas = 30000.f;
+	inline constexpr float HabitatAxialAttenuationRadius = 150000.f;
+	inline constexpr float HabitatAxialTemperatureKelvin = 5600.f;
+
+	inline constexpr float TargetGlowCandelas = 6.f;
+	inline constexpr float LocalLampCandelas = 11.f;
+
+	// Space frames are mostly black; keep the auto-exposure floor high enough that histogram
+	// metering cannot open up the few lit pixels and wash out the solar terminator.
+	inline constexpr float OrbitalExposureMinEV100 = 1.6f;
+	inline constexpr float OrbitalExposureMaxEV100 = 5.0f;
+}
 
 UENUM(BlueprintType)
 enum class EOrbitalBodyKind : uint8
@@ -112,8 +140,8 @@ public:
 
 /**
  * Central star (Sol) placed at the solar system origin.
- * Renders an animated photosphere + Fresnel corona, emits true 360-degree radial sunlight,
- * and creates a low-priority inner gravity / thermal hazard zone.
+ * Renders an animated photosphere + Fresnel corona and owns the inner gravity / thermal hazard zone.
+ * The key light is the separate, editor-authored AOrbitalSolarPointLight attached to this actor.
  */
 UCLASS(Blueprintable, Placeable)
 class EBBINGRAINBOW_API AOrbitalSunActor : public AActor
@@ -145,34 +173,32 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Sun", meta = (ClampMin = "0.05"))
 	float GravityScale = 0.38f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Sun", meta = (ClampMin = "0.1"))
-	float LightIntensity = 9.0f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Sun", meta = (ClampMin = "100000.0"))
-	float LightAttenuationRadius = 2500000.f;
-
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Sun")
 	FLinearColor SunColor = FLinearColor(1.0f, 0.62f, 0.16f);
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Sun")
-	FLinearColor LightColor = FLinearColor(1.0f, 0.93f, 0.80f);
-
-	/** Disabled by default: a 25 km movable PointLight cubemap forces 6 full-scene VSM shadow passes every frame over orbiting planets and foliage. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Sun")
-	bool bCastSolarShadows = false;
-
 private:
-	void RebuildVisuals(bool bPreview);
-	void ClearMeshes();
+	void RebuildVisuals();
 
 	UPROPERTY(VisibleAnywhere, Category = "Orbital|Sun")
-	TObjectPtr<UPointLightComponent> SunPointLight;
-
-	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> PhotosphereMesh;
 
-	UPROPERTY(Transient)
+	UPROPERTY(VisibleAnywhere, Category = "Orbital|Sun")
 	TObjectPtr<UStaticMeshComponent> CoronaMesh;
+};
+
+/**
+ * Editor-authored key light placed at Sol. It is a real APointLight Actor in Lvl_Orbital
+ * (not a component created by the PIE builder), using inverse-square falloff in candelas,
+ * a 5778 K blackbody tint, and a source radius equal to the rendered solar photosphere.
+ * Six-face VSM solar shadows stay opt-in because they cost a full-scene cubemap every frame.
+ */
+UCLASS(Blueprintable, Placeable)
+class EBBINGRAINBOW_API AOrbitalSolarPointLight : public APointLight
+{
+	GENERATED_BODY()
+
+public:
+	AOrbitalSolarPointLight(const FObjectInitializer& ObjectInitializer);
 };
 
 /**

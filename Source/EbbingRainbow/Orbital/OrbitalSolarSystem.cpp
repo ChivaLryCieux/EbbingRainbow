@@ -143,45 +143,50 @@ AOrbitalSunActor::AOrbitalSunActor()
 	Root->SetMobility(EComponentMobility::Movable);
 	RootComponent = Root;
 
-	SunPointLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("SunPointLight"));
-	SunPointLight->SetupAttachment(RootComponent);
-	SunPointLight->SetMobility(EComponentMobility::Movable);
-	SunPointLight->SetRelativeLocation(FVector::ZeroVector);
-	SunPointLight->bUseInverseSquaredFalloff = false;
-	SunPointLight->LightFalloffExponent = 0.06f;
-	SunPointLight->SetAttenuationRadius(LightAttenuationRadius);
-	SunPointLight->SetIntensity(LightIntensity);
-	SunPointLight->SetLightColor(LightColor);
-	SunPointLight->SetCastShadows(bCastSolarShadows);
+	// Persistent editor-visible components: the photosphere and corona are authored in Lvl_Orbital
+	// together with the key light, so the Editor viewport and PIE render the same actor.
+	PhotosphereMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PhotosphereMesh"));
+	PhotosphereMesh->SetupAttachment(RootComponent);
+	PhotosphereMesh->SetMobility(EComponentMobility::Movable);
+	PhotosphereMesh->SetRelativeLocation(FVector::ZeroVector);
+	PhotosphereMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	PhotosphereMesh->SetCastShadow(false);
+	PhotosphereMesh->SetCanEverAffectNavigation(false);
+
+	CoronaMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CoronaMesh"));
+	CoronaMesh->SetupAttachment(RootComponent);
+	CoronaMesh->SetMobility(EComponentMobility::Movable);
+	CoronaMesh->SetRelativeLocation(FVector::ZeroVector);
+	CoronaMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	CoronaMesh->SetCastShadow(false);
+	CoronaMesh->SetCanEverAffectNavigation(false);
 }
 
-void AOrbitalSunActor::ClearMeshes()
+AOrbitalSolarPointLight::AOrbitalSolarPointLight(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
 {
-	if (PhotosphereMesh)
+	PrimaryActorTick.bCanEverTick = false;
+	if (PointLightComponent)
 	{
-		PhotosphereMesh->DestroyComponent();
-		PhotosphereMesh = nullptr;
-	}
-	if (CoronaMesh)
-	{
-		CoronaMesh->DestroyComponent();
-		CoronaMesh = nullptr;
+		PointLightComponent->SetMobility(EComponentMobility::Movable);
+		PointLightComponent->bUseInverseSquaredFalloff = true;
+		PointLightComponent->SetIntensityUnits(ELightUnits::Candelas);
+		PointLightComponent->SetIntensity(OrbitalLighting::SolarKeyCandelas);
+		PointLightComponent->SetAttenuationRadius(OrbitalLighting::SolarKeyAttenuationRadius);
+		PointLightComponent->SetSourceRadius(OrbitalLighting::SolarKeySourceRadius);
+		PointLightComponent->SetSoftSourceRadius(0.f);
+		PointLightComponent->SetUseTemperature(true);
+		PointLightComponent->SetTemperature(OrbitalLighting::SolarKeyTemperatureKelvin);
+		PointLightComponent->SetLightColor(FLinearColor::White);
+		PointLightComponent->SetCastShadows(false);
+		PointLightComponent->SetSpecularScale(1.f);
+		PointLightComponent->SetDiffuseScale(1.f);
+		PointLightComponent->SetIndirectLightingIntensity(1.f);
 	}
 }
 
-void AOrbitalSunActor::RebuildVisuals(bool bPreview)
+void AOrbitalSunActor::RebuildVisuals()
 {
-	ClearMeshes();
-
-	if (SunPointLight)
-	{
-		SunPointLight->bUseInverseSquaredFalloff = false;
-		SunPointLight->LightFalloffExponent = 0.06f;
-		SunPointLight->SetAttenuationRadius(FMath::Max(100000.f, LightAttenuationRadius));
-		SunPointLight->SetIntensity(FMath::Max(0.1f, LightIntensity));
-		SunPointLight->SetLightColor(LightColor);
-		SunPointLight->SetCastShadows(bCastSolarShadows);
-	}
 
 	UStaticMesh* SphereMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	if (!SphereMesh)
@@ -189,77 +194,76 @@ void AOrbitalSunActor::RebuildVisuals(bool bPreview)
 		return;
 	}
 
-	const EObjectFlags Flags = bPreview
-		? (RF_Transient | RF_DuplicateTransient | RF_TextExportTransient)
-		: RF_NoFlags;
+	if (PhotosphereMesh)
+	{
+		PhotosphereMesh->SetStaticMesh(SphereMesh);
+		PhotosphereMesh->SetRelativeLocation(FVector::ZeroVector);
+		PhotosphereMesh->SetRelativeScale3D(FVector(FMath::Max(5000.f, SunRadius) / 50.f));
+		PhotosphereMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+		PhotosphereMesh->SetCastShadow(false);
+		PhotosphereMesh->SetCanEverAffectNavigation(false);
 
-	PhotosphereMesh = NewObject<UStaticMeshComponent>(this, NAME_None, Flags);
-#if WITH_EDITORONLY_DATA
-	if (bPreview)
-	{
-		PhotosphereMesh->bIsEditorOnly = true;
+		UMaterialInterface* SunMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalSun.M_OrbitalSun"));
+		if (!SunMat)
+		{
+			SunMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/Materials/M_Voxel_Glow.M_Voxel_Glow"));
+		}
+		if (SunMat)
+		{
+			// Keep saved Editor components bound to persistent assets; MIDs are a PIE-only overlay.
+			if (GetWorld() && GetWorld()->IsGameWorld())
+			{
+				UMaterialInstanceDynamic* SunMID = UMaterialInstanceDynamic::Create(SunMat, this);
+				SunMID->SetVectorParameterValue(TEXT("ColorA"), SunColor);
+				SunMID->SetVectorParameterValue(TEXT("ColorB"), FLinearColor(1.0f, 0.25f, 0.02f));
+				SunMID->SetScalarParameterValue(TEXT("EmissiveScale"), 1.0f);
+				SunMID->SetScalarParameterValue(TEXT("EmissiveStrength"), 9.5f);
+				PhotosphereMesh->SetMaterial(0, SunMID);
+			}
+			else
+			{
+				PhotosphereMesh->SetMaterial(0, SunMat);
+			}
+		}
 	}
-#endif
-	PhotosphereMesh->SetupAttachment(RootComponent);
-	PhotosphereMesh->SetStaticMesh(SphereMesh);
-	PhotosphereMesh->SetRelativeLocation(FVector::ZeroVector);
-	PhotosphereMesh->SetRelativeScale3D(FVector(FMath::Max(5000.f, SunRadius) / 50.f));
-	PhotosphereMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
-	PhotosphereMesh->SetCastShadow(false);
-	PhotosphereMesh->SetCanEverAffectNavigation(false);
-
-	UMaterialInterface* SunMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalSun.M_OrbitalSun"));
-	if (!SunMat)
-	{
-		SunMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/Materials/M_Voxel_Glow.M_Voxel_Glow"));
-	}
-	if (SunMat)
-	{
-		UMaterialInstanceDynamic* SunMID = UMaterialInstanceDynamic::Create(SunMat, this);
-		SunMID->SetVectorParameterValue(TEXT("ColorA"), SunColor);
-		SunMID->SetVectorParameterValue(TEXT("ColorB"), FLinearColor(1.0f, 0.25f, 0.02f));
-		SunMID->SetScalarParameterValue(TEXT("EmissiveScale"), 1.0f);
-		SunMID->SetScalarParameterValue(TEXT("EmissiveStrength"), 9.5f);
-		PhotosphereMesh->SetMaterial(0, SunMID);
-	}
-	PhotosphereMesh->RegisterComponent();
 
 	const float EffCorona = FMath::Max(SunRadius + 1500.f, CoronaRadius);
-	CoronaMesh = NewObject<UStaticMeshComponent>(this, NAME_None, Flags);
-#if WITH_EDITORONLY_DATA
-	if (bPreview)
+	if (CoronaMesh)
 	{
-		CoronaMesh->bIsEditorOnly = true;
-	}
-#endif
-	CoronaMesh->SetupAttachment(RootComponent);
-	CoronaMesh->SetStaticMesh(SphereMesh);
-	CoronaMesh->SetRelativeLocation(FVector::ZeroVector);
-	CoronaMesh->SetRelativeScale3D(FVector(EffCorona / 50.f));
-	CoronaMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
-	CoronaMesh->SetCastShadow(false);
-	CoronaMesh->SetCanEverAffectNavigation(false);
+		CoronaMesh->SetStaticMesh(SphereMesh);
+		CoronaMesh->SetRelativeLocation(FVector::ZeroVector);
+		CoronaMesh->SetRelativeScale3D(FVector(EffCorona / 50.f));
+		CoronaMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+		CoronaMesh->SetCastShadow(false);
+		CoronaMesh->SetCanEverAffectNavigation(false);
 
-	UMaterialInterface* CoronaMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalCorona.M_OrbitalCorona"));
-	if (!CoronaMat)
-	{
-		CoronaMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalAtmosphere.M_OrbitalAtmosphere"));
+		UMaterialInterface* CoronaMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalCorona.M_OrbitalCorona"));
+		if (!CoronaMat)
+		{
+			CoronaMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalAtmosphere.M_OrbitalAtmosphere"));
+		}
+		if (CoronaMat)
+		{
+			if (GetWorld() && GetWorld()->IsGameWorld())
+			{
+				UMaterialInstanceDynamic* CoronaMID = UMaterialInstanceDynamic::Create(CoronaMat, this);
+				CoronaMID->SetVectorParameterValue(TEXT("AtmosphereColor"), SunColor);
+				CoronaMID->SetVectorParameterValue(TEXT("CoronaColor"), SunColor);
+				CoronaMID->SetScalarParameterValue(TEXT("EmissiveScale"), 4.2f);
+				CoronaMID->SetScalarParameterValue(TEXT("OpacityScale"), 0.55f);
+				CoronaMesh->SetMaterial(0, CoronaMID);
+			}
+			else
+			{
+				CoronaMesh->SetMaterial(0, CoronaMat);
+			}
+		}
 	}
-	if (CoronaMat)
-	{
-		UMaterialInstanceDynamic* CoronaMID = UMaterialInstanceDynamic::Create(CoronaMat, this);
-		CoronaMID->SetVectorParameterValue(TEXT("AtmosphereColor"), SunColor);
-		CoronaMID->SetVectorParameterValue(TEXT("CoronaColor"), SunColor);
-		CoronaMID->SetScalarParameterValue(TEXT("EmissiveScale"), 4.2f);
-		CoronaMID->SetScalarParameterValue(TEXT("OpacityScale"), 0.55f);
-		CoronaMesh->SetMaterial(0, CoronaMID);
-	}
-	CoronaMesh->RegisterComponent();
 }
 
 void AOrbitalSunActor::EnsureRuntimeSun()
 {
-	RebuildVisuals(false);
+	RebuildVisuals();
 }
 
 void AOrbitalSunActor::OnConstruction(const FTransform& Transform)
@@ -269,12 +273,7 @@ void AOrbitalSunActor::OnConstruction(const FTransform& Transform)
 	{
 		return;
 	}
-	if (GetWorld()->IsGameWorld())
-	{
-		EnsureRuntimeSun();
-		return;
-	}
-	RebuildVisuals(true);
+	RebuildVisuals();
 }
 
 void AOrbitalSunActor::BeginPlay()
@@ -282,7 +281,7 @@ void AOrbitalSunActor::BeginPlay()
 	Super::BeginPlay();
 	if (GetWorld() && GetWorld()->IsGameWorld())
 	{
-		EnsureRuntimeSun();
+		RebuildVisuals();
 	}
 }
 
