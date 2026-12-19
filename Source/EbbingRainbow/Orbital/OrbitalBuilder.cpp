@@ -202,11 +202,11 @@ FOrbitalBuilder::FOrbitalBuilder(AOrbitalStageActor& InStage)
 	Hues[Mint] = {.19f, .96f, .67f};
 
 	const TCHAR* Paths[] = {
-		TEXT("/Game/WFC/Temple/M_TemplePrecast.M_TemplePrecast"),
-		TEXT("/Game/Sanctum/Art/M_SanctumAshlar.M_SanctumAshlar"),
-		TEXT("/Game/WFC/Temple/M_TempleInlay.M_TempleInlay"),
+		TEXT("/Game/Orbital/Materials/M_OrbitalPrecast.M_OrbitalPrecast"),
+		TEXT("/Game/Orbital/Materials/M_OrbitalAshlar.M_OrbitalAshlar"),
+		TEXT("/Game/Orbital/Materials/M_OrbitalInlay.M_OrbitalInlay"),
 		TEXT("/Game/AdvancedRealisticGlass/Materials/MI_GlassClean_NoCaustic.MI_GlassClean_NoCaustic"),
-		TEXT("/Game/Voxel/Materials/M_Voxel_Glow.M_Voxel_Glow")
+		TEXT("/Game/Orbital/Materials/M_OrbitalGlow.M_OrbitalGlow")
 	};
 	for (int32 I = 0; I < Count; ++I)
 	{
@@ -376,6 +376,11 @@ void FOrbitalBuilder::FlushBody(AActor* BodyOwner)
 			Batch->SetMobility(EComponentMobility::Movable);
 			Batch->SetupAttachment(ParentComp);
 			Batch->SetStaticMesh(KitMesh);
+			// Arch stone and the tetra's second slot otherwise inherit world projections.
+			if ((K == Arch || K == Tetra) && Materials[Ivory])
+			{
+				Batch->SetMaterial(K == Arch ? 0 : 1, Materials[Ivory]);
+			}
 			if (K != Arch && Materials[Gold])
 			{
 				Batch->SetMaterial(0, Materials[Gold]);

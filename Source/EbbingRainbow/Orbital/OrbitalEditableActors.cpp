@@ -399,11 +399,11 @@ void AOrbitalCentrifugeActor::OnConstruction(const FTransform& Transform)
 	}
 
 	const TCHAR* MatPaths[PrevCount] = {
-		TEXT("/Game/Sanctum/Art/M_SanctumAshlar.M_SanctumAshlar"),
-		TEXT("/Game/WFC/Temple/M_TemplePrecast.M_TemplePrecast"),
-		TEXT("/Game/WFC/Temple/M_TempleInlay.M_TempleInlay"),
+		TEXT("/Game/Orbital/Materials/M_OrbitalAshlar.M_OrbitalAshlar"),
+		TEXT("/Game/Orbital/Materials/M_OrbitalPrecast.M_OrbitalPrecast"),
+		TEXT("/Game/Orbital/Materials/M_OrbitalInlay.M_OrbitalInlay"),
 		TEXT("/Game/AdvancedRealisticGlass/Materials/MI_GlassClean_NoCaustic.MI_GlassClean_NoCaustic"),
-		TEXT("/Game/Voxel/Materials/M_Voxel_Glow.M_Voxel_Glow")
+		TEXT("/Game/Orbital/Materials/M_OrbitalGlow.M_OrbitalGlow")
 	};
 
 	UMaterialInterface* GoldMat = nullptr;

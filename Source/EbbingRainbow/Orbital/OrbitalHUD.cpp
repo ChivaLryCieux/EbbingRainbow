@@ -112,7 +112,7 @@ void AOrbitalHUD::DrawSolarOrrery(
 	const FVector SunLoc = Stage->GetSunLocation();
 	const TArray<FOrbitalBodyRuntime>& Bodies = Stage->GetBodies();
 
-	double MaxRange = 720000.0;
+	double MaxRange = 3600000.0;
 	for (const FOrbitalBodyRuntime& Body : Bodies)
 	{
 		MaxRange = FMath::Max(MaxRange, Body.Orbit.SemiMajorAxis * (1.0 + Body.Orbit.Eccentricity) + 40000.0);
@@ -152,7 +152,8 @@ void AOrbitalHUD::DrawSolarOrrery(
 
 	// 2. Central Sun
 	const FLinearColor SunCol = Stage->GetSunActor() ? Stage->GetSunActor()->SunColor : OrbAmber;
-	const float SunR = FMath::Max(bFullMap ? 9.f * S : 4.5f * S, float(42000.0 * Scale));
+	const double SunRadius = Stage->GetSunActor() ? Stage->GetSunActor()->SunRadius : 0.0;
+	const float SunR = FMath::Max(bFullMap ? 9.f * S : 4.5f * S, float(SunRadius * Scale));
 	DrawDiamond(CenterX, CenterY, SunR, S, SunCol, 1.4f * S, true, false);
 	if (Hero->GetLockedTargetIndex() == Bodies.Num())
 	{

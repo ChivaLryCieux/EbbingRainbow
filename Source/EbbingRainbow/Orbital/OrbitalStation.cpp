@@ -2,6 +2,7 @@
 #include "Orbital/OrbitalEditableActors.h"
 #include "Orbital/OrbitalGravityZone.h"
 #include "Orbital/OrbitalHabitat.h"
+#include "Orbital/OrbitalMeadowStreamer.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalSolarSystem.h"
 #include "Orbital/OrbitalTerrainMesh.h"
@@ -34,13 +35,13 @@ namespace
 	{
 		FOrbitalKeplerOrbit Orbit;
 		Orbit.OrbitIndex = 1;
-		Orbit.SemiMajorAxis = 160000.0;
+		Orbit.SemiMajorAxis = 800000.0;
 		Orbit.Eccentricity = 0.05f;
 		Orbit.InclinationDeg = 4.0f;
 		Orbit.AscendingNodeDeg = 20.f;
 		Orbit.ArgPeriapsisDeg = 15.f;
 		Orbit.InitialMeanAnomalyDeg = 42.f;
-		Orbit.OrbitalPeriodSeconds = 160.f;
+		Orbit.OrbitalPeriodSeconds = 800.f;
 		Orbit.AxialSpinDegPerSec = 0.85f;
 		Orbit.TiltPitchDeg = 8.f;
 		Orbit.TiltRollDeg = 10.f;
@@ -52,13 +53,13 @@ namespace
 	{
 		FOrbitalKeplerOrbit Orbit;
 		Orbit.OrbitIndex = 2;
-		Orbit.SemiMajorAxis = 310000.0;
+		Orbit.SemiMajorAxis = 1550000.0;
 		Orbit.Eccentricity = 0.02f;
 		Orbit.InclinationDeg = -2.2f;
 		Orbit.AscendingNodeDeg = 135.f;
 		Orbit.ArgPeriapsisDeg = 85.f;
 		Orbit.InitialMeanAnomalyDeg = 0.f;
-		Orbit.OrbitalPeriodSeconds = 340.f;
+		Orbit.OrbitalPeriodSeconds = 1700.f;
 		Orbit.AxialSpinDegPerSec = 0.45f;
 		Orbit.bProgradeAttitude = true;
 		Orbit.AttitudeOffset = FRotator(0.f, 0.f, 22.f);
@@ -69,13 +70,13 @@ namespace
 	{
 		FOrbitalKeplerOrbit Orbit;
 		Orbit.OrbitIndex = 3;
-		Orbit.SemiMajorAxis = 465000.0;
+		Orbit.SemiMajorAxis = 2325000.0;
 		Orbit.Eccentricity = 0.06f;
 		Orbit.InclinationDeg = 5.5f;
 		Orbit.AscendingNodeDeg = 225.f;
 		Orbit.ArgPeriapsisDeg = 195.f;
 		Orbit.InitialMeanAnomalyDeg = 115.f;
-		Orbit.OrbitalPeriodSeconds = 560.f;
+		Orbit.OrbitalPeriodSeconds = 2800.f;
 		Orbit.AxialSpinDegPerSec = -0.65f;
 		Orbit.TiltPitchDeg = -10.f;
 		Orbit.TiltRollDeg = 12.f;
@@ -87,13 +88,13 @@ namespace
 	{
 		FOrbitalKeplerOrbit Orbit;
 		Orbit.OrbitIndex = 4;
-		Orbit.SemiMajorAxis = 685000.0;
+		Orbit.SemiMajorAxis = 3425000.0;
 		Orbit.Eccentricity = 0.03f;
 		Orbit.InclinationDeg = -3.5f;
 		Orbit.AscendingNodeDeg = 310.f;
 		Orbit.ArgPeriapsisDeg = 270.f;
 		Orbit.InitialMeanAnomalyDeg = 255.f;
-		Orbit.OrbitalPeriodSeconds = 900.f;
+		Orbit.OrbitalPeriodSeconds = 4500.f;
 		Orbit.AxialSpinDegPerSec = 0.50f;
 		Orbit.bProgradeAttitude = true;
 		Orbit.AttitudeOffset = FRotator(14.f, 0.f, 18.f);
@@ -294,6 +295,10 @@ void FOrbitalBuilder::BuildOrbit2Oasis(int32 Seed)
 			InitT.GetLocation(), InitT.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
 		OasisActor->AttachToActor(Pivot, FAttachmentTransformRules::KeepWorldTransform);
 		Scale = OasisActor->GetActorScale3D().GetAbs();
+		if (OasisActor->MeadowStreamer)
+		{
+			BuildOasisRuins(*OasisActor->MeadowStreamer, Scale);
+		}
 	}
 
 	// Capture the outer 40 m cylinder band for radial walking; central axis stays 0G for airlock flight.

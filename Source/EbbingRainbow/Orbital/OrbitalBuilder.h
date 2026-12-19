@@ -49,6 +49,7 @@ private:
 
 	void BuildOrbit1Caldera(int32 Seed);
 	void BuildOrbit2Oasis(int32 Seed);
+	void BuildOasisRuins(const class UOrbitalMeadowStreamer& Meadow, FVector HullScale);
 	void BuildOrbit3Glacier(int32 Seed);
 	void BuildOrbit4Meridian(int32 Seed);
 };

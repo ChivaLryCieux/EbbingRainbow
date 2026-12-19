@@ -16,8 +16,7 @@ class UStaticMesh;
  *
  * Analogous to UE's LandscapeGrass (which only runs on planar ALandscape): streams deterministic
  * seeded tiles in O'Neill cylinder coordinates (strip, x, y) directly attached to the rotating hull
- * root, achieving full level-2 LGT_MWAM_Grass density around the player at ~1/8th the GPU instance
- * count and with zero shadows/RT/DF/NavMesh/far-WPO overhead.
+ * root, keeping full LGT_MWAM_Grass density near the player and overlapping lower-density tiers beyond.
  */
 UCLASS(ClassGroup=(Orbital), meta=(BlueprintSpawnableComponent))
 class EBBINGRAINBOW_API UOrbitalMeadowStreamer : public UActorComponent
@@ -48,28 +47,28 @@ public:
 	void SampleSurface(int32 Strip, double X, double Y, FVector& OutLocalPosCm, FVector& OutInwardNormal) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Meadow|Streaming", meta=(ClampMin="20.0", ClampMax="100.0"))
-	float NearRadiusMeters = 72.f;
+	float NearRadiusMeters = 96.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Meadow|Streaming", meta=(ClampMin="8.0", ClampMax="28.0"))
 	float NearTileSizeMeters = 14.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Meadow|Streaming", meta=(ClampMin="0.0", ClampMax="60.0"))
-	float FineGrassRadiusMeters = 36.f;
+	float FineGrassRadiusMeters = 54.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Meadow|Streaming", meta=(ClampMin="40.0", ClampMax="140.0"))
-	float MidInnerRadiusMeters = 56.f;
+	float MidInnerRadiusMeters = 68.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Meadow|Streaming", meta=(ClampMin="90.0", ClampMax="260.0"))
-	float MidOuterRadiusMeters = 145.f;
+	float MidOuterRadiusMeters = 205.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Meadow|Streaming", meta=(ClampMin="16.0", ClampMax="56.0"))
 	float MidTileSizeMeters = 28.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Meadow|Streaming", meta=(ClampMin="90.0", ClampMax="240.0"))
-	float FarInnerRadiusMeters = 122.f;
+	float FarInnerRadiusMeters = 155.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Meadow|Streaming", meta=(ClampMin="160.0", ClampMax="420.0"))
-	float FarOuterRadiusMeters = 260.f;
+	float FarOuterRadiusMeters = 400.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Meadow|Streaming", meta=(ClampMin="28.0", ClampMax="88.0"))
 	float FarTileSizeMeters = 44.f;
@@ -84,7 +83,7 @@ public:
 	int32 MaxMidTilesPerFrame = 6;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Meadow|Streaming", meta=(ClampMin="1", ClampMax="16"))
-	int32 MaxFarTilesPerFrame = 4;
+	int32 MaxFarTilesPerFrame = 6;
 
 protected:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
@@ -122,6 +121,7 @@ private:
 		bool bRandomRotation = true;
 		bool bAlignToSurface = true;
 		int32 SeedSalt = 0;
+		int32 FlowerSpecies = 0;
 		TMap<FIntVector, FTileInstances> ActiveCells;
 		int32 InstanceTotal = 0;
 	};
@@ -131,7 +131,7 @@ private:
 		TSet<FIntVector> BuiltCells;
 		TArray<FIntVector> PendingBuild;
 		TSet<FIntVector> DesiredCells;
-		FIntVector LastCenterCell = FIntVector(INT32_MAX, INT32_MAX, INT32_MAX);
+		FVector LastCenterM = FVector::ZeroVector;
 	};
 
 	void BuildSurfaceCache();

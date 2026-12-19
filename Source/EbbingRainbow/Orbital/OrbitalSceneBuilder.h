@@ -10,6 +10,7 @@ struct FOrbitalGravitySample;
 class AOrbitalSunActor;
 class UMaterialInstanceDynamic;
 class UPointLightComponent;
+class USpotLightComponent;
 class UProceduralMeshComponent;
 class USceneComponent;
 class USphereComponent;
@@ -94,6 +95,7 @@ public:
 	double GetSolarSimTime() const { return SolarSimTime; }
 
 	AOrbitalSunActor* GetSunActor() const { return SunActor.Get(); }
+	const USpotLightComponent* GetCanopySun() const { return CanopySun; }
 	FVector GetSunLocation() const;
 	float GetSunHeatAlpha(const FVector& WorldPoint) const;
 
@@ -130,6 +132,14 @@ private:
 
 	TArray<FOrbitalBodyRuntime> Bodies;
 
+	TWeakObjectPtr<UPointLightComponent> SolarKey;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> OasisWindows;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> CanopyWindows;
+	UPROPERTY(Transient)
+	TObjectPtr<USpotLightComponent> CanopySun;
+	void UpdateOasisSunlight();
 	void StreamDetails();
 	int32 FirstStreamBody = 0;
 	double SolarSimTime = 0.0;

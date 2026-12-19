@@ -11,9 +11,13 @@
 #include "Engine/PostProcessVolume.h"
 #include "EngineUtils.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "Orbital/OrbitalOasisAtmosphere.h"
+#include "Components/LocalFogVolumeComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/Material.h"
 #include "ProceduralMeshComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -123,11 +127,70 @@ namespace
 		return bOk;
 	}
 
+	bool CheckOasisRuins(const AOrbitalHabitat& Habitat)
+	{
+		const AActor* Pivot = Habitat.GetAttachParentActor();
+		if (!Pivot) return false;
+		const FTransform Hull = Habitat.GetActorTransform();
+		int32 Tall[3] = {};
+		int32 Parts = 0, Tetras = 0;
+		TSet<FName> Finishes;
+		TInlineComponentArray<UInstancedStaticMeshComponent*> Groups(Pivot);
+		for (const auto* Group : Groups)
+		{
+			const UStaticMesh* Mesh = Group->GetStaticMesh();
+			if (!Mesh) return false;
+			for (int32 Slot = 0; Slot < Group->GetNumMaterials(); ++Slot)
+			{
+				UMaterialInterface* Mat = Group->GetMaterial(Slot);
+				if (!Mat || !Mat->GetMaterial()) return false;
+				const FName Name = Mat->GetMaterial()->GetFName();
+				if (Name == TEXT("M_TemplePrecast") || Name == TEXT("M_SanctumAshlar")
+					|| Name == TEXT("M_TempleInlay") || Name == TEXT("M_Voxel_Glow"))
+				{
+					UE_LOG(LogERWFC, Error, TEXT("[Orbital] World projection on %s slot %d: %s"),
+						*Mesh->GetName(), Slot, *Name.ToString());
+					return false;
+				}
+				Finishes.Add(Name);
+			}
+			const FBox Bounds = Mesh->GetBoundingBox();
+			for (int32 I = 0; I < Group->GetInstanceCount(); ++I)
+			{
+				FTransform World;
+				if (!Group->GetInstanceTransform(I, World, true) || World.ContainsNaN()) return false;
+				const FTransform Local = World.GetRelativeTransform(Hull);
+				const FVector P = Local.GetLocation();
+				if (FMath::Abs(P.X) > 100000.) continue; // External satellite on the same pivot.
+				++Parts;
+				if (Mesh->GetFName() == TEXT("SM_SanctumTetra")) ++Tetras;
+				const double R = FMath::Sqrt(P.Y * P.Y + P.Z * P.Z);
+				if (R < 38000.) ++Tall[P.Z < 0. ? 0 : (P.Y < 0. ? 1 : 2)];
+				for (int32 K = 0; K < 8; ++K)
+				{
+					const FVector Corner = Local.TransformPosition({Bounds[K & 1].X, Bounds[(K >> 1) & 1].Y, Bounds[K >> 2].Z});
+					const double Radius = FMath::Sqrt(Corner.Y * Corner.Y + Corner.Z * Corner.Z);
+					if (Radius < 16000. || Radius > 45500. || FMath::Abs(Corner.X) > 88000.)
+					{
+						UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis ruin %s outside interior at %s"), *Mesh->GetName(), *Corner.ToString());
+						return false;
+					}
+				}
+			}
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis ruins parts=%d tetras=%d high=%d/%d/%d batches=%d"),
+			Parts, Tetras, Tall[0], Tall[1], Tall[2], Groups.Num());
+		return Tetras >= 5 && Tall[0] && Tall[1] && Tall[2] && Groups.Num() <= 16
+			&& Finishes.Contains(TEXT("M_OrbitalPrecast")) && Finishes.Contains(TEXT("M_OrbitalAshlar"))
+			&& Finishes.Contains(TEXT("M_OrbitalInlay")) && Finishes.Contains(TEXT("M_OrbitalGlow"));
+	}
+
 	bool CheckOasis(UWorld* World, const UOrbitalGravitySubsystem* Gravity, const AOrbitalGravityZone& Field)
 	{
 		TActorIterator<AOrbitalHabitat> It(World);
 		if (!It) return false;
 		const AOrbitalHabitat* Habitat = *It;
+		if (!CheckOasisRuins(*Habitat)) return false;
 		const FTransform Frame = Habitat->GetActorTransform();
 		const auto Local = [&](FVector P) { return Frame.TransformPosition(P); };
 		FOrbitalGravitySample Sample;
@@ -214,6 +277,11 @@ namespace
 				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis bush %s should not cast dynamic VSM shadows"), *Name);
 				return false;
 			}
+			if ((bIsFir && !Group->CastShadow) || Group->GetWorldPositionOffsetDisableDistance() != 2600)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis invalid canopy shadow/wind settings %s"), *Name);
+				return false;
+			}
 			for (int32 Slot = 0; Slot < Group->GetNumMaterials(); ++Slot)
 			{
 				const UMaterialInterface* SlotMat = Group->GetMaterial(Slot);
@@ -261,6 +329,11 @@ namespace
 			const int32 Count = Group->GetInstanceCount();
 			Species[Which] += Count;
 			if (Which < 5) MeadowTrees += Count;
+			if (Which < 5 && Count && !Group->CastShadow)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis missing tree shadows %s"), *Name);
+				return false;
+			}
 			if (Count && Group->GetAttachParent() != Habitat->GetStaticMeshComponent())
 			{
 				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis Megaplant %s is not attached to the hull root"), *Name);
@@ -508,7 +581,8 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			!SolarKey->bUseTemperature ||
 			FMath::Abs(SolarKey->Temperature - OrbitalLighting::SolarKeyTemperatureKelvin) > 1.f ||
 			SolarKey->AttenuationRadius < OrbitalLighting::SolarKeyAttenuationRadius * 0.99f ||
-			SolarKey->SourceRadius < OrbitalLighting::SolarKeySourceRadius * 0.99f ||
+			FMath::Abs(SolarKey->SourceRadius - OrbitalLighting::SolarKeySourceRadius) > 1.f ||
+			FMath::Abs(SolarKey->SourceRadius - SunActor->SunRadius) > 1.f ||
 			SolarKey->CastShadows)
 		{
 			Fail(FString::Printf(TEXT("Solar key light is not the calibrated inverse-square point light: inverseSq=%d units=%d intensity=%.0f temp=%.0f radius=%.0f sourceRadius=%.0f shadows=%d"),
@@ -544,19 +618,84 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		int32 PhysicalHabitatLights = 0;
 		for (TActorIterator<AOrbitalHabitat> HabIt(World); HabIt; ++HabIt)
 		{
+			auto* Windows = Cast<UMaterialInstanceDynamic>(SolarKey->LightFunctionMaterial.Get());
+			const UStaticMeshComponent* Hull = HabIt->GetStaticMeshComponent();
+			const auto& Data = Hull->GetCustomPrimitiveData().Data;
+			if (!Windows || Windows->GetMaterial()->GetFName() != TEXT("M_OasisSunWindows") ||
+				!FMath::IsNearlyEqual(Windows->K2_GetScalarParameterValue(TEXT("Transmission")), HabIt->WindowTransmission) ||
+				!FMath::IsNearlyEqual(Windows->K2_GetScalarParameterValue(TEXT("SunlitGain")), HabIt->SunlitGain) ||
+				Data.IsEmpty() || !FMath::IsNearlyEqual(Data[0], HabIt->AxialStripBrightness))
+			{
+				Fail(TEXT("Oasis window projection or truss power missing"));
+				return;
+			}
+			TInlineComponentArray<ULocalFogVolumeComponent*> Haze(*HabIt);
+			const USpotLightComponent* Beam = StageActor->GetCanopySun();
+			auto* BeamMask = Beam ? Cast<UMaterialInstanceDynamic>(Beam->LightFunctionMaterial.Get()) : nullptr;
+			if (!BeamMask || !Beam->CastShadows || !Beam->IsVisible() || Hull->CastShadow ||
+				!Beam->GetComponentLocation().Equals(SolarKey->GetComponentLocation(), 1.) ||
+				(Beam->GetForwardVector() | (HabIt->GetActorLocation() - Beam->GetComponentLocation()).GetSafeNormal()) < .9999 ||
+				BeamMask->K2_GetScalarParameterValue(TEXT("SunPass")) != 1.f ||
+				Windows->K2_GetScalarParameterValue(TEXT("SunPass")) != -1.f)
+			{
+				Fail(TEXT("Oasis solar shadow projection is missing or duplicated"));
+				return;
+			}
+			int32 Atmospheres = 0;
+			for (TActorIterator<AOrbitalOasisAtmosphere> It(World); It; ++It)
+			{
+				if (It->GetAttachParentActor() == *HabIt && It->HasLocalEffect() &&
+					It->GetActorTransform().Equals(HabIt->GetActorTransform(), .01)) ++Atmospheres;
+			}
+			if (Atmospheres != 1)
+			{
+				Fail(TEXT("Expected one bounded Oasis atmosphere attached to the habitat"));
+				return;
+			}
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis solar shadow split and local atmosphere PASS"));
+			if (Haze.Num() != 18)
+			{
+				Fail(TEXT("Missing Oasis local haze volumes"));
+				return;
+			}
+			for (const ULocalFogVolumeComponent* Fog : Haze)
+			{
+				const FVector P = Fog->GetRelativeLocation();
+				const double R = Fog->GetRelativeScale3D().GetAbsMax() * ULocalFogVolumeComponent::GetBaseVolumeSize();
+				if (Fog->GetAttachParent() != Hull || R <= 0. || FMath::Abs(P.X) + R > 88000. ||
+					FMath::Sqrt(P.Y*P.Y + P.Z*P.Z) + R > 45000. || Fog->IsVisible() != (HabIt->InteriorHaze > 0.f))
+				{
+					Fail(TEXT("Oasis local haze escaped the hull or has incorrect visibility"));
+					return;
+				}
+			}
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis local haze PASS volumes=%d haze=%.2f sunlitGain=%.2f"),
+				Haze.Num(), HabIt->InteriorHaze, HabIt->SunlitGain);
+			for (FName Slot : {FName(TEXT("IceLight")), FName(TEXT("Beacon"))})
+			{
+				if (GetFNameSafe(Hull->GetMaterial(Hull->GetMaterialIndex(Slot))) != TEXT("M_OasisStrip"))
+				{
+					Fail(TEXT("Oasis missing dimmable truss surface"));
+					return;
+				}
+			}
 			TInlineComponentArray<UPointLightComponent*> HabitatLights(*HabIt);
 			for (UPointLightComponent* Light : HabitatLights)
 			{
 				if (!Light || !Light->GetName().StartsWith(TEXT("AxialLight"))) continue;
 				++PhysicalHabitatLights;
-				if (!Light->bUseInverseSquaredFalloff || Light->IntensityUnits != ELightUnits::Candelas ||
-					Light->Intensity >= SolarKey->Intensity * 0.001f)
+				if (!Light->CastShadows || !Light->bUseInverseSquaredFalloff || Light->IntensityUnits != ELightUnits::Candelas ||
+					!FMath::IsNearlyEqual(Light->Intensity, OrbitalLighting::HabitatAxialCandelas * HabIt->AxialStripBrightness, .1f) ||
+					Light->SourceLength != OrbitalLighting::HabitatAxialLength ||
+					FMath::Abs(Light->GetRelativeRotation().Quaternion().GetAxisZ().X) < .999)
 				{
 					Fail(FString::Printf(TEXT("Habitat %s is not a secondary physical point light (inverseSq=%d units=%d intensity=%.0f)"),
 						*Light->GetName(), Light->bUseInverseSquaredFalloff ? 1 : 0, int32(Light->IntensityUnits), Light->Intensity));
 					return;
 				}
 			}
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis lighting PASS transmission=%.2f strip=%.2f length=%.0fcm"),
+				HabIt->WindowTransmission, HabIt->AxialStripBrightness, OrbitalLighting::HabitatAxialLength);
 		}
 		if (PhysicalHabitatLights < 5)
 		{
@@ -606,6 +745,9 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 					return;
 				}
 				const FTransform HabT = Hab->GetActorTransform();
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis meadow radii fine=%.1f near=%.1f mid=%.1f..%.1f far=%.1f..%.1f m"),
+					Streamer->FineGrassRadiusMeters, Streamer->NearRadiusMeters, Streamer->MidInnerRadiusMeters,
+					Streamer->MidOuterRadiusMeters, Streamer->FarInnerRadiusMeters, Streamer->FarOuterRadiusMeters);
 				TInlineComponentArray<UInstancedStaticMeshComponent*> StreamedComps(Hab);
 				for (const UInstancedStaticMeshComponent* Comp : StreamedComps)
 				{
@@ -615,6 +757,18 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 						&& !CName.StartsWith(TEXT("OasisMid_")) && !CName.StartsWith(TEXT("OasisFar_")))
 					{
 						continue;
+					}
+					const auto& Fade = Comp->GetCustomPrimitiveData().Data;
+					const float Radius = CName.StartsWith(TEXT("OasisFar_")) ? Streamer->FarOuterRadiusMeters :
+						CName.StartsWith(TEXT("OasisMid_")) ? Streamer->MidOuterRadiusMeters :
+						CName.StartsWith(TEXT("OasisFine_")) ? Streamer->FineGrassRadiusMeters : Streamer->NearRadiusMeters;
+					int32 StartCm, EndCm;
+					Comp->GetCullDistances(StartCm, EndCm);
+					if (Fade.Num() < 8 || Fade[7] != Radius || Fade[6] * 100.f > StartCm + 1 ||
+						EndCm <= Radius * 100.f || Fade[4] > Fade[5] || Fade[5] > Fade[6] || Fade[6] > Fade[7])
+					{
+						Fail(FString::Printf(TEXT("Oasis fade/cull mismatch %s radius=%.1f end=%d"), *CName, Radius, EndCm));
+						return;
 					}
 					if (Comp->CastShadow || Comp->CanEverAffectNavigation() || Comp->bAffectDistanceFieldLighting || Comp->bVisibleInRayTracing)
 					{
@@ -978,8 +1132,15 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			return;
 		}
 		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff walk-on + F + ground sweep + lift + fixed cockpit + boost/roll + brake + exit + B recall PASS"));
-		// Teleport to clear Deep Space outside all orbits
-		Hero->SetActorLocation(FVector(0.f, -230000.f, 55000.f), false, nullptr, ETeleportType::TeleportPhysics);
+		// Keep the free-flight probe outside the solar gravity zone and every orbit's capture envelope.
+		double SystemExtent = StageActor->GetSunActor()->GravityOuterRadius;
+		for (const FOrbitalBodyRuntime& Body : StageActor->GetBodies())
+		{
+			const double Apoapsis = Body.Orbit.SemiMajorAxis * (1.0 + Body.Orbit.Eccentricity);
+			SystemExtent = FMath::Max(SystemExtent, Apoapsis + Body.CylinderHalfLength + Body.FrameCaptureRadius);
+		}
+		const FVector DeepSpace = StageActor->GetSunLocation() + FVector::UpVector * (SystemExtent + 100000.0);
+		Hero->SetActorLocation(DeepSpace, false, nullptr, ETeleportType::TeleportPhysics);
 		Move->StopMovementImmediately();
 		Hero->RefreshOrbitalFrameAfterTeleport();
 		// The departure station attitude depends on its orbital period. Measure the actual pitch sweep.

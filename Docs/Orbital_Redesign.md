@@ -15,9 +15,9 @@
    - `UOrbitalTerrainMesh::IdentifySurface` 基于顶点位置与三角索引计算 Blake3 哈希作为 `GetMeshId()`，确保每颗星球拥有独立的 Chaos 碰撞体缓存，避免跨星球复用错误半径。
    - `AOrbitalGravityZone::GetSurfaceRadiusAt` 直接采样同一份高度数据，保证高空重力衰减与真实地表高度严格一致。
 3. **双尺度 Ice/Rock 三平面材质（`Scripts/Orbital/build_orbital_material.py` -> `/Game/Orbital/Materials/M_OrbitalStrata`）**：
-   - 放弃传统 UV 展开（球面极点畸变）与单一尺度贴图，改用世界坐标 `WorldPosition` + `VertexNormalWS` 四次方权重混合的三平面投影（`285 cm` 微观细节 + `1450 cm` 宏观地层）。
+   - 赤砾星与冰川星在各自的局部空间做三平面投影。颜色与凹凸共用 `LocalPosition(Primitive)` 和转到局部空间的顶点法线，按法线分量的四次方混合。保留 285 cm 细节和 1450 cm 地层两档尺度。凹凸合成后再把结果转回世界空间，供光照使用。
    - **生物群系与峭壁分离**：冰川星（`IceBlend = 1.0`）使用雪冰贴图（`/Game/MWLandscapeAutoMaterial/Textures/Ground/TEX_MWAM_Snow_col` / `TEX_MWAM_Snow_nrm`，已替换原缺失的 `T_Ice_*` 节点并通过 SM6 零错误编译）与高光冰盆（Roughness `0.18`–`0.52`），陡坡切入 `T_Rock_2` 暗色基岩峭壁（`0.86`）；赤砾星（`IceBlend = 0.0`）使用 `T_Rock_1` / `T_Rock_2` 火山砂砾与黑曜石岩脊，并在低洼盆地触发地热自发光脉络。
-   - 圣殿共用材质 `M_TemplePrecast`、`M_TempleInlay`、`M_TempleBark` 已开启 `used_with_nanite = True`，消除第三关 Nanite 构件回退默认材质告警。
+   - 轨道建筑独立使用 `M_OrbitalPrecast`、`M_OrbitalAshlar`、`M_OrbitalInlay` 和 `M_OrbitalGlow`。投影跟随整个 ISM 组件，避免单个立方体缩放拉伸模板缝。白石和黑石的选面法线也要转换到组件空间，否则自转会切换贴图轴。圣殿的棱镜和水波分支不用于轨道。
 
 ---
 
@@ -34,6 +34,7 @@
    - **多原型随机卫星（`Satellite`，每局随机 4–6 座）**：随种子切换 3 类粗野主义架构——分形太阳能阵列、玻璃观测舱（内部悬浮分形核心）与竖向凹槽中继塔（`SM_SanctumArch` + `SM_SanctumTetra`）。
    - **星球观测站与外围方尖碑**：重塑极地观测站（保留极轴着陆净空），并在每颗星球斜向非主轴方位布置 4 座半埋粗野主义勘测方尖碑（`PlanetMonolith`）。
 4. **Oasis 植被局部风场（`/Game/Orbital/Foliage`，`Scripts/Orbital/build_orbital_foliage_wind.py`）**：
+   - 草花的颜色噪声与风场分开采样。`MI_OrbitalGroundCover` 开启了 `Enable Color Variation Noise?`。在 `M_OrbitalFoliage` 的 `WorldAlignedTexture` 上，位置接筒体局部坐标并排除顶点风偏移，投影法线接插值后转入局部空间的顶点法线。两个引脚留空会让颜色斑块随公转扫过草叶。只迁移这两个引脚可给第 4.3 步加 `-FoliageColorOnly`，无需重建植被实例。
    - 原版植被风（`SimpleGrassWind` / `MF_Tree_Wind` / `MTL_MWAM_CoverFoliage_MASTER`）以**绝对世界坐标**采样风场噪声；空间站以约 57 m/s 公转时采样点逐帧跳变，树叶与草会高频抖动。
    - 脚本把整条风链复制到 `/Game/Orbital/Foliage`：`MF_OrbitalGrassWind`（副本内 2 个 `WorldPosition` 节点替换为 `LocalPosition(Primitive, ExcludeOffsets)`，在站体局部空间采样）、`MF_OrbitalTreeWind` → `M_OrbitalFoliage` → `MI_OrbitalTreeLeaves` / `MI_OrbitalBushLeaves` / `MI_OrbitalGroundCover`、`MTL_OrbitalCoverFoliage` → `MI_OrbitalGrass`，原始共享资产保持不变。
    - 运行时 `AOrbitalHabitat::EnsureMovableHierarchy()` 将 PCG 林地/灌木 ISM 与 `UOrbitalMeadowStreamer` 流式草花槽位中的 `M_Foliage` / `MTL_MWAM_CoverFoliage_MASTER` 实例替换为上述轨道实例；若轨道材质缺失则回退为关闭 WPO 以避免抖动。`OrbitalSmoke` 的 `CheckOasis` 会断言植被 ISM 不再使用世界坐标风材质。
@@ -51,10 +52,10 @@
 
 | 层级 | 覆盖距离 | 实现方式 | 性能策略与质感目标 |
 | :--- | :--- | :--- | :--- |
-| **层 1 · 近景满密度几何草花** | `0 – 72 m`（细草 `0 – 36 m`） | `UOrbitalMeadowStreamer` 以 `14 m` 确定性分块实时读取第二关 `LGT_MWAM_Grass`（`SM_Grass_01..07` + `SM_Flower_01..03`）并叠加 `SM_MWAM_GrassA..D` | 恢复第二关 100% 满密度；野花按多倍频噪声聚合成生态漂移与路边花带；无阴影/RT/DF/NavMesh；WPO 禁用距离 `26–36 m`；`Nanite` 设为 `PRESERVE_AREA` |
-| **层 2 · 中/远景簇状 LOD 代理** | 中 `56 – 145 m` / 远 `122 – 260 m` | `28 m` / `44 m` 分块生成 `1.35–2.20×` 与 `2.35–3.60×` 放大草簇及野花群落 | 完全关闭 WPO、阴影、RT/DF 与 NavMesh；`PRESERVE_AREA` 防止草叶随距离抽稀变秃，无缝衔接远景地表 |
+| **层 1 · 近景满密度几何草花** | `0 – 96 m`（细草 `0 – 54 m`） | `UOrbitalMeadowStreamer` 以 `14 m` 确定性分块实时读取第二关 `LGT_MWAM_Grass`（`SM_Grass_01..07` + `SM_Flower_01..03`）并叠加 `SM_MWAM_GrassA..D` | 恢复第二关 100% 满密度；野花按多倍频噪声聚合成生态漂移与路边花带；无阴影/RT/DF/NavMesh；WPO 禁用距离 `26–36 m`；`Nanite` 设为 `PRESERVE_AREA` |
+| **层 2 · 中/远景簇状 LOD 代理** | 中 `68 – 205 m` / 远 `155 – 400 m` | `28 m` / `44 m` 分块生成 `1.35–2.20×` 与 `2.35–3.60×` 放大草簇及野花群落 | 完全关闭 WPO、阴影、RT/DF 与 NavMesh；`PRESERVE_AREA` 防止草叶随距离抽稀变秃，无缝衔接远景地表 |
 | **层 3 · 持久宏观林地与灌木（`PCG_Oasis`）** | 树木 `0 – 2,600 m` / 灌木 `0 – 750 m` | 全部 8 种冷杉 `SM_Fir_Tree_01..08`（`8,430` 株）+ 5 种 Megaplant 乔木 / 21 变体（`2,346` 株：雪松 533 / 扁柏 576 / 黑桤木 414 / 银杏 414 / 吉野樱 409）+ 4 种 `SM_Bush_01/03/06/08`（`2,057` 株）+ 开花虎杖 `Shrub_Japanese_Knotweed_01`（`531` 株） | 树木裁剪距离拉至 `2200–2600 m`，覆盖整筒 `1.98 km` 对角线；冷杉与灌木开启 **UE 5.9 Nanite `VOXELIZE`**（与 Megaplant 一致），彻底解决 900 m 对面筒壁冷杉抽稀“消失”的问题；保留出生点、飞船停机坪与登机通道净空 |
-| **层 4 · 远景地表宏观着色器（`M_OasisMeadow`）** | `65 – 2,000 m`（全筒覆盖） | `5.2 m / 19 m / 83 m` 三尺度贴图 + 多倍频草浪色差、林荫苔藓暗部、边缘抖动土径与动态粗糙度（`0.70–0.94`），用 `Distance(WorldPosition, CameraPositionWS)` 在 `65–260 m` 平滑淡入雏菊白/金黄/粉紫野花漂移与微噪点 | 自发光从 `0.24` 降至 `0.045` 恢复日照与阴影层次；基于相机相对距离避免公转抖动；在真实几何淡出后保持 900 m 抬头视野的丰富度 |
+| **层 4 · 远景草甸（`M_OasisMeadow`）** | `45 – 2,000 m`（全筒覆盖） | 保留 `5.2 m / 19 m / 83 m` 贴图、土径和动态粗糙度。在 `45–205 m` 淡入连续的冷暖草坡和白、金、粉紫花带。 | 三片陆地共用 UV，用筒体局部位置错开色带，路径仍按原 UV 采样。避免用 `floor` 或二值阈值画花簇，隔筒看会露出米级方格。 |
 
 ### 3.3 同源曲面采样与零漂移流式架构（`OrbitalMeadowStreamer`）
 1. **严格同源几何**：[`oasis_surface.py`](../Scripts/Orbital/oasis_surface.py) 与 [`OrbitalMeadowStreamer.cpp`](../Source/EbbingRainbow/Orbital/OrbitalMeadowStreamer.cpp) 共享完全一致的柱面参数（`R = 450 m`、`HalfLength = 880 m`、`Sector = π/3`、`NX = 176`、`NA = 80`）、FBX `Y` 轴镜像约定以及道路 SDF（`DistanceToPathMeters`）。运行时一次性预缓存 `3 × 177 × 81` 顶点数组，采样直接做同向三角面插值与内法线计算，零 `sin/cos` 查表开销。
@@ -69,14 +70,19 @@
 
 ### 3.5 编辑器持久化恒星光系统（`Lvl_Orbital`）
 - **独立 Editor PointLight Actor**：`Sol | 恒星主点光源（物理）`（`AOrbitalSolarPointLight`，继承 `APointLight`）以 `Sol | 太阳恒星` 为父 Actor 持久保存在关卡中，可在 Outliner / Details 中直接选中与调节。`AOrbitalSunActor` 只负责光球、日冕、热危害与引力配置，不再自带 `SunPointLight` 组件；`PhotosphereMesh`、`CoronaMesh` 也改为可在编辑器中直接显示的持久组件。
-- **黑红恒星的画面表现**：`M_OrbitalSun`（无光照不透明）与 `M_OrbitalCorona`（无光照叠加）由 `Scripts/Orbital/build_sun_visuals.py` 幂等重建，全部程序化、无贴图，任何距离都保持锐利。光球用域扭曲 fBm + 梯度噪声生成对流脉络、黑色黑子本影、临边昏暗与一圈被点燃的色球边缘；`CoronaMesh` 改为一张由材质顶点着色器（World Position Offset）转向相机的面片，像素阶段按**撞击参数**（视线到恒星中心的垂距）求光晕与耀斑，在 `HaloRadius`（默认 `134,400 cm`）处精确衰减到 0，不再出现旧版菲涅尔球壳的硬边大气罩；同一张面片还绘制向外流动的日珥火舌与稀疏日冕射线。关卡实际挂的是材质实例 `MI_OrbitalSun` / `MI_OrbitalCorona`（母材质 `M_OrbitalSun` / `M_OrbitalCorona` 只留默认值），配色、强度、流动速度全部在 Details 面板里调，不需要重新编译；`AOrbitalSunActor::RebuildVisuals` 会保留组件上已指定的 `/Game/` 材质，运行时以它为父创建 MID 并只覆盖 `SunRadius` / `HaloRadius` / `HalfSize` 三个几何参数。复制 `MI_OrbitalCorona`（例如 `MI_PlanetAtmosphere`，`FlareScale=0`）即可把同一套日冕面片复用到行星大气。
-- **物理量标定**：主点光使用 `IntensityUnits = Candelas` 与 `bUseInverseSquaredFalloff = true`；`90,000,000 cd` 在 Oasis 的 `3.1 km` 轨道约为 `9.36 lx`（保持旧版曝光标定），`5778 K` 黑体色温，`SourceRadius = 42000 cm` 与太阳光球半径一致，`AttenuationRadius = 5,000,000 cm` 覆盖全部轨道。由于太阳系尺度被压缩到公里级，这是按游戏尺度标定的真实平方反比点光，而不是 1 AU 的太阳照度。
+- **黑红恒星的画面表现**：`M_OrbitalSun`（无光照不透明）与 `M_OrbitalCorona`（无光照叠加）由 `Scripts/Orbital/build_sun_visuals.py` 幂等重建，全部程序化、无贴图，任何距离都保持锐利。光球用域扭曲 fBm + 梯度噪声生成对流脉络、黑色黑子本影、临边昏暗与一圈被点燃的色球边缘；`CoronaMesh` 改为一张由材质顶点着色器（World Position Offset）转向相机的面片，像素阶段按**撞击参数**（视线到恒星中心的垂距）求光晕与耀斑，在 `HaloRadius`（默认 `600,000 cm`）处精确衰减到 0，不再出现旧版菲涅尔球壳的硬边大气罩；同一张面片还绘制向外流动的日珥火舌与稀疏日冕射线。关卡实际挂的是材质实例 `MI_OrbitalSun` / `MI_OrbitalCorona`（母材质 `M_OrbitalSun` / `M_OrbitalCorona` 只留默认值），配色、强度、流动速度全部在 Details 面板里调，不需要重新编译；`AOrbitalSunActor::RebuildVisuals` 会保留组件上已指定的 `/Game/` 材质，运行时以它为父创建 MID 并只覆盖 `SunRadius` / `HaloRadius` / `HalfSize` 三个几何参数。复制 `MI_OrbitalCorona`（例如 `MI_PlanetAtmosphere`，`FlareScale=0`）即可把同一套日冕面片复用到行星大气。
+- **物理量标定**：主点光使用 `IntensityUnits = Candelas` 与 `bUseInverseSquaredFalloff = true`；`2,250,000,000 cd` 在 Oasis 的 `15.5 km` 轨道约为 `9.36 lx`（保持旧版曝光标定），`5778 K` 黑体色温，`SourceRadius = 225000 cm` 与太阳光球半径一致，`AttenuationRadius = 25,000,000 cm` 覆盖全部轨道。由于太阳系尺度被压缩到公里级，这是按游戏尺度标定的真实平方反比点光，而不是 1 AU 的太阳照度。
 - **没有定向光**：`Lvl_Orbital` 中不存在任何 `DirectionalLight`；`build_orbital_solar_system.py` 与 `optimize_orbital_lighting.py` 都会清理所有定向光 Actor，PIE 中的 `FOrbitalBuilder::BuildSky` 也不创建任何灯光、`SkyLight` 或 `PostProcessVolume`，只绑定已有 Editor Actor（缺失时记录错误）。
-- **环境光与曝光协同**：`Orbital_CosmicAmbient`（SkyLight）与 `Orbital_PostProcess` 仍为 Editor Actor；曝光范围为 `1.6..5.0 EV100`。太空画面大面积为黑底，不能把自动曝光下限继续降低，否则直方图测光会把白色站体/冰面推到过曝并洗掉晨昏线；`1.6 EV100` 的下限保证亮面不过曝、背光面保持黑暗，`5.0 EV100` 上限允许近太阳的 Caldera 自动压暗。
-- **其余点光统一物理单位**：Oasis 的 5 盏 `AxialLight` 改为 `30,000 cd / 1500 m / 5600 K` 的辅助点光（单盏低于太阳主光 `0.04%`，不改变主光地位）；任务核心辉光 `6 cd`、局部装饰灯 `11 cd` 也显式使用 `Candelas` 与平方反比。太阳点光没有阴影（`CastShadows = false`），主光保持中心恒星唯一主导。
+- **环境光与曝光协同**：`Orbital_CosmicAmbient`（SkyLight）与 `Orbital_PostProcess` 仍为 Editor Actor；曝光范围为 `2.0..4.0 EV100`。调节 Oasis 亮面时使用筒内的 Sunlit Gain，避免改变行星与太空的曝光。
+- **Oasis 窗光与投影**。`M_OasisSunWindows` 的 `SunPass` 决定投影区域。近处恒星点光只照筒外（−1），同位置的 5° 聚光灯只照筒内（+1），树木、建筑和五段桁架灯开启动态阴影。筒壳网格关闭自投影，三窗及中轴由光照函数遮挡。远离筒体时关闭聚光灯并恢复单一窗光（0）。
+- **空气透视**。`build_oasis_atmosphere.py` 生成 `M_OasisAerialPerspective` 并将 `AOrbitalOasisAtmosphere` 挂在生态筒下。脚本追加 `-OasisAtmosphereVerify` 只读校验。局部后处理有包围盒，再按圆柱裁切，仅处理筒内几何。近景树叶单独重建时给风场脚本加 `-OasisCanopyOnly`。
+- **筒内薄雾**。三条陆带各有 6 个半径 210 m 的局部雾体，中心距轴线 232 m，轴向最远 655 m。球体始终位于半径 450 m、半长 880 m 的筒内。主体每 0.25 秒按窗光估算散射，远离后随轴灯一起停用。只重建窗光和植被过渡时，可分别给下方光照脚本添加 `-OasisWindowsOnly`、植被风场脚本添加 `-OasisFadeOnly`。
+- **桁架照明**。五个已有 `AxialLight` 组件沿筒轴照明，单段长 280 m，影响半径 850 m，色温 6800 K。强度为 `30000 cd × Axial Strip Brightness`。同一倍率通过筒壳自定义图元数据第 0 项调节 `M_OasisStrip` 的灯带与灯环，外壳标记保持低亮。任务核心和局部装饰灯维持 6 cd、11 cd。
 - **重建与验证**：`Scripts/Orbital/optimize_orbital_lighting.py` 幂等更新并保存 `Lvl_Orbital`；附加 `-OrbitalLightingVerifyOnly` 可重载地图做持久化校验，`OrbitalSmoke` 则验证运行时无定向光、主点光参数、曝光范围及辅助光强度层级。
 
-### 3.6 实测性能与体量对比
+### 3.6 历史性能与体量对比（260 m 版本）
+
+下表为旧版基准，不能用于推断 400 m 版本的帧率。当前版本把各层淡入和淡出距离写入组件自定义数据 4 到 7，材质在筒体局部位置上错开草叶的消隐。分块每移动四分之一块更新一次。`FlowerDriftWeight` 的花种相位与地表着色器一致，超过几何覆盖范围后仍保留花带。
 
 | 指标 | 改造前（静态 5% 烘焙） | 改造后（四层流式 + `VOXELIZE`） | 变化 |
 | :--- | :--- | :--- | :--- |
@@ -91,6 +97,22 @@
 
 ---
 
+### 3.7 筒内遗迹与视线
+
+进入 PIE 后，[`BuildOasisRuins`](../Source/EbbingRainbow/Orbital/OrbitalOasisRuins.cpp) 在公转根上与卫星共用 ISM 批次。静态关卡视口只显示已保存的筒体和植被。选址使用 `SampleSurface(陆带, 轴向米数, 弧长米数)`，对应 `oasis_surface.py` 的展开坐标。地基沿径向，倾门绕两柱脚连线旋转。柱芯、基座、门楣和桥梁主体带碰撞，浮雕、悬雕和断环只做装饰。
+
+| 观察位置 | 主要轮廓 |
+| --- | --- |
+| 出生区沿 +X | 跨路门洞框住远端高架。转身看 −X，侧方林地有倾倒 68° 的残门。 |
+| 出生区抬头朝 +X、−Y | 陆带 1 的斜门内悬有四面体，另一端是中段坍塌的长廊。 |
+| 出生区抬头朝 +X、+Y | 陆带 2 的分形柱群围绕半径 91 m 的断环，环内四个四面体分开排列。 |
+
+调整点位时复核树木、道路和登机区净空。几何改动只需构建 C++，改草甸着色只执行 4.1，无需重烘 PCG 或重存关卡。
+
+### 3.8 金属饰面试装
+
+[`build_oasis_metal.py`](../Scripts/Orbital/build_oasis_metal.py) 以 `/Game/MetalMat/Materials/MI_MetallMat_Inst6/7/9/10` 为父材质实例，在 `/Game/Orbital/Oasis/` 生成四个 `MI_Oasis_Metal*` 灰阶子实例，并只替换 `SM_Oasis` 的四个金属槽：Alloy→06、Gunmetal→10、Carbon→07、Copper→09。所有子实例把 `Saturation` 置零，并以中性灰 `Color Tint`（依次为 1.0 / 0.8 / 0.3 / 0.7）保留原暗部到亮部的层次。其余 8 个槽位及 Meridian、Skiff 共用的原 `MI_Meridian_*` 材质不改。脚本默认应用并校验；追加 `-OasisMetalVerifyOnly` 只读校验，追加 `-OasisMetalRevert` 恢复四个槽位的 Meridian 原材质。
+
 ## 4. 重建与验证命令
 
 ```powershell
@@ -98,9 +120,9 @@
 # 1. 重建两颗星球的确定性高度图
 & $UEPythonExe Scripts/Orbital/bake_orbital_heights.py
 
-# 2. 重建并 SM6 验证星球三平面材质
-powershell -ExecutionPolicy Bypass -Command ". ./Scripts/Common/_paths.ps1; & \$EditorCmdExe \$UProject -run=pythonscript `"-script=`$Proj/Scripts/Orbital/build_orbital_material.py`" -unattended -AllowCommandletRendering -d3d12 -nosound -nop4 -SCCProvider=None"
-powershell -ExecutionPolicy Bypass -Command ". ./Scripts/Common/_paths.ps1; & \$EditorCmdExe \$UProject -run=pythonscript `"-script=`$Proj/Scripts/Orbital/build_orbital_material.py`" -unattended -AllowCommandletRendering -d3d12 -OrbitalVerifyMaterial -nosound -nop4 -SCCProvider=None `"-abslog=`$LogDir/OrbitalMatVerify.log`""
+# 2. 迁移已有行星材质并生成轨道建筑副本，再从磁盘回读检查投影连线
+& $EditorCmdExe $UProject -run=pythonscript "-script=$Proj/Scripts/Orbital/build_orbital_material.py" -unattended -AllowCommandletRendering -d3d12 -RenderOffScreen -nosound -nop4 -SCCProvider=None
+& $EditorCmdExe $UProject -run=pythonscript "-script=$Proj/Scripts/Orbital/build_orbital_material.py" -unattended -AllowCommandletRendering -d3d12 -RenderOffScreen -OrbitalVerifyMaterial -nosound -nop4 -SCCProvider=None "-abslog=$LogDir/OrbitalMatVerify.log"
 
 # 3. 编译并执行无头烟测矩阵
 & $BuildBat EbbingRainbowEditor Win64 Development "-Project=$UProject" -WaitMutex
@@ -111,6 +133,8 @@ powershell -ExecutionPolicy Bypass -File Scripts/Sanctum/campaign_smoke.ps1 -See
 & $EditorCmdExe $UProject -run=pythonscript "-script=$Proj/Scripts/Orbital/optimize_orbital_lighting.py" -AgentMode -nop4 -nosound -nullrhi -unattended -nosplash -nopause -ExitTimeout=300
 
 # 4. Oasis 植被/材质改动后的重建顺序（先 . ./Scripts/Common/_paths.ps1）
+# 4.0 更新窗光和灯带材质及 SM_Oasis 的两个槽位。只校验可加 -OasisLightingVerifyOnly
+& $EditorCmdExe $UProject -run=pythonscript "-script=$Proj/Scripts/Orbital/build_oasis_lighting.py" -AllowCommandletRendering -RenderOffScreen -AgentMode -nop4 -nosound -NoSourceControl -unattended -nosplash -nopause
 # 4.1 仅重建远景草甸材质 M_OasisMeadow（需渲染）
 & $EditorCmdExe $UProject -run=pythonscript "-script=$Proj/Scripts/Orbital/import_oasis.py" -AllowCommandletRendering -RenderOffScreen -AgentMode -nop4 -nosound -OasisMeadowOnly -NoSourceControl -ExitTimeout=300 -unattended -nosplash -nopause
 # 4.2 PCG 图（8 种冷杉 + 5 种 Megaplant 乔木 + 灌木 + 开花虎杖，-nullrhi）
@@ -121,4 +145,7 @@ powershell -ExecutionPolicy Bypass -File Scripts/Sanctum/campaign_smoke.ps1 -See
 & $EditorCmdExe $UProject /Game/Battle/Maps/Lvl_Orbital "-ExecutePythonScript=$Proj/Scripts/Orbital/place_oasis.py" -nullrhi -AgentMode -nop4 -nosound -NoSourceControl -ExitTimeout=420 -unattended -nosplash -nopause
 # 4.5 真实 D3D12 离线烟测（校验材质/Nanite/NavMesh 告警清零与帧耗时）
 Start-Process -FilePath $EditorExe -Wait -ArgumentList "`"$UProject`"", '"/Game/Battle/Maps/Lvl_Orbital"', '-game', '-AgentMode', '-d3d12', '-RenderOffScreen', '-nosound', '-nop4', '-DisablePython', '-OrbitalSmoke', '-UseFixedTimeStep', '-FPS=60', '-ExitTimeout=240', "-abslog=`"$LogDir/OrbitalSmokeRT_Verify.log`""
+
+# 4.6 重跑 Oasis 金属饰面试装；只读校验加 -OasisMetalVerifyOnly，回退加 -OasisMetalRevert
+& $EditorCmdExe $UProject -run=pythonscript "-script=$Proj/Scripts/Orbital/build_oasis_metal.py" -nullrhi -AgentMode -nop4 -nosound -NoSourceControl -unattended -nosplash -nopause -ExitTimeout=180
 ```

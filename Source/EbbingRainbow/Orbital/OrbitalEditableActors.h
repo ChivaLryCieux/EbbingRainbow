@@ -31,7 +31,7 @@ public:
 	void EnsureRuntimeSky();
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Skybox", meta = (ClampMin = "10000.0"))
-	float SkyRadius = 4000000.f;
+	float SkyRadius = 10000000.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Skybox")
 	bool bFollowCameraInPlay = true;

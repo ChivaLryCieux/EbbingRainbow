@@ -242,34 +242,37 @@ void UOrbitalMeadowStreamer::ConfigureLayerComponent(
 	Comp->SetComponentTickEnabled(false);
 	Comp->bNeverDistanceCull = false;
 
+	// CPD 4..7 are the four knots of the masked fade in both orbital foliage
+	// materials. Cull only after the last leaf is hidden, including large tufts.
+	auto SetRange = [Comp](float Enter, float Full, float Start, float End)
+	{
+		Comp->SetCustomPrimitiveDataVector4f(4, FVector4f(Enter, Full, Start, End));
+		Comp->SetCullDistances(FMath::RoundToInt(Start * 100.f), FMath::RoundToInt((End + 4.f) * 100.f));
+	};
 	const bool bLocalWind = (Mat != nullptr);
 	switch (Kind)
 	{
 	case ELayerKind::NearGrass:
-		Comp->SetCullDistances(5600, 7400);
-		Comp->SetEvaluateWorldPositionOffset(bLocalWind);
-		Comp->SetWorldPositionOffsetDisableDistance(3600);
-		break;
 	case ELayerKind::NearFlower:
-		Comp->SetCullDistances(4800, 6600);
+		SetRange(0.f, 0.f, MidInnerRadiusMeters, NearRadiusMeters);
 		Comp->SetEvaluateWorldPositionOffset(bLocalWind);
-		Comp->SetWorldPositionOffsetDisableDistance(3200);
+		Comp->SetWorldPositionOffsetDisableDistance(Kind == ELayerKind::NearFlower ? 3200 : 3600);
 		break;
 	case ELayerKind::FineGrass:
-		Comp->SetCullDistances(2600, 3800);
+		SetRange(0.f, 0.f, .7f * FineGrassRadiusMeters, FineGrassRadiusMeters);
 		Comp->SetEvaluateWorldPositionOffset(bLocalWind);
 		Comp->SetWorldPositionOffsetDisableDistance(2600);
 		break;
 	case ELayerKind::MidGrass:
 	case ELayerKind::MidFlower:
-		Comp->SetCullDistances(11500, 15200);
+		SetRange(MidInnerRadiusMeters, NearRadiusMeters, FarInnerRadiusMeters, MidOuterRadiusMeters);
 		// Mid horizon fill has zero WPO overhead.
 		Comp->SetEvaluateWorldPositionOffset(false);
 		Comp->SetWorldPositionOffsetDisableDistance(0);
 		break;
 	case ELayerKind::FarGrass:
 	case ELayerKind::FarFlower:
-		Comp->SetCullDistances(21500, 26800);
+		SetRange(FarInnerRadiusMeters, MidOuterRadiusMeters, .72f * FarOuterRadiusMeters, FarOuterRadiusMeters);
 		// Far macro tufts blend straight into M_OasisMeadow's FH5-style shader with zero WPO overhead.
 		Comp->SetEvaluateWorldPositionOffset(false);
 		Comp->SetWorldPositionOffsetDisableDistance(0);
@@ -324,6 +327,8 @@ void UOrbitalMeadowStreamer::BuildLayers()
 		Layer.bRandomRotation = bRandRot;
 		Layer.bAlignToSurface = bAlign;
 		Layer.SeedSalt = Salt;
+		// SM_Flower_01..03 share the same beds across tiers and M_OasisMeadow.
+		Layer.FlowerSpecies = FCString::Atoi(*Mesh->GetName().Right(2));
 		Layers.Add(MoveTemp(Layer));
 	};
 
@@ -409,7 +414,7 @@ void UOrbitalMeadowStreamer::BuildLayers()
 			2200 + I * 53);
 	}
 
-	// Mid horizon fill: blankets the rising curved valley walls up to ~128 m without WPO or shadows.
+	// Mid horizon fill without WPO or shadows.
 	for (int32 I = 0; I < int32(UE_ARRAY_COUNT(GFallbackVarieties)); ++I)
 	{
 		const FFallbackVariety& FV = GFallbackVarieties[I];
@@ -437,7 +442,7 @@ void UOrbitalMeadowStreamer::BuildLayers()
 			3300 + I * 71);
 	}
 
-	// Far macro tufts (122 m - 260 m): broad scaled clumps & flower patches dissolving into M_OasisMeadow.
+	// Broad scaled clumps and flower patches dissolve into M_OasisMeadow.
 	for (int32 I = 0; I < int32(UE_ARRAY_COUNT(GFarVarieties)); ++I)
 	{
 		const FFallbackVariety& FV = GFarVarieties[I];
@@ -613,7 +618,7 @@ void UOrbitalMeadowStreamer::GenerateCell(const FVarietyLayer& Layer, const FInt
 				if (bIsFlower)
 				{
 					// Probabilistic ecological clustering keeps average density rich while painting natural drifts.
-					const double Weight = FlowerDriftWeight(Strip, X, Y, Layer.SeedSalt, PathDist);
+					const double Weight = FlowerDriftWeight(Strip, X, Y, Layer.FlowerSpecies, PathDist);
 					if (Weight < 1.0 && Rng.FRand() > Weight)
 					{
 						continue;
@@ -705,11 +710,18 @@ void UOrbitalMeadowStreamer::UpdateTier(
 		FMath::FloorToInt(X / double(TileSizeM)),
 		FMath::FloorToInt(Y / double(TileSizeM)));
 
-	const bool bReconcile = bRefresh || CenterCell != State.LastCenterCell;
+	// Recenter before crossing the fade margin. Include an extra margin for
+	// arc vs chord length and reduce the annulus hole when the viewer flies up.
+	const FVector CenterM = LocalCm * .01;
+	const double Margin = .25 * TileSizeM;
+	const bool bReconcile = bRefresh || FVector::DistSquared(CenterM, State.LastCenterM) >= Margin * Margin;
 	if (bReconcile)
 	{
-		State.LastCenterCell = CenterCell;
-		ComputeDesiredCells(LocalCm, TileSizeM, MinRadiusM, MaxRadiusM, State.DesiredCells);
+		State.LastCenterM = CenterM;
+		const double Altitude = RadiusM - FMath::Sqrt(CenterM.Y * CenterM.Y + CenterM.Z * CenterM.Z);
+		const double Inner = FMath::Sqrt(FMath::Max(0., FMath::Square(double(MinRadiusM)) - Altitude * Altitude));
+		const double Arc = 2. * RadiusM * FMath::Asin(MaxRadiusM / (2. * RadiusM));
+		ComputeDesiredCells(LocalCm, TileSizeM, FMath::Max(0., Inner - Margin), Arc + Margin, State.DesiredCells);
 
 		TArray<FIntVector> ToRemove;
 		for (const FIntVector& Existing : State.BuiltCells)
