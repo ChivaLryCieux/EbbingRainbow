@@ -119,7 +119,7 @@ Shade = 1 + Slope * Relief        // 均值恒为 0
 
 ### 3.3 挂载
 
-**默认已经自动挂载**：`UPainterlyStyleSubsystem` 在每个游戏/PIE 世界 `BeginPlay` 时生成一个 unbound 的 PostProcessVolume，把 `MI_PP_Painterly` 塞进去。当前大厅与三层关卡都会生效，打包后也生效。
+**默认已经自动挂载**：`UPainterlyStyleSubsystem` 在每个游戏/PIE 世界 `BeginPlay` 时生成一个 unbound 的 PostProcessVolume，把 `MI_PP_Painterly` 塞进去。当前所有关卡都会生效，打包后也生效。
 
 运行时开关与调试命令（都可以在 PIE / 打包后的控制台里用）：
 

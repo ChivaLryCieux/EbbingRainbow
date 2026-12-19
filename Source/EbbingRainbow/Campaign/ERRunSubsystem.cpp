@@ -295,7 +295,7 @@ void UERRunSubsystem::TravelToSanctum(const UObject* WorldContextObject, int32 S
 void UERRunSubsystem::TravelToNature(const UObject* WorldContextObject, int32 Seed)
 {
 	CurrentState.Pressure = 0;
-	UGameplayStatics::OpenLevel(WorldContextObject, TEXT("/Game/Battle/Maps/Lvl_NatureLevel"), true, BuildTravelOptions(Seed));
+	UGameplayStatics::OpenLevel(WorldContextObject, TEXT("/Game/Battle/Maps/Lvl_Woodland"), true, BuildTravelOptions(Seed));
 }
 
 void UERRunSubsystem::TravelToOrbital(const UObject* WorldContextObject, int32 Seed, bool bFromNature)
@@ -306,7 +306,7 @@ void UERRunSubsystem::TravelToOrbital(const UObject* WorldContextObject, int32 S
 	{
 		Opts += TEXT("?FromNature=1");
 	}
-	UGameplayStatics::OpenLevel(WorldContextObject, TEXT("/Game/Battle/Maps/Lvl_Orbital"), true, Opts);
+	UGameplayStatics::OpenLevel(WorldContextObject, TEXT("/Game/Battle/Maps/Lvl_Cosmos"), true, Opts);
 }
 
 void UERRunSubsystem::ReturnToHall(const UObject* WorldContextObject)

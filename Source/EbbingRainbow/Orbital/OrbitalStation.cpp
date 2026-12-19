@@ -2,6 +2,7 @@
 #include "Orbital/OrbitalEditableActors.h"
 #include "Orbital/OrbitalGravityZone.h"
 #include "Orbital/OrbitalHabitat.h"
+#include "Orbital/OrbitalOasisHall.h"
 #include "Orbital/OrbitalMeadowStreamer.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalSolarSystem.h"
@@ -307,6 +308,17 @@ void FOrbitalBuilder::BuildOrbit2Oasis(int32 Seed)
 			InitT.GetLocation(), InitT.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
 		OasisActor->AttachToActor(Pivot, FAttachmentTransformRules::KeepWorldTransform);
 		Scale = OasisActor->GetActorScale3D().GetAbs();
+		TArray<AActor*> Children;
+		OasisActor->GetAttachedActors(Children);
+		for (AActor* Child : Children)
+		{
+			if (auto* Hall = Cast<AOrbitalOasisHall>(Child))
+			{
+				OasisActor->HallBase = Hall;
+				Hall->PrepareForPlay(*OasisActor);
+				break;
+			}
+		}
 		if (OasisActor->MeadowStreamer)
 		{
 			BuildOasisRuins(*OasisActor->MeadowStreamer, Scale);

@@ -1,8 +1,8 @@
 # Ebbing Rainbow（虹不我与）
 
-> **UE 5.9 第一人称动作肉鸽射击游戏（Roguelike FPS）**：玩法参考《元气骑士》《雨中冒险 2》；视觉参考《Blackshard》的清水混凝土巨构、高反差黑白空间与克制的虹彩点缀。
+> **UE 5.9 太空 FPS + RPG 游戏**：《虹不我与》是以太空为舞台的第一人称射击与角色扮演游戏，玩法参考《元气骑士》《雨中冒险 2》《星际拓荒》，当前核心关卡为 `Lvl_Cosmos`。视觉参考《Blackshard》的清水混凝土巨构、高反差黑白空间与克制的虹彩点缀。
 
-项目已从早期的战棋、军事指挥、搜打撤、卡牌解谜和股市原型收敛为单一 FPS 主线。旧代码保留在 `Source/EbbingRainbow/Legacy/`，旧文档见[归档索引](Docs/Deprecated/README.md)与[早期原型总档案](Docs/Deprecated/Legacy_Prototypes.md)，均不属于当前玩法或开发待办。
+项目已从早期的战棋、军事指挥、搜打撤、卡牌解谜和股市原型收敛为单一的太空 FPS + RPG 主线。旧代码保留在 `Source/EbbingRainbow/Legacy/`，旧文档见[归档索引](Docs/Deprecated/README.md)与[早期原型总档案](Docs/Deprecated/Legacy_Prototypes.md)，均不属于当前玩法或开发待办。
 
 ## 快速开始
 
@@ -14,19 +14,21 @@ git lfs pull
 powershell -ExecutionPolicy Bypass -File Scripts/Common/setup_machine.ps1 -Apply -InstallPythonClient
 ```
 
-- 用 UE 5.9 打开 `EbbingRainbow.uproject`，当前主入口是 `/Game/Battle/Maps/Lvl_Orbital`：探索轨道关，飞入第五轨道的[圣匣](#第五轨道的圣匣)，或直接挑战其内部的箱庭。
-- `Lvl_Sanctum` 不再是战役第一关，而是**圣匣的单独测试关卡**：直接点击 Play，或用 `& ./Scripts/Sanctum/play_sanctum.ps1 -Seed 1`，会在原点生成与轨道圣匣同一套代码、同一套房间陈设与交互构件的独立测试场。试炼打完不会跳关或触发事件。
-- 固定种子 `10` 可在测试场体验双渠水钟厅、石碑档案馆与回声剧场：`/Game/Battle/Maps/Lvl_Sanctum?SanctumSeed=10`。
+- 用 UE 5.9 打开 `EbbingRainbow.uproject`，进入核心关卡 `/Game/Battle/Maps/Lvl_Cosmos`。Play 后默认从 [Oasis 大厅基地](Docs/Gameplay_Sanctum.md#轨道关) 出发，沿金边门廊下坡到达飞船，可前往第五轨道的[圣匣](#第五轨道的圣匣)。按 `B` 回到出生点，飞船归位到停机坪。
+- `Lvl_Hall`、`Lvl_Woodland`、`Lvl_Sanctum` 是**场景测试关卡**，用于单独测试大厅、林地与圣匣场景，不属于当前核心关卡流程。其中 `Lvl_Sanctum` 可直接点击 Play，或用 `& ./Scripts/Sanctum/play_sanctum.ps1 -Seed 1`，在原点生成与轨道圣匣同一套代码、同一套房间陈设与交互构件的圣匣场景。试炼打完不会跳关或触发事件。
+- 固定种子 `10` 可在 `Lvl_Sanctum` 场景测试关卡体验双渠水钟厅、石碑档案馆与回声剧场：`/Game/Battle/Maps/Lvl_Sanctum?SanctumSeed=10`。
 - 完整键位与规则见[试玩指南](Docs/Gameplay_Sanctum.md)；克隆依赖、可选插件与构建说明见[开发与自动化](Docs/Development.md)。
 
 ## 当前开发重点：轨道关与圣匣
 
-当前开发与验收以 **`Lvl_Orbital` 及其圣匣**为主。旧的大厅 → 第一关 → 山谷 → 轨道三关连战主线已停用，不再作为当前流程维护；相关旧代码和地图仍留在工程中，以后再决定复用方式。
+当前开发与验收以 **`Lvl_Cosmos` 及其圣匣**为主。`Lvl_Hall`、`Lvl_Woodland`、`Lvl_Sanctum` 是场景测试关卡，可单独打开测试对应场景，不属于核心关卡流程。
 
 | 入口 | 当前用途 |
 | :--- | :--- |
-| **`Lvl_Orbital`** | 主入口。探索 Caldera、Oasis、Glacier、Meridian，也可前往[第五轨道的圣匣](#第五轨道的圣匣)挑战随机箱庭。终试炼完成后目前没有额外事件或跳关。 |
-| **`Lvl_Sanctum`** | 圣匣单独测试场。使用同一个 `ASanctumEncounter`、楼层规划和场景装配，无需先进入轨道；相同 `SanctumSeed` 会得到相同的圣匣楼层与房间陈设。 |
+| **`Lvl_Cosmos`** | 核心关卡。探索 Caldera、Oasis、Glacier、Meridian，也可前往[第五轨道的圣匣](#第五轨道的圣匣)挑战随机箱庭。终试炼完成后目前没有额外事件或跳关。 |
+| `Lvl_Hall` | 场景测试关卡。单独测试大厅场景。 |
+| `Lvl_Woodland` | 场景测试关卡。单独测试林地场景。 |
+| **`Lvl_Sanctum`** | 场景测试关卡。使用同一个 `ASanctumEncounter`、楼层规划和场景装配，无需先进入轨道；相同 `SanctumSeed` 会得到相同的圣匣楼层与房间陈设。 |
 
 轨道场景采用“星系坐标组织天体、天体局部坐标组织地表与舱内物件”的结构，覆盖球面高度图、任意法向重力、参考系连续切换、离心生态筒和局部内容流送。实现接入见[轨道运行架构](Docs/Orbital_Runtime.md)，地形、建筑、植被与性能方案见[轨道重构设计](Docs/Orbital_Redesign.md)。
 
@@ -34,7 +36,7 @@ powershell -ExecutionPolicy Bypass -File Scripts/Common/setup_machine.ps1 -Apply
 
 **圣匣（Reliquary）** 是一座边长 800 米的立方体巨构，沿星系最外圈公转，始终保持同一朝向。六面玄武岩外壳上，方形凹槽层层嵌套，形成分形浮雕。外壳与泊位固定，内部则按本局种子生成一座有 7、9 或 11 个房间的圣殿。
 
-1. **从太空入港**　在 `Lvl_Orbital` 点击 Play，按住 `Tab` 在星图最外圈找到双层方框。驾驶 Skiff 飞向两道竖向亮边之间的方形入口，沿灯线驶入泊位。停稳后按 `F` 离船，穿过人工重力区的低廊即可步行进入降临室，全程无需传送或切换地图。
+1. **从太空入港**　在 `Lvl_Cosmos` 点击 Play，按住 `Tab` 在星图最外圈找到双层方框。驾驶 Skiff 飞向两道竖向亮边之间的方形入口，沿灯线驶入泊位。停稳后按 `F` 离船，穿过人工重力区的低廊即可步行进入降临室，全程无需传送或切换地图。
 2. **沿支路取印**　穿过内门后，`Tab` 显示圣殿地图。避开或击落轻重无人机，靠近金色钥匙按 `F` 开启试炼。躲开共鸣环和弹幕，击碎全部浮印，拾取黑白立方体选择藏品。两条支路任选其一取得印记，即可开启终门。
 3. **打完仍留在圣匣**　终试炼完成后目前不会触发事件，也不会自动跳关；圣匣保持可活动，可原路返回飞船。生命和藏品强化随角色带回太空，圣匣内的击杀与共鸣压力单独计算。中途离开再折返，已击败的守卫不会重生，试炼进度和未拾取的藏品也会保留。
 
@@ -62,7 +64,7 @@ powershell -ExecutionPolicy Bypass -File Scripts/Common/setup_machine.ps1 -Apply
 | 目的 | 入口 |
 | :--- | :--- |
 | 查找全部现行文档 | **[文档中心](Docs/README.md)** |
-| 试玩、规则与完整键位 | [圣匣试玩与单关测试指南](Docs/Gameplay_Sanctum.md) |
+| 试玩、规则与完整键位 | [圣匣试玩与场景测试关卡指南](Docs/Gameplay_Sanctum.md) |
 | 房型、藏品、敌人和 CSV 工作流 | [圣殿数据总表](Docs/Sanctum_Catalog.md) |
 | 架构、源码目录与模块边界 | [架构与源码地图](Docs/Architecture.md) |
 | 克隆、构建、烟测、MCP / SteerAgents | [开发与自动化](Docs/Development.md) |

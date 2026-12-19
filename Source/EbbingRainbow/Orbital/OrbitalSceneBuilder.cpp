@@ -691,27 +691,27 @@ void FOrbitalBuilder::BuildSky()
 		}
 	}
 
-	// The lighting and post-process rig is authored in Lvl_Orbital (Editor Actors).
+	// The lighting and post-process rig is authored in Lvl_Cosmos (Editor Actors).
 	// BuildSky only binds them; it deliberately never spawns replacements in PIE.
 	if (SkyboxCount == 0)
 	{
-		UE_LOG(LogERWFC, Error, TEXT("[Orbital] Lvl_Orbital is missing its editor-authored OrbitalSkyboxActor."));
+		UE_LOG(LogERWFC, Error, TEXT("[Orbital] Lvl_Cosmos is missing its editor-authored OrbitalSkyboxActor."));
 	}
 	if (SunCount == 0)
 	{
-		UE_LOG(LogERWFC, Error, TEXT("[Orbital] Lvl_Orbital is missing its editor-authored Sol OrbitalSunActor."));
+		UE_LOG(LogERWFC, Error, TEXT("[Orbital] Lvl_Cosmos is missing its editor-authored Sol OrbitalSunActor."));
 	}
 	if (SolarLightCount == 0)
 	{
-		UE_LOG(LogERWFC, Error, TEXT("[Orbital] Lvl_Orbital is missing its editor-authored OrbitalSolarPointLight."));
+		UE_LOG(LogERWFC, Error, TEXT("[Orbital] Lvl_Cosmos is missing its editor-authored OrbitalSolarPointLight."));
 	}
 	if (SkyLightCount == 0)
 	{
-		UE_LOG(LogERWFC, Error, TEXT("[Orbital] Lvl_Orbital is missing its editor-authored SkyLight."));
+		UE_LOG(LogERWFC, Error, TEXT("[Orbital] Lvl_Cosmos is missing its editor-authored SkyLight."));
 	}
 	if (UnboundPPCount == 0)
 	{
-		UE_LOG(LogERWFC, Error, TEXT("[Orbital] Lvl_Orbital is missing its editor-authored unbound PostProcessVolume."));
+		UE_LOG(LogERWFC, Error, TEXT("[Orbital] Lvl_Cosmos is missing its editor-authored unbound PostProcessVolume."));
 	}
 
 	Stage.SunActor = FoundSun;

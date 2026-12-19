@@ -13,6 +13,7 @@
 #include "Engine/PostProcessVolume.h"
 #include "EngineUtils.h"
 #include "Components/PointLightComponent.h"
+#include "Components/ArrowComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Orbital/OrbitalOasisAtmosphere.h"
@@ -32,6 +33,8 @@
 #include "Orbital/OrbitalGravitySubsystem.h"
 #include "Orbital/OrbitalGravityZone.h"
 #include "Orbital/OrbitalHabitat.h"
+#include "Orbital/OrbitalOasisHall.h"
+#include "Kismet/GameplayStatics.h"
 #include "Orbital/OrbitalMeadowStreamer.h"
 #include "Orbital/OrbitalMovementComponent.h"
 #include "Orbital/OrbitalSceneBuilder.h"
@@ -45,6 +48,7 @@ namespace
 {
 	TArray<FVector> GSmokeInitBodyPos;
 	FVector GSmokeInitHeroRelOasis = FVector::ZeroVector;
+	bool GHallStart = false;
 	FVector GSmokeInitCamRelOasis = FVector::ZeroVector;
 	FVector GSmokeInitHeroRelCaldera = FVector::ZeroVector;
 	TWeakObjectPtr<UInstancedSkinnedMeshComponent> GSmokeMeadowTreeComponent;
@@ -227,7 +231,8 @@ namespace
 		TActorIterator<AOrbitalHabitat> It(World);
 		if (!It) return false;
 		const AOrbitalHabitat* Habitat = *It;
-		if (!CheckOasisRuins(*Habitat)) return false;
+		if (!CheckOasisRuins(*Habitat) || !Habitat->HallBase.IsValid()) return false;
+		const FTransform Deck = Habitat->HallBase->GetActorTransform();
 		const FTransform Frame = Habitat->GetActorTransform();
 		const auto Local = [&](FVector P) { return Frame.TransformPosition(P); };
 		FOrbitalGravitySample Sample;
@@ -271,7 +276,8 @@ namespace
 			const FVector Up = Frame.InverseTransformVectorNoScale(Plant.GetUnitAxis(EAxis::Z));
 			const double Angle = FMath::Atan2(-P.Y, -P.Z);
 			if (FMath::Cos(3 * Angle) <= 0 || Radial.Size() < 43900 || Radial.Size() > 45030
-				|| (Radial.GetSafeNormal() | Up) > UpDotLimit)
+				|| (Radial.GetSafeNormal() | Up) > UpDotLimit ||
+				OrbitalHall::InClearing(Deck.InverseTransformPosition(Plant.GetLocation()), 0.))
 			{
 				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis %s misplaced %s up=%s"), Name, *P.ToCompactString(), *Up.ToCompactString());
 				return false;
@@ -535,7 +541,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		UKismetSystemLibrary::QuitGame(World, PC, EQuitPreference::Quit, true);
 	};
 
-	if (SmokePhaseTime > 12.f || SmokeFrames > 6000)
+	if (SmokePhaseTime > 12.f || SmokeFrames > 6000 + FMath::CeilToInt(50.f / FMath::Max(DeltaSeconds, .001f)))
 	{
 		Fail(TEXT("Timeout"));
 		return;
@@ -579,7 +585,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			Fail(TEXT("Expected Caldera, Oasis, Glacier, Meridian and an unloaded Reliquary"));
 			return;
 		}
-		// Lighting must be authored as Editor Actors in Lvl_Orbital. PIE only binds them, so the
+		// Lighting must be authored as Editor Actors in Lvl_Cosmos. PIE only binds them, so the
 		// world loaded from the map must already contain the physical solar PointLight Actor.
 		int32 DirectionalLightCount = 0;
 		for (TActorIterator<ADirectionalLight> It(World); It; ++It)
@@ -591,7 +597,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		}
 		if (DirectionalLightCount != 0)
 		{
-			Fail(FString::Printf(TEXT("Lvl_Orbital contains %d directional light(s); the central star must be the only key source"), DirectionalLightCount));
+			Fail(FString::Printf(TEXT("Lvl_Cosmos contains %d directional light(s); the central star must be the only key source"), DirectionalLightCount));
 			return;
 		}
 		AOrbitalSolarPointLight* SolarLight = nullptr;
@@ -759,6 +765,37 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			GSmokeInitBodyPos[I] = Bodies[I].CurrTransform.GetLocation();
 		}
 		GSmokeInitHeroRelOasis = Bodies[1].CurrTransform.InverseTransformPosition(Hero->GetActorLocation());
+		const auto* Home = Cast<AOrbitalHabitat>(Bodies[1].PrimaryActor.Get());
+		const auto* Hall = Home ? Home->HallBase.Get() : nullptr;
+		if (!Hall || Hall->GetAttachParentActor() != Home) { Fail(TEXT("Missing attached Oasis Hall")); return; }
+		TInlineComponentArray<UPointLightComponent*> HallLights(Hall);
+		if (HallLights.Num() < 7) { Fail(TEXT("Missing editable Hall lights")); return; }
+		for (const auto* Light : HallLights)
+			if (!Light->IsRegistered() || Light->Mobility != EComponentMobility::Movable)
+			{ Fail(TEXT("Hall light cannot ride the habitat")); return; }
+		const bool bStartInside = UGameplayStatics::GetIntOption(GM->OptionsString, TEXT("HallBase"), Home->bStartInHall ? 1 : 0) != 0;
+		GHallStart = bStartInside;
+		const FTransform Deck = Hall->GetActorTransform();
+		const FVector SpawnPoint = bStartInside ? Deck.InverseTransformPosition(Hero->GetActorLocation()) : GSmokeInitHeroRelOasis;
+		const FVector Expected = bStartInside ? Hall->HomeMarker->GetRelativeLocation() : FVector(0., 1468., 0.);
+		if (FVector::Dist2D(SpawnPoint, Expected) > 75. || (bStartInside &&
+			Move->CurrentFloor.HitResult.GetActor() != Hall))
+		{
+			Fail(FString::Printf(TEXT("Wrong Hall/trail spawn %s"), *SpawnPoint.ToString()));
+			return;
+		}
+		for (FVector Normal : {FVector::ForwardVector, -FVector::ForwardVector, FVector::RightVector, -FVector::RightVector, FVector::UpVector})
+		{
+			const FVector Center(0., 0., 3650.);
+			FHitResult Hit;
+			if (!World->LineTraceSingleByChannel(Hit, Deck.TransformPosition(Center + Normal*5100.),
+				Deck.TransformPosition(Center + Normal*3800.), ECC_Pawn) || Hit.GetActor() != Hall)
+			{
+				Fail(TEXT("Missing Hall wall or roof collision"));
+				return;
+			}
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis Hall shell and %s spawn PASS"), bStartInside ? TEXT("interior") : TEXT("trail"));
 		if (const UCameraComponent* Cam = Hero->GetFirstPersonCameraComponent())
 		{
 			GSmokeInitCamRelOasis = Bodies[1].CurrTransform.InverseTransformPosition(Cam->GetComponentLocation());
@@ -833,7 +870,8 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 						const FVector Rad(0, L.Y, L.Z);
 						const FVector Up = HabT.InverseTransformVectorNoScale(P.GetUnitAxis(EAxis::Z));
 						const double Ang = FMath::Atan2(-L.Y, -L.Z);
-						if (FMath::Cos(3 * Ang) <= 0 || Rad.Size() < 43900 || Rad.Size() > 45030 || (Rad.GetSafeNormal() | Up) > -.86)
+						if (FMath::Cos(3 * Ang) <= 0 || Rad.Size() < 43900 || Rad.Size() > 45030 ||
+							(Rad.GetSafeNormal() | Up) > -.86 || OrbitalHall::InClearing(Deck.InverseTransformPosition(P.GetLocation()), 0.))
 						{
 							Fail(FString::Printf(TEXT("Streamed meadow %s[%d] misplaced %s"), *CName, K, *L.ToCompactString()));
 							return;
@@ -993,8 +1031,40 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			return;
 		}
 		GSkiffStart = Ship->GetActorTransform().GetRelativeTransform(Bodies[1].CurrTransform);
-		SmokePhase = 15;
+		SmokePhase = GHallStart ? 50 : 51;
 		SmokePhaseTime = 0.f;
+		break;
+	}
+	case 50: case 51: case 52: case 53: case 54: case 55: case 56:
+	{
+		// Walk to the meadow, turn back through the portal, then leave for the Skiff.
+		const auto* Body = StageActor->GetBody(1);
+		const auto* Habitat = CastChecked<AOrbitalHabitat>(Body->PrimaryActor.Get());
+		const FTransform Deck = Habitat->HallBase->GetActorTransform();
+		const FVector P = Deck.InverseTransformPosition(Hero->GetActorLocation());
+		constexpr double Goals[] = {4500., 8200., 4300., OrbitalHall::SpawnX, 4500., 8200.};
+		const FVector Goal = SmokePhase == 56 ?
+			Deck.InverseTransformPosition(Body->CurrTransform.TransformPosition({0., 1468., -44760.})) :
+			FVector(Goals[SmokePhase - 50], 0., 0.);
+		const FVector Delta(Goal.X-P.X, Goal.Y-P.Y, 0.);
+		if (Move->IsInZeroG() || SmokePhaseTime > 11.5f)
+		{
+			Fail(FString::Printf(TEXT("Hall walk blocked at %s"), *P.ToString()));
+			return;
+		}
+		if (Delta.SizeSquared() < 25.*25.)
+		{
+			if (SmokePhase == 56)
+			{
+				Move->StopMovementImmediately();
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis Hall two-way walk PASS corridor, portal, ramp, meadow"));
+				SmokePhase = 15;
+			}
+			else ++SmokePhase;
+			SmokePhaseTime = 0.f;
+			break;
+		}
+		Hero->AddMovementInput(Deck.TransformVectorNoScale(Delta.GetSafeNormal()));
 		break;
 	}
 	case 15: // In-place jump on the Oasis meadow must keep station-relative position.
@@ -1166,9 +1236,10 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		if (SmokePhaseTime < .15f) break;
 		Key(EKeys::B,false);
 		const FTransform Docked = Ship->GetActorTransform().GetRelativeTransform(StageActor->GetBody(1)->CurrTransform);
-		if (!Docked.Equals(GSkiffStart,.01) || FVector::Dist(Hero->GetActorLocation(),Ship->GetActorLocation()) > 1700.)
+		const FVector Recalled = StageActor->GetBody(1)->CurrTransform.InverseTransformPosition(Hero->GetActorLocation());
+		if (!Docked.Equals(GSkiffStart,.01) || FVector::Dist(Recalled, GSmokeInitHeroRelOasis) > 50.)
 		{
-			Fail(TEXT("B recall missed moving dock"));
+			Fail(TEXT("B recall missed the chosen home or moving dock"));
 			return;
 		}
 		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff walk-on + F + ground sweep + lift + fixed cockpit + boost/roll + brake + exit + B recall PASS"));

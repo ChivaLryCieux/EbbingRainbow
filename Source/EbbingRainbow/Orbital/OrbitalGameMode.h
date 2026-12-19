@@ -9,7 +9,7 @@ class AOrbitalTargetCore;
 class AOrbitalSkiff;
 
 /**
- * 第三层（轨道失重区 /Game/Battle/Maps/Lvl_Orbital）GameMode：
+ * 第三层（轨道失重区 /Game/Battle/Maps/Lvl_Cosmos）GameMode：
  * 平级继承 AERLayerGameModeBase，完整接入血量、藏品、无人机、弹丸池与 F 键交互。
  */
 UCLASS()

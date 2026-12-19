@@ -1,13 +1,13 @@
-# 《虹不我与》· 圣匣试玩与单关测试指南
+# 《虹不我与》· 圣匣试玩与场景测试关卡指南
 
 [设计目标](Design_TempleInterior.md) · [数据总表](Sanctum_Catalog.md) · [楼层推演](TempleInteriorStudy.html) · [运行时代码](../Source/EbbingRainbow/Sanctum/)
 
-## 两个入口
+## 核心关卡与场景测试关卡
 
-- **主入口 `Lvl_Orbital`**：打开轨道关，探索各天体，或飞入第五轨道的[圣匣](#第五轨道的圣匣)挑战随机箱庭。
-- **单关测试场 `Lvl_Sanctum`**：圣匣的独立测试关卡，不再是战役第一关。它直接使用同一个 `ASanctumEncounter`、楼层规划与场景装配；不会进入大厅、山谷或旧连战跳转。
+- **核心关卡 `Lvl_Cosmos`**：打开轨道关，探索各天体，或飞入第五轨道的[圣匣](#第五轨道的圣匣)挑战随机箱庭。
+- **场景测试关卡**：`Lvl_Hall`（大厅）、`Lvl_Woodland`（林地）与 `Lvl_Sanctum`（圣匣）可单独打开测试对应场景，不属于当前核心关卡流程。`Lvl_Sanctum` 直接使用同一个 `ASanctumEncounter`、楼层规划与场景装配。
 
-## 单关测试场
+## 圣匣场景测试关卡 `Lvl_Sanctum`
 
 在 UE 5.9 中打开 `/Game/Battle/Maps/Lvl_Sanctum`，选择从默认玩家出生点 Play。圣殿房间在开局时生成，编辑器静态视口只有出生点与导航范围。编译过编辑器目标后，也可在工程根目录启动独立游戏进程。
 
@@ -15,7 +15,7 @@
 & ./Scripts/Sanctum/play_sanctum.ps1 -Seed 1
 ```
 
-种子 1 是九室楼层。省略 `-Seed` 可随机开局。相同版本和 `SanctumSeed` 会在测试场和轨道圣匣中生成相同楼层、陈设与交互构件。命令行可用地图参数 `/Game/Battle/Maps/Lvl_Sanctum?SanctumSeed=1`；轨道关使用相同的 `SanctumSeed` 参数决定圣匣布局。
+种子 1 是九室楼层。省略 `-Seed` 可随机开局。相同版本和 `SanctumSeed` 会在 `Lvl_Sanctum` 场景测试关卡和轨道圣匣中生成相同楼层、陈设与交互构件。命令行可用地图参数 `/Game/Battle/Maps/Lvl_Sanctum?SanctumSeed=1`；轨道关使用相同的 `SanctumSeed` 参数决定圣匣布局。
 
 对比种子 `1` 和 `3` 的中空圣殿。种子 `1` 的两条上层桥横跨井底路，种子 `3` 的单桥和井底路平行。两局都能从地图上的倒塔厅登上灯塔。
 
@@ -36,19 +36,23 @@
 | 鼠标左键 / R | 自动步枪射击（击毁无人机与金色立方体敌人） / 手动换弹 |
 | 1 / 2 / 3（或鼠标点击） | 在藏品选择界面选择棱镜、急拍或白枝 |
 | R / N | 失败后用相同种子或新种子重试当前层，恢复进入该层时的生命和遗物 |
-| H | 在 Tab 地图、失败界面返回大厅（旧入口，当前主线不使用） |
+| H | 在 Tab 地图、失败界面返回大厅场景测试关卡 `Lvl_Hall` |
 
 共鸣环会锁定出现时的脚下位置。移出圆环即可躲避，跳起不免伤。离开试炼室可以暂避，返回后继续击毁剩余金色立方体。一次只能进行一场试炼。银树花园每局能恢复一次全部生命。
 
-每次开启新试炼都会增加共鸣压力，提高后续遭遇强度。印记厅和可选试炼完成后会掉落一颗黑白渐变藏品立方体，靠近按 `F` 进行一次三选一奖励。棱镜增加单发伤害强度，急拍提高攻击频率，白枝提高生命上限并恢复生命。完成终门试炼后目前**不会触发事件、额外奖励或跳关**；单关测试场和轨道圣匣都保持当前场景可活动，可以原路离开。后续事件尚未接入。
+每次开启新试炼都会增加共鸣压力，提高后续遭遇强度。印记厅和可选试炼完成后会掉落一颗黑白渐变藏品立方体，靠近按 `F` 进行一次三选一奖励。棱镜增加单发伤害强度，急拍提高攻击频率，白枝提高生命上限并恢复生命。完成终门试炼后目前**不会触发事件、额外奖励或跳关**；场景测试关卡 `Lvl_Sanctum` 和轨道圣匣都保持当前场景可活动，可以原路离开。后续事件尚未接入。
 
-## 旧连战内容（停用）
+## 其他场景测试关卡
 
-`Lvl_Hall`、`Lvl_NatureLevel` 以及旧的大厅 → 第一关 → 山谷 → 轨道跳转已退出当前开发主线，不再作为当前入口或验收流程；相关代码与地图暂留。
+`Lvl_Hall`（大厅）与 `Lvl_Woodland`（林地）同样是场景测试关卡，可单独打开测试对应场景；它们不属于当前核心关卡流程，也不与 `Lvl_Sanctum`、`Lvl_Cosmos` 组成连战。
 
 ## 轨道关
 
-离开主舱进入失重区，用 WASD 推进，空格 / Ctrl 升降，Q / E 滚转，右键制动，F 拾取掉落藏品立方体，B 召回主舱。外太空与碎裂环脊巡逻着零重力无人机，击毁无人机与部分核心会掉落 0G 悬停藏品。琥珀色标记指向最近的未击碎信标。棱镜和急拍继续影响射击。直接打开 `Lvl_Orbital` 可自由探索。
+在 `Lvl_Cosmos` 点击 Play，默认从 Oasis 林中的白色立方体大厅出发。沿正前方走廊穿过金边门廊，下坡直行即可到达 Skiff 停机坪。返回时沿同一条坡道步行入内，全程不切换地图。按 `B` 会将人物送回出生点，飞船同时归位到室外停机坪。
+
+要换回林地出生，在关卡大纲选择 **Oasis | 奥尼尔生态筒**，取消勾选 **Oasis → Base → Start In Hall**，保存后重新 Play。大厅仍可步行进入。单次启动可使用 `/Game/Battle/Maps/Lvl_Cosmos?HallBase=0` 选择林地，或用 `?HallBase=1` 选择大厅。
+
+进入失重区后，用 WASD 推进，空格 / Ctrl 升降，Q / E 滚转，右键制动，F 拾取掉落藏品立方体。外太空与碎裂环脊巡逻着零重力无人机，击毁无人机与部分核心会掉落 0G 悬停藏品。琥珀色标记指向最近的未击碎信标。棱镜和急拍继续影响射击。直接打开 `Lvl_Cosmos` 可自由探索。
 
 ### 第五轨道的圣匣
 
@@ -60,7 +64,7 @@
 
 ### 跨层键位速查
 
-| 按键 | 圣匣 / 单关测试场（地面） | 轨道关（重力场内） | 轨道关（0G 太空飘浮） |
+| 按键 | 圣匣 / `Lvl_Sanctum` 场景测试关卡（地面） | 轨道关（重力场内） | 轨道关（0G 太空飘浮） |
 | :--- | :--- | :--- | :--- |
 | `WASD` | 地面移动 | 沿当前重力地面移动 | 6DOF 相机空间前后左右喷气 |
 | `Space` / `Ctrl`（`C`） | 跳跃 / — | 跳跃（长按空中喷气辅助） | 上升 / 下降喷气推进 |
@@ -69,10 +73,10 @@
 | `Left Shift` | 疾跑（带 FOV 拉升） | 疾跑 | 强力喷气加速 |
 | `鼠标左键` / `R` | 全自动步枪射击 / 换弹 | 同左 | 射击（带牛顿反冲）/ 换弹 |
 | `鼠标右键` / `X` | — | — | 反向制动（快速归零相对速度） |
-| `V` / `B` / `H` | — / — / 地图或失败界面回大厅 | 开关 0G 阻尼 / 召回主舱 / — | 同左 |
+| `V` / `B` / `H` | — / — / 地图或失败界面回大厅 | 开关 0G 阻尼 / 召回出生点并让飞船归位 / — | 同左 |
 | `Tab` / `1 2 3` | 按住看拓扑地图与种子 / 选藏品 | 按住看星图 / 选藏品 | 按住看星图 / 选藏品 |
 
-## 圣殿房间的无人机（圣匣与测试场共用）
+## 圣殿房间的无人机（圣匣与 `Lvl_Sanctum` 共用）
 
 游隼机兵和重型哨卫在房间内随机选取巡航点。距离超过 10 米时，从侧后方接近可以避开它们的正面视野。两种机型都需要无遮挡的视线才能锁定。失去视线后，敌机会绕最后目击点搜索，约 5 秒后恢复巡航。
 
@@ -82,7 +86,7 @@
 
 瞄准同一侧连续射击可以削弱该侧推力。打偏机身中心会产生旋转，轻型机比重型机更容易被击退。受损位置会冒烟，机体会倾斜、掉高并尝试重新拉平。单侧电机损伤达到 75% 时会发出降调声，并中断蓄力和未射出的弹幕。重新拉平后损伤仍然保留。击毁后机体分成带烟的核心和 5 块独立残骸，继承命中时的速度和旋转，与场景碰撞并在 7.5 秒后清理。[残骸生成脚本](../Scripts/Sanctum/build_drone_wrecks.py) 用 UE Geometry Script 从两架原机的网格切出这些部件。
 
-- [飞行与损伤](../Source/EbbingRainbow/Sanctum/SanctumDroneFlight.cpp) 用 Chaos 球形刚体和左右两个施力点模拟机体。左右受损区根据命中点在机体局部坐标中的横向位置计算。山谷、轨道沿用各自的飞行逻辑。
+- [飞行与损伤](../Source/EbbingRainbow/Sanctum/SanctumDroneFlight.cpp) 用 Chaos 球形刚体和左右两个施力点模拟机体。左右受损区根据命中点在机体局部坐标中的横向位置计算。林地、轨道沿用各自的飞行逻辑。
 - [烟雾和火星](../Source/EbbingRainbow/Sanctum/SanctumDroneExhaust.cpp) 使用独立随机流，每架受损机最多保留 48 个粒子。材质为 `/Game/Sanctum/Art/M_DroneExhaust`，需要重建时用 UE Python Commandlet 加 `-AllowCommandletRendering` 执行 [build_drone_exhaust.py](../Scripts/Sanctum/build_drone_exhaust.py)。
 - 在工程根目录运行 `& ./Scripts/Sanctum/sanctum_smoke.ps1 -Seed 1 -DroneTest`，成功时日志显示 `[Sanctum] Drone PASS`。该测试启用敌人实弹，检查两种机型的飞行、遮挡、部位受击、排烟、恢复和坠毁切换。
 
@@ -102,8 +106,8 @@
 - **侧龛。** 降临室、中空圣殿、悬空修院、倒塔厅、地下回廊、花园和终门都有可进入的转角小室。位置随种子选侧，侧廊 WFC 会提前给入口留空。
 - 修院、倒塔厅和地下回廊继续使用 2×7 格局部 WFC 组合侧廊的石柱、短墙与拱肋。倒塔厅会先锁定折返楼梯脚下的通行区，再生成周边结构。楼层的门位、印记和通关规则独立于室内求解。
 - [SanctumCharacter.cpp](../Source/EbbingRainbow/Sanctum/SanctumCharacter.cpp) 与 [SanctumRifle.cpp](../Source/EbbingRainbow/Sanctum/SanctumRifle.cpp) 承载第一人称移动与自动步枪射击。[SanctumEnemy.cpp](../Source/EbbingRainbow/Sanctum/SanctumEnemy.cpp) 负责无人机与弹丸，[SanctumRelicDrop.cpp](../Source/EbbingRainbow/Sanctum/SanctumRelicDrop.cpp) 实现物理掉落。
-- [SanctumEncounter.cpp](../Source/EbbingRainbow/Sanctum/SanctumEncounter.cpp) 管理圣匣与单关测试场共用的试炼、藏品交互、门禁、守卫和视觉装配。[SanctumGameMode.cpp](../Source/EbbingRainbow/Sanctum/SanctumGameMode.cpp) 只承载单关测试场的启动与重试；轨道中的宿主是 [OrbitalGameMode.cpp](../Source/EbbingRainbow/Orbital/OrbitalGameMode.cpp)。[SanctumAudio.cpp](../Source/EbbingRainbow/Sanctum/SanctumAudio.cpp) 负责战斗与交互音效，[SanctumHUD.cpp](../Source/EbbingRainbow/Sanctum/SanctumHUD.cpp) 绘制地图、目标、交互提示与结算。
-- 当前已完成共享的 FPS 战斗栈、自主巡逻无人机、物理掉落藏品和可独立运行的圣匣测试场；轨道护甲/外壳、流送与进入圣匣的流程由轨道关负责。旧大厅、山谷和三关连战不再作为当前开发目标。
+- [SanctumEncounter.cpp](../Source/EbbingRainbow/Sanctum/SanctumEncounter.cpp) 管理圣匣与 `Lvl_Sanctum` 场景测试关卡共用的试炼、藏品交互、门禁、守卫和视觉装配。[SanctumGameMode.cpp](../Source/EbbingRainbow/Sanctum/SanctumGameMode.cpp) 只承载 `Lvl_Sanctum` 场景测试关卡的启动与重试；轨道中的宿主是 [OrbitalGameMode.cpp](../Source/EbbingRainbow/Orbital/OrbitalGameMode.cpp)。[SanctumAudio.cpp](../Source/EbbingRainbow/Sanctum/SanctumAudio.cpp) 负责战斗与交互音效，[SanctumHUD.cpp](../Source/EbbingRainbow/Sanctum/SanctumHUD.cpp) 绘制地图、目标、交互提示与结算。
+- 当前已完成共享的 FPS 战斗栈、自主巡逻无人机、物理掉落藏品和可独立运行的圣匣场景测试关卡；轨道护甲/外壳、流送与进入圣匣的流程由轨道关负责。`Lvl_Hall` 与 `Lvl_Woodland` 是另行保留的大厅、林地场景测试关卡。
 
 ## 验证
 
@@ -118,7 +122,7 @@
 
 `view_smoke.ps1` 在三个重力舱段分别以 0°、+35° 和 −35° 俯仰转身一圈，记录双手相对镜头的最大位移，检查手动换弹、回位和打空后自动续射。日志见 `Saved/Logs/OrbitalView.log`。测试在无渲染模式下逐帧计算骨骼，画面遮挡和动作手感仍需在编辑器中检查。
 
-轨道烟测覆盖圣匣的生成、壳体/泊位、流送、交互、奖励、刷新种子及与太空战斗的隔离；其中会核对圣匣与独立测试场共用的巨石构件。轨道飞行与第一人称射击由 `Scripts/Orbital/orbital_smoke.ps1` 和 `Scripts/Orbital/view_smoke.ps1` 覆盖。
+轨道烟测覆盖圣匣的生成、壳体/泊位、流送、交互、奖励、刷新种子及与太空战斗的隔离；其中会核对圣匣与 `Lvl_Sanctum` 场景测试关卡共用的巨石构件。轨道飞行与第一人称射击由 `Scripts/Orbital/orbital_smoke.ps1` 和 `Scripts/Orbital/view_smoke.ps1` 覆盖。
 
 第一条命令检查一万组规划的重放、邻接规则、纵向走法和两条印记路线，再在同一游戏世界逐个重建指定数量的楼层。通过碰撞和 Recast 校验走廊、侧龛、旧房间的上下层，以及水钟厅坝下横道、档案馆悬桥和剧场后台。折返楼梯使用限长路径验证，藏室测试调用遗物交互并检查重复拾取。第二条在无头游戏进程中模拟移动、启动试炼、瞄准、消解、选择遗物与完成终门，并确认通关后不进入关卡胜利流程。日志在 `Saved/Logs/SanctumSmoke_<种子>.log` 和 `Saved/Logs/SanctumInputSmoke_<种子>.log`。
 

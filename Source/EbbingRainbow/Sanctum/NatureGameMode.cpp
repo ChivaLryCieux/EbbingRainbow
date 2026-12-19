@@ -233,7 +233,7 @@ bool ANatureGameMode::HandleLayerInteract(APlayerController* PC)
 		}
 		else
 		{
-			UGameplayStatics::OpenLevel(this, TEXT("/Game/Battle/Maps/Lvl_Orbital"), true, TEXT("?FromNature=1"));
+			UGameplayStatics::OpenLevel(this, TEXT("/Game/Battle/Maps/Lvl_Cosmos"), true, TEXT("?FromNature=1"));
 		}
 		return true;
 	}

@@ -1,6 +1,6 @@
 # 旧案归档：历史玩法原型、局外系统与参考规范
 
-> **状态说明**：本项目早期围绕多类玩法做过原型探索，现已正式确立为**第一人称动作肉鸽射击游戏《虹不我与》（Roguelike FPS，核心模块为 `Sanctum/` + `Orbital/`，关卡 `Lvl_Sanctum` → `Lvl_NatureLevel` → `Lvl_Orbital`）**，详见根目录 [`README.md`](../../README.md) 与第一层设计案 [`Design_TempleInterior.md`](../Design_TempleInterior.md)。
+> **状态说明**：本项目早期围绕多类玩法做过原型探索，现已正式确立为**UE 5.9 太空 FPS + RPG 游戏《虹不我与》**（玩法参考《元气骑士》《雨中冒险 2》《星际拓荒》，核心模块为 `Campaign/` + `Sanctum/` + `Orbital/`，当前核心关卡为 `Lvl_Cosmos`，`Lvl_Hall`、`Lvl_Woodland`、`Lvl_Sanctum` 为场景测试关卡），详见根目录 [`README.md`](../../README.md) 与第一层设计案 [`Design_TempleInterior.md`](../Design_TempleInterior.md)。
 >
 > 本文统一归档 **4 个局内玩法旧案**、**1 个局外资源旧案** 及其共用大厅、UI 美学规范与工程运维备忘。全部旧案 C++ 源码已迁入 `Source/EbbingRainbow/Legacy/`，仅作技术复用与历史对照参考，**不再继续迭代**。
 

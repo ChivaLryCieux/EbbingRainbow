@@ -1,6 +1,6 @@
 # 📈 股价终端与统一主循环
 
-> **状态：早期玩法原型归档（源码已迁入 `Source/EbbingRainbow/Legacy/`）**。《虹不我与》现已正式定位为第一人称肉鸽射击游戏（Roguelike FPS），详见根目录 [`README.md`](../../README.md) 与早期原型总档案 [`Legacy_Prototypes.md`](Legacy_Prototypes.md)。
+> **状态：早期玩法原型归档（源码已迁入 `Source/EbbingRainbow/Legacy/`）**。《虹不我与》现已正式定位为**UE 5.9 太空 FPS + RPG 游戏**（玩法参考《元气骑士》《雨中冒险 2》《星际拓荒》，当前核心关卡 `Lvl_Cosmos`），详见根目录 [`README.md`](../../README.md) 与早期原型总档案 [`Legacy_Prototypes.md`](Legacy_Prototypes.md)。
 
 ## 一句话钩子
 

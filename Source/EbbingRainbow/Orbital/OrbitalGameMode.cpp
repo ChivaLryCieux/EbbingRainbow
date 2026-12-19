@@ -4,6 +4,8 @@
 #include "Orbital/OrbitalCharacter.h"
 #include "Orbital/OrbitalGravitySubsystem.h"
 #include "Orbital/OrbitalGravityZone.h"
+#include "Orbital/OrbitalHabitat.h"
+#include "Orbital/OrbitalOasisHall.h"
 #include "Orbital/OrbitalHUD.h"
 #include "Orbital/OrbitalMovementComponent.h"
 #include "Orbital/OrbitalPlayerController.h"
@@ -89,7 +91,22 @@ void AOrbitalGameMode::StartPlay()
 					const float HalfH = Hero->GetSimpleCollisionHalfHeight();
 					LocalSpawn = OasisT.InverseTransformPosition(FloorHit.ImpactPoint + FloorHit.ImpactNormal * (HalfH + 8.f));
 				}
-				Hero->SetSpawnHost(OasisPivot, LocalSpawn, FQuat::Identity);
+				FQuat LocalFacing = FQuat::Identity;
+				if (const auto* Habitat = Cast<AOrbitalHabitat>(OasisBody->PrimaryActor.Get()))
+				{
+					const bool bHall = UGameplayStatics::GetIntOption(OptionsString, TEXT("HallBase"), Habitat->bStartInHall ? 1 : 0) != 0;
+					if (auto* Hall = Habitat->HallBase.Get(); Hall && bHall)
+					{
+						FTransform Spawn;
+						if (Hall->GetSpawnPose(Hero->GetSimpleCollisionHalfHeight(), Spawn))
+						{
+							LocalSpawn = OasisT.InverseTransformPosition(Spawn.GetLocation());
+							LocalFacing = OasisT.InverseTransformRotation(Spawn.GetRotation());
+						}
+						else UE_LOG(LogERWFC, Warning, TEXT("[Orbital] Hall floor unavailable, using trail spawn"));
+					}
+				}
+				Hero->SetSpawnHost(OasisPivot, LocalSpawn, LocalFacing);
 				Hero->RecallToStartBay();
 
 				// Park on the curved trail with the boarding stair facing the player.

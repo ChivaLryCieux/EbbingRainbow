@@ -10,7 +10,7 @@ class AOrbitalSkiff;
 class UOrbitalMovementComponent;
 
 /**
- * First-person shooter character for Lvl_Orbital.
+ * First-person shooter character for Lvl_Cosmos.
  * Supports arbitrary directional gravity inside orbiting stations/planets,
  * Outer Wilds-style orbital reference frames (with velocity conservation),
  * target lock-on + Match Velocity, and 6DOF Zero-G thrusters outside.

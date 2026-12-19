@@ -4,6 +4,8 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Orbital/OrbitalGameMode.h"
+#include "Orbital/OrbitalOasisHall.h"
+#include "EngineUtils.h"
 #include "Sanctum/NatureGameMode.h"
 #include "Sanctum/SanctumGameMode.h"
 #include "TimerManager.h"
@@ -77,6 +79,16 @@ void UERSmokeDriverSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		}
 		if (FParse::Param(Cmd, TEXT("OrbitalSmoke")))
 		{
+			// Simulate an authoring adjustment before the stage resolves its attachments.
+			if (FParse::Param(Cmd, TEXT("HallOffsetTest")))
+			{
+				for (TActorIterator<AOrbitalOasisHall> It(&InWorld); It; ++It)
+				{
+					It->AddActorLocalOffset({230., 115., 0.});
+					It->AddActorLocalRotation(FRotator(0., 1.25, 0.));
+					UE_LOG(LogERWFC, Log, TEXT("[Orbital] Hall offset applied in play world"));
+				}
+			}
 			bOrbitalSmokeActive = true;
 			SmokePhase = 0;
 			SmokePhaseTime = 0.f;

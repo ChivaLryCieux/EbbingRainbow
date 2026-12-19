@@ -1,6 +1,6 @@
 # 虹不我与 · 07 号黑匣子
 
-> **状态：早期搜打撤原型归档（源码已迁入 `Source/EbbingRainbow/Legacy/DroneSystem/`）**。《虹不我与》现已正式定位为第一人称肉鸽射击游戏（Roguelike FPS），详见根目录 [`README.md`](../../README.md) 与早期原型总档案 [`Legacy_Prototypes.md`](Legacy_Prototypes.md)。
+> **状态：早期搜打撤原型归档（源码已迁入 `Source/EbbingRainbow/Legacy/DroneSystem/`）**。《虹不我与》现已正式定位为**UE 5.9 太空 FPS + RPG 游戏**（玩法参考《元气骑士》《雨中冒险 2》《星际拓荒》，当前核心关卡 `Lvl_Cosmos`），详见根目录 [`README.md`](../../README.md) 与早期原型总档案 [`Legacy_Prototypes.md`](Legacy_Prototypes.md)。
 
 回收与股市联合试玩提案　｜　2026-12-12　｜　基于 Day 4 工作区，以下改动均待实施
 

@@ -1,6 +1,6 @@
 # AGENTS.md — Ebbing Rainbow（虹不我与）
 
-唯一开发主线：**UE 5.9 第一人称动作肉鸽射击游戏**，当前以 `Lvl_Orbital` 及其圣匣为主。`Lvl_Sanctum` 不再是第一关，而是圣匣的单独测试关卡，与轨道圣匣共用 `ASanctumEncounter`、生成器和视觉装配；旧的 `Lvl_Hall` → `Lvl_Sanctum` → `Lvl_NatureLevel` → `Lvl_Orbital` 连战流程已停用。核心代码位于 `Campaign/`、`Sanctum/`、`Orbital/`，画风参考《Blackshard》。
+唯一开发主线：**UE 5.9 太空 FPS + RPG 游戏**，玩法参考《元气骑士》《雨中冒险 2》《星际拓荒》，当前核心关卡是 `Lvl_Cosmos`。`Lvl_Hall`、`Lvl_Woodland`、`Lvl_Sanctum` 是场景测试关卡，不属于核心关卡流程；其中 `Lvl_Sanctum` 与轨道圣匣共用 `ASanctumEncounter`、生成器和视觉装配。核心代码位于 `Campaign/`、`Sanctum/`、`Orbital/`，画风参考《Blackshard》。
 
 旧战棋、军事指挥、搜打撤、卡牌解谜与股价系统均已停止迭代。`Docs/Deprecated/` 和 `Source/EbbingRainbow/Legacy/` 仅供复用参考，**不得把其中的旧流程、旧待办或旧操作方式当作当前需求**。项目入口见 [README.md](README.md)，旧案边界见[归档索引](Docs/Deprecated/README.md)。
 

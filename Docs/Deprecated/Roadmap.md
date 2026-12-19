@@ -1,6 +1,6 @@
 # 🗺️ 历史规划归档（Roadmap）
 
-> **状态：历史早期原型资料（已归档）。** 当前《虹不我与》已正式定位为**第一人称动作肉鸽射击游戏（Roguelike FPS，`Sanctum/` + `Orbital/`）**，详见 [`README.md`](../../README.md) 与早期原型总档案 [`Legacy_Prototypes.md`](Legacy_Prototypes.md)。
+> **状态：历史早期原型资料（已归档）。** 当前《虹不我与》已正式定位为**UE 5.9 太空 FPS + RPG 游戏**（玩法参考《元气骑士》《雨中冒险 2》《星际拓荒》，核心模块为 `Campaign/` + `Sanctum/` + `Orbital/`，当前核心关卡为 `Lvl_Cosmos`），详见 [`README.md`](../../README.md) 与早期原型总档案 [`Legacy_Prototypes.md`](Legacy_Prototypes.md)。
 >
 > 以下保留大兵团银河战役与多玩法时期的进展记录供参考。军团特效升级方案见 [Design_LegionVFXUpgrade.md](Design_LegionVFXUpgrade.md)。
 

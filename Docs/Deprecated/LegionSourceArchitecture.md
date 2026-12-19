@@ -1,8 +1,8 @@
 # Legion C++ source architecture
 
-> **Status: Archived Early Prototype (`Source/EbbingRainbow/Legacy/Legion/`)**. *Ebbing Rainbow* is now formally a Roguelike FPS (`Sanctum/` + `Orbital/`). See [`README.md`](../../README.md) and [`Legacy_Prototypes.md`](Legacy_Prototypes.md).
+> **Status: Archived Early Prototype (`Source/EbbingRainbow/Legacy/Legion/`)**. *Ebbing Rainbow* is now formally a UE 5.9 space FPS + RPG (gameplay references: 《元气骑士》《雨中冒险 2》《星际拓荒》; current core level: `Lvl_Cosmos`). See [`README.md`](../../README.md) and [`Legacy_Prototypes.md`](Legacy_Prototypes.md).
 
-Current game flow: Hall -> Campaign contract -> Legion battle -> Campaign result. The turn-based Battle, Run and WFC code remains a separate gameplay path.
+Prototype flow (archived): Hall -> Campaign contract -> Legion battle -> Campaign result. The turn-based Battle, Run and WFC code was a separate gameplay path.
 
 - Campaign owns contracts, roster, rewards and persistence. Legion reads a contract at deployment and reports a result; tactical actor state is world-local.
 - Legion/Terrain now owns the terrain grid and its path queries. LegionTerrainGrid.cpp samples world terrain and provides read-only terrain/cover data and the existing map rasterizer. LegionTerrainPathfinding.cpp uses grid data only, with no actor or HUD dependencies. FindPath keeps its direct-line shortcut, weighted A*, smoothing and fallback contract.

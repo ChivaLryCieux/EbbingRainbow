@@ -1,4 +1,4 @@
-# 第三关（`Lvl_Orbital`）重构与美术方案
+# 核心关卡 `Lvl_Cosmos` 重构与美术方案
 
 ## 1. 星球地形调研与方案选型
 
@@ -46,13 +46,13 @@
 
 ### 3.1 为什么不采用 `ALandscape` + 全量静态烘焙？
 - **几何限制**：UE5 的 `ALandscape` 仅面向单一 `+Z` 平面高度轴，无法铺设在封闭 `360°` 旋转圆柱内壁（`R = 450 m`、长 `1,760 m`、三条 `60°` 扇区地表总面积约 `2.49M m²`，对角线约 `1.98 km`），原生 `LandscapeGrass` 也不会对静态网格生效。
-- **静态烘焙瓶颈**：早期按 `5%` 比例把第二关 `LGT_MWAM_Grass` 静态烘焙进 `PCG_Oasis.uasset`（41.9 MB）与 `Lvl_Orbital.umap`（62.3 MB），结果出现“**又稀又卡**”——玩家脚下密度仅 `~0.21 簇/m²`（只有第二关满密度 `4.16 簇/m²` 的 1/20），却同时把 `475,920` 个带全距 WPO、阴影与光追/SDF 标记的实例塞进常驻场景，每帧随公转触发巨量渲染与碰撞脏标记。
+- **静态烘焙瓶颈**：早期按 `5%` 比例把 `Lvl_Woodland` 的 `LGT_MWAM_Grass` 静态烘焙进 `PCG_Oasis.uasset`（41.9 MB）与 `Lvl_Cosmos.umap`（62.3 MB），结果出现“**又稀又卡**”——玩家脚下密度仅 `~0.21 簇/m²`（只有 `Lvl_Woodland` 满密度 `4.16 簇/m²` 的 1/20），却同时把 `475,920` 个带全距 WPO、阴影与光追/SDF 标记的实例塞进常驻场景，每帧随公转触发巨量渲染与碰撞脏标记。
 
 ### 3.2 四层远景生态管线（参考《地平线 5》等开放世界方案）
 
 | 层级 | 覆盖距离 | 实现方式 | 性能策略与质感目标 |
 | :--- | :--- | :--- | :--- |
-| **层 1 · 近景满密度几何草花** | `0 – 96 m`（细草 `0 – 54 m`） | `UOrbitalMeadowStreamer` 以 `14 m` 确定性分块实时读取第二关 `LGT_MWAM_Grass`（`SM_Grass_01..07` + `SM_Flower_01..03`）并叠加 `SM_MWAM_GrassA..D` | 恢复第二关 100% 满密度；野花按多倍频噪声聚合成生态漂移与路边花带；无阴影/RT/DF/NavMesh；WPO 禁用距离 `26–36 m`；`Nanite` 设为 `PRESERVE_AREA` |
+| **层 1 · 近景满密度几何草花** | `0 – 96 m`（细草 `0 – 54 m`） | `UOrbitalMeadowStreamer` 以 `14 m` 确定性分块实时读取 `Lvl_Woodland` 的 `LGT_MWAM_Grass`（`SM_Grass_01..07` + `SM_Flower_01..03`）并叠加 `SM_MWAM_GrassA..D` | 恢复 `Lvl_Woodland` 100% 满密度；野花按多倍频噪声聚合成生态漂移与路边花带；无阴影/RT/DF/NavMesh；WPO 禁用距离 `26–36 m`；`Nanite` 设为 `PRESERVE_AREA` |
 | **层 2 · 中/远景簇状 LOD 代理** | 中 `68 – 205 m` / 远 `155 – 400 m` | `28 m` / `44 m` 分块生成 `1.35–2.20×` 与 `2.35–3.60×` 放大草簇及野花群落 | 完全关闭 WPO、阴影、RT/DF 与 NavMesh；`PRESERVE_AREA` 防止草叶随距离抽稀变秃，无缝衔接远景地表 |
 | **层 3 · 持久宏观林地与灌木（`PCG_Oasis`）** | 树木 `0 – 2,600 m` / 灌木 `0 – 750 m` | 全部 8 种冷杉 `SM_Fir_Tree_01..08`（`8,430` 株）+ 5 种 Megaplant 乔木 / 21 变体（`2,346` 株：雪松 533 / 扁柏 576 / 黑桤木 414 / 银杏 414 / 吉野樱 409）+ 4 种 `SM_Bush_01/03/06/08`（`2,057` 株）+ 开花虎杖 `Shrub_Japanese_Knotweed_01`（`531` 株） | 树木裁剪距离拉至 `2200–2600 m`，覆盖整筒 `1.98 km` 对角线；冷杉与灌木开启 **UE 5.9 Nanite `VOXELIZE`**（与 Megaplant 一致），彻底解决 900 m 对面筒壁冷杉抽稀“消失”的问题；保留出生点、飞船停机坪与登机通道净空 |
 | **层 4 · 远景草甸（`M_OasisMeadow`）** | `45 – 2,000 m`（全筒覆盖） | 保留 `5.2 m / 19 m / 83 m` 贴图、土径和动态粗糙度。在 `45–205 m` 淡入连续的冷暖草坡和白、金、粉紫花带。 | 三片陆地共用 UV，用筒体局部位置错开色带，路径仍按原 UV 采样。避免用 `floor` 或二值阈值画花簇，隔筒看会露出米级方格。 |
@@ -68,17 +68,17 @@
 - **隔离动态 NavMesh / Lumen SDF / 光追 TLAS**：`AOrbitalHabitat` 与 `Meridian` 壳体强制关闭 `CanEverAffectNavigation` 与 `GenerateOverlapEvents`（消除 `SM_Oasis` 700,396 三角面动态导航导出警告）；所有移动植被 ISM 与 Megaplant 蒙皮实例化关闭 `CanEverAffectNavigation`、`bAffectDistanceFieldLighting` 与 `bVisibleInRayTracing`；玻璃与发光建筑批次同样关闭 SDF/RT；草花与灌木关闭 `CastShadow` 与 `bAffectDynamicIndirectLighting`。
 - **筒内照明重要性剔除**：`AOrbitalHabitat` 的 5 盏 `AxialLight` 按距离（`3200 m` 滞回）自动显隐，远离生态筒后停止无效点光着色。
 
-### 3.5 编辑器持久化恒星光系统（`Lvl_Orbital`）
+### 3.5 编辑器持久化恒星光系统（`Lvl_Cosmos`）
 - **独立 Editor PointLight Actor**：`Sol | 恒星主点光源（物理）`（`AOrbitalSolarPointLight`，继承 `APointLight`）以 `Sol | 太阳恒星` 为父 Actor 持久保存在关卡中，可在 Outliner / Details 中直接选中与调节。`AOrbitalSunActor` 只负责光球、日冕、热危害与引力配置，不再自带 `SunPointLight` 组件；`PhotosphereMesh`、`CoronaMesh` 也改为可在编辑器中直接显示的持久组件。
 - **黑红恒星的画面表现**：`M_OrbitalSun`（无光照不透明）与 `M_OrbitalCorona`（无光照叠加）由 `Scripts/Orbital/build_sun_visuals.py` 幂等重建，全部程序化、无贴图，任何距离都保持锐利。光球用域扭曲 fBm + 梯度噪声生成对流脉络、黑色黑子本影、临边昏暗与一圈被点燃的色球边缘；`CoronaMesh` 改为一张由材质顶点着色器（World Position Offset）转向相机的面片，像素阶段按**撞击参数**（视线到恒星中心的垂距）求光晕与耀斑，在 `HaloRadius`（默认 `600,000 cm`）处精确衰减到 0，不再出现旧版菲涅尔球壳的硬边大气罩；同一张面片还绘制向外流动的日珥火舌与稀疏日冕射线。关卡实际挂的是材质实例 `MI_OrbitalSun` / `MI_OrbitalCorona`（母材质 `M_OrbitalSun` / `M_OrbitalCorona` 只留默认值），配色、强度、流动速度全部在 Details 面板里调，不需要重新编译；`AOrbitalSunActor::RebuildVisuals` 会保留组件上已指定的 `/Game/` 材质，运行时以它为父创建 MID 并只覆盖 `SunRadius` / `HaloRadius` / `HalfSize` 三个几何参数。复制 `MI_OrbitalCorona`（例如 `MI_PlanetAtmosphere`，`FlareScale=0`）即可把同一套日冕面片复用到行星大气。
 - **物理量标定**：主点光使用 `IntensityUnits = Candelas` 与 `bUseInverseSquaredFalloff = true`；`2,250,000,000 cd` 在 Oasis 的 `15.5 km` 轨道约为 `9.36 lx`（保持旧版曝光标定），`5778 K` 黑体色温，`SourceRadius = 225000 cm` 与太阳光球半径一致，`AttenuationRadius = 25,000,000 cm` 覆盖全部轨道。由于太阳系尺度被压缩到公里级，这是按游戏尺度标定的真实平方反比点光，而不是 1 AU 的太阳照度。
-- **没有定向光**：`Lvl_Orbital` 中不存在任何 `DirectionalLight`；`build_orbital_solar_system.py` 与 `optimize_orbital_lighting.py` 都会清理所有定向光 Actor，PIE 中的 `FOrbitalBuilder::BuildSky` 也不创建任何灯光、`SkyLight` 或 `PostProcessVolume`，只绑定已有 Editor Actor（缺失时记录错误）。
+- **没有定向光**：`Lvl_Cosmos` 中不存在任何 `DirectionalLight`；`build_orbital_solar_system.py` 与 `optimize_orbital_lighting.py` 都会清理所有定向光 Actor，PIE 中的 `FOrbitalBuilder::BuildSky` 也不创建任何灯光、`SkyLight` 或 `PostProcessVolume`，只绑定已有 Editor Actor（缺失时记录错误）。
 - **环境光与曝光协同**：`Orbital_CosmicAmbient`（SkyLight）与 `Orbital_PostProcess` 仍为 Editor Actor；曝光范围为 `2.0..4.0 EV100`。调节 Oasis 亮面时使用筒内的 Sunlit Gain，避免改变行星与太空的曝光。
 - **Oasis 窗光与投影**。`M_OasisSunWindows` 的 `SunPass` 决定投影区域。近处恒星点光只照筒外（−1），同位置的 5° 聚光灯只照筒内（+1），树木、建筑和五段桁架灯开启动态阴影。筒壳网格关闭自投影，三窗及中轴由光照函数遮挡。远离筒体时关闭聚光灯并恢复单一窗光（0）。
 - **空气透视**。`build_oasis_atmosphere.py` 生成 `M_OasisAerialPerspective` 并将 `AOrbitalOasisAtmosphere` 挂在生态筒下。脚本追加 `-OasisAtmosphereVerify` 只读校验。局部后处理有包围盒，再按圆柱裁切，仅处理筒内几何。近景树叶单独重建时给风场脚本加 `-OasisCanopyOnly`。
 - **筒内薄雾**。三条陆带各有 6 个半径 210 m 的局部雾体，中心距轴线 232 m，轴向最远 655 m。球体始终位于半径 450 m、半长 880 m 的筒内。主体每 0.25 秒按窗光估算散射，远离后随轴灯一起停用。只重建窗光和植被过渡时，可分别给下方光照脚本添加 `-OasisWindowsOnly`、植被风场脚本添加 `-OasisFadeOnly`。
 - **桁架照明**。五个已有 `AxialLight` 组件沿筒轴照明，单段长 280 m，影响半径 850 m，色温 6800 K。强度为 `30000 cd × Axial Strip Brightness`。同一倍率通过筒壳自定义图元数据第 0 项调节 `M_OasisStrip` 的灯带与灯环，外壳标记保持低亮。任务核心和局部装饰灯维持 6 cd、11 cd。
-- **重建与验证**：`Scripts/Orbital/optimize_orbital_lighting.py` 幂等更新并保存 `Lvl_Orbital`；附加 `-OrbitalLightingVerifyOnly` 可重载地图做持久化校验，`OrbitalSmoke` 则验证运行时无定向光、主点光参数、曝光范围及辅助光强度层级。
+- **重建与验证**：`Scripts/Orbital/optimize_orbital_lighting.py` 幂等更新并保存 `Lvl_Cosmos`；附加 `-OrbitalLightingVerifyOnly` 可重载地图做持久化校验，`OrbitalSmoke` 则验证运行时无定向光、主点光参数、曝光范围及辅助光强度层级。
 
 ### 3.6 历史性能与体量对比（260 m 版本）
 
@@ -87,7 +87,7 @@
 | 指标 | 改造前（静态 5% 烘焙） | 改造后（四层流式 + `VOXELIZE`） | 变化 |
 | :--- | :--- | :--- | :--- |
 | `PCG_Oasis.uasset` 体积 | `41.88 MB` | **`1.46 MB`** | 缩小 **28.7×** |
-| `Lvl_Orbital.umap` 体积 | `62.30 MB` | **`1.61 MB`** | 缩小 **38.7×** |
+| `Lvl_Cosmos.umap` 体积 | `62.30 MB` | **`1.61 MB`** | 缩小 **38.7×** |
 | 玩家脚下草花密度 | `~0.21 簇/m²`（5%） | **满密度（100% `LGT_MWAM_Grass`）** | 约 **20×** 加密 |
 | 活跃草花实例数（出生点） | `475,920`（全筒常驻） | **`129,281`**（筒外 **`0`**） | 下降 **3.7×** |
 | 真实草花覆盖半径 | 全筒极稀 + 远距无变化 | **`260 m` 三层几何 + 全筒 `M_OasisMeadow`** | 几何距翻倍 + 全筒有细节 |
@@ -129,7 +129,7 @@
 powershell -ExecutionPolicy Bypass -File Scripts/Orbital/orbital_smoke.ps1
 powershell -ExecutionPolicy Bypass -File Scripts/Orbital/view_smoke.ps1
 powershell -ExecutionPolicy Bypass -File Scripts/Sanctum/sanctum_smoke.ps1 -Seed 8 -Samples 2
-# 3.1 编译后重写/校验 Lvl_Orbital 的编辑器持久化光照；只读校验追加 -OrbitalLightingVerifyOnly
+# 3.1 编译后重写/校验 Lvl_Cosmos 的编辑器持久化光照；只读校验追加 -OrbitalLightingVerifyOnly
 & $EditorCmdExe $UProject -run=pythonscript "-script=$Proj/Scripts/Orbital/optimize_orbital_lighting.py" -AgentMode -nop4 -nosound -nullrhi -unattended -nosplash -nopause -ExitTimeout=300
 
 # 4. Oasis 植被/材质改动后的重建顺序（先 . ./Scripts/Common/_paths.ps1）
@@ -141,10 +141,10 @@ powershell -ExecutionPolicy Bypass -File Scripts/Sanctum/sanctum_smoke.ps1 -Seed
 & $EditorCmdExe $UProject -run=pythonscript "-script=$Proj/Scripts/Orbital/import_oasis.py" -AgentMode -nop4 -nosound -nullrhi -OasisGraphOnly -NoSourceControl -ExitTimeout=420 -unattended -nosplash -nopause
 # 4.3 局部风材质与实例（含 MI_OrbitalTreeLeaves / MI_OrbitalBushLeaves / MI_OrbitalGroundCover / MI_OrbitalGrass，需渲染）
 & $EditorCmdExe $UProject -run=pythonscript "-script=$Proj/Scripts/Orbital/build_orbital_foliage_wind.py" -AllowCommandletRendering -RenderOffScreen -AgentMode -nop4 -nosound -NoSourceControl -ExitTimeout=420 -unattended -nosplash -nopause
-# 4.4 在 Lvl_Orbital 重烘 PCG 并保存（-nullrhi）
-& $EditorCmdExe $UProject /Game/Battle/Maps/Lvl_Orbital "-ExecutePythonScript=$Proj/Scripts/Orbital/place_oasis.py" -nullrhi -AgentMode -nop4 -nosound -NoSourceControl -ExitTimeout=420 -unattended -nosplash -nopause
+# 4.4 在 Lvl_Cosmos 重烘 PCG 并保存（-nullrhi）
+& $EditorCmdExe $UProject /Game/Battle/Maps/Lvl_Cosmos "-ExecutePythonScript=$Proj/Scripts/Orbital/place_oasis.py" -nullrhi -AgentMode -nop4 -nosound -NoSourceControl -ExitTimeout=420 -unattended -nosplash -nopause
 # 4.5 真实 D3D12 离线烟测（校验材质/Nanite/NavMesh 告警清零与帧耗时）
-Start-Process -FilePath $EditorExe -Wait -ArgumentList "`"$UProject`"", '"/Game/Battle/Maps/Lvl_Orbital"', '-game', '-AgentMode', '-d3d12', '-RenderOffScreen', '-nosound', '-nop4', '-DisablePython', '-OrbitalSmoke', '-UseFixedTimeStep', '-FPS=60', '-ExitTimeout=240', "-abslog=`"$LogDir/OrbitalSmokeRT_Verify.log`""
+Start-Process -FilePath $EditorExe -Wait -ArgumentList "`"$UProject`"", '"/Game/Battle/Maps/Lvl_Cosmos"', '-game', '-AgentMode', '-d3d12', '-RenderOffScreen', '-nosound', '-nop4', '-DisablePython', '-OrbitalSmoke', '-UseFixedTimeStep', '-FPS=60', '-ExitTimeout=240', "-abslog=`"$LogDir/OrbitalSmokeRT_Verify.log`""
 
 # 4.6 重跑 Oasis 金属饰面试装；只读校验加 -OasisMetalVerifyOnly，回退加 -OasisMetalRevert
 & $EditorCmdExe $UProject -run=pythonscript "-script=$Proj/Scripts/Orbital/build_oasis_metal.py" -nullrhi -AgentMode -nop4 -nosound -NoSourceControl -unattended -nosplash -nopause -ExitTimeout=180

@@ -194,7 +194,7 @@ private:
 };
 
 /**
- * Editor-authored key light placed at Sol. It is a real APointLight Actor in Lvl_Orbital
+ * Editor-authored key light placed at Sol. It is a real APointLight Actor in Lvl_Cosmos
  * (not a component created by the PIE builder), using inverse-square falloff in candelas,
  * a 5778 K blackbody tint, and a source radius equal to the rendered solar photosphere.
  * Six-face VSM solar shadows stay opt-in because they cost a full-scene cubemap every frame.

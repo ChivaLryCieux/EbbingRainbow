@@ -25,6 +25,13 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	void EnsureMovableHierarchy();
 
+	/** Use the Hall for both initial deployment and B recall. The Skiff stays on the trail. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Oasis|Base", meta=(DisplayName="Start In Hall"))
+	bool bStartInHall = true;
+
+	// Resolved from the level attachment before the first meadow update.
+	TWeakObjectPtr<class AOrbitalOasisHall> HallBase;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Habitat")
 	TObjectPtr<UPCGComponent> Woodland;
 

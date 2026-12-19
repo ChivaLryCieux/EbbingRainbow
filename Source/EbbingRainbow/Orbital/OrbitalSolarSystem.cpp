@@ -186,7 +186,7 @@ AOrbitalSunActor::AOrbitalSunActor()
 	Root->SetMobility(EComponentMobility::Movable);
 	RootComponent = Root;
 
-	// Persistent editor-visible components: the photosphere and corona are authored in Lvl_Orbital
+	// Persistent editor-visible components: the photosphere and corona are authored in Lvl_Cosmos
 	// together with the key light, so the Editor viewport and PIE render the same actor.
 	PhotosphereMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PhotosphereMesh"));
 	PhotosphereMesh->SetupAttachment(RootComponent);

@@ -1,6 +1,7 @@
 #include "Orbital/OrbitalMeadowStreamer.h"
 #include "Orbital/OrbitalLocalISM.h"
 #include "Orbital/OrbitalHabitat.h"
+#include "Orbital/OrbitalOasisHall.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/ERLog.h"
@@ -577,6 +578,7 @@ void UOrbitalMeadowStreamer::GenerateCell(const FVarietyLayer& Layer, const FInt
 	const double X0 = double(CellKey.Y) * double(TileSizeM);
 	const double Y0 = double(CellKey.Z) * double(TileSizeM);
 	const double TileArea = double(TileSizeM) * double(TileSizeM);
+	const int32 FirstNew = Transforms.Num();
 	const double RawTarget = double(Layer.DensityPer100m2) * double(DensityMultiplier) * (TileArea / 100.0);
 	if (RawTarget <= 0.01)
 	{
@@ -665,6 +667,16 @@ void UOrbitalMeadowStreamer::GenerateCell(const FVarietyLayer& Layer, const FInt
 			const float S = Rng.FRandRange(Layer.MinScale, Layer.MaxScale);
 			Transforms.Emplace(MakeAlignedRot(FinalUp, Spin), Pos - FinalUp * 2.0, FVector(S));
 		}
+	}
+	// Filter after placement so a clearing never changes the rest of a cell's RNG sequence.
+	if (const auto* Hall = Habitat.IsValid() ? Habitat->HallBase.Get() : nullptr)
+	{
+		const FTransform Deck = Hall->GetRootComponent()->GetRelativeTransform();
+		const double Reach = 11000. * Deck.GetMaximumAxisScale();
+		if (FMath::Abs((X0 + TileSizeM*.5)*100. - Deck.GetLocation().X) > Reach + TileSizeM*50.) return;
+		for (int32 I = Transforms.Num() - 1; I >= FirstNew; --I)
+			if (OrbitalHall::InClearing(Deck.InverseTransformPosition(Transforms[I].GetLocation()), 50.))
+				Transforms.RemoveAtSwap(I, 1, EAllowShrinking::No);
 	}
 }
 

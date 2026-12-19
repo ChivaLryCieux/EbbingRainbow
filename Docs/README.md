@@ -1,6 +1,6 @@
 # 《虹不我与》文档中心
 
-本目录只存放**当前 FPS 主线**的设计、实现与运维资料。已经停止迭代的旧玩法统一放在 [Deprecated/](Deprecated/README.md)，其中的“当前”“待办”“主线”等表述均以其历史开发时点为准。
+本目录只存放**当前太空 FPS + RPG 主线**的设计、实现与运维资料。已经停止迭代的旧玩法统一放在 [Deprecated/](Deprecated/README.md)，其中的“当前”“待办”“主线”等表述均以其历史开发时点为准。
 
 ## 从这里开始
 
@@ -12,11 +12,11 @@
 | [编码规范](Coding_Guidelines.md) | UE 5.9 API、C++、Slate / UMG、动画和资产脚本避坑 |
 | [架构与源码地图](Architecture.md) | 六个公共子系统、完整 Source 布局与扩展约定 |
 
-## 圣匣、单关测试场与圣殿内容
+## 圣匣、场景测试关卡与圣殿内容
 
 | 文档 | 范围 |
 | :--- | :--- |
-| [圣匣试玩与单关测试指南](Gameplay_Sanctum.md) | 入口、完整键位、圣匣规则、单关测试场、无人机行为与验证 |
+| [圣匣试玩与场景测试关卡指南](Gameplay_Sanctum.md) | 入口、完整键位、圣匣规则、`Lvl_Hall` / `Lvl_Woodland` / `Lvl_Sanctum` 场景测试关卡、无人机行为与验证 |
 | [圣匣封闭箱庭设计](Design_TempleInterior.md) | Blackshard 空间目标、分形粗野主义、箱庭尺度、生成算法与验收 |
 | [圣殿数据总表](Sanctum_Catalog.md) | 10 类房型、藏品、敌人 CSV 真相源与改表工作流 |
 | [圣殿美术与素材登记](Sanctum_Art.md) | 素材来源、构件生成、取景与资产复核 |

@@ -1,6 +1,6 @@
 # 战场视觉特效与 UI 动效升级方案（设计稿 · 待实施）
 
-> **状态：早期军团指挥原型归档（未实施）**。《虹不我与》现已正式定位为第一人称肉鸽射击游戏（Roguelike FPS），详见根目录 [`README.md`](../../README.md) 与早期原型总档案 [`Legacy_Prototypes.md`](Legacy_Prototypes.md)。
+> **状态：早期军团指挥原型归档（未实施）**。《虹不我与》现已正式定位为**UE 5.9 太空 FPS + RPG 游戏**（玩法参考《元气骑士》《雨中冒险 2》《星际拓荒》，当前核心关卡 `Lvl_Cosmos`），详见根目录 [`README.md`](../../README.md) 与早期原型总档案 [`Legacy_Prototypes.md`](Legacy_Prototypes.md)。
 
 > **状态**：仅为设计方案，尚未落地任何代码或资产，供后续实施者（人或模型）照此执行。动手前先读本节末尾的「8. 交接须知」。
 > 现状结论来自对 `Experimental/LegionBattle/`、`Legion/` 源码与 `Saved/Screenshots/WindowsEditor/Legion*.png` 的走查；引擎能力已对照本机 `D:\UE_5.8`（5.8.4）的源码与插件目录确认存在，但**均未在本工程内跑通**，标注「待验证」的条目必须先做原型再铺开。文中的尺寸、时长、阈值都是设计初值，以实拍调整为准。

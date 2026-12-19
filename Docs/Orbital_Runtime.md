@@ -1,4 +1,4 @@
-# 第三关大尺度运行与内容接入
+# 核心关卡 `Lvl_Cosmos`：大尺度运行与内容接入
 
 ## 坐标系与每帧更新
 
@@ -8,9 +8,34 @@
 2. **确定角色由谁携带。** [`AOrbitalCharacter`](../Source/EbbingRainbow/Orbital/OrbitalCharacter.cpp) 先按上一参考系随动，再由[引力子系统](../Source/EbbingRainbow/Orbital/OrbitalGravitySubsystem.cpp)一次采样选出主引力场。进入天体引力区时角色随天体平移和旋转；离开引力区但仍在捕获范围内时只跟随平移。当前天体有 45 m 额外退出余量，太阳与独立场没有公转宿主。
 3. **切换参考系时保持世界速度连续。** 参考系在角色位置的速度等于天体质心速度加 `ω × r`，仅共转时计入旋转项。按 `新相对速度 = 旧相对速度 + 旧参考系点速度 − 新参考系点速度` 换算。[移动组件](../Source/EbbingRainbow/Orbital/OrbitalMovementComponent.cpp)在手动随动时抑制引擎重复施加基座运动，避免跳跃时再次叠加公转速度。移动后的角色速度保存在当前参考系中。
 
+## Oasis 大厅基地
+
+在 `Lvl_Cosmos` 的世界大纲搜索 **大厅基地**。[`AOrbitalOasisHall`](../Source/EbbingRainbow/Orbital/OrbitalOasisHall.cpp) 是挂在 **Oasis | 奥尼尔生态筒** 下的关卡 Actor。选中后按 `F` 聚焦，切到局部坐标，用 `W` 移动、`E` 旋转。大厅、门廊、坡道和 88 m 外壳会一起移动。局部 +X 沿坡道朝外，+Z 朝筒轴。初始相对位置为 `(-9600, 1468, -44200)` cm。保持父子关系，停玩后调整并保存关卡。坡道长度固定，移动后检查坡脚与地表的衔接。飞船泊位独立保留在原林径上。
+
+| 调整内容 | 在细节面板中的位置 |
+| --- | --- |
+| 大厅局部照明 | 选中组件 `AtriumLight`（主厅）、`PortalLight`（门廊）、`CorridorLight`（走廊）、`GalleryLight`、`RearLight`、`WestLight` 或 `EastLight`，直接改位置、强度、颜色、衰减半径。室内网格使用光照通道 1。 |
+| 外墙和发光标记 | 选中 Actor，在 **Hall → Facade** 调整 `Stone Color`、`Glow Color`、`Glow Strength`。 |
+| 室内出生与召回 | 移动 `HomeMarker` 箭头到可行走地面上方约 1 m，转动箭头指定面朝方向。大厅或林地的开关保留在生态筒上，见[试玩指南](Gameplay_Sanctum.md#轨道关)。 |
+
+室内沿用离心重力。编辑器和游戏共用同一套局部几何，布局与灯光覆盖值保存在关卡内。开始游戏时按大厅当前位置清理建筑和坡道附近植被，未修改 PCG 源数据，所以编辑视口里仍可能看见树木穿入建筑。用 `place_oasis_hall.py` 可以在缺少实例的关卡放置大厅，已有实例保留微调结果。加 `-OasisHallVerify` 只回读验证，不保存。
+
+内饰副本 `/Game/Orbital/Oasis/SM_OasisHall` 保留 `Sci_fi_interior_20` 材质槽和复杂碰撞。走廊在模型局部 Y = −3480 cm 处截断，门廊接下层，门楣封上层。源模型、`Lvl_Hall` 与其旧玩法保持独立。新机器要还原材质外观，需在 `Content/Fab/Sci-fi_Interior_20` 装好原始 Fab 贴图。只在更新源模型时重建副本，改动切面或地坪后同步检查 [OrbitalOasisHall.h](../Source/EbbingRainbow/Orbital/OrbitalOasisHall.h)。
+
+```powershell
+. ./Scripts/Common/_paths.ps1
+$Script = Join-Path $Proj 'Scripts/Orbital/build_oasis_hall.py'
+& $EditorCmdExe $UProject -run=pythonscript "-script=$Script" -EnablePlugins=GeometryScripting -nullrhi -AgentMode -nosound -nop4
+$Place = Join-Path $Proj 'Scripts/Orbital/place_oasis_hall.py'
+& $EditorCmdExe $UProject -run=pythonscript "-script=$Place" -OasisHallVerify -nullrhi -AgentMode -nosound -nop4
+& ./Scripts/Orbital/orbital_smoke.ps1
+& ./Scripts/Orbital/orbital_smoke.ps1 -HallOffsetTest
+& ./Scripts/Orbital/orbital_smoke.ps1 -TrailStart
+```
+
 ## 编辑器持久化光照
 
-`Lvl_Orbital` 的自然光由 Editor Actor 提供：`Sol | 太阳恒星`（`AOrbitalSunActor`）及其子 Actor `Sol | 恒星主点光源（物理）`（`AOrbitalSolarPointLight : APointLight`）。主点光使用平方反比衰减与坎德拉单位，`5778 K` 色温，`SourceRadius` 与太阳光球半径一致，是唯一主导光源；关卡中没有 `DirectionalLight`。`Orbital_CosmicAmbient` SkyLight 与 `Orbital_PostProcess` 也是 Editor Actor，自动曝光范围保持 `2.0..4.0 EV100`。调节 Oasis 亮面时使用筒内的 Sunlit Gain，避免改变行星与太空的曝光。
+`Lvl_Cosmos` 的自然光由 Editor Actor 提供：`Sol | 太阳恒星`（`AOrbitalSunActor`）及其子 Actor `Sol | 恒星主点光源（物理）`（`AOrbitalSolarPointLight : APointLight`）。主点光使用平方反比衰减与坎德拉单位，`5778 K` 色温，`SourceRadius` 与太阳光球半径一致，是唯一主导光源；关卡中没有 `DirectionalLight`。`Orbital_CosmicAmbient` SkyLight 与 `Orbital_PostProcess` 也是 Editor Actor，自动曝光范围保持 `2.0..4.0 EV100`。调节 Oasis 亮面时使用筒内的 Sunlit Gain，避免改变行星与太空的曝光。
 
 在编辑器视口确认左上角渲染模式为 **Lit**（`Alt+3` 可在 Unlit 与 Lit 间切换）；Unlit 模式会直接显示 BaseColor / Emissive，任何光照优化都不会产生明暗面。主点光的 `SourceRadius = 225000 cm` 会产生真实的太阳半影包裹（Caldera 约 ±16°）；`CastShadows` 为性能默认关闭，可在点光 Actor 的 Details 中打开做全局六面 VSM 阴影，但成本很高。
 
@@ -18,7 +43,7 @@
 
 ### 调节 Oasis 内部光照
 
-在 `Lvl_Orbital` 大纲选择 **Oasis | 奥尼尔生态筒**，在 Actor 细节面板的 **Oasis → Lighting** 调节。进 PIE 后看实际窗光分布，停玩后在编辑世界设置并保存常用值。
+在 `Lvl_Cosmos` 大纲选择 **Oasis | 奥尼尔生态筒**，在 Actor 细节面板的 **Oasis → Lighting** 调节。进 PIE 后看实际窗光分布，停玩后在编辑世界设置并保存常用值。
 
 | 调节项 | 默认 | 范围与作用 |
 | --- | --- | --- |
@@ -39,9 +64,9 @@
 
 [`FOrbitalBuilder::BuildReliquary`](../Source/EbbingRainbow/Orbital/OrbitalReliquary.cpp) 在游戏运行时创建边长 800 m 的立方体，编辑器未运行时看不到它。第五轨道半长轴 44.5 km，周期 6600 s，姿态固定，无轴向自转。轨道参数见 [OrbitalStation.cpp](../Source/EbbingRainbow/Orbital/OrbitalStation.cpp)。外壳、泊位、门、定向重力和室内各段共享一个运动根。局部 −X 面留出 88 m 方形开口，向内 35 m 后进入人工重力区。星图用双层方框表示圣匣。
 
-[`FSanctumStructure`](../Source/EbbingRainbow/Sanctum/Architecture/SanctumStructure.cpp) 负责房间与走廊。圣匣只在施工副本的降临室西墙增加外部端口，原图仍按同一套楼层规则验证。室内实例使用局部坐标、独立照明通道和可移动碰撞。全局雾只在单关测试场生成，圣匣不依赖它。
+[`FSanctumStructure`](../Source/EbbingRainbow/Sanctum/Architecture/SanctumStructure.cpp) 负责房间与走廊。圣匣只在施工副本的降临室西墙增加外部端口，原图仍按同一套楼层规则验证。室内实例使用局部坐标、独立照明通道和可移动碰撞。全局雾只在 `Lvl_Sanctum` 场景测试关卡生成，圣匣不依赖它。
 
-[`ASanctumEncounter`](../Source/EbbingRainbow/Sanctum/SanctumEncounter.cpp) 承载圣匣与单关测试场共用的钥匙、浮印、共鸣环、印记、门锁、塔楼藏品、银树、房间守卫，以及浮印和悬浮巨石/卫星体等全部房间视觉构件。圣匣把分段构建得到的巨石记录收拢后交给同一个 `ASanctumEncounter` 生成，因此两个入口不各自维护一份陈设清单。圣匣的实例挂在公转根下，以降临室为原点。步行越过泊位内门后，交互、地图、血条和奖励池切换到圣殿。太空无人机仍由轨道 GameMode 管理，生命与藏品构筑共享，圣匣内的压力、击杀和局部胜利单独计算。终试炼完成后目前没有额外事件，也不会触发关卡跳转；两条入口都保持场景可活动。
+[`ASanctumEncounter`](../Source/EbbingRainbow/Sanctum/SanctumEncounter.cpp) 承载圣匣与 `Lvl_Sanctum` 场景测试关卡共用的钥匙、浮印、共鸣环、印记、门锁、塔楼藏品、银树、房间守卫，以及浮印和悬浮巨石/卫星体等全部房间视觉构件。圣匣把分段构建得到的巨石记录收拢后交给同一个 `ASanctumEncounter` 生成，因此两个入口不各自维护一份陈设清单。圣匣的实例挂在公转根下，以降临室为原点。步行越过泊位内门后，交互、地图、血条和奖励池切换到圣殿。太空无人机仍由轨道 GameMode 管理，生命与藏品构筑共享，圣匣内的压力、击杀和局部胜利单独计算。终试炼完成后目前没有额外事件，也不会触发关卡跳转；两条入口都保持场景可活动。
 
 距立方体中心 2.5 km 内开始逐帧创建，每帧一个房间，最后一帧建连接走廊。内门在全层就绪后开放。泊位和走廊保持可通行，房间碰撞以各自中心为原点，在局部各轴距离都小于等于 96 m 时启用，任一轴超过 115 m 时释放。守卫在 74 m 内首次生成或唤醒，超过 90 m 时停止模拟。离开 3.1 km 后关门，每帧回收一段建筑。保留本局布局与遭遇状态，折返可继续。可在 Insights 中查看 `Orbital_StreamReliquary`。单帧构建时间仍取决于房型和首次资产加载，需在渲染环境测量。
 
@@ -92,7 +117,7 @@
 - `Reliquary combat PASS` 覆盖守卫、钥匙、弹丸命中浮印、印记开门、三选一与局部胜利，同时检查太空无人机、压力、信标和弹丸隔离。
 - `Reliquary revisit PASS` 覆盖中途离开、掉落休眠与折返拾取，以及通关后更换种子时保留角色强化和信标进度。
 
-`Lvl_Sanctum` 现在是圣匣的单关测试场：它从原点直接启动同一个 `ASanctumEncounter`，不经过旧大厅、山谷或三关跳转。`Scripts/Sanctum/sanctum_smoke.ps1` 用于验证这条直启路径上的规划、视觉构件、碰撞与交互；终门试炼完成后不会进入关卡胜利或跳图流程。
+`Lvl_Sanctum` 是圣匣的场景测试关卡：它从原点直接启动同一个 `ASanctumEncounter`，与 `Lvl_Hall`、`Lvl_Woodland` 一样可单独打开测试对应场景，不属于核心关卡流程。`Scripts/Sanctum/sanctum_smoke.ps1` 用于验证这条直启路径上的规划、视觉构件、碰撞与交互；终门试炼完成后不会进入关卡胜利或跳图流程。
 
 性能采集文件路径见对应日志的 `Writing CSV to file`。在 Insights 中可分别观察 `Orbital_EvaluateBodies`、`Orbital_MoveHierarchy`、`Orbital_StreamDetails`、`Orbital_StreamMeadow`。
 

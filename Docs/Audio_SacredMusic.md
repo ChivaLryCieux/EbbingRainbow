@@ -24,8 +24,8 @@
 
 - **核心实现**：`UERSacredMusicSubsystem`（`UTickableWorldSubsystem`）通过 `UERAssetCatalog` 加载上述 10 条 `USoundWave`，维护 4 条 2D 持续音轨并执行平滑 `FInterpTo` 音量插值与播停滞回；`Config/DefaultGame.ini` 已将 `/Game/Audio/Music` 列入 `DirectoriesToAlwaysCook`。
 - **自动情景适配**：
-  - **`Lvl_Sanctum` / `Lvl_NatureLevel`（圣匣单关测试场与旧圣殿 / 山谷内容）**：在 `Sanctum` 情景下结合试炼开启、无人机交战与终门进度实时插值混音，营造庄严空灵的圣殿声景与战斗张力；轨道圣匣内部沿用轨道关的音频宿主；
-  - **`Lvl_Hall`（大厅）**：保留管风琴与冷色铺底，关闭风声与紧张层，以 26–55s 大留白随机飘过圣咏与泛音；
+  - **`Lvl_Sanctum` / `Lvl_Woodland`（圣匣 / 林地场景测试关卡）**：在 `Sanctum` 情景下结合试炼开启、无人机交战与终门进度实时插值混音，营造庄严空灵的圣殿声景与战斗张力；轨道圣匣内部沿用轨道关的音频宿主；
+  - **`Lvl_Hall`（大厅场景测试关卡）**：保留管风琴与冷色铺底，关闭风声与紧张层，以 26–55s 大留白随机飘过圣咏与泛音；
   - **早期原型关卡适配（已归档：`Lvl_Recycle` / `Lvl_Legion` / `Lvl_Route`）**：保留对回收山谷松林风声/撤离脉动及战区静谧基底的兼容逻辑。
 
 ### 重建、导入与控制台指令

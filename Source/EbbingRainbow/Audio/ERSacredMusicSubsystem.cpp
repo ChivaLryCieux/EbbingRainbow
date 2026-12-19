@@ -196,11 +196,11 @@ EERSacredMusicScene UERSacredMusicSubsystem::DetectScene(UWorld& InWorld) const
 	{
 		return EERSacredMusicScene::Sanctum;
 	}
-	if (MapName.Contains(TEXT("Lvl_NatureLevel")))
+	if (MapName.Contains(TEXT("Lvl_Woodland")))
 	{
 		return EERSacredMusicScene::Nature;
 	}
-	if (MapName.Contains(TEXT("Lvl_Orbital")))
+	if (MapName.Contains(TEXT("Lvl_Cosmos")))
 	{
 		return EERSacredMusicScene::Orbital;
 	}

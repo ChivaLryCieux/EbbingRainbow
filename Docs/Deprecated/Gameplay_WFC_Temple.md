@@ -1,6 +1,6 @@
 # 清水混凝土神殿 · WFC 场景实验
 
-> **状态：早期 WFC 场景实验归档（源码已迁入 `Source/EbbingRainbow/Legacy/WFC/`）**。《虹不我与》现已正式定位为第一人称肉鸽射击游戏（Roguelike FPS），详见根目录 [`README.md`](../../README.md) 与早期原型总档案 [`Legacy_Prototypes.md`](Legacy_Prototypes.md)。
+> **状态：早期 WFC 场景实验归档（源码已迁入 `Source/EbbingRainbow/Legacy/WFC/`）**。《虹不我与》现已正式定位为**UE 5.9 太空 FPS + RPG 游戏**（玩法参考《元气骑士》《雨中冒险 2》《星际拓荒》，当前核心关卡 `Lvl_Cosmos`），详见根目录 [`README.md`](../../README.md) 与早期原型总档案 [`Legacy_Prototypes.md`](Legacy_Prototypes.md)。
 
 直接打开 `/Game/Battle/Maps/Lvl_ConcreteArena`，按 Play。战斗开始后按 **Home** 拉到全景，全景会暂时收起头顶名牌，保留阵营底盘与先攻栏。按住中键调整观察角度，滚轮回到战术视距并恢复名牌。关卡在开局生成，编辑器静态视口里没有完整神殿。大厅、航线入口和自然岛保持原状。
 
