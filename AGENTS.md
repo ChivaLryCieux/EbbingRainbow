@@ -1,6 +1,6 @@
 # AGENTS.md — Ebbing Rainbow（虹不我与）
 
-唯一开发主线：**UE 5.9 第一人称动作肉鸽射击游戏**，流程为 `Lvl_Hall` → `Lvl_Sanctum` → `Lvl_NatureLevel` → `Lvl_Orbital`。核心代码位于 `Campaign/`、`Sanctum/`、`Orbital/`，画风参考《Blackshard》。
+唯一开发主线：**UE 5.9 第一人称动作肉鸽射击游戏**，当前以 `Lvl_Orbital` 及其圣匣为主。`Lvl_Sanctum` 不再是第一关，而是圣匣的单独测试关卡，与轨道圣匣共用 `ASanctumEncounter`、生成器和视觉装配；旧的 `Lvl_Hall` → `Lvl_Sanctum` → `Lvl_NatureLevel` → `Lvl_Orbital` 连战流程已停用。核心代码位于 `Campaign/`、`Sanctum/`、`Orbital/`，画风参考《Blackshard》。
 
 旧战棋、军事指挥、搜打撤、卡牌解谜与股价系统均已停止迭代。`Docs/Deprecated/` 和 `Source/EbbingRainbow/Legacy/` 仅供复用参考，**不得把其中的旧流程、旧待办或旧操作方式当作当前需求**。项目入口见 [README.md](README.md)，旧案边界见[归档索引](Docs/Deprecated/README.md)。
 
@@ -37,7 +37,6 @@ $UE   = $env:UE_ROOT
 ```powershell
 & ./Scripts/Sanctum/sanctum_smoke.ps1 -Seed 1 -Samples 100
 & ./Scripts/Sanctum/sanctum_smoke.ps1 -Seed 1 -InputTest
-& ./Scripts/Sanctum/campaign_smoke.ps1 -Seed 8 -NatureOnly
 & ./Scripts/Orbital/orbital_smoke.ps1
 ```
 

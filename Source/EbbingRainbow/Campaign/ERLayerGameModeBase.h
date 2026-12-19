@@ -6,6 +6,7 @@
 #include "ERLayerGameModeBase.generated.h"
 
 class ASanctumDrone;
+class ASanctumEncounter;
 class ASanctumRelicDrop;
 class UInputMappingContext;
 class USanctumLoadingScreen;
@@ -37,6 +38,8 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void Tick(float DeltaSeconds) override;
 
+	virtual ASanctumEncounter* GetSanctum() const { return nullptr; }
+	virtual AActor* GetCombatFrame() const { return nullptr; }
 	virtual bool IsCombatActive() const;
 	virtual bool IsAutomatedSmoke() const;
 	bool ShouldSkipLoadingScreen() const;
@@ -58,6 +61,8 @@ public:
 
 	ASanctumRelicDrop* SpawnRelicDrop(const FVector& Location);
 	void DestroyAllRelicDrops();
+	void DestroyRelicDropsFor(AActor* Frame);
+	bool IsLocalDrop(const ASanctumRelicDrop* Drop) const;
 	void DestroyAllDrones();
 	ASanctumRelicDrop* FindNearestRelicDrop(const APawn* Pawn) const;
 	bool NearRelicDrop(const APawn* Pawn) const;

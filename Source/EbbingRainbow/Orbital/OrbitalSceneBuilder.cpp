@@ -29,6 +29,21 @@
 #include "Rendering/Texture2DResource.h"
 
 #if !UE_BUILD_SHIPPING
+static FAutoConsoleCommandWithWorldAndArgs CmdReliquarySeed(
+	TEXT("Orbital.ReliquarySeed"),
+	TEXT("Orbital.ReliquarySeed <positive seed> - rebuild the interior from the dock or outside."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		const auto* Mode = World ? World->GetAuthGameMode<AOrbitalGameMode>() : nullptr;
+		auto* Stage = Mode ? Mode->GetStageActor() : nullptr;
+		int32 Seed = 0;
+		if (!Stage || Args.Num() != 1 || !LexTryParseString(Seed, *Args[0]) || !Stage->RequestReliquaryLayout(Seed))
+		{
+			UE_LOG(LogERWFC, Warning, TEXT("[Orbital] Use a new positive seed outside or at least 10 m back from the dock door. Wait for any pending reset."));
+		}
+	}),
+	ECVF_Cheat);
+
 static TAutoConsoleVariable<int32> CVarOrbitalFreezeOrbits(
 	TEXT("Orbital.FreezeOrbits"),
 	0,
@@ -462,6 +477,15 @@ void AOrbitalStageActor::Tick(float DeltaSeconds)
 	}
 	UpdateOasisSunlight();
 	StreamDetails();
+}
+
+bool AOrbitalStageActor::RequestReliquaryLayout(int32 Seed)
+{
+	const auto* Cube = FindBodyByKind(EOrbitalBodyKind::Reliquary);
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	const APawn* Viewer = PC ? PC->GetPawn() : nullptr;
+	return Cube && Viewer && Reliquary.RequestLayout(Seed,
+		Cube->CurrTransform.InverseTransformPositionNoScale(Viewer->GetActorLocation()));
 }
 
 void AOrbitalStageActor::StreamDetails()

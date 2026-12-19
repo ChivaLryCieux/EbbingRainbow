@@ -128,7 +128,7 @@
 & $BuildBat EbbingRainbowEditor Win64 Development "-Project=$UProject" -WaitMutex
 powershell -ExecutionPolicy Bypass -File Scripts/Orbital/orbital_smoke.ps1
 powershell -ExecutionPolicy Bypass -File Scripts/Orbital/view_smoke.ps1
-powershell -ExecutionPolicy Bypass -File Scripts/Sanctum/campaign_smoke.ps1 -Seed 8
+powershell -ExecutionPolicy Bypass -File Scripts/Sanctum/sanctum_smoke.ps1 -Seed 8 -Samples 2
 # 3.1 编译后重写/校验 Lvl_Orbital 的编辑器持久化光照；只读校验追加 -OrbitalLightingVerifyOnly
 & $EditorCmdExe $UProject -run=pythonscript "-script=$Proj/Scripts/Orbital/optimize_orbital_lighting.py" -AgentMode -nop4 -nosound -nullrhi -unattended -nosplash -nopause -ExitTimeout=300
 

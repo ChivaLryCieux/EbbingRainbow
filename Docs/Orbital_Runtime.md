@@ -39,9 +39,19 @@
 
 [`FOrbitalBuilder::BuildReliquary`](../Source/EbbingRainbow/Orbital/OrbitalReliquary.cpp) 在游戏运行时创建边长 800 m 的立方体，编辑器未运行时看不到它。第五轨道半长轴 44.5 km，周期 6600 s，姿态固定，无轴向自转。轨道参数见 [OrbitalStation.cpp](../Source/EbbingRainbow/Orbital/OrbitalStation.cpp)。外壳、泊位、门、定向重力和室内各段共享一个运动根。局部 −X 面留出 88 m 方形开口，向内 35 m 后进入人工重力区。星图用双层方框表示圣匣。
 
-[`FSanctumStructure`](../Source/EbbingRainbow/Sanctum/Architecture/SanctumStructure.cpp) 仅负责房间与走廊，第一关按原顺序一次构建，保留全局雾与战斗流程。圣匣只在施工副本的降临室西墙增加外部端口，原图仍能按第一关规则验证。室内实例使用局部坐标、独立照明通道和可移动碰撞，无全局雾、战斗对象或额外信标。原有战役结算条件不变。
+[`FSanctumStructure`](../Source/EbbingRainbow/Sanctum/Architecture/SanctumStructure.cpp) 负责房间与走廊。圣匣只在施工副本的降临室西墙增加外部端口，原图仍按同一套楼层规则验证。室内实例使用局部坐标、独立照明通道和可移动碰撞。全局雾只在单关测试场生成，圣匣不依赖它。
 
-距立方体中心 2.5 km 内开始逐帧创建，每帧一个房间，最后一帧建连接走廊。内门在全层就绪后开放。泊位和走廊保持可通行，房间碰撞以各自中心为原点，在局部各轴距离都小于等于 96 m 时启用，任一轴超过 115 m 时释放。远房间仍能看见，后续接入远程战斗时需把射线与弹丸纳入加载范围。离开 3.1 km 后关门，每帧回收一段。保留本局布局，折返可继续构建。在 Insights 中查看 `Orbital_StreamReliquary`。单帧构建时间仍取决于房型和首次资产加载，需在渲染环境测量。
+[`ASanctumEncounter`](../Source/EbbingRainbow/Sanctum/SanctumEncounter.cpp) 承载圣匣与单关测试场共用的钥匙、浮印、共鸣环、印记、门锁、塔楼藏品、银树、房间守卫，以及浮印和悬浮巨石/卫星体等全部房间视觉构件。圣匣把分段构建得到的巨石记录收拢后交给同一个 `ASanctumEncounter` 生成，因此两个入口不各自维护一份陈设清单。圣匣的实例挂在公转根下，以降临室为原点。步行越过泊位内门后，交互、地图、血条和奖励池切换到圣殿。太空无人机仍由轨道 GameMode 管理，生命与藏品构筑共享，圣匣内的压力、击杀和局部胜利单独计算。终试炼完成后目前没有额外事件，也不会触发关卡跳转；两条入口都保持场景可活动。
+
+距立方体中心 2.5 km 内开始逐帧创建，每帧一个房间，最后一帧建连接走廊。内门在全层就绪后开放。泊位和走廊保持可通行，房间碰撞以各自中心为原点，在局部各轴距离都小于等于 96 m 时启用，任一轴超过 115 m 时释放。守卫在 74 m 内首次生成或唤醒，超过 90 m 时停止模拟。离开 3.1 km 后关门，每帧回收一段建筑。保留本局布局与遭遇状态，折返可继续。可在 Insights 中查看 `Orbital_StreamReliquary`。单帧构建时间仍取决于房型和首次资产加载，需在渲染环境测量。
+
+圣匣姿态固定，弹丸跟随公转根平移，步枪只叠加一次公转位移。弹丸回池时解除挂接。打开三选一只清理当前战斗区域的弹丸。玩家离开时收回室内弹丸、暂停试炼，远处未拾取的掉落停止物理模拟并随圣匣移动。
+
+### 单独刷新箱庭
+
+在 PIE 或开发版中，退到泊位内门外至少 10 m，或离开圣匣。在控制台输入 `Orbital.ReliquarySeed 10`，数字可换成与当前布局不同的正整数。内门先关闭，旧结构逐段回收，完成新布局后重新开门。若从远处刷新，下次靠近时才生成建筑。更换种子会重置守卫、门锁、试炼和未拾取的室内掉落。已选强化、外壳、泊位、飞船、天体时钟及信标进度不变。
+
+运行时接口为 `AOrbitalStageActor::RequestReliquaryLayout(Seed)`。返回 true 表示已接收请求，`GetReliquary().IsReady()` 表示可以通行。玩家在室内、已有待处理请求或种子无效时拒绝操作。当前未绑定睡眠和死亡事件，普通离开与返回不会更换种子。
 
 ## 扩大轨道
 
@@ -77,7 +87,14 @@
 & ./Scripts/Orbital/orbital_smoke.ps1 -Fps 144 -Profile
 ```
 
-`-ScaleTest` 只对本次非 Shipping 进程放大五条轨道的半长轴和周期。它还在独立根节点上注册 10012 条放置，检查每步最多 5 次操作、边界保留、远距离变换、卸载中折返和全部回收。常规烟测检查解析点速度与中心差分的一致性，并检查圣匣入口净空、走廊、双向步行和卸载。性能采集文件路径见对应日志的 `Writing CSV to file`。在 Insights 中可分别观察 `Orbital_EvaluateBodies`、`Orbital_MoveHierarchy`、`Orbital_StreamDetails`、`Orbital_StreamMeadow`。
+`-ScaleTest` 只对本次非 Shipping 进程放大五条轨道的半长轴和周期。它还在独立根节点上注册 10012 条放置，检查每步最多 5 次操作、边界保留、远距离变换、卸载中折返和全部回收。常规烟测检查解析点速度与中心差分的一致性，以及圣匣入口净空、走廊、双向步行和卸载。两种模式都会检查以下日志。
+
+- `Reliquary combat PASS` 覆盖守卫、钥匙、弹丸命中浮印、印记开门、三选一与局部胜利，同时检查太空无人机、压力、信标和弹丸隔离。
+- `Reliquary revisit PASS` 覆盖中途离开、掉落休眠与折返拾取，以及通关后更换种子时保留角色强化和信标进度。
+
+`Lvl_Sanctum` 现在是圣匣的单关测试场：它从原点直接启动同一个 `ASanctumEncounter`，不经过旧大厅、山谷或三关跳转。`Scripts/Sanctum/sanctum_smoke.ps1` 用于验证这条直启路径上的规划、视觉构件、碰撞与交互；终门试炼完成后不会进入关卡胜利或跳图流程。
+
+性能采集文件路径见对应日志的 `Writing CSV to file`。在 Insights 中可分别观察 `Orbital_EvaluateBodies`、`Orbital_MoveHierarchy`、`Orbital_StreamDetails`、`Orbital_StreamMeadow`。
 
 [扩容烟测](../Source/EbbingRainbow/Orbital/Tests/OrbitalSmoke.cpp)已在约 3530.5 km 的系统范围内通过随动、飞行、着陆和射击检查。独立网格测试注册 10,012 条放置记录，验证附近 12 个 Actor 分批生成、折返时恢复与远离后全部回收。`-Profile` 采集前 18 秒 CSV，`-Fps` 指定固定模拟步长。
 

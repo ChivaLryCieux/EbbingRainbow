@@ -300,7 +300,7 @@ void ASanctumRifle::FireShot()
 		Bolt->InitProjectile(
 			Hero,
 			true,
-			AimDir * 6800.f + Hero->GetProjectileInertialVelocity(),
+			AimDir * 6800.f + (GM && GM->GetCombatFrame() ? FVector::ZeroVector : Hero->GetProjectileInertialVelocity()),
 			ShotDamage,
 			10.f,
 			FLinearColor(1.f, 0.88f, 0.54f),

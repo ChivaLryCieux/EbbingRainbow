@@ -6,23 +6,23 @@
 
 | 文档 | 用途 |
 | :--- | :--- |
-| [项目 README](../README.md) | 项目定位、快速试玩、核心循环与工程速览 |
+| [项目 README](../README.md) | 项目定位、快速试玩、当前开发重点与工程速览 |
 | [AGENTS.md](../AGENTS.md) | Agent 必须遵守的路径、构建、验证和模块边界 |
 | [开发与自动化](Development.md) | 多机环境、依赖、完整构建、无头烟测、UE 5.9 诊断和 MCP / SteerAgents |
 | [编码规范](Coding_Guidelines.md) | UE 5.9 API、C++、Slate / UMG、动画和资产脚本避坑 |
 | [架构与源码地图](Architecture.md) | 六个公共子系统、完整 Source 布局与扩展约定 |
 
-## 三层主线玩法
+## 圣匣、单关测试场与圣殿内容
 
 | 文档 | 范围 |
 | :--- | :--- |
-| [三层连战试玩指南](Gameplay_Sanctum.md) | 入口、完整键位、圣殿 / 山谷 / 轨道规则、无人机行为与验证 |
-| [第一层封闭箱庭设计](Design_TempleInterior.md) | Blackshard 空间目标、分形粗野主义、箱庭尺度、生成算法与验收 |
+| [圣匣试玩与单关测试指南](Gameplay_Sanctum.md) | 入口、完整键位、圣匣规则、单关测试场、无人机行为与验证 |
+| [圣匣封闭箱庭设计](Design_TempleInterior.md) | Blackshard 空间目标、分形粗野主义、箱庭尺度、生成算法与验收 |
 | [圣殿数据总表](Sanctum_Catalog.md) | 10 类房型、藏品、敌人 CSV 真相源与改表工作流 |
 | [圣殿美术与素材登记](Sanctum_Art.md) | 素材来源、构件生成、取景与资产复核 |
 | [交互式平面推演](TempleInteriorStudy.html) | 早期楼层连通与局部 WFC 概念工具；种子不与 UE 一一对应 |
 
-## 第三层轨道专题
+## 轨道关专题
 
 | 文档 | 范围 |
 | :--- | :--- |

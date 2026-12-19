@@ -190,6 +190,37 @@ void ASanctumRelicDrop::AttachToOrbitHost(AActor* InHost)
 	}
 }
 
+void ASanctumRelicDrop::SetRoomAwake(bool bAwake)
+{
+	if (IsActorTickEnabled() == bAwake || !OrbitHost.IsValid()) return;
+	if (bAwake)
+	{
+		DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+		SafeOrigin += OrbitHost->GetActorLocation() - LastHostLocation;
+		LastHostLocation = OrbitHost->GetActorLocation();
+		SetActorEnableCollision(true);
+		CubeMesh->SetSimulatePhysics(true);
+		// The attached kinematic body inherited the deck velocity. Tick already
+		// carries that displacement, so restore only the pre-sleep local motion.
+		CubeMesh->SetPhysicsLinearVelocity(StoredVelocity);
+		CubeMesh->SetPhysicsAngularVelocityInRadians(StoredSpin);
+	}
+	else
+	{
+		StoredVelocity = CubeMesh->GetPhysicsLinearVelocity();
+		StoredSpin = CubeMesh->GetPhysicsAngularVelocityInRadians();
+		CubeMesh->SetSimulatePhysics(false);
+		SetActorEnableCollision(false);
+		const FVector Now = OrbitHost->GetActorLocation();
+		SetActorLocation(GetActorLocation() + Now - LastHostLocation);
+		SafeOrigin += Now - LastHostLocation;
+		LastHostLocation = Now;
+		AttachToActor(OrbitHost.Get(), FAttachmentTransformRules::KeepWorldTransform);
+	}
+	SetActorHiddenInGame(!bAwake);
+	SetActorTickEnabled(bAwake);
+}
+
 void ASanctumRelicDrop::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -202,7 +233,7 @@ void ASanctumRelicDrop::Tick(float DeltaSeconds)
 		if (!HostDelta.IsNearlyZero())
 		{
 			SafeOrigin += HostDelta;
-			SetActorLocation(GetActorLocation() + HostDelta, false, nullptr, ETeleportType::None);
+			SetActorLocation(GetActorLocation() + HostDelta, false, nullptr, ETeleportType::TeleportPhysics);
 		}
 	}
 

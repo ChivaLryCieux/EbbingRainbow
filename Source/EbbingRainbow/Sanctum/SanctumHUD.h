@@ -5,8 +5,8 @@
 #include "SanctumHUD.generated.h"
 
 /**
- * 第一层（封闭圣殿）HUD：
- * 继承共通战斗底座 AERLayerHUD，仅叠加圣殿印记/压力刻度、试炼浮印血格、
+ * 圣匣与单关测试场共用的圣殿 HUD：
+ * 继承共通战斗底座 AERLayerHUD，仅叠加印记/压力刻度、试炼浮印血格、
  * 共鸣环撤离提示、3D 门标与 Tab 拓扑地图。
  */
 UCLASS()

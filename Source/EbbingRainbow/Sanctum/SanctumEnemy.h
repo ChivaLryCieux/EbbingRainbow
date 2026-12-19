@@ -106,6 +106,7 @@ public:
 	EDroneKind GetKind() const { return Kind; }
 	bool IsEngaged() const { return bEngaged; }
 	bool IsDead() const { return bDead; }
+	void SetRoomAwake(bool bAwake);
 	int32 GetRoomIndex() const { return RoomIndex; }
 	float GetBodyRadius() const;
 

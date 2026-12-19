@@ -128,9 +128,11 @@ void ASanctumDrone::FlyWithThrust(float Dt, FVector DesiredVelocity, float Yaw, 
 	// Brake before the room perimeter even when chasing a target through a doorway.
 	const float Span = FMath::Max(400.f, RoomHalf - 340.f);
 	const FVector LookAhead = Pos + Velocity * .38f;
-	const FVector Safe = LookAhead.BoundToBox(
-		FVector(RoomCenter.X - Span, RoomCenter.Y - Span, FloorZ),
-		FVector(RoomCenter.X + Span, RoomCenter.Y + Span, CeilingZ));
+	const FQuat Basis = OrbitHost.IsValid() ? OrbitHost->GetActorQuat() : FQuat::Identity;
+	const FVector LocalLookAhead = Basis.UnrotateVector(LookAhead - RoomCenter);
+	const FVector Safe = RoomCenter + Basis.RotateVector(LocalLookAhead.BoundToBox(
+		FVector(-Span, -Span, FloorZ - RoomCenter.Z),
+		FVector(Span, Span, CeilingZ - RoomCenter.Z)));
 	DesiredVelocity *= 1.f - .32f * Damage;
 	DesiredVelocity.Z += 32.f * FMath::Sin(Time * 2.4f + HoverPhase) + 100.f * Damage * Surge;
 	DesiredVelocity += ((Safe - LookAhead) * 4.5f).GetClampedToMaxSize(950.f);

@@ -206,6 +206,22 @@ void FOrbitalReliquary::Initialize(AOrbitalOrbitPivot& Host, UStaticMeshComponen
 	SetOpen(false);
 }
 
+bool FOrbitalReliquary::RequestLayout(int32 Seed, const FVector& LocalViewer)
+{
+	if (!Pivot.IsValid() || !Shutter.IsValid() || Seed <= 0 || Seed == Layout.Seed || PendingLayout.IsSet())
+		return false;
+	// Leave room for the suit and a docked skiff on the permanent side of
+	// the shutter. Never rebuild beneath a player inside the passages.
+	if (LocalViewer.GetAbsMax() <= Half + 1000. && LocalViewer.X > BulkheadX - 1000.)
+		return false;
+	auto Next = ER::Sanctum::Generate(Seed);
+	if (!Next.Check() || Next.Rooms[0].Hall != ER::Sanctum::EHall::Arrival || Next.Rooms[0].Half != 3000)
+		return false;
+	PendingLayout.Emplace(MoveTemp(Next));
+	SetOpen(false);
+	return true;
+}
+
 void FOrbitalReliquary::SetOpen(bool bReady)
 {
 	bOpen = bReady;
@@ -224,12 +240,17 @@ void FOrbitalReliquary::Update(const FVector& LocalViewer)
 	const double RangeSq = LocalViewer.SizeSquared();
 	if (RangeSq < FMath::Square(250000.)) bLoading = true;
 	if (RangeSq > FMath::Square(310000.)) bLoading = false;
-	if (!bLoading)
+	if (!bLoading || PendingLayout.IsSet())
 	{
 		if (bOpen) SetOpen(false);
 		if (!Sections.IsEmpty())
 		{
 			if (AActor* Last = Sections.Pop().Get()) Last->Destroy();
+		}
+		if (Sections.IsEmpty() && PendingLayout.IsSet())
+		{
+			Layout = MoveTemp(PendingLayout.GetValue());
+			PendingLayout.Reset();
 		}
 		return;
 	}
@@ -277,6 +298,11 @@ void FOrbitalReliquary::Update(const FVector& LocalViewer)
 	ER::Sanctum::FSanctumBuilder Builder(Section, UOrbitalLocalISM::StaticClass());
 	Structure.BuildSection(Builder, Sections.Num());
 	Builder.Flush();
+	// The streaming builder is discarded after this section. Keep the
+	// monolith records here so the shared encounter can spawn the same
+	// landmarks as the standalone test scene once the floor is ready.
+	if (Sections.IsEmpty()) MonolithSpawns.Reset();
+	MonolithSpawns.Append(Builder.MonolithSpawns);
 	Sections.Add(Section);
 	if (Sections.Num() == Structure.NumSections())
 	{

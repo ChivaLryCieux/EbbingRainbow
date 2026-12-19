@@ -1,23 +1,16 @@
 #include "Sanctum/SanctumGameMode.h"
-#include "Campaign/ERHealthComponent.h"
+#include "Sanctum/SanctumEncounter.h"
 #include "Campaign/ERProjectilePoolSubsystem.h"
 #include "Campaign/ERRunSubsystem.h"
-#include "Sanctum/SanctumAudio.h"
-#include "Sanctum/SanctumCatalog.h"
 #include "Sanctum/SanctumCharacter.h"
 #include "Sanctum/SanctumEnemy.h"
 #include "Sanctum/SanctumHUD.h"
-#include "Sanctum/SanctumLoadingScreen.h"
-#include "Sanctum/SanctumRelicDrop.h"
-#include "Components/PointLightComponent.h"
-#include "Components/StaticMeshComponent.h"
 #include "Core/ERLog.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
-#include "TimerManager.h"
 
 ASanctumGameMode::ASanctumGameMode()
 {
@@ -27,22 +20,16 @@ ASanctumGameMode::ASanctumGameMode()
 
 void ASanctumGameMode::BuildFloor(int32 Seed)
 {
-	Floor = ER::Sanctum::Generate(Seed);
-	check(Floor.Check());
-	Build();
-}
-
-void ASanctumGameMode::SyncRunFromSubsystem()
-{
-	if (const UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
+	if (Stage)
 	{
-		Run.Power = RunSub->GetPower();
-		Run.Haste = RunSub->GetHaste();
-		Run.Vitality = RunSub->GetVitality();
-		Run.Capacity = RunSub->GetMaxHealth();
-		Run.Vigor = RunSub->GetHealth();
-		Run.Pressure = RunSub->GetPressure();
+		DestroyAllDrones();
+		DestroyAllRelicDrops();
+		if (auto* Pool = UERProjectilePoolSubsystem::Get(this)) Pool->DeactivateInFrame(nullptr);
+		Stage->Destroy();
 	}
+	Stage = GetWorld()->SpawnActor<ASanctumEncounter>();
+	Stage->Initialize(*this, ER::Sanctum::Generate(Seed), EntryRun);
+	Drones = Stage->GetRoomDrones();
 }
 
 void ASanctumGameMode::StartPlay()
@@ -57,23 +44,21 @@ void ASanctumGameMode::StartPlay()
 
 	if (UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
 	{
-		RunSub->SyncFromLayerEntry(OptionsString, 0, Seed);
+		// This map is the standalone Reliquary test scene, not campaign layer 0.
+		RunSub->SyncFromLayerEntry(OptionsString, INDEX_NONE, Seed);
 	}
 	EntryRun = FRun::FromTravel(OptionsString);
-	Run = EntryRun;
-	SyncRunFromSubsystem();
-	EntryRun = Run;
-
 	BuildFloor(Seed);
+	EntryRun = Stage->Run;
 	Super::StartPlay();
 
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	if (!PC) return;
 
 	UE_LOG(LogERWFC, Log, TEXT("[Sanctum] Seed=%d rooms=%d links=%d pawn=%s"),
-		Seed, Floor.Rooms.Num(), Floor.Links.Num(), *GetNameSafe(PC->GetPawn()));
+		Seed, Stage->Floor.Rooms.Num(), Stage->Floor.Links.Num(), *GetNameSafe(PC->GetPawn()));
 
-	if (Floor.Rooms.IsEmpty())
+	if (Stage->Floor.Rooms.IsEmpty())
 	{
 		bEntered = true;
 		PC->SetInputMode(FInputModeGameOnly());
@@ -85,13 +70,6 @@ void ASanctumGameMode::StartPlay()
 	}
 }
 
-void ASanctumGameMode::EndPlay(const EEndPlayReason::Type Reason)
-{
-	CorePendingShots.Reset();
-	CoreStates.Reset();
-	Super::EndPlay(Reason);
-}
-
 bool ASanctumGameMode::IsCombatActive() const
 {
 	return Super::IsCombatActive() && Stage != nullptr;
@@ -99,579 +77,53 @@ bool ASanctumGameMode::IsCombatActive() const
 
 float ASanctumGameMode::GetMusicThreatIntensity() const
 {
-	if (IsFinalTrialActive()) return 1.0f;
-	if (IsTrialActive()) return 0.80f;
+	if (Stage && Stage->IsFinalTrialActive()) return 1.0f;
+	if (Stage && Stage->IsTrialActive()) return 0.80f;
 	return HasEngagedDrone() ? 0.38f : 0.0f;
 }
 
 float ASanctumGameMode::GetMusicObjectiveIntensity() const
 {
-	return IsFinalTrialActive() ? 0.62f : 0.0f;
-}
-
-void ASanctumGameMode::ApplyPlayerDamage(int32 Amount)
-{
-	if (!IsCombatActive() || Amount <= 0) return;
-
-	if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
-	{
-		if (ASanctumCharacter* Hero = Cast<ASanctumCharacter>(PC->GetPawn()))
-		{
-			if (UERHealthComponent* HealthComp = Hero->GetHealthComponent())
-			{
-				HealthComp->ApplyDamage(Amount, this);
-				SyncRunFromSubsystem();
-				return;
-			}
-		}
-	}
-
-	if (UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
-	{
-		RunSub->ApplyDamage(Amount);
-		SyncRunFromSubsystem();
-	}
-	else
-	{
-		Run.Vigor = FMath::Max(0, Run.Vigor - Amount);
-	}
-	NotifyPlayerHurt();
-	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
-	{
-		Audio->PlaySFX2D(ESanctumSFX::PlayerHurt, 0.85f);
-	}
-	if (Run.Vigor <= 0)
-	{
-		PauseMovement(true);
-	}
-}
-
-void ASanctumGameMode::CompleteTrial(APlayerController* PC, const FVector& LastCoreLoc)
-{
-	const int32 PrevSeals = Run.Seals;
-	CorePendingShots.Reset();
-	Run.Finish(Floor, Active);
-	SetDoor();
-	Active = INDEX_NONE;
-	for (auto& Mark : Warning)
-	{
-		if (Mark) Mark->SetVisibility(false);
-	}
-	if (Run.bReward)
-	{
-		Run.bReward = false;
-		SpawnRelicDrop(LastCoreLoc);
-	}
-	else if (Run.bWon)
-	{
-		bLayerWon = true;
-		PauseMovement(true);
-	}
-	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
-	{
-		if (Run.bWon)
-		{
-			Audio->PlaySFX2D(ESanctumSFX::Victory, 0.95f);
-		}
-		else if (PrevSeals == 0 && Run.Seals > 0)
-		{
-			Audio->PlaySFX2D(ESanctumSFX::DoorUnlock, 0.92f);
-		}
-		else
-		{
-			Audio->PlaySFX2D(ESanctumSFX::RelicPickup, 0.82f);
-		}
-	}
-}
-
-bool ASanctumGameMode::TryHitTrialCore(const FVector& SegmentStart, const FVector& SegmentEnd, int32 Damage)
-{
-	if (Active == INDEX_NONE || Current != Active) return false;
-	for (int32 J = 0; J < Integrity.Num(); ++J)
-	{
-		if (Integrity[J] <= 0 || !Cores.IsValidIndex(J) || !Cores[J]) continue;
-		const float DistSq = FMath::PointDistToSegmentSquared(Cores[J]->GetComponentLocation(), SegmentStart, SegmentEnd);
-		if (DistSq > FMath::Square(115.f)) continue;
-
-		Integrity[J] -= FMath::Max(1, Damage);
-		if (CoreStates.IsValidIndex(J))
-		{
-			CoreStates[J].HitFlashTimer = 0.14f;
-		}
-		NotifyHitFeedback();
-		if (Integrity[J] <= 0)
-		{
-			const FVector CoreLoc = Cores[J]->GetComponentLocation();
-			Cores[J]->SetVisibility(false);
-			CorePendingShots.RemoveAll([J](const FCorePendingShot& Shot) { return Shot.CoreIndex == J; });
-			if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
-			{
-				Audio->PlaySFXAtLocation(ESanctumSFX::CubeShatter, CoreLoc, 0.88f, FMath::FRandRange(0.95f, 1.07f));
-			}
-			if (Focus == J) Focus = INDEX_NONE;
-			if (!Integrity.ContainsByPredicate([](int32 N) { return N > 0; }))
-			{
-				CompleteTrial(GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr, CoreLoc);
-			}
-		}
-		return true;
-	}
-	return false;
-}
-
-void ASanctumGameMode::SetDoor()
-{
-	const bool bLocked = Run.Seals == 0;
-	Door->SetVisibility(bLocked);
-	Door->SetCollisionEnabled(bLocked ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
-}
-
-void ASanctumGameMode::Encounter(int32 Id)
-{
-	if (Active != INDEX_NONE || Run.Done(Id) || !Floor.Rooms[Id].Encounter() ||
-		(Id == Floor.Exit && !Run.Seals) || bRewardOpen || Run.bReward || Run.bWon || IsPlayerDead()) return;
-	Active = Id;
-	++Run.Pressure;
-	if (UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
-	{
-		RunSub->SetPressure(Run.Pressure);
-	}
-	if (TrialKeys.IsValidIndex(Id) && TrialKeys[Id])
-	{
-		TrialKeys[Id]->SetVisibility(false);
-	}
-	if (TrialKeyLights.IsValidIndex(Id) && TrialKeyLights[Id])
-	{
-		TrialKeyLights[Id]->SetIntensity(0.f);
-		TrialKeyLights[Id]->SetVisibility(false);
-	}
-	const auto& Cat = ER::Sanctum::FSanctumCatalog::Get();
-	const FSanctumEnemyRow* SealSpec = Cat.FindEnemy(TEXT("FloatingSeal"));
-	const FSanctumEnemyRow* RingSpec = Cat.FindEnemy(TEXT("ResonanceRing"));
-	const int32 BaseCoreHP = SealSpec ? FMath::Max(1, SealSpec->BaseIntegrity) : 3;
-	const int32 BaseBudget = FMath::Max(1, Cat.GetRoom(Floor.Rooms[Id].Hall).EncounterBudgetBase);
-	const bool bFinal = Id == Floor.Exit;
-	const int32 CoreCount = bFinal ? 6 : FMath::Clamp(BaseBudget + 1 + Run.Pressure / 2, 4, 6);
-	const int32 CoreHP = (bFinal ? BaseCoreHP + 5 : BaseCoreHP + 3) + Run.Pressure;
-	Integrity.Init(CoreHP, CoreCount);
-	CoreStates.SetNum(CoreCount);
-	for (int32 J = 0; J < CoreCount; ++J)
-	{
-		CoreStates[J].AttackCooldown = 1.1f + float(J) * 0.52f;
-		CoreStates[J].TelegraphTimer = 0.f;
-		CoreStates[J].bTelegraphing = false;
-		CoreStates[J].PatternToggle = J % 3;
-		CoreStates[J].HitFlashTimer = 0.f;
-	}
-	CorePendingShots.Reset();
-	Clock = 0.f;
-	RingTime = RingSpec ? FMath::Max(.4f, RingSpec->CadenceSeconds) : 1.3f;
-	Focus = INDEX_NONE;
-	for (int32 J = 0; J < Cores.Num(); ++J)
-	{
-		if (Cores[J]) Cores[J]->SetVisibility(J < Integrity.Num());
-	}
-}
-
-void ASanctumGameMode::SpawnCoreOrb(const FVector& Origin, const FVector& Dir, float Speed, float Radius, float Damage)
-{
-	const FVector SpawnPos = Origin + Dir * 145.f;
-	UERProjectilePoolSubsystem* Pool = UERProjectilePoolSubsystem::Get(this);
-	if (ASanctumProjectile* Orb = Pool ? Pool->AcquireProjectile(SpawnPos, Dir.Rotation(), this) : nullptr)
-	{
-		const float Vis = (Radius / 50.f) * 1.05f;
-		Orb->InitProjectile(
-			this,
-			false,
-			Dir * Speed,
-			Damage,
-			Radius,
-			FLinearColor(1.f, 0.70f, 0.08f),
-			8.5f,
-			FVector(Vis),
-			4.2f);
-	}
-}
-
-void ASanctumGameMode::FireCoreBarrage(int32 CoreIdx, const FVector& AimDir)
-{
-	if (!Cores.IsValidIndex(CoreIdx) || !Cores[CoreIdx] || !CoreStates.IsValidIndex(CoreIdx)) return;
-	const FVector Origin = Cores[CoreIdx]->GetComponentLocation();
-	const FRotator BaseRot = AimDir.Rotation();
-	const int32 Pattern = CoreStates[CoreIdx].PatternToggle++ % 3;
-
-	if (Pattern == 0)
-	{
-		for (float YawOff : {-11.f, 0.f, 11.f})
-		{
-			const FVector Dir = (BaseRot + FRotator(0.f, YawOff, 0.f)).Vector();
-			SpawnCoreOrb(Origin, Dir, 1320.f, 22.f, 9.f);
-		}
-	}
-	else if (Pattern == 1)
-	{
-		const float Sweeps[5] = {-16.f, -8.f, 0.f, 8.f, 16.f};
-		const float Sign = (CoreIdx % 2 == 0) ? 1.f : -1.f;
-		for (int32 K = 0; K < 5; ++K)
-		{
-			if (K == 0)
-			{
-				const FVector Dir = (BaseRot + FRotator(0.f, Sweeps[K] * Sign, 0.f)).Vector();
-				SpawnCoreOrb(Origin, Dir, 1380.f, 20.f, 8.f);
-			}
-			else
-			{
-				FCorePendingShot Shot;
-				Shot.Delay = float(K) * 0.085f;
-				Shot.CoreIndex = CoreIdx;
-				Shot.Dir = (BaseRot + FRotator(0.f, Sweeps[K] * Sign, 0.f)).Vector();
-				Shot.Speed = 1380.f;
-				Shot.Radius = 20.f;
-				Shot.Damage = 8.f;
-				CorePendingShots.Add(Shot);
-			}
-		}
-	}
-	else
-	{
-		const FVector2D Offsets[4] = {{-9.f, 0.f}, {9.f, 0.f}, {0.f, 6.f}, {0.f, -6.f}};
-		for (const FVector2D& Off : Offsets)
-		{
-			const FVector Dir = (BaseRot + FRotator(Off.Y, Off.X, 0.f)).Vector();
-			SpawnCoreOrb(Origin, Dir, 1260.f, 24.f, 9.f);
-		}
-	}
-
-	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
-	{
-		Audio->PlaySFXAtLocation(ESanctumSFX::CubeFire, Origin, 0.80f, FMath::FRandRange(0.95f, 1.05f));
-	}
-}
-
-void ASanctumGameMode::UpdateTrial(APlayerController* PC, float Dt)
-{
-	const auto& Cat = ER::Sanctum::FSanctumCatalog::Get();
-	const FSanctumEnemyRow* RingSpec = Cat.FindEnemy(TEXT("ResonanceRing"));
-	const float BaseCadence = RingSpec ? FMath::Max(.4f, RingSpec->CadenceSeconds) : 1.3f;
-	const bool bInside = Current == Active;
-	if (!bInside)
-	{
-		for (auto& Mark : Warning) Mark->SetVisibility(false);
-		RingTime = BaseCadence;
-		Focus = INDEX_NONE;
-		return;
-	}
-	Clock += Dt;
-	const FVector Here = PC->GetPawn()->GetActorLocation();
-	const FVector PlayerAim = Here + FVector(0.f, 0.f, 48.f);
-	const FVector C = Floor.Rooms[Active].Center();
-	FVector Eye;
-	FRotator Aim;
-	PC->GetPlayerViewPoint(Eye, Aim);
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(SanctumFocus), false, PC->GetPawn());
-	double Best = 0;
-	Focus = INDEX_NONE;
-
-	for (int32 I = CorePendingShots.Num() - 1; I >= 0; --I)
-	{
-		CorePendingShots[I].Delay -= Dt;
-		if (CorePendingShots[I].Delay <= 0.f)
-		{
-			const int32 CIdx = CorePendingShots[I].CoreIndex;
-			if (Integrity.IsValidIndex(CIdx) && Integrity[CIdx] > 0 && Cores.IsValidIndex(CIdx) && Cores[CIdx] &&
-				IsCombatActive() && !IsAutomatedSmoke())
-			{
-				SpawnCoreOrb(
-					Cores[CIdx]->GetComponentLocation(),
-					CorePendingShots[I].Dir,
-					CorePendingShots[I].Speed,
-					CorePendingShots[I].Radius,
-					CorePendingShots[I].Damage);
-			}
-			CorePendingShots.RemoveAtSwap(I);
-		}
-	}
-
-	const bool bCanFire = IsCombatActive() && !IsAutomatedSmoke();
-	for (int32 J = 0; J < Integrity.Num(); ++J)
-	{
-		if (Integrity[J] <= 0 || !Cores.IsValidIndex(J) || !Cores[J]) continue;
-		const double Angle = J * 2 * PI / Integrity.Num() + Clock * (0.19 + (J % 2) * 0.05);
-		const double OrbitR = 1120. + (J % 2) * 260.;
-		const double BaseZ = 440. + (J % 3) * 145. + 95. * FMath::Sin(Clock * 1.3f + J);
-		const FVector P = C + FVector(OrbitR * FMath::Cos(Angle), OrbitR * FMath::Sin(Angle), BaseZ);
-
-		float ScaleMul = 1.f;
-		float SpinRate = 36.f;
-		if (CoreStates.IsValidIndex(J))
-		{
-			FCoreCombatState& State = CoreStates[J];
-			if (State.HitFlashTimer > 0.f)
-			{
-				State.HitFlashTimer = FMath::Max(0.f, State.HitFlashTimer - Dt);
-				ScaleMul = 1.22f;
-			}
-			if (State.bTelegraphing)
-			{
-				const float Pulse = 0.5f + 0.5f * FMath::Sin(Clock * 24.f + J);
-				ScaleMul = FMath::Max(ScaleMul, 1.18f + 0.16f * Pulse);
-				SpinRate = 170.f;
-			}
-
-			if (bCanFire)
-			{
-				const FVector ToPlayer = PlayerAim - P;
-				const float Dist = ToPlayer.Size();
-				const bool bHasLOS = (Dist <= 4600.f) && !GetWorld()->LineTraceTestByChannel(P, PlayerAim, ECC_Visibility, Params);
-				if (State.bTelegraphing)
-				{
-					State.TelegraphTimer -= Dt;
-					if (State.TelegraphTimer <= 0.f)
-					{
-						State.bTelegraphing = false;
-						if (bHasLOS)
-						{
-							FireCoreBarrage(J, ToPlayer.GetSafeNormal());
-						}
-						State.AttackCooldown = FMath::Max(1.65f, 3.1f - 0.14f * float(Run.Pressure)) + FMath::FRandRange(0.f, 0.75f);
-					}
-				}
-				else
-				{
-					State.AttackCooldown -= Dt;
-					if (State.AttackCooldown <= 0.f && bHasLOS)
-					{
-						State.bTelegraphing = true;
-						State.TelegraphTimer = 0.55f;
-						if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
-						{
-							Audio->PlaySFXAtLocation(ESanctumSFX::CubeCharge, P, 0.72f, FMath::FRandRange(0.94f, 1.06f));
-						}
-					}
-				}
-			}
-		}
-
-		Cores[J]->SetWorldTransform(FTransform(FRotator(28, Clock * SpinRate + J * 60, 42), P, FVector(1.28, 1.28, 2.18) * ScaleMul));
-		const FVector Ray = P - Eye;
-		const double Dot = FVector::DotProduct(Aim.Vector(), Ray.GetSafeNormal());
-		const double Len = Ray.Size();
-		if (Dot <= Best || Dot < .985 || Len * Len * (1 - Dot * Dot) > FMath::Square(146. + Len * .024)) continue;
-		if (GetWorld()->LineTraceTestByChannel(Eye, P, ECC_Visibility, Params)) continue;
-		Best = Dot;
-		Focus = J;
-	}
-	// A pulse fixes its centre before the tell. Leaving the circle always evades it.
-	const float Previous = RingTime;
-	RingTime -= Dt;
-	const float Tell = FMath::Max(1.12f, 1.75f - .075f * Run.Pressure);
-	if (Previous > 0 && RingTime <= 0)
-	{
-		Impact = Here;
-		if (!IsAutomatedSmoke())
-		{
-			if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
-			{
-				Audio->PlaySFXAtLocation(ESanctumSFX::RingWarn, Impact, 0.82f);
-			}
-		}
-	}
-	const double Radius = 375 + Run.Pressure * 17;
-	if (RingTime <= -Tell)
-	{
-		if (!IsAutomatedSmoke())
-		{
-			if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
-			{
-				Audio->PlaySFXAtLocation(ESanctumSFX::RingDetonate, Impact, 0.90f);
-			}
-		}
-		if (FVector::Dist2D(Here, Impact) < Radius)
-		{
-			const int32 BaseDmg = RingSpec ? FMath::Max(1, RingSpec->BaseDamage) : 12;
-			ApplyPlayerDamage(BaseDmg + Run.Pressure * 2);
-		}
-		RingTime = FMath::Max(.45f, 1.13f - .09f * Run.Pressure);
-	}
-	for (int32 J = 0; J < Warning.Num(); ++J)
-	{
-		auto* Mark = Warning[J].Get();
-		Mark->SetVisibility(RingTime <= 0);
-		if (RingTime > 0) continue;
-		const double Angle = J * 2 * PI / Warning.Num();
-		const FVector P = Impact + FVector(Radius * FMath::Cos(Angle), Radius * FMath::Sin(Angle), 0);
-		FHitResult Hit;
-		if (GetWorld()->LineTraceSingleByChannel(Hit, P + FVector(0, 0, 140), P - FVector(0, 0, 900), ECC_Visibility, Params))
-			Mark->SetWorldTransform(FTransform(FRotator(0, FMath::RadiansToDegrees(Angle), 0), Hit.ImpactPoint + FVector(0, 0, 6),
-				FVector(.1 - .2 * RingTime / Tell, .73, .1)));
-		else Mark->SetVisibility(false);
-	}
-}
-
-bool ASanctumGameMode::NearTrialKey(const APawn* Pawn) const
-{
-	if (Active != INDEX_NONE || !Pawn || !Floor.Rooms.IsValidIndex(Current) || Run.Done(Current) ||
-		!Floor.Rooms[Current].Encounter() || (Current == Floor.Exit && Run.Seals <= 0) ||
-		!TrialKeys.IsValidIndex(Current) || !TrialKeys[Current] || !TrialKeys[Current]->IsVisible())
-	{
-		return false;
-	}
-	const FVector Eye = Pawn->GetPawnViewLocation();
-	const FVector Target = TrialKeys[Current]->GetComponentLocation();
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(SanctumTrialKey), false, Pawn);
-	return FVector::DistSquared(Pawn->GetActorLocation(), Target) <= FMath::Square(320.) &&
-		!GetWorld()->LineTraceTestByChannel(Eye, Target, ECC_Visibility, Params);
-}
-
-bool ASanctumGameMode::TryTakeTrialKey(const APawn* Pawn)
-{
-	if (!NearTrialKey(Pawn)) return false;
-	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
-	{
-		Audio->PlaySFX2D(ESanctumSFX::KeyPickup, 0.92f);
-	}
-	Encounter(Current);
-	return Active == Current;
-}
-
-bool ASanctumGameMode::NearRelic(const APawn* Pawn) const
-{
-	if (!Pawn || !Relics.IsValidIndex(Current) || !Relics[Current] || (Run.Recovered & (1u << Current))) return false;
-	const FVector Eye = Pawn->GetPawnViewLocation();
-	const FVector Target = Relics[Current]->GetComponentLocation();
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(SanctumReliquary), false, Pawn);
-	return FVector::DistSquared(Pawn->GetActorLocation(), Target) <= FMath::Square(225.) &&
-		!GetWorld()->LineTraceTestByChannel(Eye, Target, ECC_Visibility, Params);
-}
-
-bool ASanctumGameMode::TakeRelic(const APawn* Pawn)
-{
-	if (!NearRelic(Pawn)) return false;
-	const int32 Option = ER::Sanctum::PlanTowerGallery(Floor.Rooms[Current]).Relic;
-	if (!Run.Recover(Current, Option)) return false;
-	if (UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
-	{
-		RunSub->ApplyRelicByOption(Option);
-		SyncRunFromSubsystem();
-	}
-	Relics[Current]->SetVisibility(false);
-	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
-	{
-		Audio->PlaySFX2D(ESanctumSFX::RelicPickup, 0.88f);
-	}
-	return true;
-}
-
-void ASanctumGameMode::TickAmbient(float DeltaSeconds)
-{
-	AmbientClock += DeltaSeconds;
-	for (int32 I = 0; I < Monoliths.Num(); ++I)
-	{
-		if (UStaticMeshComponent* Comp = Monoliths[I].Get())
-		{
-			const FMonolithAnim& A = MonolithAnims[I];
-			const float T = AmbientClock * A.BobSpeed + A.Phase;
-			const float BobZ = FMath::Sin(T) * A.BobAmp + FMath::Sin(T * 0.5f + 1.1f) * (A.BobAmp * 0.25f);
-			const float MonolithPitch = FMath::Sin(T * 0.63f + 0.7f) * A.TiltAmp;
-			const float MonolithRoll = FMath::Cos(T * 0.51f + 2.0f) * A.TiltAmp;
-			const float MonolithYaw = A.BaseYaw + AmbientClock * A.YawSpeed;
-			Comp->SetWorldLocationAndRotation(A.BaseLoc + FVector(0, 0, BobZ), FRotator(MonolithPitch, MonolithYaw, MonolithRoll));
-		}
-	}
-	for (int32 I = 0; I < TrialKeys.Num(); ++I)
-	{
-		if (UStaticMeshComponent* KeyComp = TrialKeys[I].Get())
-		{
-			if (!KeyComp->IsVisible()) continue;
-			const float T = AmbientClock * 2.2f + float(I) * 1.37f;
-			const FVector BaseLoc = TrialKeyBaseLocs.IsValidIndex(I) ? TrialKeyBaseLocs[I] : KeyComp->GetComponentLocation();
-			const float BobZ = FMath::Sin(T) * 16.f;
-			KeyComp->SetWorldLocationAndRotation(
-				BaseLoc + FVector(0.f, 0.f, BobZ),
-				FRotator(28.f + FMath::Sin(T * 0.7f) * 8.f, AmbientClock * 52.f + float(I) * 47.f, 35.f));
-		}
-	}
-}
-
-void ASanctumGameMode::TickVictoryTransition(float DeltaSeconds)
-{
-	TravelDelay -= DeltaSeconds;
-	if (TravelDelay <= 0.f)
-	{
-		SetActorTickEnabled(false);
-		MountTransitScreen();
-		if (UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
-		{
-			RunSub->TravelToNature(this, Floor.Seed);
-		}
-		else
-		{
-			UGameplayStatics::OpenLevel(this, TEXT("/Game/Battle/Maps/Lvl_NatureLevel"), true, Run.TravelOptions(Floor.Seed));
-		}
-	}
+	return Stage && Stage->IsFinalTrialActive() ? 0.62f : 0.0f;
 }
 
 FString ASanctumGameMode::GetPostRewardNotice() const
 {
-	return Run.Seals
-		? TEXT("终门已开启   /   可折返寻找另一枚印记")
-		: TEXT("强化已生效   /   继续寻找印记");
-}
-
-void ASanctumGameMode::OnRelicChosen(int32 OptionIndex)
-{
-	Run.bReward = true;
-	Run.Choose(OptionIndex);
-	SyncRunFromSubsystem();
+	return FString();
 }
 
 void ASanctumGameMode::OnLayerRetryRequested(bool bNewSeed)
 {
-	if (!Floor.Rooms.IsEmpty())
+	if (!Stage->Floor.Rooms.IsEmpty())
 	{
 		MountTransitScreen();
 	}
 	RetryCurrentLayer(bNewSeed);
 }
 
+void ASanctumGameMode::OnRewardModalOpened()
+{
+	Stage->OnRewardModalOpened();
+}
+
+void ASanctumGameMode::OnRelicChosen(int32 OptionIndex)
+{
+	Stage->OnRelicChosen(OptionIndex);
+}
+
+void ASanctumGameMode::TickAmbient(float DeltaSeconds)
+{
+	if (Stage) Stage->TickAmbient(DeltaSeconds);
+}
+
 bool ASanctumGameMode::HandleLayerInteract(APlayerController* PC)
 {
-	APawn* Pawn = PC ? PC->GetPawn() : nullptr;
-	if (!Pawn) return false;
-
-	if (TakeRelic(Pawn) || TryTakeTrialKey(Pawn))
-	{
-		return true;
-	}
-
-	if (Current >= 0 && !Run.Done(Current) && Floor.Rooms[Current].Role == ER::Sanctum::ERole::Rest)
-	{
-		if (Run.Finish(Floor, Current))
-		{
-			if (UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
-			{
-				RunSub->HealToFull();
-				SyncRunFromSubsystem();
-			}
-			if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
-			{
-				Audio->PlaySFX2D(ESanctumSFX::SilverTreeHeal, 0.90f);
-			}
-			return true;
-		}
-	}
-	return false;
+	return Stage && Stage->HandleLayerInteract(PC);
 }
 
 void ASanctumGameMode::TickLayer(APlayerController* PC, float Dt)
 {
-	Current = Floor.Locate(PC->GetPawn()->GetActorLocation());
-	if (Current >= 0)
-	{
-		Run.Visited |= 1u << Current;
-	}
-	if (Active >= 0)
-	{
-		UpdateTrial(PC, Dt);
-	}
+	// Match the orbital host: room time also stops while the map is held.
+	if (!Stage || !IsCombatActive()) return;
+	Stage->TickLayer(PC, Dt);
 }

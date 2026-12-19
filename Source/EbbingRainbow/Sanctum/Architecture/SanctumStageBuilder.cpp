@@ -1,8 +1,8 @@
 #include "Sanctum/Architecture/SanctumBuilder.h"
-#include "Campaign/ERProjectilePoolSubsystem.h"
+#include "Campaign/ERLayerGameModeBase.h"
 #include "Sanctum/Architecture/SanctumRoomRegistry.h"
 #include "Sanctum/SanctumEnemy.h"
-#include "Sanctum/SanctumGameMode.h"
+#include "Sanctum/SanctumEncounter.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
@@ -15,10 +15,11 @@ namespace
 		AActor* Stage,
 		USceneComponent* Root,
 		const FSanctumBuilder& B,
+		const TArray<FMonolithSpawn>& Spawns,
 		TArray<TObjectPtr<UStaticMeshComponent>>& OutMonoliths,
-		TArray<ASanctumGameMode::FMonolithAnim>& OutAnims)
+		TArray<ASanctumEncounter::FMonolithAnim>& OutAnims)
 	{
-		for (const FMonolithSpawn& Spawn : B.MonolithSpawns)
+		for (const FMonolithSpawn& Spawn : Spawns)
 		{
 			if (!B.Mesh[Tetra]) continue;
 			auto* Main = NewObject<UStaticMeshComponent>(Stage);
@@ -31,7 +32,7 @@ namespace
 			Main->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 			Main->SetCanEverAffectNavigation(false);
 			Main->SetCastShadow(true);
-			Main->SetWorldTransform(FTransform(FRotator(0, Spawn.WorldYaw, 0), Spawn.WorldPos, FVector(Spawn.Scale)));
+			Main->SetRelativeTransform(FTransform(FRotator(0, Spawn.WorldYaw, 0), Spawn.WorldPos, FVector(Spawn.Scale)));
 			Main->RegisterComponent();
 
 			for (const FTransform& SatLocal : Spawn.SatelliteLocalTransforms)
@@ -50,7 +51,7 @@ namespace
 				Sat->RegisterComponent();
 			}
 
-			ASanctumGameMode::FMonolithAnim Anim;
+			ASanctumEncounter::FMonolithAnim Anim;
 			Anim.BaseLoc = Spawn.WorldPos;
 			Anim.BaseYaw = float(Spawn.WorldYaw);
 			Anim.BobAmp = Spawn.BobAmp;
@@ -76,15 +77,23 @@ namespace
 			const FTowerGallery Gallery = PlanTowerGallery(Room);
 			if (!Gallery.HasReliquary()) continue;
 			auto* Relic = B.Movable(Gallery.Relic == 1 ? Amber : Gallery.Relic == 2 ? Ice : Lamp);
-			Relic->SetWorldTransform(FTransform(FRotator(29, 42, 45), Gallery.Point(Room, Gallery.RelicPoint()), FVector(.31, .31, .78)));
+			Relic->SetRelativeTransform(FTransform(FRotator(29, 42, 45), Gallery.Point(Room, Gallery.RelicPoint()), FVector(.31, .31, .78)));
 			Relic->SetVisibility(true);
 			OutRelics[I] = Relic;
 		}
 	}
 
+	FVector KeyPosition(ASanctumEncounter& Stage, const FRoom& Room)
+	{
+		const FVector Anchor = Stage.ToWorld(TrialKeyAnchor(Room));
+		FHitResult Hit;
+		const bool bFloor = Stage.GetWorld()->LineTraceSingleByChannel(
+			Hit, Anchor + FVector(0, 0, 180), Anchor - FVector(0, 0, 240), ECC_WorldStatic);
+		return Stage.ToLocal(FVector(Anchor.X, Anchor.Y, (bFloor ? Hit.ImpactPoint.Z : Anchor.Z - 20.) + 125.));
+	}
+
 	void SpawnTrialKeys(
-		UWorld* World,
-		AActor* Stage,
+		ASanctumEncounter* Stage,
 		FSanctumBuilder& B,
 		const FFloor& Floor,
 		TArray<TObjectPtr<UStaticMeshComponent>>& OutTrialKeys,
@@ -94,25 +103,15 @@ namespace
 		OutTrialKeys.SetNum(Floor.Rooms.Num());
 		OutTrialKeyLights.SetNum(Floor.Rooms.Num());
 		OutBaseLocs.Init(FVector::ZeroVector, Floor.Rooms.Num());
-		if (!World) return;
 
 		for (int32 I = 0; I < Floor.Rooms.Num(); ++I)
 		{
 			const FRoom& Room = Floor.Rooms[I];
 			if (!Room.Encounter()) continue;
 
-			const FVector Anchor = TrialKeyAnchor(Room);
-			FHitResult FloorHit;
-			float FloorZ = float(Anchor.Z) - 20.f;
-			if (World->LineTraceSingleByChannel(
-					FloorHit, Anchor + FVector(0.f, 0.f, 180.f), Anchor - FVector(0.f, 0.f, 240.f), ECC_WorldStatic))
-			{
-				FloorZ = float(FloorHit.ImpactPoint.Z);
-			}
-
-			const FVector KeyLoc(Anchor.X, Anchor.Y, FloorZ + 125.f);
+			const FVector KeyLoc = KeyPosition(*Stage, Room);
 			UStaticMeshComponent* KeyMesh = B.Movable(Amber);
-			KeyMesh->SetWorldTransform(FTransform(FRotator(28.f, 45.f, 35.f), KeyLoc, FVector(0.58f, 0.58f, 0.58f)));
+			KeyMesh->SetRelativeTransform(FTransform(FRotator(28.f, 45.f, 35.f), KeyLoc, FVector(0.58f, 0.58f, 0.58f)));
 			KeyMesh->SetVisibility(true);
 
 			UPointLightComponent* KeyLight = NewObject<UPointLightComponent>(Stage);
@@ -131,180 +130,169 @@ namespace
 			OutBaseLocs[I] = KeyLoc;
 		}
 	}
+}
+}
 
-	void SpawnRoomDrones(
-		UWorld* World,
-		const FFloor& Floor,
-		int32 Pressure,
-		const TArray<TObjectPtr<UStaticMeshComponent>>& Monoliths,
-		TArray<TObjectPtr<ASanctumDrone>>& OutDrones)
+void ASanctumEncounter::WakeRoom(int32 RoomIdx)
+{
+	using namespace ER::Sanctum;
+	UWorld* World = GetWorld();
+	const FRoom& Room = Floor.Rooms[RoomIdx];
+	if (Motion && TrialKeys[RoomIdx]) TrialKeyBaseLocs[RoomIdx] = KeyPosition(*this, Room);
+	const FVector WorldCenter = ToWorld(Room.Center());
+	auto WorldPoint = [&](const FVector& P) { return ToWorld(Room.InteriorPoint(P)); };
+	if (Room.Hall == EHall::Arrival || Room.Hall == EHall::Garden) return;
+
+	FRandomStream DroneRng(Room.DetailSeed ^ 0xD204E1);
+	const int32 DroneCount = (Room.Hall == EHall::Gate)
+		? 6
+		: ((Room.Hall == EHall::Hollow || Room.Hall == EHall::Towers) ? 5 : 4);
+	TArray<FVector> RoomDronePositions;
+
+	for (int32 DIdx = 0; DIdx < DroneCount; ++DIdx)
 	{
-		if (!World) return;
+		const EDroneKind Kind = (DIdx % 3 == 1) ? EDroneKind::SciFi : EDroneKind::Concept;
+		const float CheckRadius = (Kind == EDroneKind::Concept) ? 145.f : 175.f;
+		const float MinRad = (Room.Hall == EHall::Towers) ? 1250.f : 700.f;
+		const float MaxRad = FMath::Max(MinRad + 350.f, float(Room.Half) * 0.62f);
 
-		for (int32 RoomIdx = 0; RoomIdx < Floor.Rooms.Num(); ++RoomIdx)
+		FVector ChosenPos = WorldPoint(FVector(MinRad, 0.f, 440.f));
+		bool bFoundClear = false;
+		FVector BestFallback = ChosenPos;
+
+		for (int32 Attempt = 0; Attempt < 24; ++Attempt)
 		{
-			const FRoom& Room = Floor.Rooms[RoomIdx];
-			if (Room.Hall == EHall::Arrival || Room.Hall == EHall::Garden) continue;
-
-			FRandomStream DroneRng(Room.DetailSeed ^ 0xD204E1);
-			const int32 DroneCount = (Room.Hall == EHall::Gate)
-				? 6
-				: ((Room.Hall == EHall::Hollow || Room.Hall == EHall::Towers) ? 5 : 4);
-			TArray<FVector> RoomDronePositions;
-
-			for (int32 DIdx = 0; DIdx < DroneCount; ++DIdx)
+			const float Angle = float(DIdx) * (2.f * PI / float(DroneCount)) + float(Attempt) * 0.68f + DroneRng.FRandRange(-0.4f, 0.4f);
+			const float Rad = DroneRng.FRandRange(MinRad, MaxRad);
+			FVector LocalXY(Rad * FMath::Cos(Angle), Rad * FMath::Sin(Angle), 0.f);
+			if (Room.Hall == EHall::Gate && LocalXY.X > float(Room.Half) - 1400.f)
 			{
-				const EDroneKind Kind = (DIdx % 3 == 1) ? EDroneKind::SciFi : EDroneKind::Concept;
-				const float CheckRadius = (Kind == EDroneKind::Concept) ? 145.f : 175.f;
-				const float MinRad = (Room.Hall == EHall::Towers) ? 1250.f : 700.f;
-				const float MaxRad = FMath::Max(MinRad + 350.f, float(Room.Half) * 0.62f);
+				LocalXY.X = float(Room.Half) - 1500.f;
+			}
 
-				FVector ChosenPos = Room.InteriorPoint(FVector(MinRad, 0.f, 440.f));
-				bool bFoundClear = false;
-				FVector BestFallback = ChosenPos;
+			const FVector ProbeTop = WorldPoint(FVector(LocalXY.X, LocalXY.Y, FMath::Min(float(Room.Height) - 340.f, 1150.f)));
+			const FVector ProbeBot = WorldPoint(FVector(LocalXY.X, LocalXY.Y, -650.f));
 
-				for (int32 Attempt = 0; Attempt < 24; ++Attempt)
+			FHitResult FloorHit;
+			float LocalFloorZ = float(WorldCenter.Z);
+			if (World->SweepSingleByChannel(
+					FloorHit, ProbeTop, ProbeBot, FQuat::Identity, ECC_WorldStatic,
+					FCollisionShape::MakeSphere(CheckRadius * 0.65f)))
+			{
+				LocalFloorZ = FloorHit.Location.Z - CheckRadius * 0.65f;
+			}
+
+			const FVector CeilStart(ProbeTop.X, ProbeTop.Y, LocalFloorZ + 120.f);
+			const FVector CeilEnd(ProbeTop.X, ProbeTop.Y, float(WorldCenter.Z) + float(Room.Height) - 180.f);
+			FHitResult CeilHit;
+			float LocalCeilZ = float(WorldCenter.Z) + float(Room.Height);
+			if (World->SweepSingleByChannel(
+					CeilHit, CeilStart, CeilEnd, FQuat::Identity, ECC_WorldStatic,
+					FCollisionShape::MakeSphere(CheckRadius * 0.65f)))
+			{
+				LocalCeilZ = CeilHit.Location.Z + CheckRadius * 0.65f;
+			}
+
+			if (LocalCeilZ - LocalFloorZ < CheckRadius * 2.f + 160.f)
+			{
+				continue;
+			}
+
+			const float MinSafeZ = LocalFloorZ + CheckRadius + 75.f;
+			const float MaxSafeZ = FMath::Max(MinSafeZ + 20.f, LocalCeilZ - CheckRadius - 75.f);
+			const float SpawnZ = FMath::Clamp(LocalFloorZ + DroneRng.FRandRange(240.f, 620.f), MinSafeZ, MaxSafeZ);
+			const FVector Candidate(ProbeTop.X, ProbeTop.Y, SpawnZ);
+			BestFallback = Candidate;
+
+			const FCollisionShape ProbeShape = FCollisionShape::MakeSphere(CheckRadius);
+			if (World->OverlapBlockingTestByChannel(Candidate, FQuat::Identity, ECC_WorldStatic, ProbeShape) ||
+				World->OverlapBlockingTestByChannel(Candidate, FQuat::Identity, ECC_WorldDynamic, ProbeShape))
+			{
+				continue;
+			}
+
+			bool bNearMonolith = false;
+			for (const TObjectPtr<UStaticMeshComponent>& MonoPtr : Monoliths)
+			{
+				if (const UStaticMeshComponent* Mono = MonoPtr.Get())
 				{
-					const float Angle = float(DIdx) * (2.f * PI / float(DroneCount)) + float(Attempt) * 0.68f + DroneRng.FRandRange(-0.4f, 0.4f);
-					const float Rad = DroneRng.FRandRange(MinRad, MaxRad);
-					FVector LocalXY(Rad * FMath::Cos(Angle), Rad * FMath::Sin(Angle), 0.f);
-					if (Room.Hall == EHall::Gate && LocalXY.X > float(Room.Half) - 1400.f)
+					const float SafeMonoDist = Mono->Bounds.SphereRadius + CheckRadius + 100.f;
+					if (FVector::DistSquared(Candidate, Mono->GetComponentLocation()) < FMath::Square(SafeMonoDist))
 					{
-						LocalXY.X = float(Room.Half) - 1500.f;
+						bNearMonolith = true;
+						break;
 					}
-
-					const FVector ProbeTop = Room.InteriorPoint(FVector(LocalXY.X, LocalXY.Y, FMath::Min(float(Room.Height) - 340.f, 1150.f)));
-					const FVector ProbeBot = Room.InteriorPoint(FVector(LocalXY.X, LocalXY.Y, -650.f));
-
-					FHitResult FloorHit;
-					float LocalFloorZ = float(Room.Center().Z);
-					if (World->SweepSingleByChannel(
-							FloorHit, ProbeTop, ProbeBot, FQuat::Identity, ECC_WorldStatic,
-							FCollisionShape::MakeSphere(CheckRadius * 0.65f)))
-					{
-						LocalFloorZ = FloorHit.Location.Z - CheckRadius * 0.65f;
-					}
-
-					const FVector CeilStart(ProbeTop.X, ProbeTop.Y, LocalFloorZ + 120.f);
-					const FVector CeilEnd(ProbeTop.X, ProbeTop.Y, float(Room.Center().Z) + float(Room.Height) - 180.f);
-					FHitResult CeilHit;
-					float LocalCeilZ = float(Room.Center().Z) + float(Room.Height);
-					if (World->SweepSingleByChannel(
-							CeilHit, CeilStart, CeilEnd, FQuat::Identity, ECC_WorldStatic,
-							FCollisionShape::MakeSphere(CheckRadius * 0.65f)))
-					{
-						LocalCeilZ = CeilHit.Location.Z + CheckRadius * 0.65f;
-					}
-
-					if (LocalCeilZ - LocalFloorZ < CheckRadius * 2.f + 160.f)
-					{
-						continue;
-					}
-
-					const float MinSafeZ = LocalFloorZ + CheckRadius + 75.f;
-					const float MaxSafeZ = FMath::Max(MinSafeZ + 20.f, LocalCeilZ - CheckRadius - 75.f);
-					const float SpawnZ = FMath::Clamp(LocalFloorZ + DroneRng.FRandRange(240.f, 620.f), MinSafeZ, MaxSafeZ);
-					const FVector Candidate(ProbeTop.X, ProbeTop.Y, SpawnZ);
-					BestFallback = Candidate;
-
-					const FCollisionShape ProbeShape = FCollisionShape::MakeSphere(CheckRadius);
-					if (World->OverlapBlockingTestByChannel(Candidate, FQuat::Identity, ECC_WorldStatic, ProbeShape) ||
-						World->OverlapBlockingTestByChannel(Candidate, FQuat::Identity, ECC_WorldDynamic, ProbeShape))
-					{
-						continue;
-					}
-
-					bool bNearMonolith = false;
-					for (const TObjectPtr<UStaticMeshComponent>& MonoPtr : Monoliths)
-					{
-						if (const UStaticMeshComponent* Mono = MonoPtr.Get())
-						{
-							const float SafeMonoDist = Mono->Bounds.SphereRadius + CheckRadius + 100.f;
-							if (FVector::DistSquared(Candidate, Mono->GetComponentLocation()) < FMath::Square(SafeMonoDist))
-							{
-								bNearMonolith = true;
-								break;
-							}
-						}
-					}
-					if (bNearMonolith) continue;
-
-					bool bNearSibling = false;
-					for (const FVector& PrevPos : RoomDronePositions)
-					{
-						if (FVector::DistSquared(Candidate, PrevPos) < FMath::Square(360.f))
-						{
-							bNearSibling = true;
-							break;
-						}
-					}
-					if (bNearSibling) continue;
-
-					ChosenPos = Candidate;
-					bFoundClear = true;
-					break;
-				}
-
-				if (!bFoundClear)
-				{
-					ChosenPos = BestFallback;
-				}
-				RoomDronePositions.Add(ChosenPos);
-
-				FActorSpawnParameters SpawnParams;
-				SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-				if (ASanctumDrone* Drone = World->SpawnActor<ASanctumDrone>(ChosenPos, FRotator::ZeroRotator, SpawnParams))
-				{
-					Drone->InitDrone(Kind, Room.Center(), float(Room.Half), float(Room.Height), RoomIdx, Room.DetailSeed ^ (0x91A0 + DIdx * 131), Pressure);
-					OutDrones.Add(Drone);
 				}
 			}
+			if (bNearMonolith) continue;
+
+			bool bNearSibling = false;
+			for (const FVector& PrevPos : RoomDronePositions)
+			{
+				if (FVector::DistSquared(Candidate, PrevPos) < FMath::Square(360.f))
+				{
+					bNearSibling = true;
+					break;
+				}
+			}
+			if (bNearSibling) continue;
+
+			ChosenPos = Candidate;
+			bFoundClear = true;
+			break;
+		}
+
+		if (!bFoundClear)
+		{
+			ChosenPos = BestFallback;
+		}
+		RoomDronePositions.Add(ChosenPos);
+
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.Owner = this;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (ASanctumDrone* Drone = World->SpawnActor<ASanctumDrone>(ChosenPos, FRotator::ZeroRotator, SpawnParams))
+		{
+			if (Motion)
+			{
+				Drone->SetOrbitHost(this);
+				Drone->AddTickPrerequisiteActor(Host);
+			}
+			// Match a floor built all at once, independent of the player's route.
+			Drone->InitDrone(Kind, WorldCenter, float(Room.Half), float(Room.Height), RoomIdx,
+				Room.DetailSeed ^ (0x91A0 + DIdx * 131), Motion ? 0 : Run.Pressure);
+			Drones.Add(Drone);
 		}
 	}
 }
-}
 
-void ASanctumGameMode::Build()
+void ASanctumEncounter::Build(const TArray<ER::Sanctum::FMonolithSpawn>* EmbeddedMonolithSpawns)
 {
 	using namespace ER::Sanctum;
-	DestroyAllDrones();
-	DestroyAllRelicDrops();
-	if (UERProjectilePoolSubsystem* Pool = UERProjectilePoolSubsystem::Get(this))
+	FSanctumBuilder B(this);
+	if (!Motion)
 	{
-		Pool->DeactivateAllProjectiles();
+		B.Atmosphere();
+		FSanctumStructure(Floor).BuildAll(B);
 	}
-	Cores.Reset();
-	Warning.Reset();
-	CoreStates.Reset();
-	CorePendingShots.Reset();
-	TrialKeys.Reset();
-	TrialKeyLights.Reset();
-	TrialKeyBaseLocs.Reset();
-	Relics.Reset();
-	Monoliths.Reset();
-	MonolithAnims.Reset();
-
-	Stage = GetWorld()->SpawnActor<AActor>();
-	auto* Root = NewObject<USceneComponent>(Stage);
-	Stage->SetRootComponent(Root);
-	Root->RegisterComponent();
-
-	FSanctumBuilder B(Stage);
-	B.Atmosphere();
-	FSanctumStructure(Floor).BuildAll(B);
-
-	SpawnMonoliths(Stage, Root, B, Monoliths, MonolithAnims);
+	// A streamed floor keeps its builder records outside this actor while the
+	// sections are still arriving. A direct floor consumes the current builder.
+	SpawnMonoliths(this, GetRootComponent(), B,
+		Motion && EmbeddedMonolithSpawns ? *EmbeddedMonolithSpawns : B.MonolithSpawns,
+		Monoliths, MonolithAnims);
 	SpawnReliquaries(B, Floor, Relics);
 
 	const FRoom& End = Floor.Rooms[Floor.Exit];
 	const FVector P = End.Center() - FVector(End.Half - 20, 0, -DoorHeight * .5);
 	Door = B.Movable(Onyx);
-	Door->SetWorldTransform(FTransform(FQuat::Identity, P, FVector(.5, 6.4, 4.4)));
-	Door->SetVisibility(true);
+	Door->SetRelativeTransform(FTransform(FQuat::Identity, P, FVector(.5, 6.4, 4.4)));
+	SetDoor();
 	for (int32 J = 0; J < 6; ++J) Cores.Add(B.Movable(Amber));
 	for (int32 J = 0; J < 32; ++J) Warning.Add(B.Movable(Amber));
 
-	UWorld* World = GetWorld();
-	SpawnTrialKeys(World, Stage, B, Floor, TrialKeys, TrialKeyLights, TrialKeyBaseLocs);
-	SpawnRoomDrones(World, Floor, Run.Pressure, Monoliths, Drones);
+	SpawnTrialKeys(this, B, Floor, TrialKeys, TrialKeyLights, TrialKeyBaseLocs);
+	if (!Motion)
+	{
+		for (int32 I = 0; I < Floor.Rooms.Num(); ++I) WakeRoom(I);
+	}
 }

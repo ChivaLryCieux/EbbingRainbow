@@ -89,6 +89,7 @@ bool AOrbitalHUD::ShouldDrawLayerHUD(const AERLayerGameModeBase* GM) const
 
 void AOrbitalHUD::DrawCrosshair(AERLayerGameModeBase* GM, float CX, float CY, float S)
 {
+	if (GM->GetSanctum()) return Super::DrawCrosshair(GM, CX, CY, S);
 	const auto* Pilot = PlayerOwner ? Cast<AOrbitalCharacter>(PlayerOwner->GetPawn()) : nullptr;
 	if (Pilot && Pilot->IsPiloting())
 	{
@@ -277,6 +278,7 @@ void AOrbitalHUD::DrawSolarOrrery(
 
 void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H, float S)
 {
+	if (GM->GetSanctum()) return Super::DrawLayerPlayingHUD(GM, W, H, S);
 	UWorld* World = GetWorld();
 	AOrbitalGameMode* OrbGM = Cast<AOrbitalGameMode>(GM);
 	AOrbitalCharacter* Hero = PlayerOwner ? Cast<AOrbitalCharacter>(PlayerOwner->GetPawn()) : nullptr;
@@ -624,6 +626,7 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 
 void AOrbitalHUD::DrawLayerMapOverlay(AERLayerGameModeBase* GM, float W, float H, float S)
 {
+	if (GM->GetSanctum()) return Super::DrawLayerMapOverlay(GM, W, H, S);
 	const AOrbitalGameMode* OrbGM = Cast<AOrbitalGameMode>(GM);
 	const AOrbitalCharacter* Hero = PlayerOwner ? Cast<AOrbitalCharacter>(PlayerOwner->GetPawn()) : nullptr;
 	const AOrbitalStageActor* Stage = OrbGM ? OrbGM->GetStageActor() : nullptr;

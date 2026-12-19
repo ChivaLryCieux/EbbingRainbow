@@ -1,4 +1,5 @@
 #include "Campaign/ERLayerHUD.h"
+#include "Sanctum/SanctumEncounter.h"
 #include "Campaign/ERHealthComponent.h"
 #include "Campaign/ERLayerGameModeBase.h"
 #include "Campaign/ERRunSubsystem.h"
@@ -492,15 +493,16 @@ void AERLayerHUD::DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubs
 	}
 
 	// 4. 世界空间：敌人受击后短暂浮现的小号白色流动血条（黑框描边、被障碍物遮挡裁切）+ 藏品物理立方体脉冲标识
-	for (const TObjectPtr<ASanctumDrone>& DronePtr : GM->GetDrones())
+	const auto* Room = GM->GetSanctum();
+	for (const auto& DronePtr : (Room ? Room->GetRoomDrones() : GM->GetDrones()))
 	{
-		DrawEnemyHealthBar(GM, DronePtr.Get(), W, H, S);
+		if (IsValid(DronePtr) && !DronePtr->IsHidden()) DrawEnemyHealthBar(GM, DronePtr.Get(), W, H, S);
 	}
 
 	for (const TObjectPtr<ASanctumRelicDrop>& DropPtr : GM->GetRelicDrops())
 	{
 		const ASanctumRelicDrop* Drop = DropPtr.Get();
-		if (!IsValid(Drop)) continue;
+		if (!GM->IsLocalDrop(Drop)) continue;
 		const FVector P = Project(Drop->GetActorLocation() + FVector(0.f, 0.f, 68.f));
 		if (P.Z <= 0.f || P.X < 28.f * S || P.X > W - 28.f * S || P.Y < 24.f * S || P.Y > H - 24.f * S) continue;
 		const float Pulse = 1.f + 0.14f * FMath::Sin(Time * 4.8f);

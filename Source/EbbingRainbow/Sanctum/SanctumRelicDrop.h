@@ -22,6 +22,7 @@ public:
 	ASanctumRelicDrop();
 
 	void InitDrop(const FVector& InSafeOrigin);
+	void SetRoomAwake(bool bAwake);
 	void AttachToOrbitHost(AActor* InHost);
 	virtual void Tick(float DeltaSeconds) override;
 	UStaticMeshComponent* GetCubeMesh() const { return CubeMesh.Get(); }
@@ -42,4 +43,6 @@ private:
 	FVector SafeOrigin = FVector::ZeroVector;
 	TWeakObjectPtr<AActor> OrbitHost;
 	FVector LastHostLocation = FVector::ZeroVector;
+	FVector StoredVelocity = FVector::ZeroVector;
+	FVector StoredSpin = FVector::ZeroVector;
 };

@@ -78,23 +78,13 @@ void UERProjectilePoolSubsystem::ReleaseProjectile(ASanctumProjectile* Projectil
 	}
 }
 
-void UERProjectilePoolSubsystem::DeactivateAllProjectiles()
+void UERProjectilePoolSubsystem::DeactivateInFrame(const AActor* Frame)
 {
-	for (int32 I = AllProjectiles.Num() - 1; I >= 0; --I)
+	// Include overflow shots that did not fit in the pool. Null is world space.
+	for (TActorIterator<ASanctumProjectile> It(GetWorld()); It; ++It)
 	{
-		if (ASanctumProjectile* Proj = AllProjectiles[I].Get())
-		{
-			if (Proj->IsPoolActive())
-			{
-				Proj->Deactivate();
-			}
-		}
-		else
-		{
-			AllProjectiles.RemoveAtSwap(I);
-		}
+		if (It->IsPoolActive() && It->GetAttachParentActor() == Frame) It->Deactivate();
 	}
-	FreeProjectiles.RemoveAll([](const TObjectPtr<ASanctumProjectile>& Ptr) { return !IsValid(Ptr.Get()); });
 }
 
 void UERProjectilePoolSubsystem::DestroyAllProjectiles()

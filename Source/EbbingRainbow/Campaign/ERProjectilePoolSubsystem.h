@@ -23,7 +23,7 @@ public:
 
 	ASanctumProjectile* AcquireProjectile(const FVector& Location, const FRotator& Rotation, AActor* FallbackOwner = nullptr);
 	void ReleaseProjectile(ASanctumProjectile* Projectile);
-	void DeactivateAllProjectiles();
+	void DeactivateInFrame(const AActor* Frame);
 	void DestroyAllProjectiles();
 
 	UMaterialInstanceDynamic* GetSharedGlowMaterial(const FLinearColor& Color, float EmissiveStrength);

@@ -379,6 +379,23 @@ ASanctumRelicDrop* AERLayerGameModeBase::SpawnRelicDrop(const FVector& Location)
 	return nullptr;
 }
 
+void AERLayerGameModeBase::DestroyRelicDropsFor(AActor* Frame)
+{
+	RelicDrops.RemoveAll([Frame](const TObjectPtr<ASanctumRelicDrop>& Drop)
+	{
+		if (!IsValid(Drop)) return true;
+		if (Drop->GetOwner() != Frame) return false;
+		Drop->Destroy();
+		return true;
+	});
+}
+
+bool AERLayerGameModeBase::IsLocalDrop(const ASanctumRelicDrop* Drop) const
+{
+	const AActor* Frame = GetCombatFrame();
+	return IsValid(Drop) && !Drop->IsHidden() && Drop->GetOwner() == (Frame ? Frame : this);
+}
+
 void AERLayerGameModeBase::DestroyAllRelicDrops()
 {
 	for (const TObjectPtr<ASanctumRelicDrop>& DropPtr : RelicDrops)
@@ -425,7 +442,7 @@ ASanctumRelicDrop* AERLayerGameModeBase::FindNearestRelicDrop(const APawn* Pawn)
 	for (const TObjectPtr<ASanctumRelicDrop>& DropPtr : RelicDrops)
 	{
 		ASanctumRelicDrop* Drop = DropPtr.Get();
-		if (!IsValid(Drop))
+		if (!IsLocalDrop(Drop))
 		{
 			continue;
 		}
@@ -472,7 +489,7 @@ void AERLayerGameModeBase::OpenRewardModal(APlayerController* PC)
 {
 	if (UERProjectilePoolSubsystem* Pool = UERProjectilePoolSubsystem::Get(this))
 	{
-		Pool->DeactivateAllProjectiles();
+		Pool->DeactivateInFrame(GetCombatFrame());
 	}
 
 	ActiveRewardOptions = {1, 2, 3};

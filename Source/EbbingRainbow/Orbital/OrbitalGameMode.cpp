@@ -11,6 +11,7 @@
 #include "Orbital/OrbitalSkiff.h"
 #include "Orbital/OrbitalSolarSystem.h"
 #include "Sanctum/SanctumAudio.h"
+#include "Sanctum/SanctumEncounter.h"
 #include "Sanctum/SanctumEnemy.h"
 #include "Sanctum/SanctumRelicDrop.h"
 #include "Sanctum/SanctumRifle.h"
@@ -52,6 +53,7 @@ void AOrbitalGameMode::StartPlay()
 		if (StageActor)
 		{
 			StageActor->BuildStage(Seed);
+			AddTickPrerequisiteActor(StageActor);
 #if !UE_BUILD_SHIPPING
 			if (FParse::Param(FCommandLine::Get(), TEXT("ViewSmoke")))
 			{
@@ -173,8 +175,58 @@ void AOrbitalGameMode::SpawnOrbitalDrones(int32 Seed)
 	}
 }
 
+AActor* AOrbitalGameMode::GetCombatFrame() const
+{
+	return GetSanctum();
+}
+
+void AOrbitalGameMode::TickAmbient(float Dt)
+{
+	if (!StageActor) return;
+	const FOrbitalReliquary& Box = StageActor->GetReliquary();
+	if (Interior && Interior->GetSeed() != Box.GetLayout().Seed)
+	{
+		bInReliquary = false;
+		Interior->ReleaseInterior();
+		Interior = nullptr;
+	}
+	if (!Interior && Box.IsReady())
+	{
+		const auto* Body = StageActor->FindBodyByKind(EOrbitalBodyKind::Reliquary);
+		if (!Body || !Body->Pivot) return;
+		Interior = GetWorld()->SpawnActor<ASanctumEncounter>();
+		if (!Interior) return;
+		Interior->AttachToActor(Body->Pivot.Get(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		Interior->SetActorRelativeLocation(FOrbitalReliquary::Arrival());
+		Interior->Initialize(*this, Box.GetLayout(), ER::Sanctum::FRun(), StageActor, &Box.GetMonolithSpawns());
+	}
+	if (!Interior) return;
+
+	auto* Hero = Cast<AOrbitalCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
+	bInReliquary = false;
+	if (Box.IsReady() && Hero && !Hero->IsPiloting())
+	{
+		const FVector P = Interior->ToLocal(Hero->GetActorLocation()) + FOrbitalReliquary::Arrival();
+		bInReliquary = P.X >= FOrbitalReliquary::BulkheadX && P.GetAbsMax() < FOrbitalReliquary::Half;
+	}
+	Interior->UpdateResidence(Box.IsReady(), bInReliquary ? Hero : nullptr);
+	if (bInReliquary) Interior->TickAmbient(Dt);
+}
+
+void AOrbitalGameMode::OnRewardModalOpened()
+{
+	if (auto* Room = GetSanctum()) Room->OnRewardModalOpened();
+}
+
+void AOrbitalGameMode::OnRelicChosen(int32 OptionIndex)
+{
+	// Recall can move the player out of the room with the menu still open.
+	if (Interior) Interior->OnRelicChosen(OptionIndex);
+}
+
 bool AOrbitalGameMode::HandleLayerInteract(APlayerController* PC)
 {
+	if (auto* Room = GetSanctum()) return Room->HandleLayerInteract(PC);
 	auto* Hero = PC ? Cast<AOrbitalCharacter>(PC->GetPawn()) : nullptr;
 	return Hero && Skiff && Hero->TogglePilot(*Skiff);
 }
@@ -186,6 +238,14 @@ bool AOrbitalGameMode::IsCombatActive() const
 
 float AOrbitalGameMode::GetMusicThreatIntensity() const
 {
+	if (const auto* Room = GetSanctum())
+	{
+		if (Room->IsFinalTrialActive()) return 1.f;
+		if (Room->IsTrialActive()) return .80f;
+		for (auto& Drone : Room->GetRoomDrones())
+			if (IsValid(Drone) && !Drone->IsHidden() && !Drone->IsDead() && Drone->IsEngaged()) return .38f;
+		return 0.f;
+	}
 	if (HasEngagedDrone())
 	{
 		return 0.72f;
@@ -200,6 +260,7 @@ float AOrbitalGameMode::GetMusicThreatIntensity() const
 
 float AOrbitalGameMode::GetMusicObjectiveIntensity() const
 {
+	if (const auto* Room = GetSanctum()) return Room->IsFinalTrialActive() ? .62f : 0.f;
 	if (StageActor && StageActor->GetTotalTargetCount() > 0)
 	{
 		const float Ratio = float(StageActor->GetShatteredCount()) / float(StageActor->GetTotalTargetCount());
@@ -226,6 +287,8 @@ void AOrbitalGameMode::TickLayer(APlayerController* PC, float Dt)
 	{
 		return;
 	}
+
+	if (auto* Room = GetSanctum()) Room->TickLayer(PC, Dt);
 
 	FVector LastDeadLoc = FVector::ZeroVector;
 	bool bKilledAny = false;

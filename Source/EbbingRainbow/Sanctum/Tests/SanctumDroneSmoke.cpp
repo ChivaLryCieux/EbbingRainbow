@@ -16,6 +16,7 @@
 #include "Sanctum/SanctumDroneExhaust.h"
 #include "Sanctum/SanctumEnemy.h"
 #include "Sanctum/SanctumGameMode.h"
+#include "Sanctum/SanctumEncounter.h"
 #include "TimerManager.h"
 
 void UERSmokeDriverSubsystem::TickDroneSmoke(int32 Frame)

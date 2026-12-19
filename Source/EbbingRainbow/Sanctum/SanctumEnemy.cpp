@@ -3,7 +3,7 @@
 #include "Campaign/ERProjectilePoolSubsystem.h"
 #include "Sanctum/SanctumAudio.h"
 #include "Sanctum/SanctumCatalog.h"
-#include "Sanctum/SanctumGameMode.h"
+#include "Sanctum/SanctumEncounter.h"
 #include "Core/ERCollisionChannels.h"
 #include "Animation/AnimSequence.h"
 #include "Components/PointLightComponent.h"
@@ -86,6 +86,10 @@ void ASanctumProjectile::InitProjectile(
 	UWorld* World = GetWorld();
 	if (AERLayerGameModeBase* GM = World ? World->GetAuthGameMode<AERLayerGameModeBase>() : nullptr)
 	{
+		// A recycled projectile may have a different shooter this time.
+		AActor* Frame = GM->GetCombatFrame();
+		if (Frame && (bFromPlayer || InShooter == Frame || (InShooter && InShooter->GetOwner() == Frame)))
+			AttachToActor(Frame, FAttachmentTransformRules::KeepWorldTransform);
 		GM->OnProjectileActivated(this);
 	}
 	if (Round == ESanctumRound::Pulse)
@@ -117,6 +121,7 @@ void ASanctumProjectile::Deactivate()
 		return;
 	}
 	bActive = false;
+	if (GetAttachParentActor()) DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 	Round = ESanctumRound::Standard;
 	Shooter.Reset();
 	Velocity = FVector::ZeroVector;
@@ -159,14 +164,15 @@ void ASanctumProjectile::Tick(float Dt)
 
 	auto* GM = World->GetAuthGameMode<AERLayerGameModeBase>();
 	APlayerController* PC = !bFromPlayer ? World->GetFirstPlayerController() : nullptr;
-	APawn* Player = PC && (!GM || GM->IsCombatActive()) ? PC->GetPawn() : nullptr;
+	AActor* Frame = GetAttachParentActor();
+	APawn* Player = PC && (!GM || (GM->IsCombatActive() && GM->GetCombatFrame() == Frame)) ? PC->GetPawn() : nullptr;
 	if (Round == ESanctumRound::Pulse)
 	{
 		AdvancePulse(Dt, Player);
 		if (bActive && LifeRemaining <= 0.f) Deactivate();
 		return;
 	}
-	auto* SanctumGM = Cast<ASanctumGameMode>(GM);
+	auto* Trial = GM && GM->GetCombatFrame() == Frame ? GM->GetSanctum() : nullptr;
 	const FVector Current = GetActorLocation();
 	const FVector Next = Current + Velocity * Dt;
 
@@ -183,17 +189,17 @@ void ASanctumProjectile::Tick(float Dt)
 
 	const FVector EndPos = bBlocked ? Hit.ImpactPoint : Next;
 
-	if (bFromPlayer && SanctumGM)
+	if (bFromPlayer && Trial)
 	{
 		// Allow rifle shots to also shatter active floating trial cores along the swept path.
-		if (SanctumGM->TryHitTrialCore(Current, EndPos, FMath::Max(1, FMath::RoundToInt(Damage / 12.f))))
+		if (Trial->TryHitTrialCore(Current, EndPos, FMath::Max(1, FMath::RoundToInt(Damage / 12.f))))
 		{
 			Deactivate();
 			return;
 		}
 	}
 
-	if (bFromPlayer && GM)
+	if (bFromPlayer && GM && !Frame)
 	{
 		const float MaxFrac = bBlocked ? Hit.Time : 1.f;
 		if (GM->TryHitCustomProjectileTarget(Current, Next, Radius, Damage, Shooter.Get(), this, MaxFrac))
@@ -217,7 +223,9 @@ void ASanctumProjectile::Tick(float Dt)
 			{
 				FPointDamageEvent DamageEvent(Damage, Hit, Velocity.GetSafeNormal(), nullptr);
 				AController* InstigatorCtrl = Shooter.IsValid() ? Shooter->GetInstigatorController() : nullptr;
-				HitActor->TakeDamage(Damage, DamageEvent, InstigatorCtrl, this);
+				const auto* Room = Cast<ASanctumEncounter>(HitActor->GetOwner());
+				const AActor* TargetFrame = Room && Room->GetAttachParentActor() ? Room : nullptr;
+				if (Frame == TargetFrame) HitActor->TakeDamage(Damage, DamageEvent, InstigatorCtrl, this);
 			}
 		}
 		Deactivate();
@@ -443,7 +451,7 @@ bool ASanctumDrone::IsPointClear(const FVector& Point, float ExtraMargin) const
 	{
 		return false;
 	}
-	if (auto* GM = World->GetAuthGameMode<ASanctumGameMode>())
+	if (auto* GM = Cast<ASanctumEncounter>(GetOwner()))
 	{
 		for (const TObjectPtr<UStaticMeshComponent>& MonoPtr : GM->GetMonoliths())
 		{
@@ -487,13 +495,15 @@ void ASanctumDrone::PickRoamTarget()
 
 	for (int32 Attempt = 0; Attempt < 8; ++Attempt)
 	{
-		const float CandX = float(RoomCenter.X) + Rng.FRandRange(-Span, Span);
-		const float CandY = float(RoomCenter.Y) + Rng.FRandRange(-Span, Span);
+		const float X = Rng.FRandRange(-Span, Span);
+		const float Y = Rng.FRandRange(-Span, Span);
+		const FQuat Basis = OrbitHost.IsValid() ? OrbitHost->GetActorQuat() : FQuat::Identity;
+		const FVector Point = RoomCenter + Basis.RotateVector(FVector(X, Y, 0));
 		float FloorZ = 0.f, CeilZ = 0.f;
-		QueryFloorCeiling(FVector(CandX, CandY, float(RoomCenter.Z) + 480.f), FloorZ, CeilZ);
+		QueryFloorCeiling(Point + FVector(0, 0, 480), FloorZ, CeilZ);
 		const float MinZ = FloorZ + BodyR + 90.f;
 		const float MaxZ = FMath::Max(MinZ + 40.f, FMath::Min(CeilZ - BodyR - 90.f, float(RoomCenter.Z) + FMath::Min(820.f, RoomHeight - 360.f)));
-		const FVector Candidate(CandX, CandY, Rng.FRandRange(MinZ, MaxZ));
+		const FVector Candidate(Point.X, Point.Y, Rng.FRandRange(MinZ, MaxZ));
 		BestFallback = Candidate;
 		if (IsPointClear(Candidate, 35.f))
 		{
@@ -608,6 +618,21 @@ void ASanctumDrone::SetZeroGMode(bool bInZeroG)
 {
 	bZeroGMode = bInZeroG;
 	PickRoamTarget();
+}
+
+void ASanctumDrone::SetRoomAwake(bool bAwake)
+{
+	if (!bRoomFlight) return;
+	if (bDead)
+	{
+		if (!bAwake) Destroy();
+		return;
+	}
+	if (!bAwake) SetFlightActive(false);
+	SetActorEnableCollision(bAwake);
+	SetActorHiddenInGame(!bAwake);
+	SetActorTickEnabled(bAwake);
+	// First tick after wake carries the accumulated host delta before flight resumes.
 }
 
 void ASanctumDrone::SetOrbitHost(AActor* InHost)
@@ -842,9 +867,22 @@ void ASanctumDrone::Tick(float Dt)
 		{
 			RoomCenter += HostDelta;
 			RoamTarget += HostDelta;
-			if (!bDead)
+			if (bRoomFlight)
 			{
-				SetActorLocation(GetActorLocation() + HostDelta, false, nullptr, ETeleportType::None);
+				LastSighting += HostDelta;
+				LockedAim += HostDelta;
+				HoverAnchor += HostDelta;
+				// The heavy drone forms its pulse at an absolute position.
+				if (ChargingBall && ChargingBall->IsVisible()) ChargingBall->AddWorldOffset(HostDelta);
+				for (auto& Piece : WreckPieces)
+				{
+					if (!Piece->GetAttachParent())
+						Piece->AddWorldOffset(HostDelta, false, nullptr, ETeleportType::TeleportPhysics);
+				}
+			}
+			if (!bDead || bRoomFlight)
+			{
+				SetActorLocation(GetActorLocation() + HostDelta, false, nullptr, ETeleportType::TeleportPhysics);
 			}
 		}
 	}
@@ -932,7 +970,7 @@ void ASanctumDrone::Tick(float Dt)
 	}
 
 	auto* GM = World->GetAuthGameMode<AERLayerGameModeBase>();
-	auto* SanctumGM = Cast<ASanctumGameMode>(GM);
+	auto* SanctumGM = Cast<ASanctumEncounter>(GetOwner());
 
 	if (bRoomFlight)
 	{
@@ -1231,10 +1269,10 @@ void ASanctumDrone::Tick(float Dt)
 		}
 	}
 
-	for (const TObjectPtr<ASanctumDrone>& SiblingPtr : GM->GetDrones())
+	for (const TObjectPtr<ASanctumDrone>& SiblingPtr : (SanctumGM ? SanctumGM->GetRoomDrones() : GM->GetDrones()))
 	{
 		const ASanctumDrone* Other = SiblingPtr.Get();
-		if (!Other || Other == this || Other->IsDead())
+		if (!IsValid(Other) || Other == this || Other->IsHidden() || Other->IsDead())
 		{
 			continue;
 		}

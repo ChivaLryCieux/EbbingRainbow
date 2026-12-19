@@ -1,5 +1,6 @@
 #include "Sanctum/SanctumHUD.h"
-#include "Sanctum/SanctumGameMode.h"
+#include "Sanctum/SanctumEncounter.h"
+#include "Campaign/ERLayerGameModeBase.h"
 #include "Sanctum/SanctumEnemy.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Canvas.h"
@@ -19,13 +20,12 @@ namespace
 
 bool ASanctumHUD::ShouldDrawLayerHUD(const AERLayerGameModeBase* GM) const
 {
-	const ASanctumGameMode* SanctumGM = Cast<ASanctumGameMode>(GM);
-	return SanctumGM && SanctumGM->Stage != nullptr && SanctumGM->IsEntered();
+	return GM && GM->ShouldDrawHUD();
 }
 
 void ASanctumHUD::DrawCrosshair(AERLayerGameModeBase* GM, float CX, float CY, float S)
 {
-	const ASanctumGameMode* G = Cast<ASanctumGameMode>(GM);
+	const ASanctumEncounter* G = GM->GetSanctum();
 	const bool bFocusCore = G && G->Focus >= 0;
 	const float CrossR = (GM->GetHitMarkerTime() > 0.f ? 14.f : (GM->GetHitFeedbackTime() > 0.f ? 13.f : (bFocusCore ? 10.f : 6.5f))) * S;
 	const FLinearColor CrossCol = (bFocusCore || GM->GetHitMarkerTime() > 0.f) ? SanctumGold : SanctumWhite;
@@ -47,7 +47,7 @@ void ASanctumHUD::DrawCrosshair(AERLayerGameModeBase* GM, float CX, float CY, fl
 void ASanctumHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H, float S)
 {
 	using namespace ER::Sanctum;
-	ASanctumGameMode* G = Cast<ASanctumGameMode>(GM);
+	ASanctumEncounter* G = GM->GetSanctum();
 	if (!G) return;
 
 	const auto& Floor = G->Floor;
@@ -110,7 +110,7 @@ void ASanctumHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 		if (G->RingTime < 0.f)
 		{
 			const FVector Here = PlayerOwner->GetPawn()->GetActorLocation();
-			if (FVector::Dist2D(Here, G->Impact) <= 375.f + 17.f * Run.Pressure)
+			if (FVector::Dist2D(G->ToLocal(Here), G->Impact) <= 375.f + 17.f * Run.Pressure)
 			{
 				const float Pulse = 0.62f + 0.38f * FMath::Sin(Time * 9.0f);
 				const float Spread = (118.f + 10.f * FMath::Sin(Time * 9.0f)) * S;
@@ -125,7 +125,11 @@ void ASanctumHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 	}
 
 	// 3. 世界空间门洞与钥匙方向引导
-	if (Room && G->Active < 0)
+	if (Run.bWon)
+	{
+		DrawGateIcon(184.f * S, 50.f * S, 11.f * S, S, SanctumGold, true);
+	}
+	else if (Room && G->Active < 0)
 	{
 		if (Room->Encounter() && !Run.Done(I) && G->TrialKeys.IsValidIndex(I) && G->TrialKeys[I] && G->TrialKeys[I]->IsVisible())
 		{
@@ -155,7 +159,7 @@ void ASanctumHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 			if (!bExit && !bSeal) continue;
 
 			const FVector D = (Next.Center() - Room->Center()).GetSafeNormal();
-			const FVector P = Project(Room->Center() + D * (Room->Half - 132.f) + FVector(0, 0, 615.f));
+			const FVector P = Project(G->ToWorld(Room->Center() + D * (Room->Half - 132.f) + FVector(0, 0, 615.f)));
 			if (P.Z <= 0 || P.X < 64.f * S || P.X > W - 64.f * S || P.Y < 42.f * S || P.Y > H - 120.f * S) continue;
 
 			if (bExit)
@@ -172,7 +176,7 @@ void ASanctumHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 	else if (G->Active >= 0 && I != G->Active && Room)
 	{
 		const FVector D = (Floor.Rooms[G->Active].Center() - Room->Center()).GetSafeNormal();
-		const FVector P = Project(Room->Center() + D * (Room->Half - 132.f) + FVector(0, 0, 615.f));
+		const FVector P = Project(G->ToWorld(Room->Center() + D * (Room->Half - 132.f) + FVector(0, 0, 615.f)));
 		if (P.Z > 0 && P.X >= 64.f * S && P.X <= W - 64.f * S && P.Y >= 42.f * S && P.Y <= H - 120.f * S)
 		{
 			DrawDiamond(P.X, P.Y, 10.f * S, S, SanctumGold, 1.8f * S, false);
@@ -183,7 +187,7 @@ void ASanctumHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 void ASanctumHUD::DrawLayerInteractPrompt(AERLayerGameModeBase* GM, float W, float H, float S)
 {
 	using namespace ER::Sanctum;
-	const ASanctumGameMode* G = Cast<ASanctumGameMode>(GM);
+	const ASanctumEncounter* G = GM->GetSanctum();
 	if (!G || !PlayerOwner || !PlayerOwner->GetPawn()) return;
 
 	const int32 I = G->Current;
@@ -202,7 +206,7 @@ void ASanctumHUD::DrawLayerInteractPrompt(AERLayerGameModeBase* GM, float W, flo
 		else if (Room && Room->Role == ERole::Seal) Interact = EInteractKind::Seal;
 		else Interact = EInteractKind::Trial;
 	}
-	else if (G->Active < 0 && Room && !G->Run.Done(I) && Room->Role == ERole::Rest)
+	else if (!G->Run.bWon && G->Active < 0 && Room && !G->Run.Done(I) && Room->Role == ERole::Rest)
 	{
 		Interact = EInteractKind::Rest;
 	}
@@ -234,7 +238,7 @@ void ASanctumHUD::DrawLayerInteractPrompt(AERLayerGameModeBase* GM, float W, flo
 void ASanctumHUD::DrawLayerMapOverlay(AERLayerGameModeBase* GM, float W, float H, float S)
 {
 	using namespace ER::Sanctum;
-	const ASanctumGameMode* G = Cast<ASanctumGameMode>(GM);
+	const ASanctumEncounter* G = GM->GetSanctum();
 	if (!G || !PlayerOwner || !PlayerOwner->GetPawn()) return;
 
 	const auto& Floor = G->Floor;
@@ -292,8 +296,8 @@ void ASanctumHUD::DrawLayerMapOverlay(AERLayerGameModeBase* GM, float W, float H
 		}
 	}
 
-	const auto Pos = MapPosition(PlayerOwner->GetPawn()->GetActorLocation());
-	const FVector Facing = PlayerOwner->GetControlRotation().Vector().GetSafeNormal2D();
+	const auto Pos = MapPosition(G->ToLocal(PlayerOwner->GetPawn()->GetActorLocation()));
+	const FVector Facing = G->GetActorQuat().UnrotateVector(PlayerOwner->GetControlRotation().Vector()).GetSafeNormal2D();
 	DrawDiamond(Pos.X, Pos.Y, 6.f * S, S, SanctumWhite, 1.5f * S, true, false);
 	DrawLine(Pos.X, Pos.Y, Pos.X + Facing.Y * 22.f * S, Pos.Y - Facing.X * 22.f * S, SanctumWhite, 2.5f * S);
 
@@ -305,7 +309,7 @@ void ASanctumHUD::DrawLayerMapOverlay(AERLayerGameModeBase* GM, float W, float H
 
 void ASanctumHUD::DrawLayerEndingExtra(AERLayerGameModeBase* GM, float W, float H, float S)
 {
-	const ASanctumGameMode* G = Cast<ASanctumGameMode>(GM);
+	const ASanctumEncounter* G = GM->GetSanctum();
 	if (!G) return;
 
 	const float X = W * 0.5f;

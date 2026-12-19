@@ -22,6 +22,8 @@ public:
 
 	virtual void StartPlay() override;
 
+	virtual ASanctumEncounter* GetSanctum() const override { return bInReliquary ? Interior.Get() : nullptr; }
+	virtual AActor* GetCombatFrame() const override;
 	virtual bool IsCombatActive() const override;
 	virtual bool ShouldToggleMapWithTab() const override { return true; }
 	virtual bool ShouldDrawHUD() const override { return bEntered && StageActor != nullptr; }
@@ -49,10 +51,13 @@ public:
 
 protected:
 	friend class UERSmokeDriverSubsystem;
+	virtual void TickAmbient(float Dt) override;
+	virtual void OnRewardModalOpened() override;
+	virtual void OnRelicChosen(int32 OptionIndex) override;
 	virtual void TickLayer(APlayerController* PC, float Dt) override;
 	virtual bool HandleLayerInteract(APlayerController* PC) override;
 	virtual void TickVictoryTransition(float DeltaSeconds) override;
-	virtual FName GetLayerRewardTag() const override { return TEXT("Orbital"); }
+	virtual FName GetLayerRewardTag() const override { return bInReliquary ? TEXT("Sanctum") : TEXT("Orbital"); }
 	virtual FString GetPostRewardNotice() const override { return FString(); }
 	virtual FString GetLayerVictoryTitle() const override { return TEXT("三层通关"); }
 	virtual FString GetLayerVictoryHint() const override { return TEXT("正在返回大厅"); }
@@ -66,6 +71,8 @@ private:
 	UPROPERTY()
 	TObjectPtr<AOrbitalSkiff> Skiff;
 
+	UPROPERTY() TObjectPtr<ASanctumEncounter> Interior;
+	bool bInReliquary = false;
 	bool bCampaign = false;
 	float ReturnDelay = 0.f;
 	int32 DroneKills = 0;

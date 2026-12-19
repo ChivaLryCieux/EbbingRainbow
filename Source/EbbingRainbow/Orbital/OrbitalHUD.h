@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Campaign/ERLayerHUD.h"
+#include "Sanctum/SanctumHUD.h"
 #include "OrbitalHUD.generated.h"
 
 class AOrbitalCharacter;
@@ -13,7 +13,7 @@ class AOrbitalStageActor;
  * 叠加图形化 6DOF 飞行遥测、重力场状态指示、太阳系实时星图雷达、目标锁定与相对速度矢量。
  */
 UCLASS()
-class EBBINGRAINBOW_API AOrbitalHUD : public AERLayerHUD
+class EBBINGRAINBOW_API AOrbitalHUD : public ASanctumHUD
 {
 	GENERATED_BODY()
 

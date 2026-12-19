@@ -12,7 +12,7 @@
    若重新导入覆盖了 `Rifle_1`，运行 [`fix_rifle1_materials.py`](../Scripts/Sanctum/fix_rifle1_materials.py) 重连 4K PBR 材质。角色 FBX 的导出与导入见 `Scripts/Characters/export_meridian_fbx.py`、`Scripts/Characters/import_meridian.py`。
 2. `EbbingRainbow.uproject` 启用了外部插件 `SteerAgents`，通过目录联接挂载到 `Plugins/SteerAgents`，插件本体未随仓提交。新机器可先把它克隆到工程根目录或同级父目录，再运行初始化脚本。不使用编辑器自动化时，可在 `.uproject` 中临时将其设为 `"Enabled": false`。
 3. 第三方 `SpinePlugin` 源码与资产已随仓提交于 `Plugins/SpinePlugin/`，随 UE 5.9 编译。
-4. 可选大厅 `Lvl_Hall` 的 `Sci-fi Interior 20` 45 张 8K 贴图未入库；缺少它们不影响直接启动三层主线战斗。
+4. 可选大厅 `Lvl_Hall` 的 `Sci-fi Interior 20` 45 张 8K 贴图未入库；缺少它们不影响直接启动轨道关和 `Lvl_Sanctum` 圣匣单关测试场。
 
 ## 2. 路径与新机器初始化
 
@@ -136,18 +136,17 @@ Get-Process UnrealEditor,LiveCodingConsole -ErrorAction SilentlyContinue
 # 圣殿输入闭环：移动、钥匙、瞄准、藏品三选一与终门
 & ./Scripts/Sanctum/sanctum_smoke.ps1 -Seed 1 -InputTest
 
-# 圣殿 → 山谷 → 轨道 → 回大厅；后一条覆盖山谷后段连战
-& ./Scripts/Sanctum/campaign_smoke.ps1 -Seed 1
-& ./Scripts/Sanctum/campaign_smoke.ps1 -Seed 8 -NatureOnly
+# 圣匣单关测试场：规划、完整房间、输入、奖励、终门与无后续事件
+& ./Scripts/Sanctum/sanctum_smoke.ps1 -Seed 1 -InputTest
 
-# 轨道重力场、6DOF 零重力与核心射击
+# 轨道重力场、6DOF 零重力、圣匣流送与核心射击
 & ./Scripts/Orbital/orbital_smoke.ps1
 
 # 三种重力舱段内的第一人称动画、换弹和射击
 & ./Scripts/Orbital/view_smoke.ps1
 ```
 
-检查对应 `PASS` 输出，包括 `[Sanctum] plans 10000 PASS`、`[Sanctum] PASS ... real floors=<Samples>`、`[Sanctum] Input PASS`、`[Nature] PASS`、`[Campaign] PASS`。圣殿日志位于 `Saved/Logs/SanctumSmoke_<Seed>.log` 与 `Saved/Logs/SanctumInputSmoke_<Seed>.log`。
+检查对应 `PASS` 输出，包括 `[Sanctum] plans 10000 PASS`、`[Sanctum] PASS ... real floors=<Samples>`、`[Sanctum] Input PASS`、`[Orbital] Reliquary ... PASS` 和 `[Orbital] Smoke PASS`。圣匣单关测试场日志位于 `Saved/Logs/SanctumSmoke_<Seed>.log` 与 `Saved/Logs/SanctumInputSmoke_<Seed>.log`。旧 `campaign_smoke.ps1` 依赖已停用的三关跳转，不再属于当前验收。
 
 轨道扩容和性能采样使用：
 
