@@ -2,6 +2,7 @@
 #include "Sanctum/SanctumMuralPool.h"
 
 #include "Core/ERLog.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -536,7 +537,12 @@ void DecorateGiantPoster(FSanctumBuilder& B, FRoomBuildContext& Ctx)
 
 	UProceduralMeshComponent* CanvasMesh = NewObject<UProceduralMeshComponent>(B.Owner);
 	CanvasMesh->SetupAttachment(B.Owner->GetRootComponent());
-	CanvasMesh->SetWorldLocationAndRotation(B.World(FVector(A - 22.0, 0.0, CenterZ)), B.Basis);
+	CanvasMesh->SetRelativeLocationAndRotation(B.World(FVector(A - 22.0, 0.0, CenterZ)), B.Basis);
+	if (B.MovingBatch)
+	{
+		CanvasMesh->SetMobility(EComponentMobility::Movable);
+		CanvasMesh->SetLightingChannels(false, true, false);
+	}
 	CanvasMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 	CanvasMesh->SetCanEverAffectNavigation(false);
 	CanvasMesh->SetCastShadow(false);

@@ -35,11 +35,19 @@
 
 在 Oasis 下选 MeadowStreamer 组件，可在开始游戏前调整草花半径。细草默认到 54 米，近景与中景在 68 到 96 米交接，中景与远景在 155 到 205 米交接。远景在 288 到 400 米淡出，地表材质保留连续花带。修改时让相邻层有重叠，避免花草之间露出空圈。
 
+## 第五轨道的圣匣
+
+[`FOrbitalBuilder::BuildReliquary`](../Source/EbbingRainbow/Orbital/OrbitalReliquary.cpp) 在游戏运行时创建边长 800 m 的立方体，编辑器未运行时看不到它。第五轨道半长轴 44.5 km，周期 6600 s，姿态固定，无轴向自转。轨道参数见 [OrbitalStation.cpp](../Source/EbbingRainbow/Orbital/OrbitalStation.cpp)。外壳、泊位、门、定向重力和室内各段共享一个运动根。局部 −X 面留出 88 m 方形开口，向内 35 m 后进入人工重力区。星图用双层方框表示圣匣。
+
+[`FSanctumStructure`](../Source/EbbingRainbow/Sanctum/Architecture/SanctumStructure.cpp) 仅负责房间与走廊，第一关按原顺序一次构建，保留全局雾与战斗流程。圣匣只在施工副本的降临室西墙增加外部端口，原图仍能按第一关规则验证。室内实例使用局部坐标、独立照明通道和可移动碰撞，无全局雾、战斗对象或额外信标。原有战役结算条件不变。
+
+距立方体中心 2.5 km 内开始逐帧创建，每帧一个房间，最后一帧建连接走廊。内门在全层就绪后开放。泊位和走廊保持可通行，房间碰撞以各自中心为原点，在局部各轴距离都小于等于 96 m 时启用，任一轴超过 115 m 时释放。远房间仍能看见，后续接入远程战斗时需把射线与弹丸纳入加载范围。离开 3.1 km 后关门，每帧回收一段。保留本局布局，折返可继续构建。在 Insights 中查看 `Orbital_StreamReliquary`。单帧构建时间仍取决于房型和首次资产加载，需在渲染环境测量。
+
 ## 扩大轨道
 
 轨道长度使用厘米，时间使用游戏秒。编辑关卡中行星、生态筒或 Meridian 轨道组件的半长轴和周期。半长轴与周期按同一倍率放大时，公转线速度保持原量级，跨星飞行时间增加。只放大半长轴会同比增大线速度，需另行评估推进、制动和弹速上限。
 
-当前关卡以原版半长轴和周期的 5 倍运行，轨道半长轴依次为 8.00 / 15.50 / 23.25 / 34.25 km，周期依次为 800 / 1700 / 2800 / 4500 s。Sol 光球直径为 4.5 km，日冕外半径为 6 km，热区与引力区半径分别为 3 / 4.5 km。星空球半径为 100 km，随视点移动；主点光强按平方反比补偿至 2.25×10⁹ cd，保持原有曝光标定。
+地图保存的前四条轨道以原版半长轴和周期的 5 倍运行，半长轴依次为 8.00 / 15.50 / 23.25 / 34.25 km，周期依次为 800 / 1700 / 2800 / 4500 s。Sol 光球直径为 4.5 km，日冕外半径为 6 km，热区与引力区半径分别为 3 / 4.5 km。星空球半径为 100 km，随视点移动；主点光强按平方反比补偿至 2.25×10⁹ cd，保持原有曝光标定。
 
 通过 `Scripts/Orbital/build_orbital_solar_system.py` 加 `-OrbitalResizeOnly` 可直接更新现有地图的天体轨道、出生点、恒星与光照，加 `-OrbitalResizeVerifyOnly` 可回读校验。
 
@@ -69,7 +77,7 @@
 & ./Scripts/Orbital/orbital_smoke.ps1 -Fps 144 -Profile
 ```
 
-`-ScaleTest` 只对本次非 Shipping 进程放大四条轨道的半长轴和周期。它还在独立根节点上注册 10012 条放置，检查每步最多 5 次操作、边界保留、远距离变换、卸载中折返和全部回收。常规烟测检查解析点速度与中心差分的一致性。性能采集文件路径见对应日志的 `Writing CSV to file`。在 Insights 中可分别观察 `Orbital_EvaluateBodies`、`Orbital_MoveHierarchy`、`Orbital_StreamDetails`、`Orbital_StreamMeadow`。
+`-ScaleTest` 只对本次非 Shipping 进程放大五条轨道的半长轴和周期。它还在独立根节点上注册 10012 条放置，检查每步最多 5 次操作、边界保留、远距离变换、卸载中折返和全部回收。常规烟测检查解析点速度与中心差分的一致性，并检查圣匣入口净空、走廊、双向步行和卸载。性能采集文件路径见对应日志的 `Writing CSV to file`。在 Insights 中可分别观察 `Orbital_EvaluateBodies`、`Orbital_MoveHierarchy`、`Orbital_StreamDetails`、`Orbital_StreamMeadow`。
 
 [扩容烟测](../Source/EbbingRainbow/Orbital/Tests/OrbitalSmoke.cpp)已在约 3530.5 km 的系统范围内通过随动、飞行、着陆和射击检查。独立网格测试注册 10,012 条放置记录，验证附近 12 个 Actor 分批生成、折返时恢复与远离后全部回收。`-Profile` 采集前 18 秒 CSV，`-Fps` 指定固定模拟步长。
 

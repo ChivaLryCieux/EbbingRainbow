@@ -117,13 +117,25 @@ void FOrbitalBuilder::BuildSolarSystem(int32 Seed)
 	}
 
 	// Build strictly in inner-to-outer orbital order:
-	// Orbit 1: Planet (Caldera) -> Orbit 2: Barrel Station (Oasis) -> Orbit 3: Planet (Glacier) -> Orbit 4: Wheel Station (Meridian).
 	BuildOrbit1Caldera(Seed);
 	BuildOrbit2Oasis(Seed);
 	BuildOrbit3Glacier(Seed);
 	BuildOrbit4Meridian(Seed);
 
 	const FVector SunLoc = Stage.GetSunLocation();
+	// Fixed attitude keeps the docking axis stable while the cube revolves.
+	FOrbitalKeplerOrbit Fifth;
+	Fifth.OrbitIndex = 5;
+	Fifth.SemiMajorAxis = 4450000.;
+	Fifth.OrbitalPeriodSeconds = 6600.f;
+	Fifth.Eccentricity = .025f;
+	Fifth.InclinationDeg = 4.f;
+	Fifth.InitialMeanAnomalyDeg = 242.f;
+	Fifth.AttitudeOffset = FRotator(0.f, 245.f, 0.f);
+	Fifth.AxialSpinDegPerSec = 0.f;
+	const FTransform InitialPose = InitialOrbitPose(Fifth, SunLoc);
+	BuildReliquary(Seed, Fifth, InitialPose);
+
 	double Extent = 0.0;
 	for (FOrbitalBodyRuntime& Body : Stage.Bodies)
 	{

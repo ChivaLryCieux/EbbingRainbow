@@ -46,7 +46,8 @@ enum class EOrbitalBodyKind : uint8
 	Sun = 0,
 	Planet,
 	BarrelStation,
-	WheelStation
+	WheelStation,
+	Reliquary
 };
 
 /**
@@ -208,7 +209,7 @@ public:
 };
 
 /**
- * Runtime state for one of the four orbiting celestial bodies.
+ * Runtime state for one orbiting celestial body.
  */
 struct FOrbitalBodyRuntime
 {

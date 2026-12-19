@@ -472,6 +472,11 @@ void AOrbitalStageActor::StreamDetails()
 
 	int32 RemainingOps = 24;
 	const FVector Location = Viewer->GetActorLocation();
+	if (const FOrbitalBodyRuntime* Cube = FindBodyByKind(EOrbitalBodyKind::Reliquary))
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(Orbital_StreamReliquary);
+		Reliquary.Update(Cube->CurrTransform.InverseTransformPositionNoScale(Location));
+	}
 	for (int32 I = 0; I < Bodies.Num() && RemainingOps > 0; ++I)
 	{
 		const FOrbitalBodyRuntime& Body = Bodies[(FirstStreamBody + I) % Bodies.Num()];

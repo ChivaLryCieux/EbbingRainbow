@@ -14,8 +14,8 @@
 
 namespace ER::Sanctum
 {
-FSanctumBuilder::FSanctumBuilder(AActor* InOwner)
-	: Owner(InOwner)
+FSanctumBuilder::FSanctumBuilder(AActor* InOwner, TSubclassOf<UInstancedStaticMeshComponent> InMovingBatch)
+	: Owner(InOwner), MovingBatch(InMovingBatch)
 {
 	auto* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	auto* Concrete = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/WFC/Temple/M_TemplePrecast.M_TemplePrecast"));
@@ -192,6 +192,12 @@ void FSanctumBuilder::Light(FVector P, FLinearColor Color, float Power, float Ra
 	L->SetRelativeLocation(World(P));
 	if (bKey) L->SetRelativeRotation(Basis * (-P).Rotation().Quaternion());
 	L->SetCastShadows(bKey);
+	if (MovingBatch)
+	{
+		L->SetLightingChannels(true, true, false);
+		L->MaxDrawDistance = bKey ? 13500.f : 9400.f;
+		L->MaxDistanceFadeRange = 1800.f;
+	}
 	L->SetVolumetricScatteringIntensity(bKey ? 1.45f : .065f);
 	L->SetUseInverseSquaredFalloff(false);
 	L->SetLightFalloffExponent(2);
@@ -203,12 +209,25 @@ void FSanctumBuilder::Light(FVector P, FLinearColor Color, float Power, float Ra
 
 void FSanctumBuilder::Flush()
 {
+	auto NewBatch = [this]()
+	{
+		auto* C = NewObject<UInstancedStaticMeshComponent>(Owner,
+			MovingBatch ? MovingBatch.Get() : UInstancedStaticMeshComponent::StaticClass());
+		C->SetupAttachment(Owner->GetRootComponent());
+		if (MovingBatch)
+		{
+			C->SetMobility(EComponentMobility::Movable);
+			C->SetGenerateOverlapEvents(false);
+			// Receive interior lights without the unshadowed solar key.
+			C->SetLightingChannels(false, true, false);
+		}
+		return C;
+	};
 	for (int32 I = 0; I < Count; ++I)
 	{
 		if (Parts[I].IsEmpty()) continue;
 		if (!Mesh[I]) { UE_LOG(LogERWFC, Error, TEXT("[Sanctum] Missing mesh %d"), I); continue; }
-		auto* C = NewObject<UInstancedStaticMeshComponent>(Owner);
-		C->SetupAttachment(Owner->GetRootComponent());
+		auto* C = NewBatch();
 		C->SetStaticMesh(Mesh[I]);
 		if (Mat[I]) C->SetMaterial(0, Mat[I]);
 		if (I >= Grip)
@@ -220,7 +239,7 @@ void FSanctumBuilder::Flush()
 		const bool bNav = I == Slab || I == Onyx || I == Collider || I == Paving;
 		const bool bSolid = bNav || I == Stone || I == Guard;
 		C->SetCollisionProfileName(bSolid ? UCollisionProfile::BlockAll_ProfileName : UCollisionProfile::NoCollision_ProfileName);
-		C->SetCanEverAffectNavigation(bNav);
+		C->SetCanEverAffectNavigation(bNav && !MovingBatch);
 		if (I == WallPanel || I == CeilingPanel)
 		{
 			C->ComponentTags.Add(I == WallPanel ? TEXT("SanctumWallPanel") : TEXT("SanctumCeilingPanel"));
@@ -244,8 +263,7 @@ void FSanctumBuilder::Flush()
 		const bool bChip = Layer == EPanelLayer::Chip;
 		for (const auto& Batch : PanelParts[int32(Layer)])
 		{
-			auto* C = NewObject<UInstancedStaticMeshComponent>(Owner);
-			C->SetupAttachment(Owner->GetRootComponent());
+			auto* C = NewBatch();
 			C->SetStaticMesh(Mesh[Slab]);
 			C->SetMaterial(0, Batch.Key);
 			C->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
@@ -256,7 +274,7 @@ void FSanctumBuilder::Flush()
 			C->SetAffectDistanceFieldLighting(false);
 			C->SetAffectDynamicIndirectLighting(false);
 			C->SetVisibleInRayTracing(false);
-			if (bChip) C->SetCastShadow(false);
+			if (bChip || MovingBatch) C->SetCastShadow(false);
 			C->AddInstances(Batch.Value, false, false, false);
 			C->RegisterComponent();
 		}
@@ -264,8 +282,7 @@ void FSanctumBuilder::Flush()
 	for (int32 I = 0; I < FirTreeCount; ++I)
 	{
 		if (FirParts[I].IsEmpty() || !FirMeshes[I]) continue;
-		auto* C = NewObject<UInstancedStaticMeshComponent>(Owner);
-		C->SetupAttachment(Owner->GetRootComponent());
+		auto* C = NewBatch();
 		C->SetStaticMesh(FirMeshes[I]);
 		C->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 		C->SetCanEverAffectNavigation(false);

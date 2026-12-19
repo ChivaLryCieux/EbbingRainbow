@@ -101,7 +101,7 @@ private:
 	TWeakObjectPtr<AOrbitalStageActor> StageActor;
 	int32 ReferenceBodyIndex = INDEX_NONE;
 	bool bRefCoRotating = false;
-	int32 LockedTargetIndex = INDEX_NONE; // 0..3 = orbits, 4 = Sun
+	int32 LockedTargetIndex = INDEX_NONE; // Body index, or Bodies.Num() for Sol
 	float SunHeatAlpha = 0.f;
 	float SunScorchCooldown = 0.f;
 

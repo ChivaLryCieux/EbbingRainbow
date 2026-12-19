@@ -7,6 +7,7 @@ class AActor;
 class UMaterialInterface;
 class UStaticMesh;
 class UStaticMeshComponent;
+class UInstancedStaticMeshComponent;
 
 namespace ER::Sanctum
 {
@@ -57,7 +58,7 @@ namespace ER::Sanctum
 	class FSanctumBuilder
 	{
 	public:
-		explicit FSanctumBuilder(AActor* InOwner);
+		explicit FSanctumBuilder(AActor* InOwner, TSubclassOf<UInstancedStaticMeshComponent> InMovingBatch = nullptr);
 
 		void Frame(FVector P, double Yaw = 0.0);
 		FVector World(FVector P) const { return Origin + Basis.RotateVector(P); }
@@ -97,6 +98,7 @@ namespace ER::Sanctum
 		void LightWell(const FRoom& R);
 
 		AActor* Owner = nullptr;
+		TSubclassOf<UInstancedStaticMeshComponent> MovingBatch;
 		TArray<FTransform> Parts[Count];
 		TMap<UMaterialInterface*, TArray<FTransform>> PanelParts[int32(EPanelLayer::Count)];
 		UStaticMesh* Mesh[Count] = {};

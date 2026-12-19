@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Orbital/OrbitalSolarSystem.h"
+#include "Orbital/OrbitalReliquary.h"
 #include "OrbitalSceneBuilder.generated.h"
 
 class AOrbitalGravityZone;
@@ -74,8 +75,7 @@ private:
 };
 
 /**
- * Owns the Outer Wilds-style solar system: the central Sun, 4 concentric orbiting bodies
- * (Planet 1 Caldera -> Barrel Station Oasis -> Planet 2 Glacier -> Wheel Station Meridian),
+ * Owns the central Sun, five orbiting bodies (Caldera, Oasis, Glacier, Meridian, Reliquary),
  * their gravity fields, and the 9 campaign target objectives.
  */
 UCLASS()
@@ -100,6 +100,7 @@ public:
 	float GetSunHeatAlpha(const FVector& WorldPoint) const;
 
 	const TArray<FOrbitalBodyRuntime>& GetBodies() const { return Bodies; }
+	const FOrbitalReliquary& GetReliquary() const { return Reliquary; }
 	const FOrbitalBodyRuntime* GetBody(int32 Index) const { return Bodies.IsValidIndex(Index) ? &Bodies[Index] : nullptr; }
 	const FOrbitalBodyRuntime* FindBodyByKind(EOrbitalBodyKind Kind) const;
 	const FOrbitalBodyRuntime* FindBodyForActor(const AActor* QueryActor) const;
@@ -131,6 +132,7 @@ private:
 	TArray<TObjectPtr<AOrbitalTargetCore>> Targets;
 
 	TArray<FOrbitalBodyRuntime> Bodies;
+	FOrbitalReliquary Reliquary;
 
 	TWeakObjectPtr<UPointLightComponent> SolarKey;
 	UPROPERTY(Transient)

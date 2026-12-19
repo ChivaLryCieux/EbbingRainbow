@@ -44,6 +44,22 @@ namespace ER::Sanctum
 
 	FPosterWall SelectPosterWall(const FFloor& Floor);
 
+	// Host-independent construction. Rooms occupy sections [0,N), followed by
+	// one section containing the graph's corridors. No combat or world effects.
+	struct FSanctumStructure
+	{
+		explicit FSanctumStructure(const FFloor& InFloor)
+			: Floor(InFloor), Poster(SelectPosterWall(InFloor)) {}
+
+		int32 NumSections() const { return Floor.Rooms.Num() + 1; }
+		void BuildSection(FSanctumBuilder& B, int32 Index) const;
+		void BuildAll(FSanctumBuilder& B) const;
+
+	private:
+		const FFloor& Floor;
+		FPosterWall Poster;
+	};
+
 	// Core hall generators (SanctumRooms_Core.cpp)
 	void BuildHollowFloor(FSanctumBuilder& B, FRoomBuildContext& Ctx);
 	void BuildCryptFloor(FSanctumBuilder& B, FRoomBuildContext& Ctx);

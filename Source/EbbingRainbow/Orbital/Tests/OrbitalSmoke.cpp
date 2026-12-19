@@ -40,7 +40,7 @@
 
 namespace
 {
-	FVector GSmokeInitBodyPos[4] = {};
+	TArray<FVector> GSmokeInitBodyPos;
 	FVector GSmokeInitHeroRelOasis = FVector::ZeroVector;
 	FVector GSmokeInitCamRelOasis = FVector::ZeroVector;
 	FVector GSmokeInitHeroRelCaldera = FVector::ZeroVector;
@@ -498,7 +498,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		UKismetSystemLibrary::QuitGame(World, PC, EQuitPreference::Quit, true);
 	};
 
-	if (SmokeFrames > 3200)
+	if (SmokePhaseTime > 12.f || SmokeFrames > 6000)
 	{
 		Fail(TEXT("Timeout"));
 		return;
@@ -506,7 +506,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 
 	switch (SmokePhase)
 	{
-	case 0: // Verify Sun + 4 concentric ordered orbits + spawn inside Orbit 2 Oasis
+	case 0: // Verify Sun + ordered orbits + spawn inside Orbit 2 Oasis
 	{
 		if (SmokePhaseTime < 0.35f || (!Move->IsMovingOnGround() && SmokePhaseTime < 0.95f))
 		{
@@ -526,18 +526,20 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			return;
 		}
 		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Ephemeris PASS 1x/100x radii, off-axis point velocities, pause/half/double rate"));
-		if (Bodies.Num() != 4 || StageActor->GetTotalTargetCount() != 9)
+		if (Bodies.Num() != 5 || StageActor->GetTotalTargetCount() != 9)
 		{
-			Fail(FString::Printf(TEXT("Expected 4 orbital bodies and 9 cores, got bodies=%d cores=%d"),
+			Fail(FString::Printf(TEXT("Expected 5 orbital bodies and 9 cores, got bodies=%d cores=%d"),
 				Bodies.Num(), StageActor->GetTotalTargetCount()));
 			return;
 		}
 		if (Bodies[0].BodyKind != EOrbitalBodyKind::Planet ||
 			Bodies[1].BodyKind != EOrbitalBodyKind::BarrelStation ||
 			Bodies[2].BodyKind != EOrbitalBodyKind::Planet ||
-			Bodies[3].BodyKind != EOrbitalBodyKind::WheelStation)
+			Bodies[3].BodyKind != EOrbitalBodyKind::WheelStation ||
+			Bodies[4].BodyKind != EOrbitalBodyKind::Reliquary || !Bodies[4].PrimaryZone.IsValid() ||
+			StageActor->GetReliquary().ResidentSections() != 0)
 		{
-			Fail(TEXT("Orbit order mismatch: expected Planet -> Oasis -> Planet -> Meridian"));
+			Fail(TEXT("Expected Caldera, Oasis, Glacier, Meridian and an unloaded Reliquary"));
 			return;
 		}
 		// Lighting must be authored as Editor Actors in Lvl_Orbital. PIE only binds them, so the
@@ -704,7 +706,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		}
 		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Editor lighting rig PASS: SolarPointLight cd=%.0f temp=%.0fK source=%.0fcm, directional=0, habitatFill=%d"),
 			SolarKey->Intensity, SolarKey->Temperature, SolarKey->SourceRadius, PhysicalHabitatLights);
-		for (int32 I = 0; I < 3; ++I)
+		for (int32 I = 0; I + 1 < Bodies.Num(); ++I)
 		{
 			if (Bodies[I].Orbit.SemiMajorAxis >= Bodies[I + 1].Orbit.SemiMajorAxis ||
 				Bodies[I].Orbit.OrbitalPeriodSeconds >= Bodies[I + 1].Orbit.OrbitalPeriodSeconds)
@@ -714,7 +716,8 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			}
 		}
 
-		for (int32 I = 0; I < 4; ++I)
+		GSmokeInitBodyPos.SetNum(Bodies.Num());
+		for (int32 I = 0; I < Bodies.Num(); ++I)
 		{
 			GSmokeInitBodyPos[I] = Bodies[I].CurrTransform.GetLocation();
 		}
@@ -859,7 +862,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		SmokePhaseTime = 0.f;
 		break;
 	}
-	case 1: // Wait ~0.95s so all 4 orbits travel around the Sun, verify Hero carried cleanly on Oasis, then exit to Deep Space
+	case 1: // Verify orbital travel and Oasis carry before departure
 	{
 		if (SmokePhaseTime < 0.95f)
 		{
@@ -873,7 +876,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		}
 
 		const TArray<FOrbitalBodyRuntime>& Bodies = StageActor->GetBodies();
-		for (int32 I = 0; I < 4; ++I)
+		for (int32 I = 0; I < Bodies.Num(); ++I)
 		{
 			const double Travel = FVector::Dist(Bodies[I].CurrTransform.GetLocation(), GSmokeInitBodyPos[I]);
 			if (Travel < 2000.0)
@@ -943,7 +946,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				}
 			}
 		}
-		UE_LOG(LogERWFC, Log, TEXT("[Orbital] 4-Orbit motion + Oasis reference carry PASS (Oasis moved %.0f cm, rel drift %.1f cm)"),
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] 5-Orbit motion + Oasis reference carry PASS (Oasis moved %.0f cm, rel drift %.1f cm)"),
 			FVector::Dist(Bodies[1].CurrTransform.GetLocation(), GSmokeInitBodyPos[1]),
 			FVector::Dist(RelOasisNow, GSmokeInitHeroRelOasis));
 
@@ -1506,6 +1509,117 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		}
 
 		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Meridian + Oasis meadow and glass landings PASS"));
+		const FOrbitalBodyRuntime* Cube = StageActor->GetBody(4);
+		Hero->SetActorLocation(Cube->CurrTransform.TransformPosition({-34500.,0.,-4220.}),
+			false, nullptr, ETeleportType::TeleportPhysics);
+		Move->StopMovementImmediately();
+		Hero->RefreshOrbitalFrameAfterTeleport();
+		SmokePhase = 30;
+		SmokePhaseTime = 0.f;
+		return;
+	}
+	case 30:
+	{
+		if (!StageActor->GetReliquary().IsReady() || !Move->IsMovingOnGround()) break;
+		const auto& Cube = *StageActor->GetBody(4);
+		if (Hero->GetActiveZone() != Cube.PrimaryZone.Get())
+		{
+			Fail(TEXT("Missing artificial gravity on the landing pad"));
+			return;
+		}
+		// Start outside the arrival room's collision range. Then approach the
+		// threshold and exercise both directions with normal character movement.
+		Hero->SetActorLocation(Cube.CurrTransform.TransformPosition({-26800.,0.,-4220.}),
+			false, nullptr, ETeleportType::TeleportPhysics);
+		Move->StopMovementImmediately();
+		Hero->RefreshOrbitalFrameAfterTeleport();
+		SmokePhase = 34;
+		SmokePhaseTime = 0.f;
+		return;
+	}
+	case 34:
+	{
+		const FOrbitalBodyRuntime& Cube = *StageActor->GetBody(4);
+		const FOrbitalReliquary& Interior = StageActor->GetReliquary();
+		if (SmokePhaseTime < .6f || !Interior.IsReady()) break;
+		const auto& Plan = Interior.GetLayout();
+		const FTransform& T = Cube.CurrTransform;
+		const FVector Origin = FOrbitalReliquary::Arrival();
+		const FVector P = T.InverseTransformPosition(Hero->GetActorLocation());
+		bool bRotate = false;
+		FOrbitalGravitySample Field;
+		if (!Plan.Check() || !Move->IsMovingOnGround() || Hero->GetActiveZone() != Cube.PrimaryZone.Get() ||
+			Hero->GetReferenceBodyIndex() != Cube.BodyIndex || FMath::Abs(P.X+26800.) > 25. ||
+			StageActor->FindReferenceBody(T.TransformPosition({-41000,0,0}), INDEX_NONE, bRotate, &Field) != Cube.BodyIndex ||
+			bRotate || Field.bHasGravity)
+		{
+			Fail(FString::Printf(TEXT("Reliquary frame, plan or gravity mismatch %s"), *P.ToCompactString()));
+			return;
+		}
+		const FCollisionQueryParams Query(SCENE_QUERY_STAT(ReliquaryRoute), false, Hero);
+		auto Blocked = [&](FVector A, FVector B, FCollisionShape Shape)
+		{
+			FHitResult Hit;
+			return World->SweepSingleByChannel(Hit, T.TransformPosition(A), T.TransformPosition(B),
+				T.GetRotation(), ECC_Pawn, Shape, Query);
+		};
+		const FCollisionShape Capsule = FCollisionShape::MakeCapsule(Hero->GetSimpleCollisionRadius(), Hero->GetSimpleCollisionHalfHeight());
+		const FVector Waist(0, 0, 125);
+		if (Blocked({-43000,0,0}, {-31000,0,0}, FCollisionShape::MakeBox(FVector(500,720,250))) ||
+			!Blocked({-43000,6500,0}, {-36000,6500,0}, Capsule) ||
+			!Blocked({-31000,0,0}, {-27000,0,0}, Capsule) ||
+			Blocked({-34600,0,-4275}, Origin + Waist, Capsule))
+		{
+			Fail(TEXT("Reliquary inlet, hull, bulkhead or Arrival passage invalid"));
+			return;
+		}
+		for (const FIntPoint& E : Plan.Links)
+		{
+			const auto& A = Plan.Rooms[E.X];
+			const auto& B = Plan.Rooms[E.Y];
+			const FVector Dir = (B.Center()-A.Center()).GetSafeNormal();
+			const FVector Start = Origin + A.Center() + Dir*(A.Half-100) + Waist;
+			const FVector End = Origin + B.Center() - Dir*(B.Half-100) + Waist;
+			const FVector Center = (Start+End)*.5;
+			if (Blocked(Start, End, Capsule) || !Blocked(Center, Center-FVector(0,0,190), Capsule) ||
+				!Blocked(Center, Center+FVector(0,0,510), Capsule))
+			{
+				Fail(FString::Printf(TEXT("Reliquary corridor %d -> %d invalid"), E.X, E.Y));
+				return;
+			}
+		}
+		SmokePhase = 31;
+		SmokePhaseTime = 0.f;
+		return;
+	}
+	case 31:
+	case 32:
+	{
+		const auto& Cube = *StageActor->GetBody(4);
+		const FVector Local = Cube.CurrTransform.InverseTransformPosition(Hero->GetActorLocation());
+		const bool bEnter = SmokePhase == 31;
+		if (bEnter ? Local.X < -25400 : Local.X > -26700)
+		{
+			Hero->AddMovementInput(Cube.CurrTransform.GetUnitAxis(EAxis::X), bEnter ? 1.f : -1.f, true);
+			break;
+		}
+		if (!Move->IsMovingOnGround() || Hero->GetActiveZone() != Cube.PrimaryZone.Get())
+		{
+			Fail(TEXT("Lost Reliquary deck while walking through threshold"));
+			return;
+		}
+		Move->StopMovementImmediately();
+		if (!bEnter) Hero->RecallToStartBay();
+		++SmokePhase;
+		SmokePhaseTime = 0.f;
+		return;
+	}
+	case 33:
+	{
+		const auto& Interior = StageActor->GetReliquary();
+		if (Interior.IsReady() || Interior.ResidentSections() || !Move->IsMovingOnGround()) break;
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Reliquary PASS shell, dock, gravity, %d corridors, two-way walk and unload"),
+			Interior.GetLayout().Links.Num());
 
 		if (GM->GetDrones().Num() < 4 || !GM->GetDrones()[0] || !GM->GetDrones()[0]->IsZeroGMode())
 		{

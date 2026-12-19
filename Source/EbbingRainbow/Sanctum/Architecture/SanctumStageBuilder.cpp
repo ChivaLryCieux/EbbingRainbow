@@ -291,17 +291,7 @@ void ASanctumGameMode::Build()
 
 	FSanctumBuilder B(Stage);
 	B.Atmosphere();
-	const FPosterWall PosterWall = SelectPosterWall(Floor);
-	for (int32 RoomIdx = 0; RoomIdx < Floor.Rooms.Num(); ++RoomIdx)
-	{
-		const int32 PosterDir = (RoomIdx == PosterWall.RoomIndex) ? PosterWall.WallDir : INDEX_NONE;
-		FSanctumRoomRegistry::BuildRoom(B, Floor, RoomIdx, PosterDir);
-	}
-	for (const FIntPoint& E : Floor.Links)
-	{
-		B.Hallway(Floor.Rooms[E.X], Floor.Rooms[E.Y]);
-	}
-	B.Flush();
+	FSanctumStructure(Floor).BuildAll(B);
 
 	SpawnMonoliths(Stage, Root, B, Monoliths, MonolithAnims);
 	SpawnReliquaries(B, Floor, Relics);
