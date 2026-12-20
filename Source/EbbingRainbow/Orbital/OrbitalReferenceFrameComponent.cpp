@@ -24,16 +24,32 @@ void UOrbitalReferenceFrameComponent::ResetPose(const FQuat& WorldRot)
 	ViewQuat = BodyQuat;
 	GravityLocalPitch = 0.f;
 	RollAngularVel = 0.f;
+	bViewAlignedToGravity = true;
+	bHadGravityField = false;
+	GravityAudioCooldown = 0.f;
+	RecentLookInputTime = 0.f;
 }
 
 void UOrbitalReferenceFrameComponent::EnterSkiffAttitude(const FQuat& SkiffQuat)
 {
 	bInZeroG = true;
-	ActiveZone.Reset();
-	ActiveGravityDir = FVector::ZeroVector;
-	ActiveGravityScale = ActiveSurfaceAltitude = 0.f;
+	bViewAlignedToGravity = false;
 	GravityLocalPitch = RollAngularVel = 0.f;
 	BodyQuat = ViewQuat = SkiffQuat.GetNormalized();
+}
+
+void UOrbitalReferenceFrameComponent::RestoreViewAfterDisembark(const FQuat& OldViewQuat)
+{
+	ViewQuat = OldViewQuat.GetNormalized();
+	if (!bInZeroG)
+	{
+		bViewAlignedToGravity = false;
+		RollAngularVel = 0.f;
+	}
+	else
+	{
+		BodyQuat = ViewQuat;
+	}
 }
 
 void UOrbitalReferenceFrameComponent::RefreshAfterTeleport(
@@ -49,12 +65,12 @@ void UOrbitalReferenceFrameComponent::RefreshAfterTeleport(
 		bRefCoRotating = false;
 		if (const auto* Gravity = UOrbitalGravitySubsystem::Get(&Owner))
 		{
-			Gravity->SampleGravity(Owner.GetActorLocation(), Sample);
+			Gravity->SampleGravity(Owner.GetActorLocation(), Sample, nullptr);
 		}
 	}
 	else
 	{
-		ReferenceBodyIndex = Stage->FindReferenceBody(Owner.GetActorLocation(), INDEX_NONE, bRefCoRotating, &Sample);
+		ReferenceBodyIndex = Stage->FindReferenceBody(Owner.GetActorLocation(), INDEX_NONE, bRefCoRotating, &Sample, nullptr);
 	}
 	bStandingOnMovingSlab = false;
 	LastMovingSlabVelWorld = FVector::ZeroVector;
@@ -78,7 +94,7 @@ void UOrbitalReferenceFrameComponent::UpdateReferenceFrame(
 	{
 		if (const auto* Gravity = UOrbitalGravitySubsystem::Get(&Owner))
 		{
-			Gravity->SampleGravity(Owner.GetActorLocation(), OutSample);
+			Gravity->SampleGravity(Owner.GetActorLocation(), OutSample, ActiveZone.Get());
 		}
 		return;
 	}
@@ -89,7 +105,7 @@ void UOrbitalReferenceFrameComponent::UpdateReferenceFrame(
 		const FOrbitalBodyRuntime* PrevBody = Stage->GetBody(ReferenceBodyIndex);
 		if (!PrevBody || !PrevBody->ContainsReferencePoint(Owner.GetActorLocation(), 12000.f, true))
 		{
-			ReferenceBodyIndex = Stage->FindReferenceBody(Owner.GetActorLocation(), INDEX_NONE, bRefCoRotating, &OutSample);
+			ReferenceBodyIndex = Stage->FindReferenceBody(Owner.GetActorLocation(), INDEX_NONE, bRefCoRotating, &OutSample, nullptr);
 			Move.SetSuppressBuiltInBaseMovement(ReferenceBodyIndex != INDEX_NONE);
 			Move.SyncSavedBaseTransform();
 			return;
@@ -121,7 +137,7 @@ void UOrbitalReferenceFrameComponent::UpdateReferenceFrame(
 	}
 
 	bool bNextCoRotate = false;
-	const int32 NextBody = Stage->FindReferenceBody(Owner.GetActorLocation(), ReferenceBodyIndex, bNextCoRotate, &OutSample);
+	const int32 NextBody = Stage->FindReferenceBody(Owner.GetActorLocation(), ReferenceBodyIndex, bNextCoRotate, &OutSample, ActiveZone.Get());
 	if (NextBody != ReferenceBodyIndex || bNextCoRotate != bRefCoRotating)
 	{
 		const FVector Loc = Owner.GetActorLocation();
@@ -209,6 +225,8 @@ void UOrbitalReferenceFrameComponent::UpdateGravityZone(
 	bool bInitialSnap)
 {
 	const bool bPrevZeroG = bInZeroG;
+	const bool bPrevHadGrav = bHadGravityField;
+	const FVector PrevGravityDir = ActiveGravityDir;
 	AOrbitalGravityZone* PrevZone = ActiveZone.Get();
 	AOrbitalGravityZone* BestZone = Sample.bHasGravity ? Sample.SourceZone.Get() : nullptr;
 	ActiveZone = BestZone;
@@ -217,10 +235,9 @@ void UOrbitalReferenceFrameComponent::UpdateGravityZone(
 	{
 		const FVector TargetG = Sample.GravityDir;
 		const float TargetScale = Sample.GravityScale;
-		const bool bEnteringGravity = bPrevZeroG || bInitialSnap;
 		const bool bChangedZone = (PrevZone != BestZone);
+		const bool bSixDofGravity = Owner.IsPiloting() || Sample.bKeepSixDof;
 
-		bInZeroG = false;
 		ActiveGravityDir = TargetG;
 		ActiveGravityScale = TargetScale;
 		ActiveSurfaceAltitude = Sample.SurfaceAltitude;
@@ -230,75 +247,116 @@ void UOrbitalReferenceFrameComponent::UpdateGravityZone(
 		{
 			const FVector Start = Owner.GetActorLocation();
 			FHitResult Hit;
+			FCollisionQueryParams AltimeterParams(SCENE_QUERY_STAT(CalderaDeck), false, &Owner);
+			if (const AOrbitalSkiff* Ship = Owner.GetPilotedSkiff())
+			{
+				AltimeterParams.AddIgnoredActor(Ship);
+			}
 			if (Owner.GetWorld()->LineTraceSingleByChannel(Hit, Start, BestZone->GetActorLocation(),
-				ECC_Pawn, FCollisionQueryParams(SCENE_QUERY_STAT(CalderaDeck), false, &Owner)))
+				ECC_Pawn, AltimeterParams))
 			{
 				ActiveSurfaceAltitude = Hit.Distance;
 			}
 		}
 		ActiveGravityShape = Sample.Shape;
 
-		if (bEnteringGravity)
+		if (bSixDofGravity)
 		{
-			Move.ExitZeroG(TargetG, TargetScale);
-			if (!bInitialSnap)
+			bInZeroG = true;
+			if (!Move.IsInZeroG())
 			{
-				BodyQuat = ViewQuat;
-				GravityLocalPitch = 0.f;
+				Move.EnterZeroG();
 			}
+			Move.SetZeroGGravityAccel(TargetG * (TargetScale * 980.f));
 		}
 		else
 		{
-			Move.GravityScale = TargetScale;
-			if (!Move.GetGravityDirection().Equals(TargetG, 1e-4f))
+			Move.ClearZeroGGravityAccel();
+			const bool bEnteringBipedGravity = bPrevZeroG || bInitialSnap;
+			const bool bLargeDirShift = !bPrevZeroG && !bInitialSnap
+				&& !PrevGravityDir.IsNearlyZero()
+				&& FVector::DotProduct(PrevGravityDir, TargetG) < 0.96f;
+
+			bInZeroG = false;
+
+			if (bEnteringBipedGravity)
 			{
-				Move.SetGravityDirection(TargetG);
+				Move.ExitZeroG(TargetG, TargetScale);
+				if (!bInitialSnap)
+				{
+					// Never snap or level ViewQuat when captured by gravity; only decouple
+					// it from BodyQuat so motion switches cleanly while gaze stays exact.
+					bViewAlignedToGravity = false;
+					if (UOrbitalJetpackComponent* Jet = Owner.GetJetpackComponent())
+					{
+						Jet->MarkCapturedAirborne();
+					}
+				}
+			}
+			else
+			{
+				Move.GravityScale = TargetScale;
+				if (!Move.GetGravityDirection().Equals(TargetG, 1e-4f))
+				{
+					Move.SetGravityDirection(TargetG);
+				}
+				if (bLargeDirShift)
+				{
+					bViewAlignedToGravity = false;
+				}
+			}
+
+			if (bInitialSnap)
+			{
+				const FVector TargetUp = -TargetG;
+				const FVector CurrentUp = BodyQuat.GetUpVector();
+				const float Dot = FVector::DotProduct(CurrentUp, TargetUp);
+				if (Dot < -0.9999f)
+				{
+					BodyQuat = (FQuat(BodyQuat.GetForwardVector(), PI) * BodyQuat).GetNormalized();
+				}
+				else if (Dot < 0.99999f)
+				{
+					BodyQuat = (FQuat::FindBetweenNormals(CurrentUp, TargetUp) * BodyQuat).GetNormalized();
+				}
+				ViewQuat = (BodyQuat * FRotator(GravityLocalPitch, 0.f, 0.f).Quaternion()).GetNormalized();
+				bViewAlignedToGravity = true;
 			}
 		}
 
-		if (bInitialSnap)
-		{
-			const FVector TargetUp = -TargetG;
-			const FVector CurrentUp = BodyQuat.GetUpVector();
-			const float Dot = FVector::DotProduct(CurrentUp, TargetUp);
-			if (Dot < -0.9999f)
-			{
-				BodyQuat = (FQuat(BodyQuat.GetForwardVector(), PI) * BodyQuat).GetNormalized();
-			}
-			else if (Dot < 0.99999f)
-			{
-				BodyQuat = (FQuat::FindBetweenNormals(CurrentUp, TargetUp) * BodyQuat).GetNormalized();
-			}
-			ViewQuat = (BodyQuat * FRotator(GravityLocalPitch, 0.f, 0.f).Quaternion()).GetNormalized();
-		}
-
-		if (!bInitialSnap && (bPrevZeroG || bChangedZone))
+		if (!bInitialSnap && (!bPrevHadGrav || bChangedZone) && GravityAudioCooldown <= 0.f)
 		{
 			if (UOrbitalAudioSubsystem* Audio = UOrbitalAudioSubsystem::Get(&Owner))
 			{
 				Audio->PlayGravityEnter();
 			}
+			GravityAudioCooldown = 0.35f;
 		}
+		bHadGravityField = true;
 	}
 	else
 	{
 		ActiveSurfaceAltitude = 0.f;
+		ActiveGravityDir = FVector::ZeroVector;
+		ActiveGravityScale = 0.f;
+		Move.ClearZeroGGravityAccel();
+
 		if (!bPrevZeroG || bInitialSnap)
 		{
 			bInZeroG = true;
-			ActiveGravityDir = FVector::ZeroVector;
-			ActiveGravityScale = 0.f;
+			bViewAlignedToGravity = false;
 			Move.EnterZeroG();
-			BodyQuat = FMath::QInterpTo(BodyQuat, ViewQuat, 1.f, 1.f);
-
-			if (!bInitialSnap)
-			{
-				if (UOrbitalAudioSubsystem* Audio = UOrbitalAudioSubsystem::Get(&Owner))
-				{
-					Audio->PlayGravityExit();
-				}
-			}
 		}
+
+		if (!bInitialSnap && bPrevHadGrav && GravityAudioCooldown <= 0.f)
+		{
+			if (UOrbitalAudioSubsystem* Audio = UOrbitalAudioSubsystem::Get(&Owner))
+			{
+				Audio->PlayGravityExit();
+			}
+			GravityAudioCooldown = 0.35f;
+		}
+		bHadGravityField = false;
 	}
 }
 
@@ -307,7 +365,10 @@ void UOrbitalReferenceFrameComponent::UpdateOrientation(
 	const UOrbitalJetpackComponent* Jetpack,
 	float DeltaSeconds)
 {
-	if (bInZeroG)
+	GravityAudioCooldown = FMath::Max(0.f, GravityAudioCooldown - DeltaSeconds);
+	RecentLookInputTime = FMath::Max(0.f, RecentLookInputTime - DeltaSeconds);
+
+	auto ReadRollInput = [&]() -> float
 	{
 		float RollInput = 0.f;
 		if (const APlayerController* PC = Owner.GetController<APlayerController>())
@@ -329,6 +390,12 @@ void UOrbitalReferenceFrameComponent::UpdateOrientation(
 			}
 		}
 #endif
+		return RollInput;
+	};
+
+	if (bInZeroG)
+	{
+		const float RollInput = ReadRollInput();
 		const float TargetRollVel = RollInput * 95.f;
 		RollAngularVel = FMath::FInterpTo(RollAngularVel, TargetRollVel, DeltaSeconds, 8.f);
 		if (!FMath::IsNearlyZero(RollAngularVel, 0.05f))
@@ -338,46 +405,146 @@ void UOrbitalReferenceFrameComponent::UpdateOrientation(
 			if (!Ship || Ship->AllowsAttitude(Next)) ViewQuat = Next;
 		}
 
-		BodyQuat = Owner.IsPiloting() ? ViewQuat : FMath::QInterpTo(BodyQuat, ViewQuat, DeltaSeconds, 12.f).GetNormalized();
+		// Grounded skiff skid settling when idle.
+		if (AOrbitalSkiff* Ship = Owner.GetPilotedSkiff())
+		{
+			const UOrbitalMovementComponent* Move = Owner.GetOrbitalMovement();
+			if (Move && Move->IsSkiffGrounded() && !Owner.IsThrusterActive()
+				&& FMath::IsNearlyZero(RollInput) && FMath::IsNearlyZero(RollAngularVel, 0.5f)
+				&& RecentLookInputTime <= 0.f)
+			{
+				const FVector GroundUp = Move->GetSkiffGroundNormal().GetSafeNormal();
+				const float UpDot = FVector::DotProduct(ViewQuat.GetUpVector(), GroundUp);
+				if (UpDot > 0.55f && UpDot < 0.9999f)
+				{
+					const FQuat TargetQ = (FQuat::FindBetweenNormals(ViewQuat.GetUpVector(), GroundUp) * ViewQuat).GetNormalized();
+					const FQuat NextQ = FMath::QInterpTo(ViewQuat, TargetQ, DeltaSeconds, 3.5f).GetNormalized();
+					if (Ship->AllowsAttitude(NextQ))
+					{
+						ViewQuat = NextQ;
+					}
+				}
+			}
+			BodyQuat = ViewQuat;
+		}
+		else
+		{
+			BodyQuat = FMath::QInterpTo(BodyQuat, ViewQuat, DeltaSeconds, 12.f).GetNormalized();
+		}
 	}
 	else
 	{
-		RollAngularVel = 0.f;
 		const FVector TargetUp = -ActiveGravityDir.GetSafeNormal();
-		if (!TargetUp.IsNearlyZero())
+		if (!bViewAlignedToGravity)
 		{
-			const FVector CurrentUp = BodyQuat.GetUpVector();
-			const float Dot = FVector::DotProduct(CurrentUp, TargetUp);
-			if (Dot < 0.99999f)
+			const UOrbitalMovementComponent* Move = Owner.GetOrbitalMovement();
+			const bool bGrounded = Move && Move->IsMovingOnGround();
+			if (!bGrounded)
 			{
-				FQuat AlignDelta = FQuat::Identity;
-				if (Dot < -0.9995f)
+				const float RollInput = ReadRollInput();
+				const float TargetRollVel = RollInput * 95.f;
+				RollAngularVel = FMath::FInterpTo(RollAngularVel, TargetRollVel, DeltaSeconds, 8.f);
+				if (!FMath::IsNearlyZero(RollAngularVel, 0.05f))
 				{
-					AlignDelta = FQuat(BodyQuat.GetForwardVector(), PI);
+					ViewQuat = (ViewQuat * FRotator(0.f, 0.f, RollAngularVel * DeltaSeconds).Quaternion()).GetNormalized();
 				}
-				else
+			}
+			else
+			{
+				RollAngularVel = 0.f;
+			}
+
+			if (!TargetUp.IsNearlyZero())
+			{
+				// Silently align the physics capsule upright toward gravity without touching gaze.
+				const FVector ViewFwd = ViewQuat.GetForwardVector();
+				FVector FloorFwd = FVector::VectorPlaneProject(ViewFwd, TargetUp).GetSafeNormal();
+				if (FloorFwd.IsNearlyZero())
 				{
-					AlignDelta = FQuat::FindBetweenNormals(CurrentUp, TargetUp);
+					FloorFwd = FVector::VectorPlaneProject(ViewQuat.GetUpVector(), TargetUp).GetSafeNormal();
 				}
-				const FQuat TargetBody = (AlignDelta * BodyQuat).GetNormalized();
-				if (Dot > 0.99995f)
+				if (FloorFwd.IsNearlyZero())
 				{
-					BodyQuat = TargetBody;
+					FloorFwd = FVector::VectorPlaneProject(BodyQuat.GetForwardVector(), TargetUp).GetSafeNormal();
 				}
-				else
+				if (!FloorFwd.IsNearlyZero())
 				{
-					const float AlignSpeed = (Dot > 0.96f) ? 24.f : 7.5f;
-					BodyQuat = FMath::QInterpTo(BodyQuat, TargetBody, DeltaSeconds, AlignSpeed).GetNormalized();
+					const FVector FloorRight = FVector::CrossProduct(TargetUp, FloorFwd).GetSafeNormal();
+					const FQuat TargetBody = FMatrix(FloorFwd, FloorRight, TargetUp, FVector::ZeroVector).ToQuat().GetNormalized();
+					BodyQuat = FMath::QInterpTo(BodyQuat, TargetBody, DeltaSeconds, 10.f).GetNormalized();
+				}
+
+				if (bGrounded)
+				{
+					// Unwind ONLY roll around ViewForward once grounded; preserve pitch & yaw.
+					constexpr float MaxPitchRad = FMath::DegreesToRadians(85.f);
+					const float SinMaxPitch = FMath::Sin(MaxPitchRad);
+					const float RawSinP = FVector::DotProduct(ViewFwd, TargetUp);
+					const float ClampedSinP = FMath::Clamp(RawSinP, -SinMaxPitch, SinMaxPitch);
+					const float ClampedPitchRad = FMath::Asin(ClampedSinP);
+					const FVector DesiredFwd = (FloorFwd * FMath::Cos(ClampedPitchRad) + TargetUp * ClampedSinP).GetSafeNormal();
+					const FVector DesiredRight = FVector::CrossProduct(TargetUp, DesiredFwd).GetSafeNormal();
+					if (!DesiredFwd.IsNearlyZero() && !DesiredRight.IsNearlyZero())
+					{
+						const FVector DesiredUp = FVector::CrossProduct(DesiredFwd, DesiredRight).GetSafeNormal();
+						const FQuat UprightView = FMatrix(DesiredFwd, DesiredRight, DesiredUp, FVector::ZeroVector).ToQuat().GetNormalized();
+						ViewQuat = FMath::QInterpTo(ViewQuat, UprightView, DeltaSeconds, 6.5f).GetNormalized();
+
+						if (FVector::DotProduct(ViewQuat.GetUpVector(), DesiredUp) > 0.9999f
+							&& FMath::Abs(RawSinP) <= SinMaxPitch + 0.002f)
+						{
+							const FVector FinalRight = FVector::CrossProduct(TargetUp, FloorFwd).GetSafeNormal();
+							BodyQuat = FMatrix(FloorFwd, FinalRight, TargetUp, FVector::ZeroVector).ToQuat().GetNormalized();
+							GravityLocalPitch = FMath::Clamp(FMath::RadiansToDegrees(ClampedPitchRad), -85.f, 85.f);
+							ViewQuat = (BodyQuat * FRotator(GravityLocalPitch, 0.f, 0.f).Quaternion()).GetNormalized();
+							bViewAlignedToGravity = true;
+						}
+					}
 				}
 			}
 		}
-		ViewQuat = (BodyQuat * FRotator(GravityLocalPitch, 0.f, 0.f).Quaternion()).GetNormalized();
+		else
+		{
+			RollAngularVel = 0.f;
+			if (!TargetUp.IsNearlyZero())
+			{
+				const FVector CurrentUp = BodyQuat.GetUpVector();
+				const float Dot = FVector::DotProduct(CurrentUp, TargetUp);
+				if (Dot < 0.99999f)
+				{
+					FQuat AlignDelta = FQuat::Identity;
+					if (Dot < -0.9995f)
+					{
+						AlignDelta = FQuat(BodyQuat.GetForwardVector(), PI);
+					}
+					else
+					{
+						AlignDelta = FQuat::FindBetweenNormals(CurrentUp, TargetUp);
+					}
+					const FQuat TargetBody = (AlignDelta * BodyQuat).GetNormalized();
+					if (Dot > 0.99995f)
+					{
+						BodyQuat = TargetBody;
+					}
+					else
+					{
+						const float AlignSpeed = (Dot > 0.96f) ? 24.f : 7.5f;
+						BodyQuat = FMath::QInterpTo(BodyQuat, TargetBody, DeltaSeconds, AlignSpeed).GetNormalized();
+					}
+				}
+			}
+			ViewQuat = (BodyQuat * FRotator(GravityLocalPitch, 0.f, 0.f).Quaternion()).GetNormalized();
+		}
 	}
 }
 
 void UOrbitalReferenceFrameComponent::ApplyLookDelta(AOrbitalCharacter& Owner, float YawDeg, float PitchDeg, float RollDeg)
 {
-	if (bInZeroG)
+	if (!FMath::IsNearlyZero(YawDeg) || !FMath::IsNearlyZero(PitchDeg) || !FMath::IsNearlyZero(RollDeg))
+	{
+		RecentLookInputTime = 0.18f;
+	}
+	if (bInZeroG || !bViewAlignedToGravity)
 	{
 		const FQuat DeltaYaw = FRotator(0.f, YawDeg, 0.f).Quaternion();
 		const FQuat DeltaPitch = FRotator(PitchDeg, 0.f, 0.f).Quaternion();
@@ -393,7 +560,7 @@ void UOrbitalReferenceFrameComponent::ApplyLookDelta(AOrbitalCharacter& Owner, f
 	{
 		const FQuat DeltaYaw = FRotator(0.f, YawDeg, 0.f).Quaternion();
 		BodyQuat = (BodyQuat * DeltaYaw).GetNormalized();
-		GravityLocalPitch = FMath::Clamp(GravityLocalPitch + PitchDeg, -84.f, 84.f);
+		GravityLocalPitch = FMath::Clamp(GravityLocalPitch + PitchDeg, -85.f, 85.f);
 		ViewQuat = (BodyQuat * FRotator(GravityLocalPitch, 0.f, 0.f).Quaternion()).GetNormalized();
 	}
 }
@@ -420,11 +587,13 @@ void UOrbitalReferenceFrameComponent::SetSmokeViewDirection(AOrbitalCharacter& O
 		const float SinP = FMath::Clamp(FVector::DotProduct(Fwd, TargetUp), -0.99f, 0.99f);
 		GravityLocalPitch = FMath::RadiansToDegrees(FMath::Asin(SinP));
 		ViewQuat = (BodyQuat * FRotator(GravityLocalPitch, 0.f, 0.f).Quaternion()).GetNormalized();
+		bViewAlignedToGravity = true;
 	}
 	else
 	{
 		ViewQuat = Fwd.ToOrientationQuat().GetNormalized();
 		BodyQuat = ViewQuat;
+		bViewAlignedToGravity = false;
 	}
 }
 #endif

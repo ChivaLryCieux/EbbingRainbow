@@ -190,6 +190,7 @@ void FOrbitalBuilder::BuildSky()
 				1,
 				TEXT("Sol | 恒星"),
 				FoundSun->SunColor);
+			SunZone->SetKeepSixDofOnFoot(true);
 			Stage.SunGravityZone = SunZone;
 			Stage.Zones.Add(SunZone);
 		}

@@ -129,6 +129,11 @@ void UERSmokeDriverSubsystem::TickOrbitalReliquarySmoke(
 		const FOrbitalBodyRuntime& Cube = *StageActor->GetBody(4);
 		const FOrbitalReliquary& Interior = StageActor->GetReliquary();
 		if (SmokePhaseTime < .6f || !Interior.IsReady()) break;
+		if (!CheckReliquaryMaterials(*StageActor))
+		{
+			Fail(TEXT("Reliquary interior still uses world-projected materials"));
+			return;
+		}
 		const auto& Plan = Interior.GetLayout();
 		const FTransform& T = Cube.CurrTransform;
 		const FVector Origin = FOrbitalReliquary::Arrival();

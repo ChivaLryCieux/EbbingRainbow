@@ -198,13 +198,32 @@ bool AOrbitalCharacter::TogglePilot(AOrbitalSkiff& Skiff)
 	{
 		FVector Exit;
 		if (&Skiff != GetPilotedSkiff() || !Skiff.FindExit(*this, Exit)) return false;
+		const FVector ShipVel = Move->Velocity;
+		const FQuat PilotView = GetViewQuat();
+		const int32 RefIdx = GetReferenceBodyIndex();
+		const bool bCoRot = IsReferenceCoRotating();
+		const FVector GravDir = GetActiveGravityDir();
+		const bool bClampParked = !GravDir.IsNearlyZero()
+			? (Skiff.IsNearWalkableSurface(GravDir, 280.f) && ShipVel.Size() <= 180.f)
+			: (ShipVel.Size() <= 40.f);
+
 		LeaveSeat(Skiff);
+		if (!bClampParked)
+		{
+			Skiff.BeginUnpilotedFlight(StageActor.Get(), RefIdx, bCoRot, ShipVel);
+		}
 		SetActorLocation(Exit, false, nullptr, ETeleportType::TeleportPhysics);
 		RefreshOrbitalFrameAfterTeleport();
+		ReferenceFrame->RestoreViewAfterDisembark(PilotView);
+		if (!bClampParked && !ShipVel.IsNearlyZero())
+		{
+			Move->Velocity = ShipVel;
+		}
 	}
 	else
 	{
 		if (!Skiff.CanBoard(*this)) return false;
+		const FVector ShipVel = Skiff.GetUnpilotedVelocity();
 		DoStopFiring();
 		StopJumping();
 		SetBase(static_cast<FMovementBaseInterfaceData*>(nullptr));
@@ -223,6 +242,10 @@ bool AOrbitalCharacter::TogglePilot(AOrbitalSkiff& Skiff)
 		SetActorLocationAndRotation(Skiff.GetActorLocation(), GetBodyQuat(), false, nullptr, ETeleportType::TeleportPhysics);
 		Skiff.Board(*this);
 		RefreshOrbitalFrameAfterTeleport();
+		if (!ShipVel.IsNearlyZero())
+		{
+			Move->Velocity = ShipVel;
+		}
 	}
 	SyncCameraAndBodyTransform(true);
 	return true;
@@ -307,7 +330,7 @@ void AOrbitalCharacter::RefreshOrbitalFrameAfterTeleport()
 	EnsureStageBinding();
 	if (UOrbitalMovementComponent* Move = GetOrbitalMovement())
 	{
-		ReferenceFrame->RefreshAfterTeleport(*this, StageActor.Get(), *Move, !IsPiloting());
+		ReferenceFrame->RefreshAfterTeleport(*this, StageActor.Get(), *Move, true);
 	}
 }
 
@@ -391,11 +414,8 @@ void AOrbitalCharacter::PreMovementOrbitalStep(float DeltaSeconds)
 	{
 		FOrbitalGravitySample Sample;
 		ReferenceFrame->UpdateReferenceFrame(*this, Stage, *Move, Targeting.Get(), DeltaSeconds, Sample);
-		// The skiff counteracts local gravity, retaining orbital carry and frame changes.
-		if (!IsPiloting())
-		{
-			ReferenceFrame->UpdateGravityZone(*this, *Move, Sample, false);
-		}
+		// Apply gravity to both on-foot players and piloted Skiffs.
+		ReferenceFrame->UpdateGravityZone(*this, *Move, Sample, false);
 		ReferenceFrame->UpdateOrientation(*this, Jetpack.Get(), DeltaSeconds);
 		Jetpack->UpdateThrustersAndFuel(*this, *Move, GetController<APlayerController>(),
 			PendingMoveForward, PendingMoveRight, bJumpHeld, DeltaSeconds);

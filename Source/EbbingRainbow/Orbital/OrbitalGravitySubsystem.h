@@ -23,7 +23,7 @@ public:
 	void RegisterZone(AOrbitalGravityZone* Zone);
 	void UnregisterZone(AOrbitalGravityZone* Zone);
 
-	bool SampleGravity(const FVector& WorldPoint, FOrbitalGravitySample& OutSample) const;
+	bool SampleGravity(const FVector& WorldPoint, FOrbitalGravitySample& OutSample, const AOrbitalGravityZone* PreferredZone = nullptr) const;
 	FVector ComputeGravityAcceleration(const FVector& WorldPoint) const;
 
 	const TArray<TWeakObjectPtr<AOrbitalGravityZone>>& GetRegisteredZones() const { return RegisteredZones; }

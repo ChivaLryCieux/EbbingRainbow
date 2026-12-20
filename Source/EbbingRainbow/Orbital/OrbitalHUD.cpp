@@ -3,6 +3,7 @@
 #include "Orbital/OrbitalGameMode.h"
 #include "Orbital/OrbitalGravitySubsystem.h"
 #include "Orbital/OrbitalGravityZone.h"
+#include "Orbital/OrbitalMovementComponent.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalSkiff.h"
 #include "Orbital/OrbitalSolarSystem.h"
@@ -317,7 +318,9 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 	const bool bTargetRelVel = bZeroG && Hero->GetReferenceBodyIndex() == INDEX_NONE && Hero->GetLockedTargetIndex() != INDEX_NONE;
 	const FVector Vel = bTargetRelVel ? (RawVel - Hero->GetLockedTargetVelocity()) : RawVel;
 	const float SpeedCm = Vel.Size();
-	if (bZeroG && SpeedCm > 35.f)
+	const UOrbitalMovementComponent* MoveComp = Hero->GetOrbitalMovement();
+	const bool bShowVelMarkers = (bZeroG && SpeedCm > 35.f) || (!bZeroG && MoveComp && MoveComp->IsFalling() && SpeedCm > 250.f);
+	if (bShowVelMarkers)
 	{
 		if (const UCameraComponent* Cam = Hero->GetFirstPersonCameraComponent())
 		{
@@ -478,8 +481,9 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 	{
 		const float Heat = Hero->GetSunHeatAlpha();
 		const FLinearColor GaugeCol = (Heat > 0.05f) ? FMath::Lerp(OrbWhite, OrbDanger, Heat) : OrbWhite;
-		const float GVal = bZeroG ? 0.f : Hero->GetActiveGravityScale();
-		const FString GText = (!bZeroG && Hero->GetActiveGravityShape() != EOrbitalGravityShape::DirectionalBox)
+		const bool bHasGravity = Hero->GetActiveGravityScale() > 0.01f;
+		const float GVal = bHasGravity ? Hero->GetActiveGravityScale() : 0.f;
+		const FString GText = (bHasGravity && Hero->GetActiveGravityShape() != EOrbitalGravityShape::DirectionalBox)
 			? FString::Printf(TEXT("%.2fG  |  %.0fm"), GVal, Hero->GetActiveSurfaceAltitude() * 0.01f)
 			: FString::Printf(TEXT("%.2fG"), GVal);
 
@@ -491,7 +495,7 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 		const float GlyphY = 32.f * S;
 		const float TextX = StartX + 28.f * S;
 		const float TextY = GlyphY - TextSize.Y * 0.5f;
-		if (bZeroG)
+		if (!bHasGravity)
 		{
 			DrawDiamond(GlyphX, GlyphY, 8.f * S, S, GaugeCol, 1.5f * S, false, true);
 			DrawDiamond(GlyphX, GlyphY, 3.5f * S, S, GaugeCol, 1.2f * S, false, true);

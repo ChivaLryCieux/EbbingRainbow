@@ -269,7 +269,7 @@ void ASanctumEncounter::WakeRoom(int32 RoomIdx)
 void ASanctumEncounter::Build(const TArray<ER::Sanctum::FMonolithSpawn>* EmbeddedMonolithSpawns)
 {
 	using namespace ER::Sanctum;
-	FSanctumBuilder B(this);
+	FSanctumBuilder B(this, nullptr, Motion != nullptr);
 	if (!Motion)
 	{
 		B.Atmosphere();

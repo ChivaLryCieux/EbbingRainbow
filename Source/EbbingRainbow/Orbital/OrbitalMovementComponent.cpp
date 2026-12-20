@@ -1,4 +1,5 @@
 #include "Orbital/OrbitalMovementComponent.h"
+#include "Orbital/OrbitalAudio.h"
 #include "Orbital/OrbitalCharacter.h"
 #include "Orbital/OrbitalSkiff.h"
 #include "GameFramework/Character.h"
@@ -24,6 +25,8 @@ UOrbitalMovementComponent::UOrbitalMovementComponent()
 void UOrbitalMovementComponent::EnterZeroG()
 {
 	PendingZeroGAccel = FVector::ZeroVector;
+	PendingZeroGGravityAccel = FVector::ZeroVector;
+	bSkiffGrounded = false;
 	bBoosting = false;
 	bBraking = false;
 	SetMovementMode(MOVE_Custom, static_cast<uint8>(EOrbitalCustomMoveMode::ZeroG));
@@ -32,6 +35,8 @@ void UOrbitalMovementComponent::EnterZeroG()
 void UOrbitalMovementComponent::ExitZeroG(const FVector& GravityDir, float NewGravityScale)
 {
 	PendingZeroGAccel = FVector::ZeroVector;
+	PendingZeroGGravityAccel = FVector::ZeroVector;
+	bSkiffGrounded = false;
 	bBoosting = false;
 	bBraking = false;
 	ClearAtmosphereForce();
@@ -142,9 +147,18 @@ void UOrbitalMovementComponent::PhysCustom(float deltaTime, int32 Iterations)
 
 	RestorePreAdditiveRootMotionVelocity();
 
+	SkiffImpactAudioCooldown = FMath::Max(0.f, SkiffImpactAudioCooldown - deltaTime);
+
 	const auto* Hero = Cast<AOrbitalCharacter>(GetCharacterOwner());
 	const auto* Ship = Hero ? Hero->GetPilotedSkiff() : nullptr;
 	const float EffectiveLimit = GetMaxSpeed();
+
+	const FVector GravityAccel = PendingZeroGGravityAccel;
+	const bool bHasGravity = !GravityAccel.IsNearlyZero(0.1f);
+	if (bHasGravity)
+	{
+		Velocity += GravityAccel * deltaTime;
+	}
 
 	if (!PendingZeroGAccel.IsNearlyZero())
 	{
@@ -187,6 +201,10 @@ void UOrbitalMovementComponent::PhysCustom(float deltaTime, int32 Iterations)
 	}
 	else if (bInertialDampeners && PendingZeroGAccel.IsNearlyZero())
 	{
+		if (Ship && bHasGravity)
+		{
+			Velocity -= GravityAccel.GetClampedToMaxSize(2750.f) * deltaTime;
+		}
 		const FVector TargetVel = bHasMatchTarget ? MatchTargetVelocity : FVector::ZeroVector;
 		Velocity = FMath::VInterpTo(Velocity, TargetVel, deltaTime, ZeroGDampenerRate);
 	}
@@ -211,19 +229,45 @@ void UOrbitalMovementComponent::PhysCustom(float deltaTime, int32 Iterations)
 
 	bJustTeleported = false;
 	FVector Adjusted = Velocity * deltaTime;
-	if (Ship) Ship->LimitTravel(Adjusted, Velocity);
 	FHitResult Hit(1.f);
-	SafeMoveUpdatedComponent(Adjusted, UpdatedComponent->GetComponentQuat(), true, Hit);
-
-	if (Hit.Time < 1.f)
+	if (Ship)
 	{
-		HandleImpact(Hit, deltaTime, Adjusted);
-		SlideAlongSurface(Adjusted, 1.f - Hit.Time, Hit.Normal, Hit, true);
-
-		const float IntoWall = FVector::DotProduct(Velocity, Hit.Normal);
-		if (IntoWall < 0.f)
+		FSkiffContactResult Contact;
+		const FVector GravityDir = bHasGravity ? GravityAccel.GetSafeNormal() : FVector::ZeroVector;
+		const float GravityMag = bHasGravity ? GravityAccel.Size() : 0.f;
+		Ship->ResolveFlightTravel(
+			Adjusted, Velocity, GravityDir, GravityMag, deltaTime,
+			!PendingZeroGAccel.IsNearlyZero(), /*bEnableBounce=*/true, Contact, false);
+		bSkiffGrounded = Contact.bGrounded;
+		if (Contact.bGrounded)
 		{
-			Velocity -= Hit.Normal * (IntoWall * 1.08f);
+			SkiffGroundNormal = Contact.ImpactNormal;
+		}
+		if (Contact.bHit && Contact.ImpactSpeed > 220.f && SkiffImpactAudioCooldown <= 0.f)
+		{
+			if (UOrbitalAudioSubsystem* Audio = UOrbitalAudioSubsystem::Get(GetCharacterOwner()))
+			{
+				Audio->PlayHullImpact(FMath::Clamp(Contact.ImpactSpeed / 1800.f, 0.25f, 1.f));
+			}
+			SkiffImpactAudioCooldown = 0.22f;
+		}
+		SafeMoveUpdatedComponent(Adjusted, UpdatedComponent->GetComponentQuat(), true, Hit);
+	}
+	else
+	{
+		bSkiffGrounded = false;
+		SafeMoveUpdatedComponent(Adjusted, UpdatedComponent->GetComponentQuat(), true, Hit);
+
+		if (Hit.Time < 1.f)
+		{
+			HandleImpact(Hit, deltaTime, Adjusted);
+			SlideAlongSurface(Adjusted, 1.f - Hit.Time, Hit.Normal, Hit, true);
+
+			const float IntoWall = FVector::DotProduct(Velocity, Hit.Normal);
+			if (IntoWall < 0.f)
+			{
+				Velocity -= Hit.Normal * (IntoWall * 1.08f);
+			}
 		}
 	}
 

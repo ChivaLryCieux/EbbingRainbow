@@ -239,17 +239,17 @@ const FOrbitalBodyRuntime* AOrbitalStageActor::FindBodyByKind(EOrbitalBodyKind K
 }
 
 int32 AOrbitalStageActor::FindReferenceBody(const FVector& WorldPoint, int32 CurrentBodyIndex, bool& bOutCoRotate,
-	FOrbitalGravitySample* OutGravity) const
+	FOrbitalGravitySample* OutGravity, const AOrbitalGravityZone* CurrentZone) const
 {
 	bOutCoRotate = false;
 
 	FOrbitalGravitySample Sample;
 	if (const UOrbitalGravitySubsystem* Gravity = UOrbitalGravitySubsystem::Get(this))
 	{
-		Gravity->SampleGravity(WorldPoint, Sample);
+		Gravity->SampleGravity(WorldPoint, Sample, CurrentZone);
 	}
 	if (OutGravity) *OutGravity = Sample;
-	if (Sample.bHasGravity && Sample.SourceZone.IsValid() && Sample.SourceZone.Get() != SunGravityZone.Get())
+	if (Sample.bHasGravity && !Sample.bKeepSixDof && Sample.SourceZone.IsValid() && Sample.SourceZone.Get() != SunGravityZone.Get())
 	{
 		if (const FOrbitalBodyRuntime* GravBody = FindBodyForActor(Sample.SourceZone.Get()))
 		{

@@ -9,6 +9,7 @@ enum class EOrbitalSFX : uint8
 	Thruster = 0,
 	GravityEnter,
 	GravityExit,
+	HullImpact,
 	Count
 };
 
@@ -26,6 +27,7 @@ public:
 	void PlayThrusterPulse(float Intensity, bool bBoost, bool bBrake);
 	void PlayGravityEnter();
 	void PlayGravityExit();
+	void PlayHullImpact(float Intensity);
 
 protected:
 	virtual int32 GetWaveformCount() const override { return static_cast<int32>(EOrbitalSFX::Count); }

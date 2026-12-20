@@ -295,7 +295,7 @@ void FOrbitalReliquary::Update(const FVector& LocalViewer)
 	Root->SetRelativeLocation(Arrival());
 	Root->RegisterComponent();
 
-	ER::Sanctum::FSanctumBuilder Builder(Section, UOrbitalLocalISM::StaticClass());
+	ER::Sanctum::FSanctumBuilder Builder(Section, UOrbitalLocalISM::StaticClass(), true);
 	Structure.BuildSection(Builder, Sections.Num());
 	Builder.Flush();
 	// The streaming builder is discarded after this section. Keep the

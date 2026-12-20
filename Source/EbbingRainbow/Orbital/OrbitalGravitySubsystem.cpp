@@ -47,7 +47,7 @@ void UOrbitalGravitySubsystem::UnregisterZone(AOrbitalGravityZone* Zone)
 	});
 }
 
-bool UOrbitalGravitySubsystem::SampleGravity(const FVector& WorldPoint, FOrbitalGravitySample& OutSample) const
+bool UOrbitalGravitySubsystem::SampleGravity(const FVector& WorldPoint, FOrbitalGravitySample& OutSample, const AOrbitalGravityZone* PreferredZone) const
 {
 	OutSample = FOrbitalGravitySample();
 	bool bFound = false;
@@ -60,7 +60,7 @@ bool UOrbitalGravitySubsystem::SampleGravity(const FVector& WorldPoint, FOrbital
 			continue;
 		}
 		FOrbitalGravitySample Candidate;
-		if (!Zone->SampleGravityAtPoint(WorldPoint, Candidate))
+		if (!Zone->SampleGravityAtPoint(WorldPoint, Candidate, 0.f))
 		{
 			continue;
 		}
@@ -74,6 +74,14 @@ bool UOrbitalGravitySubsystem::SampleGravity(const FVector& WorldPoint, FOrbital
 		{
 			OutSample = Candidate;
 			bFound = true;
+		}
+	}
+
+	if (!bFound && IsValid(PreferredZone))
+	{
+		if (PreferredZone->SampleGravityAtPoint(WorldPoint, OutSample, PreferredZone->GetExitHysteresisMargin()))
+		{
+			return true;
 		}
 	}
 

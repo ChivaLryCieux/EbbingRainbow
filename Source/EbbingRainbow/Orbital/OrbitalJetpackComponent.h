@@ -22,6 +22,7 @@ public:
 
 	void ResetFuel() { JetpackFuel = 1.0f; }
 	void ClearAirborneHold() { AirborneHoldTime = 0.f; }
+	void MarkCapturedAirborne() { AirborneHoldTime = 0.25f; }
 	void ClearCalderaWell() { bRidingCalderaWell = false; }
 
 	void UpdateSolarHazard(AOrbitalCharacter& Owner, AOrbitalStageActor* Stage, float DeltaSeconds);

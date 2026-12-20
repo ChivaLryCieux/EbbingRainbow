@@ -31,6 +31,10 @@ public:
 		bool bInBoosting,
 		bool bInBraking,
 		float InCruiseSpeedCap = 16000.f);
+	void SetZeroGGravityAccel(const FVector& InGravityAccel) { PendingZeroGGravityAccel = InGravityAccel; }
+	void ClearZeroGGravityAccel() { PendingZeroGGravityAccel = FVector::ZeroVector; bSkiffGrounded = false; }
+	bool IsSkiffGrounded() const { return bSkiffGrounded; }
+	const FVector& GetSkiffGroundNormal() const { return SkiffGroundNormal; }
 	void SetMatchTargetVelocity(bool bEnabled, const FVector& InTargetVelocity);
 	void AddZeroGImpulse(const FVector& DeltaVelocity);
 	void SetAtmosphereForce(float InDragRate, const FVector& InWindVelocityWorld);
@@ -50,6 +54,10 @@ protected:
 
 private:
 	FVector PendingZeroGAccel = FVector::ZeroVector;
+	FVector PendingZeroGGravityAccel = FVector::ZeroVector;
+	bool bSkiffGrounded = false;
+	FVector SkiffGroundNormal = FVector::UpVector;
+	float SkiffImpactAudioCooldown = 0.f;
 	bool bBoosting = false;
 	bool bBraking = false;
 	bool bInertialDampeners = false;

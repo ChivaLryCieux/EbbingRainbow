@@ -8,6 +8,7 @@ class AActor;
 class AOrbitalGlacierAtmosphere;
 class AOrbitalGravityZone;
 class AOrbitalHabitat;
+class AOrbitalStageActor;
 class AOrbitalSkiff;
 class UOrbitalCalderaShiftComponent;
 class UOrbitalGravitySubsystem;
@@ -30,6 +31,7 @@ namespace ER::OrbitalSmoke
 	bool CheckEphemerides(const TArray<FOrbitalBodyRuntime>& Bodies);
 	bool CheckDetailGrid(UWorld* World);
 	bool CheckOasisRuins(const AOrbitalHabitat& Habitat);
+	bool CheckReliquaryMaterials(const AOrbitalStageActor& Stage);
 	bool CheckOasis(UWorld* World, const UOrbitalGravitySubsystem* Gravity, const AOrbitalGravityZone& Field);
 	bool CheckCalderaShelves(const FOrbitalBodyRuntime& Body, UProceduralMeshComponent& Crust);
 	bool CheckBrokenCrust(UWorld* World, const FOrbitalBodyRuntime& Body, UProceduralMeshComponent& Mesh);

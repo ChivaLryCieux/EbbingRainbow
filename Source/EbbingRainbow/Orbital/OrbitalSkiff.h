@@ -1,13 +1,58 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
 #include "GameFramework/Actor.h"
 #include "OrbitalSkiff.generated.h"
 
 class AOrbitalCharacter;
+class AOrbitalGravityZone;
+class AOrbitalStageActor;
 class UArrowComponent;
 class UPoseableMeshComponent;
 class UStaticMeshComponent;
+
+struct FSkiffContactResult
+{
+	bool bHit = false;
+	bool bGrounded = false;
+	float ImpactSpeed = 0.f;
+	FVector ImpactNormal = FVector::UpVector;
+	FVector ImpactPoint = FVector::ZeroVector;
+};
+
+/**
+ * Independent physics component for an unpiloted Skiff so exiting in mid-air
+ * or with residual velocity lets it fall, bounce, experience atmospheric drag,
+ * and settle onto walkable terrain without enabling AOrbitalSkiff's ActorTick
+ * (which stays reserved strictly for canopy sliding).
+ */
+UCLASS(ClassGroup = (Orbital))
+class EBBINGRAINBOW_API UOrbitalSkiffPhysicsComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UOrbitalSkiffPhysicsComponent();
+
+	void BeginFlight(AOrbitalStageActor* InStage, int32 InRefBodyIndex, bool bInCoRotating, const FVector& InVelocity);
+	void StopFlight();
+
+	bool IsSimulating() const { return bSimulating; }
+	const FVector& GetVelocity() const { return Velocity; }
+
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+private:
+	TWeakObjectPtr<AOrbitalStageActor> StageActor;
+	TWeakObjectPtr<AOrbitalGravityZone> ActiveZone;
+	int32 RefBodyIndex = INDEX_NONE;
+	bool bRefCoRotating = false;
+	FVector Velocity = FVector::ZeroVector;
+	float SettledTime = 0.f;
+	float ImpactAudioCooldown = 0.f;
+	bool bSimulating = false;
+};
 
 /** A single-seat flying wing. The seat is the origin, with +X down the nose.
  * Parked, the deck itself can be walked on. In flight the pilot movement component
@@ -29,7 +74,22 @@ public:
 	bool CanBoard(const AOrbitalCharacter& Hero) const;
 	bool FindExit(const AOrbitalCharacter& Hero, FVector& OutPosition) const;
 	bool AllowsAttitude(const FQuat& Rotation) const;
+	void ResolveFlightTravel(
+		FVector& Delta,
+		FVector& Velocity,
+		const FVector& GravityDir,
+		float GravityMag,
+		float DeltaSeconds,
+		bool bThrusting,
+		bool bEnableBounce,
+		FSkiffContactResult& OutContact,
+		bool bIgnorePawns = false) const;
 	void LimitTravel(FVector& Delta, FVector& Velocity) const;
+	bool IsNearWalkableSurface(const FVector& GravityDir, float MaxDistCm = 280.f) const;
+	void BeginUnpilotedFlight(AOrbitalStageActor* InStage, int32 InRefBodyIndex, bool bInCoRotating, const FVector& InVelocity);
+	void StopUnpilotedFlight();
+	FVector GetUnpilotedVelocity() const;
+	bool IsSimulatingUnpiloted() const;
 	void SetJets(const FVector& Thrust, bool bBoost);
 	bool HasHull() const;
 
@@ -59,4 +119,7 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> Jets;
+
+	UPROPERTY(VisibleAnywhere, Category="Skiff")
+	TObjectPtr<UOrbitalSkiffPhysicsComponent> PhysicsComp;
 };

@@ -1,11 +1,18 @@
 #include "Orbital/OrbitalSkiff.h"
+#include "Orbital/OrbitalAudio.h"
 #include "Orbital/OrbitalCharacter.h"
+#include "Orbital/OrbitalGlacierAtmosphere.h"
+#include "Orbital/OrbitalGravitySubsystem.h"
+#include "Orbital/OrbitalGravityZone.h"
+#include "Orbital/OrbitalSceneBuilder.h"
+#include "Orbital/OrbitalSolarSystem.h"
 #include "Components/ArrowComponent.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -46,10 +53,219 @@ namespace
 	}
 }
 
+UOrbitalSkiffPhysicsComponent::UOrbitalSkiffPhysicsComponent()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
+	PrimaryComponentTick.TickGroup = TG_PrePhysics;
+}
+
+void UOrbitalSkiffPhysicsComponent::BeginFlight(
+	AOrbitalStageActor* InStage,
+	int32 InRefBodyIndex,
+	bool bInCoRotating,
+	const FVector& InVelocity)
+{
+	StageActor = InStage;
+	RefBodyIndex = InRefBodyIndex;
+	bRefCoRotating = bInCoRotating;
+	Velocity = InVelocity;
+	ActiveZone.Reset();
+	SettledTime = 0.f;
+	ImpactAudioCooldown = 0.f;
+	bSimulating = true;
+
+	if (InStage)
+	{
+		PrimaryComponentTick.AddPrerequisite(InStage, InStage->PrimaryActorTick);
+	}
+	SetComponentTickEnabled(true);
+}
+
+void UOrbitalSkiffPhysicsComponent::StopFlight()
+{
+	bSimulating = false;
+	Velocity = FVector::ZeroVector;
+	ActiveZone.Reset();
+	SettledTime = 0.f;
+	SetComponentTickEnabled(false);
+}
+
+void UOrbitalSkiffPhysicsComponent::TickComponent(
+	float DeltaTime,
+	ELevelTick TickType,
+	FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	if (!bSimulating || DeltaTime <= 0.f)
+	{
+		return;
+	}
+	AOrbitalSkiff* Ship = Cast<AOrbitalSkiff>(GetOwner());
+	if (!Ship || Cast<AOrbitalCharacter>(Ship->GetAttachParentActor()))
+	{
+		StopFlight();
+		return;
+	}
+
+	ImpactAudioCooldown = FMath::Max(0.f, ImpactAudioCooldown - DeltaTime);
+
+	FOrbitalGravitySample Sample;
+	AOrbitalStageActor* Stage = StageActor.Get();
+	if (Stage)
+	{
+		if (RefBodyIndex != INDEX_NONE)
+		{
+			if (const FOrbitalBodyRuntime* Body = Stage->GetBody(RefBodyIndex))
+			{
+				const FTransform& PrevT = Body->PrevTransform;
+				const FTransform& CurrT = Body->CurrTransform;
+				if (!CurrT.Equals(PrevT, 1e-4f))
+				{
+					const bool bAttachedToPivot = (Ship->GetAttachParentActor() == Body->Pivot.Get());
+					if (bAttachedToPivot)
+					{
+						if (bRefCoRotating)
+						{
+							const FQuat DeltaQuat = (CurrT.GetRotation() * PrevT.GetRotation().Inverse()).GetNormalized();
+							Velocity = DeltaQuat.RotateVector(Velocity);
+						}
+					}
+					else
+					{
+						FVector NewLoc = Ship->GetActorLocation() + (CurrT.GetLocation() - PrevT.GetLocation());
+						FQuat NewRot = Ship->GetActorQuat();
+						if (bRefCoRotating)
+						{
+							NewLoc = CurrT.TransformPosition(PrevT.InverseTransformPosition(Ship->GetActorLocation()));
+							const FQuat DeltaQuat = (CurrT.GetRotation() * PrevT.GetRotation().Inverse()).GetNormalized();
+							NewRot = (DeltaQuat * NewRot).GetNormalized();
+							Velocity = DeltaQuat.RotateVector(Velocity);
+						}
+						Ship->SetActorLocationAndRotation(NewLoc, NewRot, false, nullptr, ETeleportType::None);
+					}
+				}
+			}
+		}
+
+		bool bNextCoRotate = false;
+		const int32 NextBody = Stage->FindReferenceBody(Ship->GetActorLocation(), RefBodyIndex, bNextCoRotate, &Sample, ActiveZone.Get());
+		if (NextBody != RefBodyIndex || bNextCoRotate != bRefCoRotating)
+		{
+			const FVector Loc = Ship->GetActorLocation();
+			const FVector OldFrameVel = Stage->GetBodyVelocityAt(RefBodyIndex, Loc, bRefCoRotating);
+			const FVector NewFrameVel = Stage->GetBodyVelocityAt(NextBody, Loc, bNextCoRotate);
+			Velocity = (Velocity + OldFrameVel) - NewFrameVel;
+			RefBodyIndex = NextBody;
+			bRefCoRotating = bNextCoRotate;
+
+			if (bRefCoRotating)
+			{
+				if (AActor* Host = Stage->GetBodyHostActor(RefBodyIndex); Host && Ship->GetAttachParentActor() != Host)
+				{
+					Ship->AttachToActor(Host, FAttachmentTransformRules::KeepWorldTransform);
+				}
+			}
+			else if (RefBodyIndex == INDEX_NONE && Ship->GetAttachParentActor() != nullptr)
+			{
+				Ship->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+			}
+		}
+	}
+	else if (const UOrbitalGravitySubsystem* Grav = UOrbitalGravitySubsystem::Get(Ship))
+	{
+		Grav->SampleGravity(Ship->GetActorLocation(), Sample, ActiveZone.Get());
+	}
+
+	ActiveZone = Sample.bHasGravity ? Sample.SourceZone : nullptr;
+	const FVector GravityDir = Sample.bHasGravity ? Sample.GravityDir : FVector::ZeroVector;
+	const float GravityMag = Sample.bHasGravity ? (Sample.GravityScale * 980.f) : 0.f;
+	if (Sample.bHasGravity)
+	{
+		Velocity += GravityDir * (GravityMag * DeltaTime);
+	}
+
+	// Apply Glacier atmospheric drag and wind while drifting unpiloted.
+	if (RefBodyIndex == 2 && Stage && Stage->GetGlacierAtmosphere())
+	{
+		const auto AtmoSample = Stage->GetGlacierAtmosphere()->SampleAtWorld(Ship->GetActorLocation(), Stage->GetSolarSimTime());
+		if (AtmoSample.bInAtmosphere && AtmoSample.DragRate > 0.f)
+		{
+			const FOrbitalBodyRuntime* Glacier = Stage->GetBody(2);
+			const FVector WindWorld = Glacier
+				? Glacier->CurrTransform.TransformVectorNoScale(AtmoSample.WindVelocityLocalCm)
+				: AtmoSample.WindVelocityLocalCm;
+			const FVector RelAir = Velocity - WindWorld;
+			const float AirSpeed = RelAir.Size();
+			const float HighSpeedBoost = 1.f + FMath::Max(0.f, AirSpeed - 4000.f) / 4000.f;
+			const float Factor = FMath::Clamp(AtmoSample.DragRate * HighSpeedBoost * DeltaTime, 0.f, 0.85f);
+			Velocity -= RelAir * Factor;
+		}
+	}
+
+	if (Velocity.SizeSquared() > FMath::Square(48000.f))
+	{
+		Velocity = Velocity.GetSafeNormal() * 48000.f;
+	}
+
+	FSkiffContactResult Contact;
+	FVector Delta = Velocity * DeltaTime;
+	Ship->ResolveFlightTravel(
+		Delta, Velocity, GravityDir, GravityMag, DeltaTime,
+		/*bThrusting=*/false, /*bEnableBounce=*/true, Contact, /*bIgnorePawns=*/true);
+
+	if (!Delta.IsNearlyZero())
+	{
+		Ship->SetActorLocation(Ship->GetActorLocation() + Delta, false, nullptr, ETeleportType::None);
+	}
+
+	if (Contact.bHit && Contact.ImpactSpeed > 260.f && ImpactAudioCooldown <= 0.f)
+	{
+		if (UOrbitalAudioSubsystem* Audio = UOrbitalAudioSubsystem::Get(Ship))
+		{
+			Audio->PlayHullImpact(FMath::Clamp(Contact.ImpactSpeed / 1800.f, 0.25f, 1.f));
+		}
+		ImpactAudioCooldown = 0.25f;
+	}
+
+	if (Contact.bGrounded)
+	{
+		const FVector CurrentUp = Ship->GetActorUpVector();
+		const float Dot = FVector::DotProduct(CurrentUp, Contact.ImpactNormal);
+		if (Dot > 0.45f && Dot < 0.9998f)
+		{
+			const FQuat TargetQ = (FQuat::FindBetweenNormals(CurrentUp, Contact.ImpactNormal) * Ship->GetActorQuat()).GetNormalized();
+			const FQuat NextQ = FMath::QInterpTo(Ship->GetActorQuat(), TargetQ, DeltaTime, 3.5f).GetNormalized();
+			if (Ship->AllowsAttitude(NextQ))
+			{
+				Ship->SetActorRotation(NextQ, ETeleportType::None);
+			}
+		}
+
+		if (Velocity.Size() < 25.f)
+		{
+			SettledTime += DeltaTime;
+			if (SettledTime >= 0.35f)
+			{
+				StopFlight();
+			}
+		}
+		else
+		{
+			SettledTime = 0.f;
+		}
+	}
+	else
+	{
+		SettledTime = 0.f;
+	}
+}
+
 AOrbitalSkiff::AOrbitalSkiff()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
+	PhysicsComp = CreateDefaultSubobject<UOrbitalSkiffPhysicsComponent>(TEXT("SkiffPhysics"));
 	Hull = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Skiff"));
 	SetRootComponent(Hull);
 	Hull->SetMobility(EComponentMobility::Movable);
@@ -152,6 +368,7 @@ void AOrbitalSkiff::SetHomeDock(AActor& Host)
 
 void AOrbitalSkiff::RecallToDock()
 {
+	StopUnpilotedFlight();
 	if (AActor* Host = HomeDock.Get())
 	{
 		Park(Host);
@@ -187,6 +404,7 @@ bool AOrbitalSkiff::CanBoard(const AOrbitalCharacter& Hero) const
 
 void AOrbitalSkiff::Board(AOrbitalCharacter& Hero)
 {
+	StopUnpilotedFlight();
 	Hull->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	AttachToActor(&Hero, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 	SeatPilot(Hero);
@@ -274,7 +492,10 @@ bool AOrbitalSkiff::FindExit(const AOrbitalCharacter& Hero, FVector& OutPosition
 bool AOrbitalSkiff::AllowsAttitude(const FQuat& Rotation) const
 {
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(SkiffAttitude), false, this);
-	Params.AddIgnoredActor(GetAttachParentActor());
+	if (APawn* ParentPawn = Cast<APawn>(GetAttachParentActor()))
+	{
+		Params.AddIgnoredActor(ParentPawn);
+	}
 	const FTransform Pose(Rotation, GetActorLocation(), GetActorScale3D());
 	for (const auto& Section : FlightSections(Canopy))
 	{
@@ -288,27 +509,226 @@ bool AOrbitalSkiff::AllowsAttitude(const FQuat& Rotation) const
 	return true;
 }
 
-void AOrbitalSkiff::LimitTravel(FVector& Delta, FVector& Velocity) const
+void AOrbitalSkiff::ResolveFlightTravel(
+	FVector& Delta,
+	FVector& Velocity,
+	const FVector& GravityDir,
+	float GravityMag,
+	float DeltaSeconds,
+	bool bThrusting,
+	bool bEnableBounce,
+	FSkiffContactResult& OutContact,
+	bool bIgnorePawns) const
 {
-	if (Delta.IsNearlyZero()) return;
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(SkiffFlight), false, this);
-	Params.AddIgnoredActor(GetAttachParentActor());
-	FHitResult First(1.f);
-	for (const auto& Section : FlightSections(Canopy))
+	OutContact = FSkiffContactResult();
+	UWorld* World = GetWorld();
+	if (!World)
 	{
-		const FVector P = GetActorTransform().TransformPosition(Section.Offset);
-		FHitResult Hit;
-		if (GetWorld()->SweepSingleByChannel(Hit, P, P+Delta, GetActorQuat(), ECC_Pawn,
-			FCollisionShape::MakeBox(Section.Half * GetActorScale3D().GetAbs()), Params) && Hit.Time < First.Time && (Hit.Normal | Delta) < -1.e-5)
+		return;
+	}
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(SkiffFlight), false, this);
+	if (APawn* ParentPawn = Cast<APawn>(GetAttachParentActor()))
+	{
+		Params.AddIgnoredActor(ParentPawn);
+	}
+	if (bIgnorePawns)
+	{
+		for (TActorIterator<APawn> It(World); It; ++It)
 		{
-			First = Hit;
+			Params.AddIgnoredActor(*It);
 		}
 	}
-	if (First.Time < 1.f)
+
+	const auto HullSections = FlightSections(Canopy);
+	const FTransform ActorT = GetActorTransform();
+	const FQuat Rot = GetActorQuat();
+	const FVector AbsScale = GetActorScale3D().GetAbs();
+
+	auto SweepSections = [&](const FVector& Offset, const FVector& Move, FHitResult& OutFirst)
 	{
-		Delta *= FMath::Max(0., First.Time - 1. / Delta.Size());
-		Velocity = FVector::VectorPlaneProject(Velocity, First.Normal);
+		OutFirst = FHitResult(1.f);
+		if (Move.IsNearlyZero(1e-4))
+		{
+			return false;
+		}
+		bool bAnyHit = false;
+		for (const auto& Section : HullSections)
+		{
+			const FVector P = ActorT.TransformPosition(Section.Offset) + Offset;
+			FHitResult Hit;
+			if (World->SweepSingleByChannel(Hit, P, P + Move, Rot, ECC_Pawn,
+				FCollisionShape::MakeBox(Section.Half * AbsScale), Params))
+			{
+				const bool bApproaching = Hit.bStartPenetrating || (Hit.Normal | Move) < -1.e-5;
+				if (bApproaching && Hit.Time < OutFirst.Time)
+				{
+					OutFirst = Hit;
+					bAnyHit = true;
+				}
+			}
+		}
+		return bAnyHit;
+	};
+
+	FVector TotalMove = FVector::ZeroVector;
+	if (!Delta.IsNearlyZero())
+	{
+		FHitResult First;
+		if (SweepSections(FVector::ZeroVector, Delta, First))
+		{
+			const double DeltaLen = FMath::Max(1.0, Delta.Size());
+			const float SafeFrac = First.bStartPenetrating
+				? 0.f
+				: FMath::Max(0.f, First.Time - float(0.5 / DeltaLen));
+			TotalMove = Delta * SafeFrac;
+			if (First.bStartPenetrating)
+			{
+				TotalMove += First.Normal * FMath::Clamp(First.PenetrationDepth + 0.5f, 0.5f, 12.f);
+			}
+
+			OutContact.bHit = true;
+			OutContact.ImpactNormal = First.Normal;
+			OutContact.ImpactPoint = First.ImpactPoint;
+
+			const float ApproachSpeed = -float(FVector::DotProduct(Velocity, First.Normal));
+			OutContact.ImpactSpeed = FMath::Max(OutContact.ImpactSpeed, ApproachSpeed);
+
+			if (bEnableBounce && ApproachSpeed > 450.f)
+			{
+				const float Restitution = FMath::GetMappedRangeValueClamped(FVector2D(450.f, 2200.f), FVector2D(0.14f, 0.30f), ApproachSpeed);
+				const FVector TangentVel = Velocity + First.Normal * ApproachSpeed;
+				const float ScrapeLoss = FMath::GetMappedRangeValueClamped(FVector2D(450.f, 2200.f), FVector2D(0.10f, 0.32f), ApproachSpeed);
+				Velocity = TangentVel * (1.f - ScrapeLoss) + First.Normal * (ApproachSpeed * Restitution);
+			}
+			else if (ApproachSpeed > 0.f)
+			{
+				Velocity += First.Normal * ApproachSpeed;
+			}
+
+			if (!GravityDir.IsNearlyZero()
+				&& FVector::DotProduct(First.Normal, -GravityDir) > 0.45f
+				&& FVector::DotProduct(Velocity, First.Normal) < 120.f)
+			{
+				OutContact.bGrounded = true;
+				FVector Tangent = FVector::VectorPlaneProject(Velocity, First.Normal);
+				const float TanSpeed = Tangent.Size();
+				const float FrictionDecel = GravityMag * (bThrusting ? 0.45f : 1.45f);
+				if (!bThrusting && TanSpeed <= 40.f)
+				{
+					Velocity -= Tangent;
+				}
+				else if (TanSpeed > KINDA_SMALL_NUMBER)
+				{
+					Velocity -= (Tangent / TanSpeed) * FMath::Min(TanSpeed, FrictionDecel * DeltaSeconds);
+				}
+			}
+
+			const FVector Slide = FVector::VectorPlaneProject(Delta * (1.f - SafeFrac), First.Normal);
+			if (Slide.SizeSquared() > 0.04)
+			{
+				FHitResult Second;
+				const FVector Offset = TotalMove + First.Normal * 0.25f;
+				if (SweepSections(Offset, Slide, Second))
+				{
+					const double SlideLen = FMath::Max(1.0, Slide.Size());
+					const float SecondFrac = Second.bStartPenetrating
+						? 0.f
+						: FMath::Max(0.f, Second.Time - float(0.5 / SlideLen));
+					TotalMove += Slide * SecondFrac;
+					const float SecondApproach = -float(FVector::DotProduct(Velocity, Second.Normal));
+					if (SecondApproach > 0.f)
+					{
+						Velocity += Second.Normal * SecondApproach;
+					}
+					OutContact.ImpactSpeed = FMath::Max(OutContact.ImpactSpeed, SecondApproach);
+				}
+				else
+				{
+					TotalMove += Slide;
+				}
+			}
+		}
+		else
+		{
+			TotalMove = Delta;
+		}
+		Delta = TotalMove;
 	}
+
+	if (!OutContact.bGrounded && !GravityDir.IsNearlyZero() && !bThrusting)
+	{
+		FHitResult GroundProbe;
+		if (SweepSections(TotalMove, GravityDir * 14.f, GroundProbe)
+			&& FVector::DotProduct(GroundProbe.Normal, -GravityDir) > 0.45f
+			&& FVector::DotProduct(Velocity, GroundProbe.Normal) < 60.f)
+		{
+			OutContact.bGrounded = true;
+			OutContact.ImpactNormal = GroundProbe.Normal;
+		}
+	}
+}
+
+void AOrbitalSkiff::LimitTravel(FVector& Delta, FVector& Velocity) const
+{
+	FSkiffContactResult Contact;
+	ResolveFlightTravel(Delta, Velocity, FVector::ZeroVector, 0.f, 0.f, false, false, Contact, false);
+}
+
+bool AOrbitalSkiff::IsNearWalkableSurface(const FVector& GravityDir, float MaxDistCm) const
+{
+	UWorld* World = GetWorld();
+	if (!World || GravityDir.IsNearlyZero())
+	{
+		return false;
+	}
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(SkiffWalkableProbe), false, this);
+	for (TActorIterator<APawn> It(World); It; ++It)
+	{
+		Params.AddIgnoredActor(*It);
+	}
+	const FVector Dir = GravityDir.GetSafeNormal() * MaxDistCm;
+	const FTransform ActorT = GetActorTransform();
+	const FQuat Rot = GetActorQuat();
+	const FVector AbsScale = GetActorScale3D().GetAbs();
+	for (const auto& Section : FlightSections(Canopy))
+	{
+		const FVector P = ActorT.TransformPosition(Section.Offset);
+		FHitResult Hit;
+		if (World->SweepSingleByChannel(Hit, P, P + Dir, Rot, ECC_Pawn,
+			FCollisionShape::MakeBox(Section.Half * AbsScale), Params)
+			&& FVector::DotProduct(Hit.Normal, -GravityDir.GetSafeNormal()) > 0.40f)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void AOrbitalSkiff::BeginUnpilotedFlight(AOrbitalStageActor* InStage, int32 InRefBodyIndex, bool bInCoRotating, const FVector& InVelocity)
+{
+	if (PhysicsComp)
+	{
+		PhysicsComp->BeginFlight(InStage, InRefBodyIndex, bInCoRotating, InVelocity);
+	}
+}
+
+void AOrbitalSkiff::StopUnpilotedFlight()
+{
+	if (PhysicsComp)
+	{
+		PhysicsComp->StopFlight();
+	}
+}
+
+FVector AOrbitalSkiff::GetUnpilotedVelocity() const
+{
+	return PhysicsComp ? PhysicsComp->GetVelocity() : FVector::ZeroVector;
+}
+
+bool AOrbitalSkiff::IsSimulatingUnpiloted() const
+{
+	return PhysicsComp && PhysicsComp->IsSimulating();
 }
 
 void AOrbitalSkiff::SetJets(const FVector& Thrust, bool bBoost)

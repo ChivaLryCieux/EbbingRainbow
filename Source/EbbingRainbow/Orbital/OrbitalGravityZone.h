@@ -19,6 +19,7 @@ enum class EOrbitalGravityShape : uint8
 struct FOrbitalGravitySample
 {
 	bool bHasGravity = false;
+	bool bKeepSixDof = false;
 	FVector GravityDir = FVector::ZeroVector;
 	float GravityScale = 0.f;
 	float SurfaceAltitude = 0.f;
@@ -69,9 +70,13 @@ public:
 		const FLinearColor& InAccent,
 		bool bInInvertRadial = false);
 
-	bool SampleGravityAtPoint(const FVector& WorldPoint, FOrbitalGravitySample& OutSample) const;
+	bool SampleGravityAtPoint(const FVector& WorldPoint, FOrbitalGravitySample& OutSample, float BoundaryMargin = 0.f) const;
 	bool ContainsWorldPoint(const FVector& WorldPoint) const;
 	FVector GetWorldGravityDirection() const;
+
+	void SetKeepSixDofOnFoot(bool bKeep) { bKeepSixDofOnFoot = bKeep; }
+	bool ShouldKeepSixDofOnFoot() const { return bKeepSixDofOnFoot; }
+	float GetExitHysteresisMargin() const;
 
 	EOrbitalGravityShape GetShape() const { return Shape; }
 	float GetGravityScale() const { return GravityScale; }
@@ -120,6 +125,9 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = "Orbital")
 	bool bInvertRadial = false;
+
+	UPROPERTY(EditAnywhere, Category = "Orbital")
+	bool bKeepSixDofOnFoot = false;
 
 	UPROPERTY(EditAnywhere, Category = "Orbital")
 	float GravityScale = 1.25f;

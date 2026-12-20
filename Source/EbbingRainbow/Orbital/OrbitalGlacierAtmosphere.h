@@ -1,0 +1,81 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "Orbital/OrbitalGlacierSite.h"
+#include "OrbitalGlacierAtmosphere.generated.h"
+
+class UBoxComponent;
+class UMaterialInstanceDynamic;
+class UOrbitalLocalISM;
+class UPostProcessComponent;
+class UStaticMeshComponent;
+
+/**
+ * Glacier atmosphere controller:
+ * owns the bounded spherical-shell fog post-process, distant storm-eye cloud shell,
+ * rising/falling tidal cloud sea, ice-crystal airflow streamers, and high-tide storm arcs.
+ */
+UCLASS()
+class EBBINGRAINBOW_API AOrbitalGlacierAtmosphere : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AOrbitalGlacierAtmosphere();
+
+	void Configure(float InSurfaceRadiusCm, float InGroundRadiusCm, float InOuterRadiusCm);
+	void Update(double SimTimeSeconds, const FVector& SunWorldLocation, const FVector& ViewerWorldLocation);
+
+	OrbitalGlacierSite::FGlacierAtmosphereSample SampleAtWorld(const FVector& WorldPoint, double SimTimeSeconds) const;
+	bool HasLocalEffect() const;
+
+	float GetCurrentCloudSeaRadiusCm() const { return CurrentCloudSeaRadiusCm; }
+	float GetSurfaceRadiusCm() const { return SurfaceRadiusCm; }
+	float GetGroundRadiusCm() const { return GroundRadiusCm; }
+	float GetOuterRadiusCm() const { return OuterRadiusCm; }
+	OrbitalGlacierSite::FGlacierTideState GetLastTide() const { return LastTide; }
+
+private:
+	float SurfaceRadiusCm = 22275.f;
+	float GroundRadiusCm = 22275.f;
+	float OuterRadiusCm = 43200.f;
+	float CurrentCloudSeaRadiusCm = 24275.f;
+	OrbitalGlacierSite::FGlacierTideState LastTide;
+
+	UPROPERTY(VisibleAnywhere, Category = "Glacier")
+	TObjectPtr<UBoxComponent> AtmoBounds;
+
+	UPROPERTY(Transient, DuplicateTransient)
+	TObjectPtr<UPostProcessComponent> Volume;
+
+	UPROPERTY(Transient, DuplicateTransient)
+	TObjectPtr<UMaterialInstanceDynamic> MistMID;
+
+	UPROPERTY(Transient, DuplicateTransient)
+	TObjectPtr<UStaticMeshComponent> CloudShellMesh;
+
+	UPROPERTY(Transient, DuplicateTransient)
+	TObjectPtr<UMaterialInstanceDynamic> CloudShellMID;
+
+	UPROPERTY(Transient, DuplicateTransient)
+	TObjectPtr<UStaticMeshComponent> CloudSeaMesh;
+
+	UPROPERTY(Transient, DuplicateTransient)
+	TObjectPtr<UMaterialInstanceDynamic> CloudSeaMID;
+
+	UPROPERTY(Transient, DuplicateTransient)
+	TObjectPtr<USceneComponent> StreamerRoot;
+
+	UPROPERTY(Transient, DuplicateTransient)
+	TObjectPtr<UOrbitalLocalISM> IceStreamers;
+
+	UPROPERTY(Transient, DuplicateTransient)
+	TObjectPtr<UMaterialInstanceDynamic> StreamerMID;
+
+	UPROPERTY(Transient, DuplicateTransient)
+	TObjectPtr<UOrbitalLocalISM> StormArcs;
+
+	UPROPERTY(Transient, DuplicateTransient)
+	TObjectPtr<UMaterialInstanceDynamic> StormArcMID;
+};

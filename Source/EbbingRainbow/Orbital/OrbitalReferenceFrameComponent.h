@@ -25,8 +25,9 @@ public:
 
 	void ResetPose(const FQuat& WorldRot);
 	void EnterSkiffAttitude(const FQuat& SkiffQuat);
+	void RestoreViewAfterDisembark(const FQuat& OldViewQuat);
 	void ClearRollVelocity() { RollAngularVel = 0.f; }
-	void AddGravityPitch(float Recoil) { GravityLocalPitch = FMath::Clamp(GravityLocalPitch + Recoil, -84.f, 84.f); }
+	void AddGravityPitch(float Recoil) { GravityLocalPitch = FMath::Clamp(GravityLocalPitch + Recoil, -85.f, 85.f); }
 
 	void RefreshAfterTeleport(
 		AOrbitalCharacter& Owner,
@@ -60,6 +61,7 @@ public:
 #endif
 
 	bool IsInZeroG() const { return bInZeroG; }
+	bool IsViewAlignedToGravity() const { return bViewAlignedToGravity; }
 	const FQuat& GetViewQuat() const { return ViewQuat; }
 	const FQuat& GetBodyQuat() const { return BodyQuat; }
 	const FVector& GetActiveGravityDir() const { return ActiveGravityDir; }
@@ -85,6 +87,10 @@ private:
 	EOrbitalGravityShape ActiveGravityShape = EOrbitalGravityShape::DirectionalBox;
 	TWeakObjectPtr<AOrbitalGravityZone> ActiveZone;
 	bool bInZeroG = false;
+	bool bViewAlignedToGravity = true;
+	bool bHadGravityField = false;
+	float GravityAudioCooldown = 0.f;
+	float RecentLookInputTime = 0.f;
 	bool bStandingOnMovingSlab = false;
 	FVector LastMovingSlabVelWorld = FVector::ZeroVector;
 };

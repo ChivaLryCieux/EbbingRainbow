@@ -58,7 +58,8 @@ namespace ER::Sanctum
 	class FSanctumBuilder
 	{
 	public:
-		explicit FSanctumBuilder(AActor* InOwner, TSubclassOf<UInstancedStaticMeshComponent> InMovingBatch = nullptr);
+		explicit FSanctumBuilder(AActor* InOwner, TSubclassOf<UInstancedStaticMeshComponent> InMovingBatch = nullptr,
+			bool bInOrbitalMaterials = false);
 
 		void Frame(FVector P, double Yaw = 0.0);
 		FVector World(FVector P) const { return Origin + Basis.RotateVector(P); }
@@ -99,6 +100,7 @@ namespace ER::Sanctum
 
 		AActor* Owner = nullptr;
 		TSubclassOf<UInstancedStaticMeshComponent> MovingBatch;
+		bool bOrbitalMaterials = false;
 		TArray<FTransform> Parts[Count];
 		TMap<UMaterialInterface*, TArray<FTransform>> PanelParts[int32(EPanelLayer::Count)];
 		UStaticMesh* Mesh[Count] = {};

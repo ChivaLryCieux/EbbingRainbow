@@ -17,7 +17,7 @@
 3. **双尺度 Ice/Rock 三平面材质（`Scripts/Orbital/build_orbital_material.py` -> `/Game/Orbital/Materials/M_OrbitalStrata`）**：
    - 赤砾星与冰川星在各自的局部空间做三平面投影。颜色与凹凸共用 `LocalPosition(Primitive)` 和转到局部空间的顶点法线，按法线分量的四次方混合。保留 285 cm 细节和 1450 cm 地层两档尺度。凹凸合成后再把结果转回世界空间，供光照使用。
    - **生物群系与峭壁分离**：冰川星（`IceBlend = 1.0`）使用雪冰贴图（`/Game/MWLandscapeAutoMaterial/Textures/Ground/TEX_MWAM_Snow_col` / `TEX_MWAM_Snow_nrm`，已替换原缺失的 `T_Ice_*` 节点并通过 SM6 零错误编译）与高光冰盆（Roughness `0.18`–`0.52`），陡坡切入 `T_Rock_2` 暗色基岩峭壁（`0.86`）；赤砾星（`IceBlend = 0.0`）使用 `T_Rock_1` / `T_Rock_2` 火山砂砾与黑曜石岩脊，并在低洼盆地触发地热自发光脉络。
-   - 轨道建筑独立使用 `M_OrbitalPrecast`、`M_OrbitalAshlar`、`M_OrbitalInlay` 和 `M_OrbitalGlow`。投影跟随整个 ISM 组件，避免单个立方体缩放拉伸模板缝。白石和黑石的选面法线也要转换到组件空间，否则自转会切换贴图轴。圣殿的棱镜和水波分支不用于轨道。
+   - 轨道建筑独立使用 `M_OrbitalPrecast`、`M_OrbitalAshlar`、`M_OrbitalInlay` 和 `M_OrbitalGlow`。投影跟随整个 ISM 组件，避免单个立方体缩放拉伸模板缝。白石和黑石的选面法线也要转换到组件空间，否则自转会切换贴图轴。圣殿的棱镜和水波分支不用于轨道。第五轨道圣匣内部的共享构建器也切换到这组材质，并补上 `M_OrbitalTempleBark` / `M_OrbitalTempleSilver` / `M_OrbitalTemplePearl` / `M_OrbitalTempleOrbit` / `M_OrbitalTempleSpectrum` 与 `MI_OrbitalGroundCover` / `MI_OrbitalTreeLeaves` 的逐槽替换，避免公转时世界坐标采样造成纹理滑动。
 
 ---
 

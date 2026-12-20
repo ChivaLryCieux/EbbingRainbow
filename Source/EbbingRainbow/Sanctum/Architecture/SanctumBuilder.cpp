@@ -14,15 +14,68 @@
 
 namespace ER::Sanctum
 {
-FSanctumBuilder::FSanctumBuilder(AActor* InOwner, TSubclassOf<UInstancedStaticMeshComponent> InMovingBatch)
-	: Owner(InOwner), MovingBatch(InMovingBatch)
+namespace
+{
+	// Orbital primitives travel tens of metres per second. These copies sample
+	// primitive-local coordinates so their surface projection does not slide.
+	const TCHAR* OrbitalReplacementFor(const UMaterialInterface* Source)
+	{
+		if (!Source) return nullptr;
+		const FName Name = Source->GetFName();
+		if (Name == TEXT("M_TemplePrecast")) return TEXT("/Game/Orbital/Materials/M_OrbitalPrecast.M_OrbitalPrecast");
+		if (Name == TEXT("M_SanctumAshlar")) return TEXT("/Game/Orbital/Materials/M_OrbitalAshlar.M_OrbitalAshlar");
+		if (Name == TEXT("M_TempleInlay")) return TEXT("/Game/Orbital/Materials/M_OrbitalInlay.M_OrbitalInlay");
+		if (Name == TEXT("M_Voxel_Glow")) return TEXT("/Game/Orbital/Materials/M_OrbitalGlow.M_OrbitalGlow");
+		if (Name == TEXT("M_TempleBark")) return TEXT("/Game/Orbital/Materials/M_OrbitalTempleBark.M_OrbitalTempleBark");
+		if (Name == TEXT("M_TempleSilver")) return TEXT("/Game/Orbital/Materials/M_OrbitalTempleSilver.M_OrbitalTempleSilver");
+		if (Name == TEXT("M_TemplePearl")) return TEXT("/Game/Orbital/Materials/M_OrbitalTemplePearl.M_OrbitalTemplePearl");
+		if (Name == TEXT("M_TempleOrbit")) return TEXT("/Game/Orbital/Materials/M_OrbitalTempleOrbit.M_OrbitalTempleOrbit");
+		if (Name == TEXT("M_TempleSpectrum")) return TEXT("/Game/Orbital/Materials/M_OrbitalTempleSpectrum.M_OrbitalTempleSpectrum");
+		if (Name == TEXT("MI_Ground_Cover")) return TEXT("/Game/Orbital/Foliage/MI_OrbitalGroundCover.MI_OrbitalGroundCover");
+		if (Name == TEXT("MI_Tree_Leaves")) return TEXT("/Game/Orbital/Foliage/MI_OrbitalTreeLeaves.MI_OrbitalTreeLeaves");
+		if (Name == TEXT("M_Foliage")) return TEXT("/Game/Orbital/Foliage/M_OrbitalFoliage.M_OrbitalFoliage");
+		if (Name == TEXT("MTL_MWAM_CoverFoliage_MASTER")) return TEXT("/Game/Orbital/Foliage/MTL_OrbitalCoverFoliage.MTL_OrbitalCoverFoliage");
+		return nullptr;
+	}
+
+	void ReplaceWorldProjectionMaterials(UStaticMeshComponent* Component)
+	{
+		if (!Component) return;
+		const int32 Slots = Component->GetNumMaterials();
+		for (int32 Slot = 0; Slot < Slots; ++Slot)
+		{
+			const TCHAR* Path = OrbitalReplacementFor(Component->GetMaterial(Slot));
+			if (!Path) continue;
+			if (UMaterialInterface* Replacement = LoadObject<UMaterialInterface>(nullptr, Path))
+			{
+				Component->SetMaterial(Slot, Replacement);
+			}
+			else
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Sanctum] Missing orbital material %s"), Path);
+			}
+		}
+	}
+}
+
+FSanctumBuilder::FSanctumBuilder(AActor* InOwner, TSubclassOf<UInstancedStaticMeshComponent> InMovingBatch,
+	bool bInOrbitalMaterials)
+	: Owner(InOwner), MovingBatch(InMovingBatch), bOrbitalMaterials(bInOrbitalMaterials)
 {
 	auto* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
-	auto* Concrete = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/WFC/Temple/M_TemplePrecast.M_TemplePrecast"));
-	auto* Inlay = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/WFC/Temple/M_TempleInlay.M_TempleInlay"));
-	auto* Ashlar = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Sanctum/Art/M_SanctumAshlar.M_SanctumAshlar"));
+	auto* Concrete = LoadObject<UMaterialInterface>(nullptr, bOrbitalMaterials
+		? TEXT("/Game/Orbital/Materials/M_OrbitalPrecast.M_OrbitalPrecast")
+		: TEXT("/Game/WFC/Temple/M_TemplePrecast.M_TemplePrecast"));
+	auto* Inlay = LoadObject<UMaterialInterface>(nullptr, bOrbitalMaterials
+		? TEXT("/Game/Orbital/Materials/M_OrbitalInlay.M_OrbitalInlay")
+		: TEXT("/Game/WFC/Temple/M_TempleInlay.M_TempleInlay"));
+	auto* Ashlar = LoadObject<UMaterialInterface>(nullptr, bOrbitalMaterials
+		? TEXT("/Game/Orbital/Materials/M_OrbitalAshlar.M_OrbitalAshlar")
+		: TEXT("/Game/Sanctum/Art/M_SanctumAshlar.M_SanctumAshlar"));
 	auto* Corona = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Sanctum/Art/M_SanctumCorona.M_SanctumCorona"));
-	auto* Glow = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/Materials/M_Voxel_Glow.M_Voxel_Glow"));
+	auto* Glow = LoadObject<UMaterialInterface>(nullptr, bOrbitalMaterials
+		? TEXT("/Game/Orbital/Materials/M_OrbitalGlow.M_OrbitalGlow")
+		: TEXT("/Game/Voxel/Materials/M_Voxel_Glow.M_Voxel_Glow"));
 	for (int32 I = 0; I < Oculus; ++I) Mesh[I] = Cube;
 
 	auto* WaterMaterial = UMaterialInstanceDynamic::Create(Inlay, Owner);
@@ -236,6 +289,7 @@ void FSanctumBuilder::Flush()
 			C->SetMaterialByName(TEXT("Aurum"), Mat[Metal]);
 			C->SetMaterialByName(TEXT("Basalt"), Mat[Ink]);
 		}
+		if (bOrbitalMaterials) ReplaceWorldProjectionMaterials(C);
 		const bool bNav = I == Slab || I == Onyx || I == Collider || I == Paving;
 		const bool bSolid = bNav || I == Stone || I == Guard;
 		C->SetCollisionProfileName(bSolid ? UCollisionProfile::BlockAll_ProfileName : UCollisionProfile::NoCollision_ProfileName);
@@ -266,6 +320,7 @@ void FSanctumBuilder::Flush()
 			auto* C = NewBatch();
 			C->SetStaticMesh(Mesh[Slab]);
 			C->SetMaterial(0, Batch.Key);
+			if (bOrbitalMaterials) ReplaceWorldProjectionMaterials(C);
 			C->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 			C->SetCanEverAffectNavigation(false);
 			C->ComponentTags.Add(bChip ? TEXT("SanctumChip") :
@@ -284,6 +339,7 @@ void FSanctumBuilder::Flush()
 		if (FirParts[I].IsEmpty() || !FirMeshes[I]) continue;
 		auto* C = NewBatch();
 		C->SetStaticMesh(FirMeshes[I]);
+		if (bOrbitalMaterials) ReplaceWorldProjectionMaterials(C);
 		C->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 		C->SetCanEverAffectNavigation(false);
 		C->AddInstances(FirParts[I], false, false, false);
@@ -298,6 +354,7 @@ UStaticMeshComponent* FSanctumBuilder::Movable(EFinish M)
 	C->SetMobility(EComponentMobility::Movable);
 	C->SetStaticMesh(Mesh[M]);
 	C->SetMaterial(0, Mat[M]);
+	if (bOrbitalMaterials) ReplaceWorldProjectionMaterials(C);
 	C->SetCollisionProfileName(M == Onyx ? UCollisionProfile::BlockAll_ProfileName : UCollisionProfile::NoCollision_ProfileName);
 	C->SetCanEverAffectNavigation(false);
 	C->SetCastShadow(false);

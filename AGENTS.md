@@ -52,7 +52,8 @@ $UE   = $env:UE_ROOT
 6. 字符串或软引用目录加入 `DirectoriesToAlwaysCook`，`OpenLevel` 地图加入 `MapsToCook`。调试命令 / CVar 用 `#if !UE_BUILD_SHIPPING` 或 `ECVF_Cheat` 隔离，测试放 `Tests/`。
 7. **UI/UX 铁律**：实时 HUD 禁止长句说明、操作教学框与播报；状态、交互和方向使用几何图元、键帽、刻度、进度条、色彩及世界空间标记表达。
 8. **关卡新增内容预览约束**：往关卡里新增视觉或结构内容时，至少要提供仅编辑器可见的瞬态预览组件（`RF_Transient | RF_DuplicateTransient | RF_TextExportTransient` 且 `bIsEditorOnly = true`），与运行时共用同一份几何数据与材质资产，确保编辑器视口预览与 PIE 一致且不弄脏 `.umap`；**只有用户明确要求做成 Actor 以便手动调整时**，才做成关卡中可摆放的持久化 Actor。
-9. 其余 UE 5.9 API、Slate / UMG、动画绑定与 Python 资产脚本避坑项见[编码规范](Docs/Coding_Guidelines.md)。
+9. **公转关卡材质铁律**：随公转移动的可见表面，纹理、噪声、法线和风场必须使用局部 UV 或 `LocalPosition(Primitive)` 采样，禁止 `WorldPosition`；共享材质不改原件，在 `/Game/Orbital/` 建局部化副本并在轨道路径逐槽替换。详见[编码规范](Docs/Coding_Guidelines.md)。
+10. 其余 UE 5.9 API、Slate / UMG、动画绑定与 Python 资产脚本避坑项见[编码规范](Docs/Coding_Guidelines.md)。
 
 ## 4. 按需查阅
 

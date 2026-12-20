@@ -154,7 +154,7 @@ void UOrbitalJetpackComponent::UpdateThrustersAndFuel(
 					}
 				}
 			}
-			const float Accel = bBoostActive ? (bDeepSpace ? 9500.f : 5300.f) : 2450.f;
+			const float Accel = bBoostActive ? (bDeepSpace ? 9500.f : 5500.f) : 2750.f;
 			Move.SetZeroGThrustInput(ThrustDir * Accel, bBoostActive, bApplyBrake, CruiseCap);
 			Ship->SetJets(LocalThrustAxes, bBoostActive);
 			if (bApplyThrust || bApplyBrake)
@@ -207,34 +207,73 @@ void UOrbitalJetpackComponent::UpdateThrustersAndFuel(
 		const float FuelMult = RunSub ? FMath::Max(0.5f, RunSub->GetStats().JetpackFuelMult) : 1.0f;
 
 		const bool bSpaceHeld = PC && !bInputBlocked && PC->IsInputKeyDown(EKeys::SpaceBar);
-		if (Move.IsFalling() && (bJumpHeld || bSpaceHeld))
+		const bool bBrakeHeld = PC && !bInputBlocked
+			&& (PC->IsInputKeyDown(EKeys::RightMouseButton) || PC->IsInputKeyDown(EKeys::X));
+		if (Move.IsFalling() && (bJumpHeld || bSpaceHeld || bBrakeHeld))
 		{
-			if (AOrbitalGravityZone* Zone = Owner.GetActiveZone(); Zone && !bInputBlocked && Zone->GetTerrain().HasRift())
+			if ((bJumpHeld || bSpaceHeld) && !bInputBlocked)
 			{
-				const FTransform Site = OrbitalCalderaRift::Frame(Zone->GetSurfaceRadius()) * Zone->GetActorTransform();
-				const FVector P = Site.InverseTransformPosition(Owner.GetActorLocation());
-				// Only transfer a rider to the landing. Jumping on the landing itself
-				// must not pull the character back towards the shaft.
-				if ((bWasRidingWell || P.Z < OrbitalCalderaRift::Vault.Z - 2.)
-					&& OrbitalCalderaRift::RideWell(P, Site, Move.Velocity, DeltaSeconds))
+				if (AOrbitalGravityZone* Zone = Owner.GetActiveZone(); Zone && Zone->GetTerrain().HasRift())
 				{
-					bRidingCalderaWell = true;
-					AirborneHoldTime = 0.f;
-					return;
+					const FTransform Site = OrbitalCalderaRift::Frame(Zone->GetSurfaceRadius()) * Zone->GetActorTransform();
+					const FVector P = Site.InverseTransformPosition(Owner.GetActorLocation());
+					// Only transfer a rider to the landing. Jumping on the landing itself
+					// must not pull the character back towards the shaft.
+					if ((bWasRidingWell || P.Z < OrbitalCalderaRift::Vault.Z - 2.)
+						&& OrbitalCalderaRift::RideWell(P, Site, Move.Velocity, DeltaSeconds))
+					{
+						bRidingCalderaWell = true;
+						AirborneHoldTime = 0.f;
+						return;
+					}
 				}
 			}
-			AirborneHoldTime += DeltaSeconds;
-			if (AirborneHoldTime > 0.22f && JetpackFuel > 0.04f)
+
+			bool bUsedFuel = false;
+			if (bBrakeHeld && JetpackFuel > 0.02f && Move.Velocity.SizeSquared() > 900.f)
 			{
-				const FVector UpVec = -Owner.GetActiveGravityDir().GetSafeNormal();
-				Move.Velocity += UpVec * 1450.f * DeltaSeconds;
-				JetpackFuel = FMath::Max(0.f, JetpackFuel - (0.24f / FuelMult) * DeltaSeconds);
+				const float Speed = Move.Velocity.Size();
+				const float NewSpeed = FMath::Max(0.f, Speed - 2400.f * DeltaSeconds);
+				Move.Velocity *= (NewSpeed / Speed);
+				JetpackFuel = FMath::Max(0.f, JetpackFuel - (0.18f / FuelMult) * DeltaSeconds);
 				FuelRegenDelay = 0.5f;
-				bThrusterActive = true;
-				LocalThrustAxes.Z = 1.f;
+				bRetroBrakeActive = true;
+				bUsedFuel = true;
 				if (UOrbitalAudioSubsystem* Audio = UOrbitalAudioSubsystem::Get(&Owner))
 				{
-					Audio->PlayThrusterPulse(0.6f, false, false);
+					Audio->PlayThrusterPulse(0.7f, false, true);
+				}
+			}
+
+			if (bJumpHeld || bSpaceHeld)
+			{
+				AirborneHoldTime += DeltaSeconds;
+				if (AirborneHoldTime > 0.22f && JetpackFuel > 0.04f)
+				{
+					const FVector UpVec = -Owner.GetActiveGravityDir().GetSafeNormal();
+					Move.Velocity += UpVec * 1450.f * DeltaSeconds;
+					JetpackFuel = FMath::Max(0.f, JetpackFuel - (0.24f / FuelMult) * DeltaSeconds);
+					FuelRegenDelay = 0.5f;
+					bThrusterActive = true;
+					LocalThrustAxes.Z = 1.f;
+					bUsedFuel = true;
+					if (UOrbitalAudioSubsystem* Audio = UOrbitalAudioSubsystem::Get(&Owner))
+					{
+						Audio->PlayThrusterPulse(0.6f, false, false);
+					}
+				}
+			}
+			else
+			{
+				AirborneHoldTime = 0.f;
+			}
+
+			if (!bUsedFuel)
+			{
+				FuelRegenDelay = FMath::Max(0.f, FuelRegenDelay - DeltaSeconds);
+				if (FuelRegenDelay <= 0.f)
+				{
+					JetpackFuel = FMath::Min(1.0f, JetpackFuel + 0.45f * FuelMult * DeltaSeconds);
 				}
 			}
 		}

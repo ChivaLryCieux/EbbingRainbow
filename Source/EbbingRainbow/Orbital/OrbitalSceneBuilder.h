@@ -68,7 +68,7 @@ public:
 	const FOrbitalBodyRuntime* FindBodyForActor(const AActor* QueryActor) const;
 	bool TryGetBodyTransformsForActor(const AActor* QueryActor, FTransform& OutPrev, FTransform& OutCurr) const;
 	int32 FindReferenceBody(const FVector& WorldPoint, int32 CurrentBodyIndex, bool& bOutCoRotate,
-		FOrbitalGravitySample* OutGravity = nullptr) const;
+		FOrbitalGravitySample* OutGravity = nullptr, const AOrbitalGravityZone* CurrentZone = nullptr) const;
 	FVector GetBodyVelocityAt(int32 BodyIndex, const FVector& WorldPoint, bool bIncludeSpin) const;
 	FVector GetBodyVelocityForActor(const AActor* QueryActor) const;
 	AActor* GetBodyHostActor(int32 BodyIndex) const;

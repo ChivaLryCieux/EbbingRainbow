@@ -42,6 +42,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Orbital/OrbitalMeadowStreamer.h"
 #include "Orbital/OrbitalMovementComponent.h"
+#include "Orbital/OrbitalReferenceFrameComponent.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalSkiff.h"
 #include "Orbital/OrbitalSolarSystem.h"
@@ -101,6 +102,346 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		bOrbitalSmokeActive = false;
 		UKismetSystemLibrary::QuitGame(World, PC, EQuitPreference::Quit, true);
 	};
+
+	// Dedicated gravity capture continuity, hysteresis, Skiff gravity/physics & Sun 6DOF verification.
+	if (FParse::Param(FCommandLine::Get(), TEXT("GravityTest")))
+	{
+		if (SmokePhase == 0 && SmokePhaseTime < .4f) return;
+		const auto* Gravity = UOrbitalGravitySubsystem::Get(World);
+		const auto* Caldera = StageActor ? StageActor->GetBody(0) : nullptr;
+		AOrbitalGravityZone* CalderaZone = Caldera ? Caldera->PrimaryZone.Get() : nullptr;
+		const AOrbitalSunActor* Sun = StageActor ? StageActor->GetSunActor() : nullptr;
+		if (!Gravity || !Caldera || !CalderaZone || !Ship || !Sun)
+		{
+			Fail(TEXT("Missing Gravity, Caldera, Skiff, or Sun for GravityTest"));
+			return;
+		}
+		if (SmokePhaseTime > 12.f)
+		{
+			Fail(FString::Printf(TEXT("GravityTest timeout in phase=%d"), SmokePhase));
+			return;
+		}
+
+		static FQuat GCapViewAtEntry = FQuat::Identity;
+		static FVector GCapFwdAtEntry = FVector::ForwardVector;
+		static FVector GCapUpAtEntry = FVector::UpVector;
+		static FVector GCapUpTarget = FVector::UpVector;
+		static FVector GSkiffLocalNormal = -FVector::ForwardVector;
+		static bool bGCapEntered = false;
+		static float GSkiffStartDist = 0.f;
+		static float GSkiffStartTangential = 0.f;
+		static float GSkiffBounceMinAlt = 0.f;
+		static float GSkiffBouncePeakVel = 0.f;
+		static FVector GSkiffTestGravityDir = -FVector::UpVector;
+		static FVector GUnpilotedStartLocal = FVector::ZeroVector;
+		static float GUnpilotedStartDist = 0.f;
+		static FVector GSunStartVelDir = FVector::ZeroVector;
+
+		const FTransform CalderaT = Caldera->CurrTransform;
+		const FVector PadLocalDir = -FVector::ForwardVector;
+		const float PadSurfaceR = CalderaZone->GetSurfaceRadiusAt(PadLocalDir);
+		const FVector PadWorldUp = CalderaT.TransformVectorNoScale(PadLocalDir).GetSafeNormal();
+		const FVector PadWorldBase = CalderaT.TransformPosition(PadLocalDir * PadSurfaceR);
+
+		if (SmokePhase == 0) // Setup: verify outer-edge falloff + hysteresis + launch inward into Caldera
+		{
+			const float OuterR = CalderaZone->GetOuterRadius();
+			FOrbitalGravitySample EdgeSample;
+			const FVector InsideEdge = CalderaT.TransformPosition(PadLocalDir * (OuterR - 50.f));
+			if (!Gravity->SampleGravity(InsideEdge, EdgeSample)
+				|| EdgeSample.GravityScale >= 0.10f * CalderaZone->GetGravityScale())
+			{
+				Fail(FString::Printf(TEXT("Smooth outer-edge falloff failed: scale=%.4f (max %.4f)"),
+					EdgeSample.GravityScale, 0.10f * CalderaZone->GetGravityScale()));
+				return;
+			}
+			FOrbitalGravitySample HystIn, HystOut;
+			const FVector JustOutside = CalderaT.TransformPosition(PadLocalDir * (OuterR + 150.f));
+			const FVector FarOutside = CalderaT.TransformPosition(PadLocalDir * (OuterR + 600.f));
+			if (!Gravity->SampleGravity(JustOutside, HystIn, CalderaZone)
+				|| Gravity->SampleGravity(FarOutside, HystOut, CalderaZone))
+			{
+				Fail(TEXT("Gravity hysteresis band check failed"));
+				return;
+			}
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Gravity falloff (%.3fG at -50cm) & hysteresis PASS"), EdgeSample.GravityScale);
+
+			// Position just outside Caldera's outer boundary, pitched -55° and rolled +35°
+			const FVector StartPos = CalderaT.TransformPosition(PadLocalDir * (OuterR + 600.f));
+			Hero->SetActorLocation(StartPos, false, nullptr, ETeleportType::TeleportPhysics);
+			Move->StopMovementImmediately();
+			Hero->RefreshOrbitalFrameAfterTeleport();
+			if (!Hero->IsInZeroG())
+			{
+				Fail(TEXT("Expected Hero in 0G outside Caldera outer radius"));
+				return;
+			}
+			const FVector HorizFwd = FVector::VectorPlaneProject(FVector::RightVector, PadWorldUp).GetSafeNormal();
+			const FVector HorizRight = FVector::CrossProduct(PadWorldUp, HorizFwd).GetSafeNormal();
+			const FQuat BaseQ = FMatrix(HorizFwd, HorizRight, PadWorldUp, FVector::ZeroVector).ToQuat().GetNormalized();
+			const FQuat TiltedQ = (BaseQ * FRotator(-55.f, 0.f, 35.f).Quaternion()).GetNormalized();
+			Hero->GetReferenceFrameComponent()->ResetPose(TiltedQ);
+			GCapViewAtEntry = TiltedQ;
+			GCapFwdAtEntry = TiltedQ.GetForwardVector();
+			GCapUpAtEntry = TiltedQ.GetUpVector();
+			bGCapEntered = false;
+			Move->Velocity = -PadWorldUp * 1400.f;
+			SmokePhase = 1;
+			SmokePhaseTime = 0.f;
+			return;
+		}
+		if (SmokePhase == 1) // Airborne gravity capture: verify ZERO horizon/roll snap while falling
+		{
+			if (!bGCapEntered && !Hero->IsInZeroG())
+			{
+				bGCapEntered = true;
+				SmokePhaseTime = 0.f;
+				GCapViewAtEntry = Hero->GetViewQuat();
+				GCapFwdAtEntry = GCapViewAtEntry.GetForwardVector();
+				GCapUpAtEntry = GCapViewAtEntry.GetUpVector();
+			}
+			if (!bGCapEntered)
+			{
+				return;
+			}
+			const float FwdDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Hero->GetViewQuat().GetForwardVector(), GCapFwdAtEntry), -1.f, 1.f)));
+			const float UpDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Hero->GetViewQuat().GetUpVector(), GCapUpAtEntry), -1.f, 1.f)));
+			if (FwdDeg > 3.0f || UpDeg > 3.0f)
+			{
+				Fail(FString::Printf(TEXT("Airborne gravity capture snapped view: fwd=%.2f deg up=%.2f deg"), FwdDeg, UpDeg));
+				return;
+			}
+			if (SmokePhaseTime >= 1.50f)
+			{
+				const float InwardSpeed = FVector::DotProduct(Move->Velocity, -PadWorldUp);
+				if (InwardSpeed <= 1410.f)
+				{
+					Fail(FString::Printf(TEXT("Hero did not accelerate inward under Caldera gravity: %.1f"), InwardSpeed));
+					return;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Airborne gravity capture view continuity PASS (fwd=%.2fdeg up=%.2fdeg v=%.0f)"),
+					FwdDeg, UpDeg, InwardSpeed);
+
+				// Now place 1.5m above Caldera surface with -55° pitch and +35° roll and let land.
+				const FVector LandStart = PadWorldBase + PadWorldUp * 235.f;
+				Hero->SetActorLocation(LandStart, false, nullptr, ETeleportType::TeleportPhysics);
+				Move->StopMovementImmediately();
+				Hero->RefreshOrbitalFrameAfterTeleport();
+				const FVector HorizFwd = FVector::VectorPlaneProject(FVector::RightVector, PadWorldUp).GetSafeNormal();
+				const FVector HorizRight = FVector::CrossProduct(PadWorldUp, HorizFwd).GetSafeNormal();
+				const FQuat BaseQ = FMatrix(HorizFwd, HorizRight, PadWorldUp, FVector::ZeroVector).ToQuat().GetNormalized();
+				const FQuat TiltedQ = (BaseQ * FRotator(-55.f, 0.f, 35.f).Quaternion()).GetNormalized();
+				Hero->GetReferenceFrameComponent()->RestoreViewAfterDisembark(TiltedQ);
+				GCapFwdAtEntry = TiltedQ.GetForwardVector();
+				GCapUpTarget = PadWorldUp;
+				SmokePhase = 2;
+				SmokePhaseTime = 0.f;
+			}
+			return;
+		}
+		if (SmokePhase == 2) // Grounded roll-only level: roll levels out, pitch stays ~-55° downward!
+		{
+			if (!Move->IsMovingOnGround())
+			{
+				return;
+			}
+			if (SmokePhaseTime >= 1.2f)
+			{
+				const FVector FwdNow = Hero->GetViewQuat().GetForwardVector();
+				const FVector UpNow = Hero->GetViewQuat().GetUpVector();
+				const float PitchDeg = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(FVector::DotProduct(FwdNow, PadWorldUp), -1.f, 1.f)));
+				const float RollAlignDot = FVector::DotProduct(UpNow, PadWorldUp);
+				const float ExpectedUpDot = FMath::Cos(FMath::DegreesToRadians(55.f));
+				if (FMath::Abs(PitchDeg + 55.f) > 5.0f || FMath::Abs(RollAlignDot - ExpectedUpDot) > 0.08f)
+				{
+					Fail(FString::Printf(TEXT("Grounded roll-only level failed: pitch=%.1f (exp -55) upDot=%.3f (exp %.3f)"),
+						PitchDeg, RollAlignDot, ExpectedUpDot));
+					return;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Grounded roll-only unwind PASS (pitch=%.1fdeg upDot=%.3f)"),
+					PitchDeg, RollAlignDot);
+
+				// Board Skiff for piloted gravity & physics checks
+				Hero->SetActorLocation(Ship->GetActorLocation() + FVector(0, 0, 50), false, nullptr, ETeleportType::TeleportPhysics);
+				if (!Hero->TogglePilot(*Ship)) { Fail(TEXT("Could not board Skiff for GravityTest")); return; }
+				// Ensure dampeners OFF
+				if (Hero->AreDampenersEnabled()) Hero->ToggleInertialDampeners();
+				const FVector HoverPos = PadWorldBase + PadWorldUp * 800.f;
+				Hero->SetActorLocation(HoverPos, false, nullptr, ETeleportType::TeleportPhysics);
+				Move->StopMovementImmediately();
+				Hero->RefreshOrbitalFrameAfterTeleport();
+				const FVector HorizFwd = FVector::VectorPlaneProject(FVector::RightVector, PadWorldUp).GetSafeNormal();
+				const FVector HorizRight = FVector::CrossProduct(PadWorldUp, HorizFwd).GetSafeNormal();
+				const FQuat BaseQ = FMatrix(HorizFwd, HorizRight, PadWorldUp, FVector::ZeroVector).ToQuat().GetNormalized();
+				const FQuat SkiffTilt = (BaseQ * FRotator(-20.f, 0.f, 15.f).Quaternion()).GetNormalized();
+				Hero->GetReferenceFrameComponent()->RestoreViewAfterDisembark(SkiffTilt);
+				GCapFwdAtEntry = SkiffTilt.GetForwardVector();
+				GSkiffStartDist = FVector::Dist(Hero->GetActorLocation(), CalderaT.GetLocation());
+				GSkiffTestGravityDir = -PadWorldUp;
+				SmokePhase = 3;
+				SmokePhaseTime = 0.f;
+			}
+			return;
+		}
+		if (SmokePhase == 3) // Piloted Skiff gravity acceleration (dampeners OFF) + no horizon snap
+		{
+			if (!Hero->IsPiloting() || !Move->IsInZeroG() || Hero->GetActiveGravityScale() <= 0.25f)
+			{
+				Fail(FString::Printf(TEXT("Skiff gravity capture inactive: pilot=%d zeroG=%d scale=%.2f"),
+					Hero->IsPiloting() ? 1 : 0, Move->IsInZeroG() ? 1 : 0, Hero->GetActiveGravityScale()));
+				return;
+			}
+			const float FwdDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Hero->GetViewQuat().GetForwardVector(), GCapFwdAtEntry), -1.f, 1.f)));
+			if (FwdDeg > 3.0f)
+			{
+				Fail(FString::Printf(TEXT("Skiff view snapped under gravity: %.2f deg"), FwdDeg));
+				return;
+			}
+			if (SmokePhaseTime >= 0.45f)
+			{
+				const float DownSpeed = FVector::DotProduct(Move->Velocity, GSkiffTestGravityDir);
+				if (DownSpeed <= 120.f)
+				{
+					Fail(FString::Printf(TEXT("Piloted Skiff did not accelerate under gravity: %.1f cm/s"), DownSpeed));
+					return;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Piloted Skiff gravity fall PASS (v=%.0f cm/s, scale=%.2fG, fwd=%.2fdeg)"),
+					DownSpeed, Hero->GetActiveGravityScale(), FwdDeg);
+
+				// Hard impact bounce & no-tunnel check
+				const FVector HorizFwd = FVector::VectorPlaneProject(FVector::RightVector, PadWorldUp).GetSafeNormal();
+				const FVector HorizRight = FVector::CrossProduct(PadWorldUp, HorizFwd).GetSafeNormal();
+				const FQuat FlatQ = FMatrix(HorizFwd, HorizRight, PadWorldUp, FVector::ZeroVector).ToQuat().GetNormalized();
+				Hero->GetReferenceFrameComponent()->RestoreViewAfterDisembark(FlatQ);
+				Hero->SetActorLocation(PadWorldBase + PadWorldUp * 250.f, false, nullptr, ETeleportType::TeleportPhysics);
+				Hero->RefreshOrbitalFrameAfterTeleport();
+				Move->Velocity = -PadWorldUp * 850.f;
+				GSkiffBounceMinAlt = 10000.f;
+				GSkiffBouncePeakVel = 850.f;
+				SmokePhase = 4;
+				SmokePhaseTime = 0.f;
+			}
+			return;
+		}
+		if (SmokePhase == 4) // Hard impact bounce / dissipation, then tangential skid friction
+		{
+			const float Alt = FVector::Dist(Hero->GetActorLocation(), CalderaT.GetLocation()) - PadSurfaceR;
+			GSkiffBounceMinAlt = FMath::Min(GSkiffBounceMinAlt, Alt);
+			if (Alt < -40.f)
+			{
+				Fail(FString::Printf(TEXT("Skiff tunneled below Caldera pad surface: alt=%.1fcm"), Alt));
+				return;
+			}
+			if (SmokePhaseTime >= 0.6f)
+			{
+				if (Move->Velocity.Size() >= GSkiffBouncePeakVel * 0.90f)
+				{
+					Fail(FString::Printf(TEXT("Skiff impact did not dissipate velocity: %.1f"), Move->Velocity.Size()));
+					return;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff impact bounce/dissipation PASS (minAlt=%.1fcm endSpeed=%.0fcm/s)"),
+					GSkiffBounceMinAlt, Move->Velocity.Size());
+
+				// Tangential skid friction check while touching pad
+				const FVector HorizFwd = FVector::VectorPlaneProject(FVector::RightVector, PadWorldUp).GetSafeNormal();
+				Move->Velocity = HorizFwd * 400.f;
+				GSkiffStartTangential = 400.f;
+				SmokePhase = 5;
+				SmokePhaseTime = 0.f;
+			}
+			return;
+		}
+		if (SmokePhase == 5) // Verify landing skid friction slows tangential slide
+		{
+			if (SmokePhaseTime >= 1.2f)
+			{
+				const FVector Tangential = FVector::VectorPlaneProject(Move->Velocity, PadWorldUp);
+				if (Tangential.Size() >= 120.f)
+				{
+					Fail(FString::Printf(TEXT("Skiff skid friction too weak: %.1f -> %.1f cm/s"), GSkiffStartTangential, Tangential.Size()));
+					return;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff skid friction PASS (%.0f -> %.0f cm/s)"),
+					GSkiffStartTangential, Tangential.Size());
+
+				// Hover dampeners check at 15m altitude
+				Hero->SetActorLocation(PadWorldBase + PadWorldUp * 1500.f, false, nullptr, ETeleportType::TeleportPhysics);
+				Move->StopMovementImmediately();
+				Hero->RefreshOrbitalFrameAfterTeleport();
+				if (!Hero->AreDampenersEnabled()) Hero->ToggleInertialDampeners();
+				SmokePhase = 6;
+				SmokePhaseTime = 0.f;
+			}
+			return;
+		}
+		if (SmokePhase == 6) // Verify dampeners ON hovers Skiff against gravity
+		{
+			if (SmokePhaseTime >= 0.6f)
+			{
+				if (Move->Velocity.Size() >= 40.f)
+				{
+					Fail(FString::Printf(TEXT("Skiff dampeners failed to hover against gravity: %.1f cm/s"), Move->Velocity.Size()));
+					return;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff hover dampeners PASS (speed=%.1f cm/s)"), Move->Velocity.Size());
+
+				// Disembark mid-air at 12m above pad -> unpiloted Skiff MUST fall under gravity!
+				Hero->SetActorLocation(PadWorldBase + PadWorldUp * 1200.f, false, nullptr, ETeleportType::TeleportPhysics);
+				Move->StopMovementImmediately();
+				Hero->RefreshOrbitalFrameAfterTeleport();
+				GUnpilotedStartDist = FVector::Dist(Ship->GetActorLocation(), CalderaT.GetLocation());
+				if (!Hero->TogglePilot(*Ship)) { Fail(TEXT("Could not disembark Skiff mid-air")); return; }
+				SmokePhase = 7;
+				SmokePhaseTime = 0.f;
+			}
+			return;
+		}
+		if (SmokePhase == 7) // Verify unpiloted Skiff fell toward Caldera and stayed attached to pivot
+		{
+			if (SmokePhaseTime >= 1.2f)
+			{
+				const float EndDist = FVector::Dist(Ship->GetActorLocation(), CalderaT.GetLocation());
+				if (EndDist >= GUnpilotedStartDist - 200.f || Ship->GetAttachParentActor() != Caldera->Pivot.Get())
+				{
+					Fail(FString::Printf(TEXT("Unpiloted Skiff did not drop under gravity: start=%.0f end=%.0f parent=%s"),
+						GUnpilotedStartDist, EndDist, *GetNameSafe(Ship->GetAttachParentActor())));
+					return;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Unpiloted Skiff gravity drop PASS (drop=%.0fcm)"),
+					GUnpilotedStartDist - EndDist);
+
+				// Sun 6DOF gravity capture check (on foot)
+				const FVector SunPos = Sun->GetActorLocation() + FVector::UpVector * 380000.f;
+				Hero->SetActorLocation(SunPos, false, nullptr, ETeleportType::TeleportPhysics);
+				Move->StopMovementImmediately();
+				Hero->RefreshOrbitalFrameAfterTeleport();
+				GSunStartVelDir = (Sun->GetActorLocation() - SunPos).GetSafeNormal();
+				SmokePhase = 8;
+				SmokePhaseTime = 0.f;
+			}
+			return;
+		}
+		if (SmokePhase == 8) // Verify Hero stays 6DOF while pulled by Sun gravity
+		{
+			if (SmokePhaseTime >= 0.5f)
+			{
+				const float TowardSun = FVector::DotProduct(Move->Velocity, GSunStartVelDir);
+				if (!Hero->IsInZeroG() || Hero->GetActiveGravityScale() <= 0.05f || TowardSun <= 50.f)
+				{
+					Fail(FString::Printf(TEXT("Sun 6DOF gravity failed: zeroG=%d scale=%.3f toward=%.1f"),
+						Hero->IsInZeroG() ? 1 : 0, Hero->GetActiveGravityScale(), TowardSun));
+					return;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Sun 6DOF gravity capture PASS (scale=%.3fG v=%.0f cm/s)"),
+					Hero->GetActiveGravityScale(), TowardSun);
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Gravity capture & Skiff physics PASS"));
+				bOrbitalSmokeActive = false;
+				UKismetSystemLibrary::QuitGame(World, PC, EQuitPreference::Quit, true);
+			}
+			return;
+		}
+		return;
+	}
 
 	// Dedicated Caldera traversal run: spiral + 3 shelves + core + light well (with mid-release/re-enter)
 	// + A3 2-cycle moving slab carry, jump velocity, docking bridge & fixed detour route.

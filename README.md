@@ -32,6 +32,8 @@ powershell -ExecutionPolicy Bypass -File Scripts/Common/setup_machine.ps1 -Apply
 
 太空场景采用“星系坐标组织天体、天体局部坐标组织地表与舱内物件”的结构，覆盖球面高度图、任意法向重力、参考系连续切换、离心生态筒和局部内容流送。实现接入见[轨道运行架构](Docs/Orbital_Runtime.md)，地形、建筑、植被与性能方案见[轨道重构设计](Docs/Orbital_Redesign.md)。
 
+> **公转关卡材质铁律：随公转移动的可见表面，纹理、噪声、法线和风场必须使用局部 UV 或 `LocalPosition(Primitive)` 采样，禁止使用 `WorldPosition`。** 公转会让世界坐标每帧变化，造成纹理高速滑动或植被抖动。共享材质不能直接改时，在 `/Game/Orbital/` 生成局部化副本，并在运行时逐槽替换；具体做法见[轨道运行架构](Docs/Orbital_Runtime.md#第五轨道的圣匣)与[编码规范](Docs/Coding_Guidelines.md)。
+
 ### 第五轨道的圣匣
 
 **圣匣（Reliquary）** 是一座边长 800 米的立方体巨构，沿星系最外圈公转，始终保持同一朝向。六面玄武岩外壳上，方形凹槽层层嵌套，形成分形浮雕。外壳与泊位固定，内部则按本局种子生成一座有 7、9 或 11 个房间的圣殿。

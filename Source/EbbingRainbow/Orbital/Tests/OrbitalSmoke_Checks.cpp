@@ -241,6 +241,60 @@ namespace ER::OrbitalSmoke
 			&& Finishes.Contains(TEXT("M_OrbitalInlay")) && Finishes.Contains(TEXT("M_OrbitalGlow"));
 	}
 
+	bool CheckReliquaryMaterials(const AOrbitalStageActor& Stage)
+	{
+		const FOrbitalBodyRuntime* Body = Stage.FindBodyByKind(EOrbitalBodyKind::Reliquary);
+		if (!Body || !Body->Pivot) return false;
+		// These originals sample absolute world position (or a world-space wind
+		// function). Any of them left on the reliquary would slide during orbit.
+		static const TSet<FName> WorldProjected = {
+			TEXT("M_TemplePrecast"), TEXT("M_SanctumAshlar"), TEXT("M_TempleInlay"), TEXT("M_Voxel_Glow"),
+			TEXT("M_TempleBark"), TEXT("M_TempleSilver"), TEXT("M_TemplePearl"),
+			TEXT("M_TempleOrbit"), TEXT("M_TempleSpectrum"),
+			TEXT("M_Foliage"), TEXT("MTL_MWAM_CoverFoliage_MASTER")
+		};
+		TArray<AActor*> Actors;
+		Body->Pivot->GetAttachedActors(Actors, true, false);
+		Actors.Add(Body->Pivot.Get());
+		TSet<FName> Finishes;
+		int32 ComponentsChecked = 0;
+		for (const AActor* Actor : Actors)
+		{
+			TInlineComponentArray<UStaticMeshComponent*> Components(Actor);
+			for (const UStaticMeshComponent* Component : Components)
+			{
+				if (!Component) continue;
+				for (int32 Slot = 0; Slot < Component->GetNumMaterials(); ++Slot)
+				{
+					const UMaterialInterface* Mat = Component->GetMaterial(Slot);
+					const UMaterial* Base = Mat ? Mat->GetMaterial() : nullptr;
+					if (!Base) return false;
+					const FName Name = Base->GetFName();
+					if (WorldProjected.Contains(Name))
+					{
+						UE_LOG(LogERWFC, Error, TEXT("[Orbital] Reliquary world projection on %s slot %d: %s"),
+							*GetNameSafe(Component->GetStaticMesh()), Slot, *Name.ToString());
+						return false;
+					}
+					Finishes.Add(Name);
+				}
+				++ComponentsChecked;
+			}
+		}
+		const bool bOk = ComponentsChecked > 0
+			&& Finishes.Contains(TEXT("M_OrbitalPrecast")) && Finishes.Contains(TEXT("M_OrbitalAshlar"))
+			&& Finishes.Contains(TEXT("M_OrbitalInlay")) && Finishes.Contains(TEXT("M_OrbitalGlow"));
+		if (bOk)
+		{
+			TArray<FString> Names;
+			for (const FName& Finish : Finishes) Names.Add(Finish.ToString());
+			Names.Sort();
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Reliquary materials PASS components=%d finishes=%d [%s]"),
+				ComponentsChecked, Finishes.Num(), *FString::Join(Names, TEXT(", ")));
+		}
+		return bOk;
+	}
+
 	bool CheckOasis(UWorld* World, const UOrbitalGravitySubsystem* Gravity, const AOrbitalGravityZone& Field)
 	{
 		TActorIterator<AOrbitalHabitat> It(World);

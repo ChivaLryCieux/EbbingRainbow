@@ -1,0 +1,266 @@
+#include "Orbital/OrbitalGlacierAtmosphere.h"
+#include "Orbital/OrbitalLocalISM.h"
+#include "Core/ERLog.h"
+#include "Components/BoxComponent.h"
+#include "Components/PostProcessComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/CollisionProfile.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
+
+AOrbitalGlacierAtmosphere::AOrbitalGlacierAtmosphere()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	AtmoBounds = CreateDefaultSubobject<UBoxComponent>(TEXT("AtmoBounds"));
+	AtmoBounds->SetMobility(EComponentMobility::Movable);
+	AtmoBounds->InitBoxExtent(FVector(OuterRadiusCm + 4000.f));
+	AtmoBounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	AtmoBounds->SetGenerateOverlapEvents(false);
+	AtmoBounds->SetCanEverAffectNavigation(false);
+	AtmoBounds->SetVisibility(false);
+	RootComponent = AtmoBounds;
+}
+
+void AOrbitalGlacierAtmosphere::Configure(float InSurfaceRadiusCm, float InGroundRadiusCm, float InOuterRadiusCm)
+{
+	using namespace OrbitalGlacierSite;
+	SurfaceRadiusCm = InSurfaceRadiusCm;
+	GroundRadiusCm = InGroundRadiusCm;
+	OuterRadiusCm = InOuterRadiusCm;
+	const double Unit = double(SurfaceRadiusCm) / ReferenceRadius;
+
+	AtmoBounds->SetBoxExtent(FVector(OuterRadiusCm + 4000.f), false);
+
+	auto MakeMID = [this](const TCHAR* Path) -> UMaterialInstanceDynamic*
+	{
+		UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, Path);
+		if (!Base)
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Missing Glacier atmosphere material %s"), Path);
+			return nullptr;
+		}
+		return UMaterialInstanceDynamic::Create(Base, this);
+	};
+
+	if (!MistMID) MistMID = MakeMID(TEXT("/Game/Orbital/Materials/M_GlacierAtmosphere.M_GlacierAtmosphere"));
+	if (!Volume && MistMID)
+	{
+		Volume = NewObject<UPostProcessComponent>(this, NAME_None, RF_Transient | RF_DuplicateTransient);
+		Volume->SetupAttachment(RootComponent);
+		Volume->bUnbound = false;
+		Volume->BlendRadius = 0.f;
+		Volume->Priority = 6.f;
+		Volume->Settings.AddBlendable(MistMID.Get(), 1.f);
+		Volume->bEnabled = true;
+		Volume->RegisterComponent();
+	}
+
+	UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+
+	if (!CloudShellMesh && Sphere)
+	{
+		UMaterialInterface* AuthoredCloud = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/MI_GlacierCloudShell.MI_GlacierCloudShell"));
+		if (!AuthoredCloud)
+		{
+			AuthoredCloud = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_GlacierCloudShell.M_GlacierCloudShell"));
+		}
+		CloudShellMesh = NewObject<UStaticMeshComponent>(this, TEXT("GlacierCloudShell"), RF_Transient | RF_DuplicateTransient);
+		CloudShellMesh->SetupAttachment(RootComponent);
+		CloudShellMesh->SetMobility(EComponentMobility::Movable);
+		CloudShellMesh->SetStaticMesh(Sphere);
+		CurrentCloudSeaRadiusCm = float(GroundRadiusCm + LowTideHeightM * Unit);
+		CloudShellMesh->SetRelativeScale3D(FVector(CurrentCloudSeaRadiusCm / 50.f));
+		CloudShellMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+		CloudShellMesh->SetCanEverAffectNavigation(false);
+		CloudShellMesh->SetGenerateOverlapEvents(false);
+		CloudShellMesh->SetCastShadow(false);
+		if (AuthoredCloud)
+		{
+			// Keep the authored MI directly bound so Details-panel edits apply identically in Editor and PIE.
+			CloudShellMesh->SetMaterial(0, AuthoredCloud);
+		}
+		CloudShellMesh->RegisterComponent();
+	}
+
+	if (!CloudSeaMesh && Sphere)
+	{
+		CloudSeaMID = MakeMID(TEXT("/Game/Orbital/Materials/M_GlacierCloudSea.M_GlacierCloudSea"));
+		CloudSeaMesh = NewObject<UStaticMeshComponent>(this, TEXT("GlacierCloudSea"), RF_Transient | RF_DuplicateTransient);
+		CloudSeaMesh->SetupAttachment(RootComponent);
+		CloudSeaMesh->SetMobility(EComponentMobility::Movable);
+		CloudSeaMesh->SetStaticMesh(Sphere);
+		const float InnerSeaR = FMath::Max(GroundRadiusCm, CurrentCloudSeaRadiusCm - 150.f);
+		CloudSeaMesh->SetRelativeScale3D(FVector(InnerSeaR / 50.f));
+		CloudSeaMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+		CloudSeaMesh->SetCanEverAffectNavigation(false);
+		CloudSeaMesh->SetGenerateOverlapEvents(false);
+		CloudSeaMesh->SetCastShadow(false);
+		if (CloudSeaMID)
+		{
+			CloudSeaMID->SetVectorParameterValue(TEXT("SiteAxisLocal"), FLinearColor(SiteNormal.X, SiteNormal.Y, SiteNormal.Z));
+			CloudSeaMID->SetVectorParameterValue(TEXT("CloudColor"), FLinearColor(.76f, .89f, .96f));
+			CloudSeaMID->SetScalarParameterValue(TEXT("OpacityScale"), .32f);
+			CloudSeaMesh->SetMaterial(0, CloudSeaMID);
+		}
+		CloudSeaMesh->RegisterComponent();
+	}
+
+	if (!StreamerRoot && Cube)
+	{
+		const FTransform Site = Frame(GroundRadiusCm, SurfaceRadiusCm);
+		StreamerRoot = NewObject<USceneComponent>(this, TEXT("GlacierStreamerRoot"), RF_Transient | RF_DuplicateTransient);
+		StreamerRoot->SetMobility(EComponentMobility::Movable);
+		StreamerRoot->SetupAttachment(RootComponent);
+		StreamerRoot->SetRelativeTransform(FTransform(Site.GetRotation(), Site.GetTranslation(), FVector::OneVector));
+		StreamerRoot->RegisterComponent();
+
+		StreamerMID = MakeMID(TEXT("/Game/Orbital/Materials/M_OrbitalGlow.M_OrbitalGlow"));
+		if (StreamerMID)
+		{
+			StreamerMID->SetVectorParameterValue(TEXT("ColorA"), FLinearColor(.55f, .92f, 1.f));
+			StreamerMID->SetVectorParameterValue(TEXT("ColorB"), FLinearColor(.20f, .58f, .90f));
+			StreamerMID->SetScalarParameterValue(TEXT("EmissiveStrength"), 2.1f);
+			StreamerMID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f);
+		}
+
+		IceStreamers = NewObject<UOrbitalLocalISM>(this, TEXT("GlacierIceStreamers"), RF_Transient | RF_DuplicateTransient);
+		IceStreamers->SetMobility(EComponentMobility::Movable);
+		IceStreamers->SetupAttachment(StreamerRoot);
+		IceStreamers->SetStaticMesh(Cube);
+		if (StreamerMID) IceStreamers->SetMaterial(0, StreamerMID);
+		IceStreamers->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+		IceStreamers->SetCanEverAffectNavigation(false);
+		IceStreamers->SetGenerateOverlapEvents(false);
+		IceStreamers->SetCastShadow(false);
+
+		FRandomStream Stream(0x61AC1E);
+		for (int32 I = 0; I < 36; ++I)
+		{
+			const double Angle = UE_TWO_PI * double(I) / 36.0 + Stream.FRandRange(-0.12f, 0.12f);
+			const double R = Stream.FRandRange(18.f, 78.f) * Unit;
+			const double Z = Stream.FRandRange(14.f, 96.f) * Unit;
+			const FVector Pos(R * FMath::Cos(Angle), R * FMath::Sin(Angle), Z);
+			const double Len = Stream.FRandRange(2.4f, 6.5f) * Unit / 100.0;
+			const double Thick = 0.14 * Unit / 100.0;
+			IceStreamers->AddInstance(FTransform(FQuat::Identity, Pos, FVector(Thick, Thick, Len)), false);
+		}
+		IceStreamers->RegisterComponent();
+	}
+
+	if (!StormArcs && Cube)
+	{
+		const FTransform Site = Frame(GroundRadiusCm, SurfaceRadiusCm);
+		StormArcMID = MakeMID(TEXT("/Game/Orbital/Materials/M_OrbitalGlow.M_OrbitalGlow"));
+		if (StormArcMID)
+		{
+			StormArcMID->SetVectorParameterValue(TEXT("ColorA"), FLinearColor(.52f, .90f, 1.f));
+			StormArcMID->SetVectorParameterValue(TEXT("ColorB"), FLinearColor(.42f, .38f, 1.f));
+			StormArcMID->SetScalarParameterValue(TEXT("EmissiveStrength"), 0.f);
+			StormArcMID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f);
+		}
+		StormArcs = NewObject<UOrbitalLocalISM>(this, TEXT("GlacierStormArcs"), RF_Transient | RF_DuplicateTransient);
+		StormArcs->SetMobility(EComponentMobility::Movable);
+		StormArcs->SetupAttachment(RootComponent);
+		StormArcs->SetStaticMesh(Cube);
+		if (StormArcMID) StormArcs->SetMaterial(0, StormArcMID);
+		StormArcs->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+		StormArcs->SetCanEverAffectNavigation(false);
+		StormArcs->SetGenerateOverlapEvents(false);
+		StormArcs->SetCastShadow(false);
+		for (int32 I = 0; I < 6; ++I)
+		{
+			const double Angle = UE_TWO_PI * double(I) / 6.0;
+			const FVector SitePos(110. * FMath::Cos(Angle), 110. * FMath::Sin(Angle), 75.);
+			const FQuat Q = Site.GetRotation() * FQuat(FVector::UpVector, Angle) * FRotator(14. * (I % 2 ? 1. : -1.), 0., 20.).Quaternion();
+			StormArcs->AddInstance(FTransform(Q, Site.TransformPosition(SitePos), FVector(.45, .45, 36.) * Unit / 100.), false);
+		}
+		StormArcs->RegisterComponent();
+	}
+}
+
+void AOrbitalGlacierAtmosphere::Update(double SimTimeSeconds, const FVector& SunWorldLocation, const FVector& ViewerWorldLocation)
+{
+	using namespace OrbitalGlacierSite;
+	const double Unit = double(SurfaceRadiusCm) / ReferenceRadius;
+	LastTide = EvaluateTide(SimTimeSeconds);
+	CurrentCloudSeaRadiusCm = float(GroundRadiusCm + LastTide.TideHeightM * Unit);
+
+	const FVector Centre = GetActorLocation();
+	const FQuat WorldRot = GetActorQuat();
+	const FVector SiteAxisWorld = WorldRot.RotateVector(SiteNormal).GetSafeNormal();
+	const FVector SunDirWorld = (SunWorldLocation - Centre).GetSafeNormal(1e-4f, FVector::UpVector);
+	const double ViewerDistCm = FVector::Dist(ViewerWorldLocation, Centre);
+
+	if (CloudShellMesh)
+	{
+		// Opaque single-sided shell: solid from space/orbit, automatically backface-culled from inside.
+		CloudShellMesh->SetRelativeScale3D(FVector(CurrentCloudSeaRadiusCm / 50.f));
+		CloudShellMesh->SetVisibility(true);
+	}
+
+	if (CloudSeaMesh)
+	{
+		const float InnerSeaR = FMath::Max(GroundRadiusCm, CurrentCloudSeaRadiusCm - 150.f);
+		CloudSeaMesh->SetRelativeScale3D(FVector(InnerSeaR / 50.f));
+		if (CloudSeaMID)
+		{
+			CloudSeaMID->SetScalarParameterValue(TEXT("SimTime"), float(SimTimeSeconds));
+			CloudSeaMID->SetScalarParameterValue(TEXT("TideAlpha"), float(LastTide.TideAlpha));
+			CloudSeaMID->SetVectorParameterValue(TEXT("SunDirWS"), FLinearColor(SunDirWorld.X, SunDirWorld.Y, SunDirWorld.Z));
+		}
+	}
+
+	if (MistMID)
+	{
+		auto SetVec = [this](FName Name, const FVector& V)
+		{
+			MistMID->SetVectorParameterValue(Name, FLinearColor(V.X, V.Y, V.Z));
+		};
+		SetVec(TEXT("Centre"), Centre);
+		SetVec(TEXT("SiteAxis"), SiteAxisWorld);
+		SetVec(TEXT("SunDir"), SunDirWorld);
+		SetVec(TEXT("Radii"), FVector(GroundRadiusCm * 0.01, CurrentCloudSeaRadiusCm * 0.01, OuterRadiusCm * 0.01));
+		SetVec(TEXT("FogParams"), FVector(HighCloudBottomM * (Unit / 100.0), HighCloudTopM * (Unit / 100.0), LastTide.StormAlpha));
+		MistMID->SetVectorParameterValue(TEXT("FogColor"), FLinearColor(.68f, .85f, .94f));
+		MistMID->SetVectorParameterValue(TEXT("DeepColor"), FLinearColor(.07f, .20f, .34f));
+	}
+
+	if (StreamerRoot && IceStreamers)
+	{
+		const double SwirlDeg = FMath::Fmod(SimTimeSeconds * (8.0 + 36.0 * double(LastTide.StormAlpha)), 360.0);
+		const double BobM = LastTide.VerticalFlow != 0.f
+			? (FMath::Fmod(SimTimeSeconds * double(LastTide.VerticalFlow) * 9.0, 18.0))
+			: FMath::Sin(SimTimeSeconds * 0.6) * 2.0;
+		const FTransform Site = Frame(GroundRadiusCm, SurfaceRadiusCm);
+		StreamerRoot->SetRelativeLocation(Site.TransformPosition({0., 0., BobM}));
+		StreamerRoot->SetRelativeRotation(Site.GetRotation() * FQuat(FVector::UpVector, FMath::DegreesToRadians(SwirlDeg)));
+		if (StreamerMID)
+		{
+			const float Bright = FMath::Lerp(1.2f, 4.2f, FMath::Clamp(FMath::Abs(LastTide.VerticalFlow) + LastTide.StormAlpha * 0.35f, 0.f, 1.f));
+			StreamerMID->SetScalarParameterValue(TEXT("EmissiveStrength"), Bright);
+		}
+	}
+
+	if (StormArcs && StormArcMID)
+	{
+		const bool bShowArcs = LastTide.StormAlpha > 0.75f;
+		StormArcs->SetVisibility(bShowArcs);
+		if (bShowArcs)
+		{
+			const float Pulse = FMath::Max(0.f, float(FMath::Sin(SimTimeSeconds * 3.7) * FMath::Cos(SimTimeSeconds * 1.9)));
+			StormArcMID->SetScalarParameterValue(TEXT("EmissiveStrength"), Pulse * 8.5f);
+		}
+	}
+}
+
+OrbitalGlacierSite::FGlacierAtmosphereSample AOrbitalGlacierAtmosphere::SampleAtWorld(const FVector& WorldPoint, double SimTimeSeconds) const
+{
+	const FVector LocalCm = GetActorTransform().InverseTransformPositionNoScale(WorldPoint);
+	return OrbitalGlacierSite::SampleAtmosphere(LocalCm, SurfaceRadiusCm, GroundRadiusCm, OuterRadiusCm, SimTimeSeconds);
+}
+
+bool AOrbitalGlacierAtmosphere::HasLocalEffect() const
+{
+	return Volume && Volume->IsRegistered() && !Volume->bUnbound && MistMID && CloudShellMesh && CloudSeaMesh;
+}

@@ -128,24 +128,47 @@ void AOrbitalGravityZone::ConfigureRingZone(
 	}
 }
 
-bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbitalGravitySample& OutSample) const
+float AOrbitalGravityZone::GetExitHysteresisMargin() const
+{
+	switch (Shape)
+	{
+	case EOrbitalGravityShape::SphericalPoint:
+		return 350.f;
+	case EOrbitalGravityShape::CentrifugalRing:
+		return 250.f;
+	case EOrbitalGravityShape::DirectionalBox:
+	default:
+		return 150.f;
+	}
+}
+
+bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbitalGravitySample& OutSample, float BoundaryMargin) const
 {
 	OutSample = FOrbitalGravitySample();
+	const float Margin = FMath::Max(0.f, BoundaryMargin);
 
 	switch (Shape)
 	{
 	case EOrbitalGravityShape::DirectionalBox:
 	{
 		const FVector Local = GetActorTransform().InverseTransformPositionNoScale(WorldPoint);
-		if (FMath::Abs(Local.X) > BoxExtent.X
-			|| FMath::Abs(Local.Y) > BoxExtent.Y
-			|| FMath::Abs(Local.Z) > BoxExtent.Z)
+		const double OverX = FMath::Abs(Local.X) - BoxExtent.X;
+		const double OverY = FMath::Abs(Local.Y) - BoxExtent.Y;
+		const double OverZ = FMath::Abs(Local.Z) - BoxExtent.Z;
+		const double MaxOver = FMath::Max3(OverX, OverY, OverZ);
+		if (MaxOver > double(Margin))
 		{
 			return false;
 		}
+		float EffectiveScale = GravityScale;
+		if (MaxOver > 0.0 && Margin > KINDA_SMALL_NUMBER)
+		{
+			EffectiveScale = GravityScale * FMath::Clamp(1.f - float(MaxOver) / Margin, 0.02f, 1.f);
+		}
 		OutSample.bHasGravity = true;
+		OutSample.bKeepSixDof = bKeepSixDofOnFoot;
 		OutSample.GravityDir = GetWorldGravityDirection();
-		OutSample.GravityScale = GravityScale;
+		OutSample.GravityScale = EffectiveScale;
 		OutSample.SurfaceAltitude = FMath::Max(0.f, Local.Z + BoxExtent.Z);
 		OutSample.Priority = Priority;
 		OutSample.Shape = Shape;
@@ -156,8 +179,8 @@ bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbit
 	{
 		const FVector ToCenter = GetActorLocation() - WorldPoint;
 		const double DistSq = ToCenter.SizeSquared();
-		const double OuterR = double(OuterRadius);
-		if (DistSq > OuterR * OuterR || DistSq < 100.0)
+		const double EffOuterR = double(OuterRadius) + double(Margin);
+		if (DistSq > EffOuterR * EffOuterR || DistSq < 100.0)
 		{
 			return false;
 		}
@@ -173,12 +196,24 @@ bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbit
 		}
 		if (Dist > Ground)
 		{
-			const float Alpha = FMath::Clamp(
-				(OuterRadius - Dist) / FMath::Max(1.f, OuterRadius - Ground), 0.f, 1.f);
-			EffectiveScale = GravityScale * FMath::Lerp(0.30f, 1.0f, FMath::Pow(Alpha, 0.75f));
+			if (Dist <= OuterRadius)
+			{
+				const float Alpha = FMath::Clamp(
+					(OuterRadius - Dist) / FMath::Max(1.f, OuterRadius - Ground), 0.f, 1.f);
+				const float EdgeFade = FMath::SmoothStep(0.0f, 0.15f, Alpha);
+				const float CoreCurve = FMath::Lerp(0.20f, 1.0f, FMath::Pow(Alpha, 0.75f));
+				EffectiveScale = GravityScale * FMath::Lerp(0.02f, 1.0f, EdgeFade * CoreCurve);
+			}
+			else
+			{
+				const float HystAlpha = FMath::Clamp(
+					(float(EffOuterR) - Dist) / FMath::Max(1.f, Margin), 0.f, 1.f);
+				EffectiveScale = GravityScale * 0.02f * HystAlpha;
+			}
 		}
 
 		OutSample.bHasGravity = true;
+		OutSample.bKeepSixDof = bKeepSixDofOnFoot;
 		OutSample.GravityDir = RadialDir;
 		OutSample.GravityScale = EffectiveScale;
 		OutSample.SurfaceAltitude = FMath::Max(0.f, Dist - Ground);
@@ -190,18 +225,35 @@ bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbit
 	case EOrbitalGravityShape::CentrifugalRing:
 	{
 		const FVector Local = GetActorTransform().InverseTransformPositionNoScale(WorldPoint);
-		if (FMath::Abs(Local.X) > RingHalfWidth)
+		const double OverX = FMath::Abs(Local.X) - double(RingHalfWidth);
+		if (OverX > double(Margin))
 		{
 			return false;
 		}
 		const double RadialSq = Local.Y * Local.Y + Local.Z * Local.Z;
-		const double MinR = FMath::Max(10.0, double(RingInnerRadius));
-		const double MaxR = double(RingOuterRadius);
+		const double MinR = FMath::Max(10.0, double(RingInnerRadius) - double(Margin));
+		const double MaxR = double(RingOuterRadius) + double(Margin);
 		if (RadialSq < MinR * MinR || RadialSq > MaxR * MaxR)
 		{
 			return false;
 		}
 		const float RadialDist = float(FMath::Sqrt(RadialSq));
+		const float OverInner = RingInnerRadius - RadialDist;
+		const float OverOuter = RadialDist - RingOuterRadius;
+		const float MaxOver = FMath::Max3(float(OverX), OverInner, OverOuter);
+
+		float EffectiveScale = GravityScale;
+		const float RampBand = FMath::Min(FMath::Max(100.f, RingOuterRadius - RingInnerRadius) * 0.18f, 600.f);
+		if (MaxOver <= 0.f)
+		{
+			const float InnerFade = FMath::SmoothStep(0.f, RampBand, RadialDist - RingInnerRadius);
+			EffectiveScale = GravityScale * FMath::Lerp(0.15f, 1.0f, InnerFade);
+		}
+		else
+		{
+			EffectiveScale = GravityScale * FMath::Lerp(0.15f, 0.02f, FMath::Clamp(MaxOver / FMath::Max(1.f, Margin), 0.f, 1.f));
+		}
+
 		FVector LocalDir = FVector(0.f, Local.Y, Local.Z) / RadialDist;
 		if (bInvertRadial)
 		{
@@ -209,8 +261,9 @@ bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbit
 		}
 
 		OutSample.bHasGravity = true;
+		OutSample.bKeepSixDof = bKeepSixDofOnFoot;
 		OutSample.GravityDir = GetActorQuat().RotateVector(LocalDir);
-		OutSample.GravityScale = GravityScale;
+		OutSample.GravityScale = EffectiveScale;
 		OutSample.SurfaceAltitude = FMath::Max(0.f, RingOuterRadius - RadialDist);
 		OutSample.Priority = Priority;
 		OutSample.Shape = Shape;
