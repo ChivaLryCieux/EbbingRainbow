@@ -60,11 +60,14 @@ bool RideWell(const FVector& P, const FTransform& SiteToWorld, FVector& Velocity
 {
 	// Only the return shaft supplies lift. Velocity already excludes orbital motion.
 	const double H = P.Z - Vault.Z;
-	const bool bExit = H >= (P.X < -4. ? .3 : 1.25) && H < 3.6 && P.X > -7. && P.X < 1. && FMath::Abs(P.Y) < 2.5;
+	// Retain lift across the gap between the shaft (x=-2.8) and deck (x=-3.5).
+	// Once moving sideways a small dip must not hand control back to the jetpack.
+	const bool bExit = H >= (P.X < -.75 ? .25 : 1.25) && H < 3.6 && P.X > -7. && P.X < 1. && FMath::Abs(P.Y) < 2.5;
 	if (!bExit && (P.SizeSquared2D() > WellRadius * WellRadius || H >= 3.6 || P.Z < Core.Z + 39.)) return false;
 	FVector V = SiteToWorld.InverseTransformVector(Velocity);
+	const double ExitLift = P.X < -4.4 ? -1.5 : FMath::Clamp((1.95 - H) * 3., 0., 3.);
 	const FVector Target = bExit
-		? FVector(FMath::Clamp((WellLanding.X - P.X) * 4., -6., 0.), -P.Y * 3., P.X < -4. ? -1.5 : .15)
+		? FVector(FMath::Clamp((WellLanding.X - P.X) * 4., -6., 0.), -P.Y * 3., ExitLift)
 		: FVector(-P.X * 3., -P.Y * 3., FMath::Clamp((1.9 - H) * 1.5, 1., 23.));
 	V = FMath::VInterpTo(V, Target, DeltaSeconds, 10.f);
 	Velocity = SiteToWorld.TransformVector(V);
@@ -166,7 +169,7 @@ void Build(USceneComponent& Parent, float RadiusCm, bool bPreview)
 {
 	AActor* Owner = Parent.GetOwner();
 	const FTransform Site = Frame(RadiusCm);
-	auto Install = [&](FBatch& Batch, UMaterialInterface* Material, bool bBlocks)
+	auto Install = [&](FBatch& Batch, UMaterialInterface* Material, bool bBlocks, FName Tag = NAME_None)
 	{
 		if (!Batch.Mesh || Batch.Parts.IsEmpty()) return;
 		const EObjectFlags Flags = bPreview ? RF_Transient | RF_DuplicateTransient | RF_TextExportTransient : RF_Transient;
@@ -175,6 +178,7 @@ void Build(USceneComponent& Parent, float RadiusCm, bool bPreview)
 		ISM->bIsEditorOnly = bPreview;
 #endif
 		ISM->ComponentTags.Add(TEXT("CalderaRift"));
+		if (!Tag.IsNone()) ISM->ComponentTags.Add(Tag);
 		ISM->SetMobility(EComponentMobility::Movable);
 		ISM->SetupAttachment(&Parent);
 		ISM->SetStaticMesh(Batch.Mesh);
@@ -207,7 +211,7 @@ void Build(USceneComponent& Parent, float RadiusCm, bool bPreview)
 		Light->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f);
 	}
 	auto* Marble = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/Architecture/MI_Marble_1.MI_Marble_1"));
-	FBatch Structure, Inlay, Lamps;
+	FBatch Structure, Inlay, Lamps, Landings;
 	FBatch Tiles(TEXT("/Game/Fab/Marble_Tile/Dummy_Fbx_file_for_file_upload.Dummy_Fbx_file_for_file_upload"));
 	FBatch Tall(TEXT("/Game/RockEnv_Pack/Meshes/Cliff_Rocks/SM_Cliff_Rock_4.SM_Cliff_Rock_4"));
 	FBatch Wide(TEXT("/Game/RockEnv_Pack/Meshes/Cliff_Rocks/SM_Cliff_Rock_9.SM_Cliff_Rock_9"));
@@ -243,6 +247,58 @@ void Build(USceneComponent& Parent, float RadiusCm, bool bPreview)
 	};
 	Ramp(Dock + FVector(13, 0, 0), {22, -10, Lookout.Z});
 	Ramp(Lookout - FVector(4, 0, 0), Vault + FVector(7, 0, 0));
+
+	// A3: Fixed upper boarding spur, tectonic guide rails, lower combat balcony & detour catwalk.
+	// Boarding spur joins the Lookout south edge (Y=-13.5) to the top slab edge (Y=-16.7).
+	Structure.Add({26., -15.1, -14.2}, {8., 3.2, 2.4});
+	for (double Side : {-1., 1.})
+	{
+		Lamps.Add({26. + Side * 3.6, -15.1, -12.97}, {.1, 3.0, .06});
+	}
+	Lamps.Add({26., -16.55, -12.97}, {7.4, .12, .06});
+	// Twin guide rails placed on the -X and -Y faces so the +X docking bridge never clips them.
+	Structure.Add({20.6, -22.1, -21.}, {.7, 1.2, 20.});
+	Structure.Add({26., -27.9, -21.}, {1.2, .7, 20.});
+	Inlay.Add({20.22, -22.1, -21.}, {.12, .65, 19.2});
+	Inlay.Add({26., -28.28, -21.}, {.65, .12, 19.2});
+
+	// Lower Combat Balcony aligned precisely to the docked bridge tip.
+	const FTransform Balcony = ShiftBalconyFrame();
+	const FQuat BalconyQ = Balcony.GetRotation();
+	const FVector BalconyC = Balcony.GetTranslation();
+	auto BalconyAt = [&](double X, double Y, double Z) { return BalconyC + BalconyQ.RotateVector({X, Y, Z}); };
+	Structure.Add(BalconyAt(0., 0., -1.2), {11.2, 10., 2.4}, BalconyQ);
+	Inlay.Add(BalconyAt(-5.4, 0., .02), {.35, 9.6, .04}, BalconyQ);
+	Lamps.Add(BalconyAt(-5.48, 0., .035), {.14, 5.1, .07}, BalconyQ);
+	// Waist-high cover parapets on chasm-facing edges (leave -X docking mouth & east-south detour exit open).
+	Structure.Add(BalconyAt(-3.6, -4.75, .575), {3.2, .5, 1.15}, BalconyQ);
+	Structure.Add(BalconyAt(-1.2, 4.75, .575), {7.2, .5, 1.15}, BalconyQ);
+	Inlay.Add(BalconyAt(-3.6, -4.75, 1.17), {3.2, .56, .08}, BalconyQ);
+	Inlay.Add(BalconyAt(-1.2, 4.75, 1.17), {7.2, .56, .08}, BalconyQ);
+
+	// Always-walkable fixed detour route: Balcony -> wide MidLanding -> UpperTurn -> Lookout east edge.
+	// Ramp 1 (X=43) and Ramp 2 (X=50) are horizontally separated by 7m to guarantee zero overlap.
+	const TArray<FVector> Detour = ShiftDetourPath();
+	Structure.Add({46.5, -39., -20.8}, {13.5, 6.5, 1.6});
+	Structure.Add({50., -10., -13.8}, {6.5, 6.5, 1.6});
+	for (double Side : {-1., 1.})
+	{
+		Lamps.Add({46.5, -39. + Side * 3.0, -19.97}, {13.1, .1, .06});
+		Lamps.Add({50. + Side * 3.0, -10., -12.97}, {.1, 6.1, .06});
+	}
+	Ramp(Detour[1], Detour[2]);
+	Ramp(Detour[5], Detour[6]);
+	Ramp(Detour[7], Detour[8]);
+
+	// Editor preview slab & bridge leaf at rest position (runtime owns the movable component).
+	if (bPreview)
+	{
+		Structure.Add(ShiftTopCenter - FVector(0., 0., 1.5), {2. * ShiftDeckHalf, 2. * ShiftDeckHalf, 3.});
+		Structure.Add(ShiftTopCenter + FVector(ShiftDeckHalf + ShiftBridgeLength * .5, 0., -.6), {ShiftBridgeLength, 5.2, 1.2});
+		Lamps.Add(ShiftTopCenter + FVector(ShiftDeckHalf + ShiftBridgeLength - .1, 0., .035), {.14, 5.0, .07});
+		Lamps.Add(ShiftTopCenter + FVector(0., ShiftDeckHalf - .12, .035), {9.4, .12, .07});
+		Inlay.Add(ShiftTopCenter + FVector(0., 0., .02), {9.6, .35, .04});
+	}
 
 	// The cantilever's underside exposes a row of hanging stelae above the lower gallery.
 	Structure.Add({-17, 18, .5}, {45, 29, 5});
@@ -294,17 +350,13 @@ void Build(USceneComponent& Parent, float RadiusCm, bool bPreview)
 		constexpr int32 Stops[] = {2, 1, 1};
 		if (Sector == Stops[Layer])
 		{
-			// End the spur at the shelf itself. Accommodate the local arc and pitch
-			// with an intermediate bearing where the bridge crosses the broken lip.
+			// +Y faces the well. Meet the near edge so the sloped deck cannot
+			// continue through the level walking area at the centre of the landing.
 			const FVector Turn = Route.Path[Route.Junctions[Layer]];
 			const FVector Radial = FVector(Turn.X, Turn.Y, 0).GetSafeNormal();
-			const FVector End = At(0., Layer == 2 ? 4. : 2., 1.55);
-			const FVector Start = Turn + Radial * 1.35;
-			FVector Bearing = FMath::Lerp(Start, End, .62);
-			Bearing.Z = FMath::Lerp(Start.Z, End.Z, .32);
-			Ramp(Start, Bearing);
-			Ramp(Bearing, End);
-			Structure.Add(At(0, 3, .45), {10, 10, 2.1}, Q);
+			constexpr double DeckHeight = 1.56;
+			Ramp(Turn + Radial * 1.35, At(0, 7.8, DeckHeight));
+			Landings.Add(At(0, 3, DeckHeight - 1.05), {10, 10, 2.1}, Q);
 			// One, two and three luminous notches can be read from both directions.
 			for (int32 Mark = 0; Mark <= Layer; ++Mark)
 			{
@@ -406,6 +458,7 @@ void Build(USceneComponent& Parent, float RadiusCm, bool bPreview)
 		}
 	}
 	Install(Structure, Stone, true);
+	Install(Landings, Stone, true, TEXT("CalderaLandings"));
 	Install(Inlay, Marble, false);
 	Install(Tiles, Marble, false);
 	Install(Lamps, Light, false);

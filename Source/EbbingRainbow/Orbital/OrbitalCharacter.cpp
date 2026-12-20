@@ -182,6 +182,7 @@ void AOrbitalCharacter::LeaveSeat(AOrbitalSkiff& Skiff)
 	if (auto* Rifle = GetSanctumRifle()) Rifle->SetActorHiddenInGame(false);
 	auto* Move = GetOrbitalMovement();
 	Move->StopMovementImmediately();
+	Move->ClearAtmosphereForce();
 	Move->SetInertialDampeners(bSuitDampeners);
 	Move->SetMatchTargetVelocity(false, FVector::ZeroVector);
 	Move->EnterZeroG();
@@ -248,6 +249,7 @@ void AOrbitalCharacter::RecallToStartBay()
 	Jetpack->ResetFuel();
 	if (UOrbitalMovementComponent* Move = GetOrbitalMovement())
 	{
+		Move->ClearAtmosphereForce();
 		Move->StopMovementImmediately();
 	}
 	RefreshOrbitalFrameAfterTeleport();

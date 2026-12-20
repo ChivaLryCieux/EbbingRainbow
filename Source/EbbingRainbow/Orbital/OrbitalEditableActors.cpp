@@ -1,5 +1,6 @@
 #include "Orbital/OrbitalEditableActors.h"
 #include "Orbital/OrbitalCalderaRift.h"
+#include "Orbital/OrbitalGlacierSite.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalTerrain.h"
 #include "Orbital/OrbitalTerrainMesh.h"
@@ -183,7 +184,7 @@ void AOrbitalPlanetActor::ConsumeForRuntime()
 		PreviewTerrain->GetChildrenComponents(false, RiftBatches);
 		for (USceneComponent* Batch : RiftBatches)
 		{
-			if (Batch->ComponentHasTag(TEXT("CalderaRift"))) Batch->DestroyComponent();
+			if (Batch->ComponentHasTag(TEXT("CalderaRift")) || Batch->ComponentHasTag(TEXT("GlacierSite"))) Batch->DestroyComponent();
 		}
 		PreviewTerrain->DestroyComponent();
 		PreviewTerrain = nullptr;
@@ -253,6 +254,35 @@ void AOrbitalPlanetActor::OnConstruction(const FTransform& Transform)
 	}
 	PreviewTerrain->RegisterComponent();
 	if (!bIceWorld) OrbitalCalderaRift::Build(*PreviewTerrain, SurfaceRadius, true);
+	else
+	{
+		const float GroundRadius = SurfaceRadius + Terrain.Offset(OrbitalGlacierSite::SiteNormal);
+		OrbitalGlacierSite::Build(*PreviewTerrain, SurfaceRadius, GroundRadius, GravityOuterRadius, true);
+		if (UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")))
+		{
+			auto* CloudPreview = NewObject<UStaticMeshComponent>(this, NAME_None, PreviewFlags);
+#if WITH_EDITORONLY_DATA
+			CloudPreview->bIsEditorOnly = true;
+#endif
+			CloudPreview->ComponentTags.Add(TEXT("GlacierSite"));
+			CloudPreview->SetupAttachment(PreviewTerrain);
+			CloudPreview->SetMobility(EComponentMobility::Movable);
+			CloudPreview->SetStaticMesh(Sphere);
+			const float CloudR = SurfaceRadius * float(OrbitalGlacierSite::CloudPreviewRadiusM / OrbitalGlacierSite::ReferenceRadius);
+			CloudPreview->SetRelativeScale3D(FVector(CloudR / 50.f));
+			CloudPreview->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+			CloudPreview->SetCanEverAffectNavigation(false);
+			CloudPreview->SetGenerateOverlapEvents(false);
+			CloudPreview->SetCastShadow(false);
+			UMaterialInterface* CloudMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/MI_GlacierCloudShell.MI_GlacierCloudShell"));
+			if (!CloudMat)
+			{
+				CloudMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_GlacierCloudShell.M_GlacierCloudShell"));
+			}
+			if (CloudMat) CloudPreview->SetMaterial(0, CloudMat);
+			CloudPreview->RegisterComponent();
+		}
+	}
 
 	if (bHasDustRing)
 	{

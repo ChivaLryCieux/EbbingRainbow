@@ -1,8 +1,10 @@
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalBuilder.h"
+#include "Orbital/OrbitalCalderaShifter.h"
 #include "Orbital/OrbitalDetailGrid.h"
 #include "Orbital/OrbitalEditableActors.h"
 #include "Orbital/OrbitalGameMode.h"
+#include "Orbital/OrbitalGlacierAtmosphere.h"
 #include "Orbital/OrbitalGravitySubsystem.h"
 #include "Orbital/OrbitalSolarSystem.h"
 #include "Core/ERLog.h"
@@ -58,6 +60,8 @@ void AOrbitalStageActor::BuildStage(int32 Seed)
 	Bodies.Reset();
 	Zones.Reset();
 	Targets.Reset();
+	CalderaShifter.Reset();
+	GlacierAtmosphere.Reset();
 
 	FOrbitalBuilder Builder(*this);
 	Builder.BuildSky();
@@ -109,6 +113,16 @@ void AOrbitalStageActor::Tick(float DeltaSeconds)
 			Body.LinearVelocity = FVector::ZeroVector;
 			Body.AngularVelocityWorld = FVector::ZeroVector;
 		}
+		if (UOrbitalCalderaShiftComponent* Shifter = CalderaShifter.Get())
+		{
+			Shifter->SnapToTime(SolarSimTime);
+		}
+		if (AOrbitalGlacierAtmosphere* Atmo = GlacierAtmosphere.Get())
+		{
+			const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+			const APawn* Viewer = PC ? PC->GetPawn() : nullptr;
+			Atmo->Update(SolarSimTime, GetSunLocation(), Viewer ? Viewer->GetActorLocation() : FVector::ZeroVector);
+		}
 		UpdateOasisSunlight();
 		StreamDetails();
 		return;
@@ -141,8 +155,35 @@ void AOrbitalStageActor::Tick(float DeltaSeconds)
 			ETeleportType::None);
 	}
 	UpdateOasisSunlight();
+	if (UOrbitalCalderaShiftComponent* Shifter = CalderaShifter.Get())
+	{
+		Shifter->Update(SolarSimTime);
+	}
+	if (AOrbitalGlacierAtmosphere* Atmo = GlacierAtmosphere.Get())
+	{
+		const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+		const APawn* Viewer = PC ? PC->GetPawn() : nullptr;
+		Atmo->Update(SolarSimTime, SunLoc, Viewer ? Viewer->GetActorLocation() : FVector::ZeroVector);
+	}
 	StreamDetails();
 }
+
+#if !UE_BUILD_SHIPPING
+void AOrbitalStageActor::SetSmokeSolarSimTime(double NewTime)
+{
+	SolarSimTime = NewTime;
+	if (UOrbitalCalderaShiftComponent* Shifter = CalderaShifter.Get())
+	{
+		Shifter->SnapToTime(SolarSimTime);
+	}
+	if (AOrbitalGlacierAtmosphere* Atmo = GlacierAtmosphere.Get())
+	{
+		const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+		const APawn* Viewer = PC ? PC->GetPawn() : nullptr;
+		Atmo->Update(SolarSimTime, GetSunLocation(), Viewer ? Viewer->GetActorLocation() : FVector::ZeroVector);
+	}
+}
+#endif
 
 bool AOrbitalStageActor::RequestReliquaryLayout(int32 Seed)
 {

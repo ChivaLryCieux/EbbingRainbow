@@ -5,9 +5,11 @@
 #include "CoreMinimal.h"
 
 class AActor;
+class AOrbitalGlacierAtmosphere;
 class AOrbitalGravityZone;
 class AOrbitalHabitat;
 class AOrbitalSkiff;
+class UOrbitalCalderaShiftComponent;
 class UOrbitalGravitySubsystem;
 class UProceduralMeshComponent;
 class UWorld;
@@ -32,6 +34,8 @@ namespace ER::OrbitalSmoke
 	bool CheckCalderaShelves(const FOrbitalBodyRuntime& Body, UProceduralMeshComponent& Crust);
 	bool CheckBrokenCrust(UWorld* World, const FOrbitalBodyRuntime& Body, UProceduralMeshComponent& Mesh);
 	bool CheckCalderaRift(UWorld* World, const FOrbitalBodyRuntime& Body);
+	bool CheckCalderaShift(UWorld* World, const FOrbitalBodyRuntime& Body, const UOrbitalCalderaShiftComponent* Shifter);
+	bool CheckGlacierSite(UWorld* World, const FOrbitalBodyRuntime& Body, const AOrbitalGlacierAtmosphere* Atmo);
 	bool CheckMeridianDeck(UWorld* World, const UOrbitalGravitySubsystem* Gravity,
 		const AOrbitalGravityZone& Field, int32 Count, double HalfWidth);
 }

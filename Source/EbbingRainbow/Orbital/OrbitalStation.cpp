@@ -1,6 +1,9 @@
 #include "Orbital/OrbitalBuilder.h"
 #include "Orbital/OrbitalCalderaRift.h"
+#include "Orbital/OrbitalCalderaShifter.h"
 #include "Orbital/OrbitalEditableActors.h"
+#include "Orbital/OrbitalGlacierAtmosphere.h"
+#include "Orbital/OrbitalGlacierSite.h"
 #include "Orbital/OrbitalGravityZone.h"
 #include "Orbital/OrbitalHabitat.h"
 #include "Orbital/OrbitalOasisHall.h"
@@ -234,6 +237,13 @@ void FOrbitalBuilder::BuildOrbit1Caldera(int32 Seed)
 	}
 	Mesh->RegisterComponent();
 	OrbitalCalderaRift::Build(*Pivot->GetRootComponent(), Radius, false);
+	if (auto* Shifter = NewObject<UOrbitalCalderaShiftComponent>(Pivot, TEXT("CalderaShifter")))
+	{
+		Shifter->SetupAttachment(Pivot->GetRootComponent());
+		Shifter->RegisterComponent();
+		Shifter->Initialize(*Pivot->GetRootComponent(), Radius);
+		Stage.CalderaShifter = Shifter;
+	}
 
 	for (int32 I = 0; I < ObsCount; ++I)
 	{
@@ -447,6 +457,21 @@ void FOrbitalBuilder::BuildOrbit3Glacier(int32 Seed)
 		Mesh->SetMaterial(0, Surface);
 	}
 	Mesh->RegisterComponent();
+
+	const float GlacierGroundRadius = Field->GetSurfaceRadiusAt(OrbitalGlacierSite::SiteNormal);
+	OrbitalGlacierSite::Build(*Pivot->GetRootComponent(), Radius, GlacierGroundRadius, OuterRadius, false);
+	if (UWorld* World = Stage.GetWorld())
+	{
+		FActorSpawnParameters AtmoParams;
+		AtmoParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (auto* Atmo = World->SpawnActor<AOrbitalGlacierAtmosphere>(InitT.GetLocation(), InitT.Rotator(), AtmoParams))
+		{
+			Atmo->AttachToActor(Pivot, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+			Atmo->Configure(Radius, GlacierGroundRadius, OuterRadius);
+			Atmo->Update(0.0, Stage.GetSunLocation(), FVector::ZeroVector);
+			Stage.GlacierAtmosphere = Atmo;
+		}
+	}
 
 	if (bHasDust)
 	{

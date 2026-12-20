@@ -1,6 +1,6 @@
 # 赤砾星与冰川星开发方案
 
-> **状态 · 赤砾星 A2 星核步行路线已接入，待实机试玩。** 适用于 UE 5.9 的 `Lvl_Cosmos`。动态错位和冰川星改造仍在规划中。基础系统见[轨道运行架构](Orbital_Runtime.md)和[地形与美术管线](Orbital_Redesign.md)。
+> **状态 · 赤砾星 A1–A3 与冰川星 B1–B3 已全部接入并通过无头逻辑烟测，待实机试玩与 GPU 帧耗复核。** 适用于 UE 5.9 的 `Lvl_Cosmos`。基础系统见[轨道运行架构](Orbital_Runtime.md)和[地形与美术管线](Orbital_Redesign.md)。
 
 **从轨道上应当能认出赤砾星缺了几块。** A1 的局部凹地保留了近乎完整的球形轮廓，现已移除原球壳。玩家可以从缺口进入星体内部，也能在裂口边缘着陆，离船沿断面抵达岩板背面。冰川星先验证穿云制动和退潮揭城，再决定是否扩径或引入体积云。
 
@@ -151,7 +151,7 @@
 
 ## 5. 开发顺序与验收
 
-每阶段先用最少资产验证核心体验，再扩展数量与美术细节。A1 的接入情况与待验收项见下方。
+每阶段先用最少资产验证核心体验，再扩展数量与美术细节。A1–A3 与 B1–B3 的接入情况、维护入口与无头回归结果见下方。
 
 | 阶段 | 最小交付内容 | 通过条件 |
 | --- | --- | --- |
@@ -185,15 +185,51 @@
 | 地壳 | [OrbitalCalderaCrust.cpp](../Source/EbbingRainbow/Orbital/OrbitalCalderaCrust.cpp) 的 `Plates` 定义 29 个球面 Voronoi 区域。4 个空区保留航路，25 块岩板分别设置抬升、保留比例、倾斜和厚度。边沿、断层和底面共用顶点，每块独立封闭，合并为一个渲染与碰撞网格。 |
 | 三层岩架 | 同文件的 `BuildShelves` 按层生成三个带 `CalderaShelf` 标签的网格，独立设置地层颜色。每段岩架通过局部坐标传递装饰锚点，柱廊、岩牙和石碑复用泊位的实例批次。改变岩架宽度或相位后需复核飞行净空。 |
 | 高度与装配 | 高度图用于表面起伏、预留锚点和引力衰减。悬空或多层位置的实际净空由碰撞查询确定。[OrbitalCalderaRift.cpp](../Source/EbbingRainbow/Orbital/OrbitalCalderaRift.cpp) 构建泊位、内环、星核和外围碎岩，预览与运行时共用[局部坐标定义](../Source/EbbingRainbow/Orbital/OrbitalCalderaRift.h)。 |
-| 下行栈道与回程光井 | `Descent` 给出路线中心线和三处支路节点。`BuildSpiral` 生成连续坡面，`BuildShelves` 的回调将短桥接到对应岩架。调整岩架方位时同步检查转角。`RideWell` 在天体局部空间调节相对速度，由 [OrbitalCharacter.cpp](../Source/EbbingRainbow/Orbital/OrbitalCharacter.cpp) 限定在离地、跳跃按住且位于井内的角色上。 |
+| 下行栈道与回程光井 | `Descent` 给出路线中心线和三处支路节点。`BuildSpiral` 生成连续坡面，`BuildShelves` 的回调将短桥接到对应岩架。调整岩架方位时同步检查转角。`RideWell` 在天体局部空间调节相对速度，由 [OrbitalJetpackComponent.cpp](../Source/EbbingRainbow/Orbital/OrbitalJetpackComponent.cpp) 限定在离地、跳跃按住且位于井内的角色上。 |
 | 峭壁和盖板 | `SM_Cliff_Rock_4 / 9 / 3` 共用 `MI_Rock_2` 的动态实例，按网格包围盒校正中心和尺寸。更换网格后检查凸包是否挡路。 |
 | 遗迹饰面 | `/Game/Fab/Marble_Tile/Dummy_Fbx_file_for_file_upload` 的薄轴是 Y，竖放在下层尽头。使用 `MI_Marble_1` 覆盖表面，石碑和断环共用白色饰面。铺面与灯带无碰撞，承重结构使用独立实体。 |
-| 回归 | `CheckCalderaRift` 检查泊位进场扫掠、谷底深度、回望视线和折返路线上的地面与胶囊净空。核对 `[Orbital] Caldera rift PASS`。几何采样不能代替实机驾驶、离船和步行验收。 |
+| 回归 | [OrbitalSmoke_Checks.cpp](../Source/EbbingRainbow/Orbital/Tests/OrbitalSmoke_Checks.cpp) 的 `CheckCalderaRift` 检查泊位进场扫掠、谷底深度、回望视线、折返与螺旋栈道上的地面和胶囊净空。核对 `[Orbital] Caldera rift PASS`。实机仍需检查驾驶、离船和步行手感。 |
 
 - [x] 核对两个关卡 Actor 的实际参数，避开既有着陆点、目标核心、方尖碑与卫星。
 - [x] 同步修改试验区的地形与高度采样，搭一块带碰撞的厚岩板。在裂口、下层和回望点布置地标。
+- [x] 在 30 FPS 固定步长下，从石碑廊实走三座岩架平台，往返星核，再经光井返回上层侧台。实测光井上升与落地共 11.53 秒，背包燃料未减少；并验证井内中途松开 `Space` 恢复下落、重新长按继续上升。
 - [ ] 从 Skiff 驾驶视角检查进场净空，用步行和短喷完成往返。记录最容易迷路、卡碰撞或耗尽燃料的位置。
 - [ ] 向阳和背光各绕飞一周，检查缺口、悬空大陆和内部断环能否从远处辨认。近距离检查断面接缝、岩石凸包和泊位遮挡。
+
+### A3 地层错位与跨层战斗 · 试玩与维护
+
+从回望台南侧上板支路（`Y = -16.6 m`）可踏上 10×10 m 可移动岩板（含 6 m 对接桥叶，固定 `120 s` C¹ 连续周期：`0–45 s` 静止、`45–55 s` 导轨灯带依次点亮与接缝浮尘升起、`55–75 s` 下沉 14 m 并旋转 `10°`、`75–105 s` 对接下层战斗台地、`105–120 s` 反向熄灭并复位）。站立时由参考系组件单次随动补偿（`bSuppressBuiltInBaseMovement = true`，起跳仅继承一次相对速度）。
+
+固定绕行路线在下层战斗台地南侧独立展开：第一段斜坡沿 `X = 43 m` 升至中层转台（`Z = -20 m`），水平退开 7 m 后第二段斜坡沿 `X = 50 m` 升至上层转角（`Z = -13 m`），接回回望台东缘。任意相位均可行走，无需等待对接窗口。两架跨层无人机（`Concept`、`SciFi`）围绕活动岩板与下层台地巡逻。
+
+| 维护对象 | 代码与资产 |
+| :--- | :--- |
+| 固定结构与绕行道 | [OrbitalCalderaRift.h](../Source/EbbingRainbow/Orbital/OrbitalCalderaRift.h) 导出 `ShiftTopCenter`、`ShiftBottomCenter`、`ShiftBalconyFrame()`、`ShiftDetourPath()`；[OrbitalCalderaRift.cpp](../Source/EbbingRainbow/Orbital/OrbitalCalderaRift.cpp) 构建上板支路、`-X/-Y` 导轨、下层战斗台地（含半墙掩体）与分离式双坡绕行道。编辑器预览在顶部静态位置显示岩板。 |
+| 活动岩板与预兆灯带 | [OrbitalCalderaShifter.h](../Source/EbbingRainbow/Orbital/OrbitalCalderaShifter.h) / [OrbitalCalderaShifter.cpp](../Source/EbbingRainbow/Orbital/OrbitalCalderaShifter.cpp) 实现 `UOrbitalCalderaShiftComponent`（五次平滑插值保证各相位边界速度为零、`Prev/Curr` 局部变换记录、6 段逐次点亮的导轨预警灯、对接亮灯与接缝浮尘）。 |
+| 单次随动 | [OrbitalReferenceFrameComponent.cpp](../Source/EbbingRainbow/Orbital/OrbitalReferenceFrameComponent.cpp) 在 `ReferenceBodyIndex == 0` 且脚下为 `CalderaMovingSlab` 时按 `Prev -> Curr` 单次搬运并仅在离地时叠加一次相对点速度。 |
+| 回归 | `CheckCalderaShift` 校验 `120 s` 周期性、相位边界 C¹ 连续性、88 个绕行采样点（含重叠物体诊断）与跨层无人机；`-CalderaWalk -Fps 30` 实测连续两轮 1× 真实步进乘板（实测 `drop=2.28 m / 2.05 m`、`drift=0.0 cm`）、起跳、对接过桥与绕行返回。 |
+
+- [x] 通过 `orbital_smoke.ps1`、`CheckCalderaShift` 与 `-CalderaWalk -Fps 30` 两轮实走随动回归。
+- [ ] 实机验收导轨预警灯带、浮尘预兆、活动板跨层交火手感与掩体遮挡。
+
+### 冰川星 B1–B3 穿云、大气潮汐与沉城 · 试玩与维护
+
+在 `Lvl_Cosmos` 定位 `Planet_Glacier`（索引 2），站点位于本地 `SiteNormal = (0.42, -0.58, 0.70)` 归一化方向。外层大气云壳现为**不透明单面球体**（`M_GlacierCloudShell` / `MI_GlacierCloudShell`，`MSM_UNLIT` + `BLEND_OPAQUE` + `two_sided = false`），复用太阳 `M_OrbitalSun` 的 `FSolarNoise` 过程化梯度噪声、域扭曲、`fbm4` 与发光边缘架构，改为以 `LocalPos` 采样随行星自转并配以冰川蓝白/靛青色板。从太空/编辑器远景看为固态流动大气球体，飞入内部后自动背面剔除；沿风暴眼进入大气（外半径 432 m）后，空气阻力与速度上限平滑生效（`130 m/s → 35 / 60 m/s`），将高速来船减速至可制动范围。
+
+大气潮汐按 `180 s` C¹ 连续周期驱动主云海半径（**低潮地表 `+10 m` ≈ 230 m / 高潮 `+60 m` ≈ 280 m，严格收在尘埃环内径 `284.85 m` 以内**）、风暴眼升降流（涨潮上升流 `+14 m/s`、退潮下行流 `-10 m/s`）、冰晶流线漂移与高潮远处电弧预兆。静态编辑器预览半径固定在 `CloudPreviewRadiusM = 278.0 m`，直接绑定 `MI_GlacierCloudShell`；在内容浏览器调整其噪声与颜色参数后，编辑器视口与 PIE 会同步生效。主黑塔（`-10..104 m`）每 `8 m` 设有发光水位刻度，外侧为半径 `14.5 m` 的四段环塔撤离楼梯（坡度约 `36°`），直通高潮线以上的云顶安全泊位（`Z = 74 m`）。退潮时依次露出横桥（`Z = 38 m`）、第二座塔、下沉街区（`Z = 6 m`）、长阶与冰原避风泊位/封闭遗迹；两座空中浮冰支路（`Z = 94 / 108 m`）可借上升流或 Skiff 抵达。两架巡逻无人机分别驻守下沉街区与冰原遗迹。
+
+| 维护对象 | 代码与资产 |
+| :--- | :--- |
+| 建筑与大气采样 | [OrbitalGlacierSite.h](../Source/EbbingRainbow/Orbital/OrbitalGlacierSite.h) / [OrbitalGlacierSite.cpp](../Source/EbbingRainbow/Orbital/OrbitalGlacierSite.cpp) 统一提供 `LowTideHeightM`（10 m）、`HighTideHeightM`（60 m）、`CloudPreviewRadiusM`（278 m）、`EvaluateTide`、`SampleAtmosphere`、`RetreatStairPath` 与 `Build`（编辑器预览与运行时共用，标签 `GlacierSite`）。 |
+| 编辑器预览 | [OrbitalEditableActors.cpp](../Source/EbbingRainbow/Orbital/OrbitalEditableActors.cpp) 在 `AOrbitalPlanetActor::OnConstruction`（`bIceWorld == true`）下创建瞬态 `bIsEditorOnly` 球体组件（标签 `GlacierSite`）并直接绑定 `MI_GlacierCloudShell`，进入 PIE 时由 `ConsumeForRuntime()` 自动销毁，不写入 `.umap`。 |
+| 云壳、云海与局部雾 | [OrbitalGlacierAtmosphere.h](../Source/EbbingRainbow/Orbital/OrbitalGlacierAtmosphere.h) / [OrbitalGlacierAtmosphere.cpp](../Source/EbbingRainbow/Orbital/OrbitalGlacierAtmosphere.cpp) 在运行时管理有界 `UPostProcessComponent`（`bUnbound=false`）、直接绑定 `MI_GlacierCloudShell` 并随潮汐动态缩放的不透明 `CloudShellMesh`、退至内侧 `-1.5 m` / `OpacityScale=0.32` 的 `CloudSeaMesh`、36 道冰晶流线与 6 处高潮电弧。 |
+| 材质资产 | [build_glacier_materials.py](../Scripts/Orbital/build_glacier_materials.py) 幂等生成 `/Game/Orbital/Materials/M_GlacierAtmosphere`、`M_GlacierCloudShell`（太阳同款 `FSolarNoise` 不透明着色）、可调实例 `MI_GlacierCloudShell` 与 `M_GlacierCloudSea`（均位于 `DirectoriesToAlwaysCook`）。 |
+| 阻力与风场 | [OrbitalMovementComponent.cpp](../Source/EbbingRainbow/Orbital/OrbitalMovementComponent.cpp) 与 [OrbitalJetpackComponent.cpp](../Source/EbbingRainbow/Orbital/OrbitalJetpackComponent.cpp) 仅在驾驶 Skiff 位于冰川星大气内时施加相对空气阻力与风速；离座、召回与离境立即清零。 |
+| 回归 | `CheckGlacierSite` 校验局部雾有界性、`180 s` 潮汐周期与边界连续性、大气外缘零跳变、背风泊位与遗迹静风区、进场净空、8 座平台碰撞、89 点环塔撤离楼梯与 2 架新无人机；`-GlacierTest` 实测 `105 m/s → 44.8 m/s` 入云减速、云海 `low=230 m / high=280 m`、高潮停船零漂移（`< 5 cm`）、升降流方向与 `B` 召回无残留。 |
+
+- [x] 通过 `orbital_smoke.ps1`、`CheckGlacierSite` 与 `-GlacierTest`（`low=230m high=280m`）穿云/潮汐/停船/召回回归。
+- [x] 编辑器视口 `Planet_Glacier` 预览已直接绑定 `MI_GlacierCloudShell`（`BLEND_OPAQUE`，缩放 `123.556` / 半径 `278 m`，地图无脏改）。
+- [ ] 实机验收不透明云壳观感与 `MI_GlacierCloudShell` 参数微调、入云雾效过渡、低潮/高潮退潮揭城演出与 GPU 帧耗（再决定是否扩径或引入体积云）。
 
 ### 回归验证
 
@@ -202,19 +238,21 @@
 ```powershell
 & ./Scripts/Orbital/orbital_smoke.ps1
 & ./Scripts/Orbital/orbital_smoke.ps1 -CalderaWalk -Fps 30
+& ./Scripts/Orbital/orbital_smoke.ps1 -GlacierTest
+& ./Scripts/Orbital/orbital_smoke.ps1 -ScaleTest
 ```
 
-核对日志中的 `[Orbital] Smoke PASS`、`Oasis Hall two-way walk PASS` 及失败信息。涉及尺度与流送时补跑 `-ScaleTest`，核对 `[Orbital] DetailGrid PASS`。现有回归不覆盖下表全部新玩法。
+核对日志中的 `[Orbital] Smoke PASS`、`Oasis Hall two-way walk PASS`、`[Orbital] Caldera shift PASS`、`[Orbital] Glacier site PASS` 及失败信息。`-CalderaWalk` 核对 `[Orbital] Caldera light well mid-release, re-enter & landing PASS`、`[Orbital] Caldera A3 shift 2-cycle carry, jump, bridge & detour PASS` 与 `[Orbital] Caldera walk PASS`。`-GlacierTest` 核对 `[Orbital] Glacier entry drag PASS`、`[Orbital] Glacier tide & parked stability PASS` 与 `[Orbital] Glacier flight & tide PASS`。`-ScaleTest` 核对 `[Orbital] DetailGrid PASS`。
 
-`-CalderaWalk` 单独运行，核对 `[Orbital] Caldera walk PASS`。它只在开始时将角色放到石碑廊，随后用移动输入验证三条支路、下坡、沿原路步行返回和再次下行，最后在星核发起跳跃并测试光井落地。泊位到石碑廊这段由碰撞采样覆盖。
+`-CalderaWalk` 单独运行，核对 `[Orbital] Caldera walk PASS`。[实走测试](../Source/EbbingRainbow/Orbital/Tests/OrbitalSmoke.cpp) 从 `CalderaLandings` 批次读取三座平台的顶面中心，要求射线命中平台本身。只在开始时将角色放到石碑廊，随后用移动输入验证三条支路、下坡、沿原路步行返回和再次下行。最后在星核发起跳跃，逐帧检查背包燃料，确认角色落在光井上层侧台。泊位到石碑廊这段由碰撞采样覆盖。
 
-| 对象 | 保留检查 | 后续在 `Orbital/Tests/` 增补 |
+| 对象 | 保留检查 | 后续可增补 |
 | --- | --- | --- |
-| 赤砾星 | `−X` 着陆、公转随动、射击现有任务核心 0 | 裂口射线可通过、内层栈道可站立、跨板跳离速度连续、接近星心后可返回 |
-| 冰川星 | 锁定与速度匹配、两极着陆、引力衰减、地形碰撞 | 相位首尾连续、云顶不越界、背风区稳定、进入与退出风场无速度跳变 |
-| 跨天体 | Oasis、Meridian、圣匣原有流程 | 两星往返、离开再进入、`B` 召回后无残留气流、错误基座或重复生成 |
+| 赤砾星 | `−X` 着陆、公转随动、射击任务核心 0、裂口净空、三层步行支路、星核往返、光井中途松开与重入、A3 活动板两轮随动/起跳/对接桥/绕行道与跨层无人机 | 实机战斗与跨层掩体手感评估 |
+| 冰川星 | 锁定与速度匹配、两极着陆、引力衰减、地形碰撞、潮汐首尾 C¹ 连续性、入云减速、背风静风区、高潮停船稳定、升降流符号、8 座平台与环塔撤离楼梯 | 实机 GPU 帧耗与体积云评估 |
+| 跨天体 | Oasis、Meridian、圣匣原有流程、冰川星 `B` 召回无残留 | 双星长距离连续往返与多轮潮汐长跑 |
 
-**阶段 7 分天体验证。** [OrbitalSmoke.cpp](../Source/EbbingRainbow/Orbital/Tests/OrbitalSmoke.cpp) 保留冰川星封闭球面与六轴碰撞校验。赤砾星的 `CheckBrokenCrust` 检查 25 块封闭网格的顶点与三角形总数关系、六处锚点、512 条径向射线、四个方向的轮廓起伏和三条候选进场航线。调整空区或板块数量时同步更新断言。轮廓统计只覆盖地壳，不含装饰碎岩和内部巨构。
+**阶段 7 分天体验证。** [OrbitalSmoke.cpp](../Source/EbbingRainbow/Orbital/Tests/OrbitalSmoke.cpp) 保留冰川星封闭球面与六轴碰撞校验。[OrbitalSmoke_Checks.cpp](../Source/EbbingRainbow/Orbital/Tests/OrbitalSmoke_Checks.cpp) 中的 `CheckBrokenCrust` 检查赤砾星 25 块封闭网格的顶点与三角形总数关系、六处锚点、512 条径向射线、四个方向的轮廓起伏和三条候选进场航线。调整空区或板块数量时同步更新断言。轮廓统计只覆盖地壳，不含装饰碎岩和内部巨构。
 
 `CheckCalderaShelves` 单独校验每层网格的拓扑计数、材质和碰撞。每处缺口从距星心 410 m 的位置向内部投射 192 条射线，排除被外壳挡住的方向，按由外到内首次命中的岩架分组。核对 `[Orbital] Caldera shelves PASS`。这项检查只比较地壳和三层岩架，其他结构的遮挡、光照对比和飞行视差仍需实机验收。
 

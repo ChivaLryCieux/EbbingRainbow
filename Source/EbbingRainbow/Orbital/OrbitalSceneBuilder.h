@@ -7,10 +7,12 @@
 #include "Orbital/OrbitalTargetCore.h"
 #include "OrbitalSceneBuilder.generated.h"
 
+class AOrbitalGlacierAtmosphere;
 class AOrbitalGravityZone;
 struct FOrbitalGravitySample;
 class AOrbitalSunActor;
 class UMaterialInstanceDynamic;
+class UOrbitalCalderaShiftComponent;
 class UPointLightComponent;
 class USpotLightComponent;
 class UProceduralMeshComponent;
@@ -50,6 +52,11 @@ public:
 
 	AOrbitalSunActor* GetSunActor() const { return SunActor.Get(); }
 	const USpotLightComponent* GetCanopySun() const { return CanopySun; }
+	UOrbitalCalderaShiftComponent* GetCalderaShifter() const { return CalderaShifter.Get(); }
+	AOrbitalGlacierAtmosphere* GetGlacierAtmosphere() const { return GlacierAtmosphere.Get(); }
+#if !UE_BUILD_SHIPPING
+	void SetSmokeSolarSimTime(double NewTime);
+#endif
 	FVector GetSunLocation() const;
 	float GetSunHeatAlpha(const FVector& WorldPoint) const;
 
@@ -98,6 +105,8 @@ private:
 	FOrbitalReliquary Reliquary;
 
 	TWeakObjectPtr<UPointLightComponent> SolarKey;
+	TWeakObjectPtr<UOrbitalCalderaShiftComponent> CalderaShifter;
+	TWeakObjectPtr<AOrbitalGlacierAtmosphere> GlacierAtmosphere;
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> OasisWindows;
 	UPROPERTY(Transient)

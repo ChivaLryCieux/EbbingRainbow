@@ -33,6 +33,8 @@ public:
 		float InCruiseSpeedCap = 16000.f);
 	void SetMatchTargetVelocity(bool bEnabled, const FVector& InTargetVelocity);
 	void AddZeroGImpulse(const FVector& DeltaVelocity);
+	void SetAtmosphereForce(float InDragRate, const FVector& InWindVelocityWorld);
+	void ClearAtmosphereForce();
 	void SetInertialDampeners(bool bEnabled) { bInertialDampeners = bEnabled; }
 	bool AreInertialDampenersEnabled() const { return bInertialDampeners; }
 
@@ -60,4 +62,6 @@ private:
 	float ActiveZeroGCruiseCap = 16000.f;
 	float ZeroGBrakeDecel = 4500.f;
 	float ZeroGDampenerRate = 1.65f;
+	float AtmoDragRate = 0.f;
+	FVector AtmoWindVelocity = FVector::ZeroVector;
 };

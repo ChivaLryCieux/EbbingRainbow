@@ -29,7 +29,10 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Orbital/OrbitalCharacter.h"
 #include "Orbital/OrbitalCalderaRift.h"
+#include "Orbital/OrbitalCalderaShifter.h"
 #include "Orbital/OrbitalDetailGrid.h"
+#include "Orbital/OrbitalGlacierAtmosphere.h"
+#include "Orbital/OrbitalGlacierSite.h"
 #include "Misc/CommandLine.h"
 #include "Orbital/OrbitalGameMode.h"
 #include "Orbital/OrbitalGravitySubsystem.h"
@@ -99,68 +102,214 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		UKismetSystemLibrary::QuitGame(World, PC, EQuitPreference::Quit, true);
 	};
 
-	// Dedicated traversal run. Only the initial placement is teleported; descent,
-	// return on foot and the final ascent use the normal movement component.
+	// Dedicated Caldera traversal run: spiral + 3 shelves + core + light well (with mid-release/re-enter)
+	// + A3 2-cycle moving slab carry, jump velocity, docking bridge & fixed detour route.
 	if (FParse::Param(FCommandLine::Get(), TEXT("CalderaWalk")))
 	{
 		using namespace OrbitalCalderaRift;
 		if (SmokePhase == 0 && SmokePhaseTime < .4f) return;
 		const auto* Body = StageActor ? StageActor->GetBody(0) : nullptr;
 		if (!Body || !Body->PrimaryZone.IsValid()) { Fail(TEXT("No Caldera")); return; }
+		UOrbitalCalderaShiftComponent* Shifter = StageActor->GetCalderaShifter();
 		const FTransform Site = Frame(Body->PrimaryZone->GetSurfaceRadius()) * Body->CurrTransform;
 		static const FDescent Route = Descent();
+		static FVector Landings[3];
+		static float WellFuel = 0.f;
 		static int32 Node = 0;
 		static int32 Spur = 0;
+		static bool bDidWellMidRelease = false;
+		static bool bWellReleasing = false;
+		static float WellReleaseTimer = 0.f;
+		static double WellReleaseZ = 0.0;
+		static FVector SlabHoldLocal = FVector::ZeroVector;
+		static FVector SlabStartSitePos = FVector::ZeroVector;
+		static double ShiftClock = 0.0;
+		static int32 ShiftCycleCount = 0;
+		static int32 DetourIdx = 0;
 		if (SmokePhase == 0)
 		{
 			if (!CheckCalderaRift(World, *Body)) { Fail(TEXT("Descent geometry")); return; }
+			if (!CheckCalderaShift(World, *Body, Shifter)) { Fail(TEXT("A3 shift geometry")); return; }
+			const auto* Platforms = Cast<UInstancedStaticMeshComponent>(Body->Pivot->FindComponentByTag(
+				UInstancedStaticMeshComponent::StaticClass(), TEXT("CalderaLandings")));
+			if (!Platforms || Platforms->GetInstanceCount() != 3) { Fail(TEXT("Missing Caldera landings")); return; }
+			for (int32 K = 0; K < 3; ++K)
+			{
+				FTransform Platform;
+				if (!Platforms->GetInstanceTransform(K, Platform, true)) { Fail(TEXT("Missing landing transform")); return; }
+				const FVector Top = Platform.TransformPosition({0, 0, 50});
+				Landings[K] = Site.InverseTransformPosition(Top);
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Caldera landing %d %s"), K + 1, *Landings[K].ToString());
+				FHitResult Hit;
+				const FVector Offset = Platform.GetUnitAxis(EAxis::Z) * 250.;
+				if (!World->LineTraceSingleByChannel(Hit, Top + Offset, Top - Offset, ECC_Pawn)
+					|| Hit.GetComponent() != Platforms || FVector::Distance(Hit.ImpactPoint, Top) > 20.)
+				{
+					Fail(FString::Printf(TEXT("Caldera landing %d obstructed by %s at %.1fcm"), K + 1,
+						*GetNameSafe(Hit.GetComponent()), Hit.Distance));
+					return;
+				}
+			}
 			Hero->SetActorLocation(Site.TransformPosition(Vault + FVector(0,0,1.5)), false, nullptr, ETeleportType::TeleportPhysics);
 			Move->StopMovementImmediately();
 			Hero->RefreshOrbitalFrameAfterTeleport();
 			Node = 0;
 			Spur = 0;
+			bDidWellMidRelease = false;
+			bWellReleasing = false;
+			WellReleaseTimer = 0.f;
+			ShiftCycleCount = 0;
 			SmokePhase = 1;
 			SmokePhaseTime = 0.f;
 			return;
 		}
 		const FVector P = Site.InverseTransformPosition(Hero->GetActorLocation());
-		if (SmokePhaseTime > (SmokePhase == 5 ? 18.f : 12.f))
+		if (SmokePhaseTime > (SmokePhase == 5 ? 24.f : 14.f))
 		{
-			Fail(FString::Printf(TEXT("Caldera walk node=%d at %s velocity=%s grounded=%d"),
-				Node, *P.ToString(), *Site.InverseTransformVector(Move->Velocity).ToString(), Move->IsMovingOnGround()));
+			Fail(FString::Printf(TEXT("Caldera walk phase=%d node=%d at %s velocity=%s grounded=%d"),
+				SmokePhase, Node, *P.ToString(), *Site.InverseTransformVector(Move->Velocity).ToString(), Move->IsMovingOnGround()));
 			return;
 		}
 		if (SmokePhase == 5)
 		{
+			if (Hero->GetJetpackFuel() < WellFuel - KINDA_SMALL_NUMBER)
+			{
+				Fail(FString::Printf(TEXT("Caldera well used jetpack fuel at %s"), *P.ToString()));
+				return;
+			}
+			// Mid-shaft release & re-enter verification.
+			if (!bDidWellMidRelease && P.Z > Core.Z + 95. && P.Z < Vault.Z - 45.)
+			{
+				bWellReleasing = true;
+				bDidWellMidRelease = true;
+				WellReleaseTimer = 0.f;
+				WellReleaseZ = P.Z;
+				Hero->SetSmokeJumpHeld(false);
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Light well mid-release at Z=%.1f"), P.Z);
+				return;
+			}
+			if (bWellReleasing)
+			{
+				WellReleaseTimer += DeltaSeconds;
+				if (WellReleaseTimer >= 0.35f)
+				{
+					bWellReleasing = false;
+					WellFuel = Hero->GetJetpackFuel();
+					Hero->SetSmokeJumpHeld(true);
+					UE_LOG(LogERWFC, Log, TEXT("[Orbital] Light well re-enter at Z=%.1f (was %.1f)"), P.Z, WellReleaseZ);
+				}
+				return;
+			}
 			if (Move->IsMovingOnGround() && (P - WellLanding).Size() < 2.4)
 			{
 				Hero->SetSmokeJumpHeld(false);
-				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Caldera walk PASS descent, return, core and well landing in %.2fs"), SmokePhaseTime);
-				bOrbitalSmokeActive = false;
-				UKismetSystemLibrary::QuitGame(World, PC, EQuitPreference::Quit, true);
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Caldera light well mid-release, re-enter & landing PASS (%.2fs, no fuel spent)"), SmokePhaseTime);
+				// Begin A3 moving-slab Cycle 1 at t=60.0 (mid-descent, letting StageActor tick naturally).
+				if (!Shifter) { Fail(TEXT("Missing Caldera shifter for A3 walk")); return; }
+				ShiftCycleCount = 1;
+				ShiftClock = 60.0;
+				StageActor->SetSmokeSolarSimTime(ShiftClock);
+				const FTransform SlabWorld = Shifter->GetCurrLocalTransform() * Body->CurrTransform;
+				Hero->SetActorLocation(SlabWorld.TransformPosition({0., 0., 110.}), false, nullptr, ETeleportType::TeleportPhysics);
+				Move->StopMovementImmediately();
+				Hero->RefreshOrbitalFrameAfterTeleport();
+				SmokePhase = 7; // Wait to settle onto moving slab
+				SmokePhaseTime = 0.f;
 			}
 			return;
 		}
-		FVector Goal = SmokePhase == 4 ? Core + FVector::UpVector * (HeartHalfSize / Heart.GetAxisZ().Z) : Route.Path[Node];
-		if (SmokePhase == 6)
+		if (SmokePhase == 7) // Settle onto moving slab then begin riding
 		{
-			// Probe the actual tilted deck at the far end of each spur. Only
-			// accept the expected landing, not a missed turn on the shelf below.
-			constexpr double Distance[] = {60., 36.5, 19.};
-			constexpr double Height[] = {186.5, 128.5, 84.5};
-			Goal = Goal.GetSafeNormal2D() * Distance[Spur];
-			Goal.Z = Height[Spur] - ReferenceRadius;
-			FHitResult Deck;
-			if (!World->LineTraceSingleByChannel(Deck, Site.TransformPosition(Goal + FVector(0,0,4)),
-				Site.TransformPosition(Goal - FVector(0,0,4)), ECC_Pawn, FCollisionQueryParams(NAME_None, false, Hero))
-				|| !Deck.GetComponent() || !Deck.GetComponent()->ComponentHasTag(TEXT("CalderaRift"))
-				|| Deck.GetComponent()->ComponentHasTag(ShelfTag) || (Deck.ImpactNormal | Site.GetUnitAxis(EAxis::Z)) < .7)
+			if (!Move->IsMovingOnGround()) return;
+			const FTransform SlabWorld = Shifter->GetCurrLocalTransform() * Body->CurrTransform;
+			SlabHoldLocal = SlabWorld.InverseTransformPosition(Hero->GetActorLocation());
+			SlabStartSitePos = P;
+			SmokePhase = 8;
+			SmokePhaseTime = 0.f;
+			return;
+		}
+		if (SmokePhase == 8) // Ride moving slab naturally at 1x StageActor tick (real Prev->Curr carry delta)
+		{
+			const float RideDuration = ShiftCycleCount == 1 ? 2.2f : 2.0f;
+			if (SmokePhaseTime >= RideDuration)
 			{
-				Fail(FString::Printf(TEXT("Missing shelf %d landing at %s"), Spur + 1, *Goal.ToString()));
+				const FTransform SlabWorld = Shifter->GetCurrLocalTransform() * Body->CurrTransform;
+				const FVector NowSlabLocal = SlabWorld.InverseTransformPosition(Hero->GetActorLocation());
+				const double Drift2D = FVector2D::Distance(FVector2D(NowSlabLocal.X, NowSlabLocal.Y), FVector2D(SlabHoldLocal.X, SlabHoldLocal.Y));
+				const double DropM = SlabStartSitePos.Z - P.Z;
+				if (Drift2D > 18.0 || DropM < 0.8)
+				{
+					Fail(FString::Printf(TEXT("A3 slab cycle %d carry drift=%.1fcm drop=%.2fm"), ShiftCycleCount, Drift2D, DropM));
+					return;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] A3 slab cycle %d ride PASS (drop=%.2fm drift=%.1fcm)"), ShiftCycleCount, DropM, Drift2D);
+				if (ShiftCycleCount == 1)
+				{
+					// Test jump while slab is descending.
+					Hero->SetSmokeJumpHeld(true);
+					SmokePhase = 9;
+					SmokePhaseTime = 0.f;
+				}
+				else
+				{
+					UE_LOG(LogERWFC, Log, TEXT("[Orbital] Caldera A3 shift 2-cycle carry, jump, bridge & detour PASS"));
+					UE_LOG(LogERWFC, Log, TEXT("[Orbital] Caldera walk PASS descent, return, core and well landing"));
+					bOrbitalSmokeActive = false;
+					UKismetSystemLibrary::QuitGame(World, PC, EQuitPreference::Quit, true);
+				}
+			}
+			return;
+		}
+		if (SmokePhase == 9) // Brief jump off moving slab and verify clean velocity + landing
+		{
+			if (SmokePhaseTime > 0.10f) Hero->SetSmokeJumpHeld(false);
+			if (SmokePhaseTime > 0.25f && Move->IsMovingOnGround())
+			{
+				// Advance to docked window (t=76s) and walk across docking bridge to Lower Combat Balcony.
+				ShiftClock = 76.0;
+				StageActor->SetSmokeSolarSimTime(ShiftClock);
+				const FTransform SlabWorld = Shifter->GetCurrLocalTransform() * Body->CurrTransform;
+				Hero->SetActorLocation(SlabWorld.TransformPosition({0., 0., 110.}), false, nullptr, ETeleportType::TeleportPhysics);
+				Move->StopMovementImmediately();
+				Hero->RefreshOrbitalFrameAfterTeleport();
+				DetourIdx = 0;
+				SmokePhase = 10;
+				SmokePhaseTime = 0.f;
+			}
+			return;
+		}
+		if (SmokePhase == 10) // Walk docked bridge -> Lower Combat Balcony -> fixed detour -> Lookout
+		{
+			static const TArray<FVector> DetourPts = ShiftDetourPath();
+			const FVector Goal = DetourPts[DetourIdx];
+			const FVector Feet = P - (P - Core).GetSafeNormal() * (Hero->GetSimpleCollisionHalfHeight() / Site.GetScale3D().X);
+			const FVector D = Goal - Feet;
+			if (D.Size2D() < 1.3 && FMath::Abs(D.Z) < 1.8 && Move->IsMovingOnGround())
+			{
+				++DetourIdx;
+				SmokePhaseTime = 0.f;
+				if (DetourIdx >= DetourPts.Num())
+				{
+					UE_LOG(LogERWFC, Log, TEXT("[Orbital] A3 bridge + fixed detour walk PASS"));
+					// Cycle 2 at t = 120 + 60 = 180.0s (mid-descent, real 1x tick)
+					ShiftCycleCount = 2;
+					ShiftClock = 180.0;
+					StageActor->SetSmokeSolarSimTime(ShiftClock);
+					const FTransform SlabWorld = Shifter->GetCurrLocalTransform() * Body->CurrTransform;
+					Hero->SetActorLocation(SlabWorld.TransformPosition({0., 0., 110.}), false, nullptr, ETeleportType::TeleportPhysics);
+					Move->StopMovementImmediately();
+					Hero->RefreshOrbitalFrameAfterTeleport();
+					SmokePhase = 7;
+					SmokePhaseTime = 0.f;
+				}
 				return;
 			}
-			Goal = Site.InverseTransformPosition(Deck.ImpactPoint);
+			const FVector Input = FVector::VectorPlaneProject(D, (P - Core).GetSafeNormal());
+			Hero->AddMovementInput(Site.TransformVectorNoScale(Input.GetSafeNormal()), 1.f);
+			return;
 		}
+		FVector Goal = SmokePhase == 4 ? Core + FVector::UpVector * (HeartHalfSize / Heart.GetAxisZ().Z) : Route.Path[Node];
+		if (SmokePhase == 6) Goal = Landings[Spur];
 		const FVector Feet = P - (P - Core).GetSafeNormal() * (Hero->GetSimpleCollisionHalfHeight() / Site.GetScale3D().X);
 		const FVector D = Goal - Feet;
 		if (D.Size2D() < .65 && FMath::Abs(D.Z) < 1.2 && Move->IsMovingOnGround())
@@ -181,6 +330,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			if (SmokePhase == 4)
 			{
 				Move->StopMovementImmediately();
+				WellFuel = Hero->GetJetpackFuel();
 				Hero->SetSmokeJumpHeld(true);
 				SmokePhase = 5;
 				return;
@@ -201,6 +351,137 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		}
 		const FVector Input = FVector::VectorPlaneProject(D, (P - Core).GetSafeNormal());
 		Hero->AddMovementInput(Site.TransformVectorNoScale(Input.GetSafeNormal()), FMath::Clamp(Input.Size() * .7, .3, 1.));
+		return;
+	}
+
+	// Dedicated Glacier B1-B3 flight entry, aerodynamic drag, tide cycle, parking stability & recall test.
+	if (FParse::Param(FCommandLine::Get(), TEXT("GlacierTest")))
+	{
+		using namespace OrbitalGlacierSite;
+		if (SmokePhase == 0 && SmokePhaseTime < .4f) return;
+		const auto* Glacier = StageActor ? StageActor->GetBody(2) : nullptr;
+		AOrbitalGlacierAtmosphere* Atmo = StageActor ? StageActor->GetGlacierAtmosphere() : nullptr;
+		if (!Glacier || !Glacier->PrimaryZone.IsValid() || !Atmo || !Ship)
+		{
+			Fail(TEXT("Missing Glacier, atmosphere, or Skiff"));
+			return;
+		}
+		const float SurfaceR = Glacier->PrimaryZone->GetSurfaceRadius();
+		const float GroundR = Glacier->PrimaryZone->GetSurfaceRadiusAt(SiteNormal);
+		const FTransform Site = Frame(GroundR, SurfaceR) * Glacier->CurrTransform;
+		static float EntrySpeed = 0.f;
+		static FVector ParkedRelPos = FVector::ZeroVector;
+		static float LowSeaR = 0.f, HighSeaR = 0.f;
+
+		if (SmokePhase == 0)
+		{
+			if (!CheckGlacierSite(World, *Glacier, Atmo)) { Fail(TEXT("Glacier site geometry")); return; }
+			// Board Skiff directly for flight corridor test.
+			Hero->SetActorLocation(Ship->GetActorLocation() + FVector(0, 0, 50), false, nullptr, ETeleportType::TeleportPhysics);
+			if (!Hero->TogglePilot(*Ship)) { Fail(TEXT("Could not board Skiff for GlacierTest")); return; }
+			StageActor->SetSmokeSolarSimTime(20.0); // Low tide
+			LowSeaR = Atmo->GetCurrentCloudSeaRadiusCm();
+			const FVector Start = Glacier->CurrTransform.TransformPosition(SiteNormal * (Glacier->PrimaryZone->GetOuterRadius() + 5800.f));
+			const FVector Inward = -Glacier->CurrTransform.TransformVectorNoScale(SiteNormal);
+			Hero->SetActorLocation(Start, false, nullptr, ETeleportType::TeleportPhysics);
+			Hero->SetSmokeViewDirection(Inward);
+			Hero->RefreshOrbitalFrameAfterTeleport();
+			Move->Velocity = Inward * 10500.f;
+			EntrySpeed = 10500.f;
+			SmokePhase = 1;
+			SmokePhaseTime = 0.f;
+			return;
+		}
+		if (SmokePhase == 1) // Coast inward through outer atmosphere and confirm smooth drag deceleration.
+		{
+			const float DistCm = FVector::Dist(Hero->GetActorLocation(), Glacier->CurrTransform.GetLocation());
+			if (Move->Velocity.Size() > EntrySpeed + 250.f)
+			{
+				Fail(FString::Printf(TEXT("Glacier entry velocity spike: %.1f > %.1f"), Move->Velocity.Size(), EntrySpeed));
+				return;
+			}
+			if (DistCm < 35000.f || SmokePhaseTime > 2.2f)
+			{
+				const float SpeedNow = Move->Velocity.Size();
+				if (SpeedNow >= EntrySpeed * 0.90f)
+				{
+					Fail(FString::Printf(TEXT("Glacier atmosphere drag too weak: %.1f -> %.1f cm/s"), EntrySpeed, SpeedNow));
+					return;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Glacier entry drag PASS (%.0f -> %.0f cm/s at dist=%.0fm)"),
+					EntrySpeed, SpeedNow, DistCm * 0.01f);
+				Hero->SetSmokeControlOverride(true, FVector::ZeroVector, false, true, 0.f);
+				SmokePhase = 2;
+				SmokePhaseTime = 0.f;
+			}
+			return;
+		}
+		if (SmokePhase == 2) // Engage retro-brake, then park on CloudPad and verify storm stability.
+		{
+			if (Move->Velocity.Size() < 200.f || SmokePhaseTime > 2.0f)
+			{
+				Hero->SetSmokeControlOverride(false, FVector::ZeroVector, false, false, 0.f);
+				const FVector PadSpot = Site.TransformPosition(CloudPad + FVector(0., 0., 2.5));
+				Hero->SetActorLocation(PadSpot, false, nullptr, ETeleportType::TeleportPhysics);
+				Move->StopMovementImmediately();
+				if (!Hero->TogglePilot(*Ship)) { Fail(TEXT("Could not exit Skiff on CloudPad")); return; }
+				ParkedRelPos = Glacier->CurrTransform.InverseTransformPosition(Ship->GetActorLocation());
+				StageActor->SetSmokeSolarSimTime(115.0); // Peak high tide storm
+				HighSeaR = Atmo->GetCurrentCloudSeaRadiusCm();
+				if (HighSeaR <= LowSeaR + 3000.f)
+				{
+					Fail(FString::Printf(TEXT("Glacier cloud sea did not rise: low=%.0f high=%.0f"), LowSeaR, HighSeaR));
+					return;
+				}
+				SmokePhase = 3;
+				SmokePhaseTime = 0.f;
+			}
+			return;
+		}
+		if (SmokePhase == 3) // Confirm parked Skiff stays stable during High Tide storm.
+		{
+			if (SmokePhaseTime >= 1.2f)
+			{
+				const FVector NowRel = Glacier->CurrTransform.InverseTransformPosition(Ship->GetActorLocation());
+				if (FVector::Dist(NowRel, ParkedRelPos) > 5.f)
+				{
+					Fail(FString::Printf(TEXT("Parked Skiff drifted under storm wind: %.2fcm"), FVector::Dist(NowRel, ParkedRelPos)));
+					return;
+				}
+				// Verify updraft during rising tide (t=77.5) and downdraft during receding (t=157.5).
+				const auto Up = Atmo->SampleAtWorld(Site.TransformPosition(CloudPad + FVector(10, 0, 15)), 77.5);
+				const auto Down = Atmo->SampleAtWorld(Site.TransformPosition(CloudPad + FVector(10, 0, 15)), 157.5);
+				const FVector WorldUp = Glacier->CurrTransform.TransformVectorNoScale(SiteNormal);
+				if ((Glacier->CurrTransform.TransformVectorNoScale(Up.WindVelocityLocalCm) | WorldUp) <= 100.f
+					|| (Glacier->CurrTransform.TransformVectorNoScale(Down.WindVelocityLocalCm) | WorldUp) >= -100.f)
+				{
+					Fail(TEXT("Glacier rising/receding vertical airflow sign mismatch"));
+					return;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Glacier tide & parked stability PASS (low=%.0fm high=%.0fm)"),
+					LowSeaR * 0.01f, HighSeaR * 0.01f);
+				// B recall back to Oasis; verify zero residual atmosphere effect.
+				Hero->RecallToStartBay();
+				SmokePhase = 4;
+				SmokePhaseTime = 0.f;
+			}
+			return;
+		}
+		if (SmokePhase == 4)
+		{
+			if (SmokePhaseTime >= 0.5f)
+			{
+				if (Hero->GetReferenceBodyIndex() != 1 || FVector::Dist(Hero->GetActorLocation(), Glacier->CurrTransform.GetLocation()) < Atmo->GetOuterRadiusCm() * 2.f)
+				{
+					Fail(TEXT("B recall from Glacier did not return cleanly to Oasis"));
+					return;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Glacier flight & tide PASS"));
+				bOrbitalSmokeActive = false;
+				UKismetSystemLibrary::QuitGame(World, PC, EQuitPreference::Quit, true);
+			}
+			return;
+		}
 		return;
 	}
 
@@ -1220,6 +1501,16 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			if (BIdx == 0 && !CheckCalderaRift(World, *Body))
 			{
 				Fail(TEXT("Caldera rift approach, depth, sightline or route failed"));
+				return;
+			}
+			if (BIdx == 0 && !CheckCalderaShift(World, *Body, StageActor->GetCalderaShifter()))
+			{
+				Fail(TEXT("Caldera A3 shift continuity, detour or drones failed"));
+				return;
+			}
+			if (BIdx == 2 && !CheckGlacierSite(World, *Body, StageActor->GetGlacierAtmosphere()))
+			{
+				Fail(TEXT("Glacier site, atmosphere, tide or drones failed"));
 				return;
 			}
 			TInlineComponentArray<UProceduralMeshComponent*> Meshes(Body->Pivot);

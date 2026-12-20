@@ -7,6 +7,7 @@
 #include "Orbital/OrbitalCalderaRift.h"
 #include "Orbital/OrbitalCharacter.h"
 #include "Orbital/OrbitalEditableActors.h"
+#include "Orbital/OrbitalGlacierAtmosphere.h"
 #include "Orbital/OrbitalGravityZone.h"
 #include "Orbital/OrbitalMovementComponent.h"
 #include "Orbital/OrbitalSceneBuilder.h"
@@ -134,8 +135,27 @@ void UOrbitalJetpackComponent::UpdateThrustersAndFuel(
 
 		if (auto* Ship = Owner.GetPilotedSkiff())
 		{
+			Move.ClearAtmosphereForce();
+			float CruiseCap = bDeepSpace ? 36000.f : 13000.f;
+			if (!bDeepSpace && Owner.GetReferenceBodyIndex() == 2)
+			{
+				if (const AOrbitalStageActor* Stage = Owner.GetStageActor(); Stage && Stage->GetGlacierAtmosphere())
+				{
+					const auto Sample = Stage->GetGlacierAtmosphere()->SampleAtWorld(Owner.GetActorLocation(), Stage->GetSolarSimTime());
+					if (Sample.bInAtmosphere)
+					{
+						const float AtmoCap = bBoostActive ? 6000.f : 3500.f;
+						CruiseCap = FMath::Lerp(13000.f, AtmoCap, Sample.DensityAlpha);
+						const FOrbitalBodyRuntime* Glacier = Stage->GetBody(2);
+						const FVector WindWorld = Glacier
+							? Glacier->CurrTransform.TransformVectorNoScale(Sample.WindVelocityLocalCm)
+							: Sample.WindVelocityLocalCm;
+						Move.SetAtmosphereForce(Sample.DragRate, WindWorld);
+					}
+				}
+			}
 			const float Accel = bBoostActive ? (bDeepSpace ? 9500.f : 5300.f) : 2450.f;
-			Move.SetZeroGThrustInput(ThrustDir * Accel, bBoostActive, bApplyBrake, bDeepSpace ? 36000.f : 13000.f);
+			Move.SetZeroGThrustInput(ThrustDir * Accel, bBoostActive, bApplyBrake, CruiseCap);
 			Ship->SetJets(LocalThrustAxes, bBoostActive);
 			if (bApplyThrust || bApplyBrake)
 			{

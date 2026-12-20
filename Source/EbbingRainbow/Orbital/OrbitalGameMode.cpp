@@ -2,6 +2,8 @@
 #include "Campaign/ERHealthComponent.h"
 #include "Campaign/ERRunSubsystem.h"
 #include "Orbital/OrbitalCharacter.h"
+#include "Orbital/OrbitalCalderaRift.h"
+#include "Orbital/OrbitalGlacierSite.h"
 #include "Orbital/OrbitalGravitySubsystem.h"
 #include "Orbital/OrbitalGravityZone.h"
 #include "Orbital/OrbitalHabitat.h"
@@ -188,6 +190,42 @@ void AOrbitalGameMode::SpawnOrbitalDrones(int32 Seed)
 			Drone->AddTickPrerequisiteActor(StageActor.Get());
 			Drones.Add(Drone);
 		}
+	}
+
+	auto SpawnSiteDrone = [&](int32 BodyIndex, const FVector& PlanetLocalCm, float RoomHalf, EDroneKind Kind, int32 Salt)
+	{
+		const FOrbitalBodyRuntime* Body = StageActor->GetBody(BodyIndex);
+		AActor* Host = Body ? Body->Pivot.Get() : nullptr;
+		if (!Host) return;
+		const FVector WorldPos = Host->GetActorTransform().TransformPosition(PlanetLocalCm);
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (ASanctumDrone* Drone = World->SpawnActor<ASanctumDrone>(WorldPos, FRotator::ZeroRotator, Params))
+		{
+			Drone->InitDrone(Kind, WorldPos, RoomHalf, RoomHalf, INDEX_NONE, Seed ^ Salt, Pressure);
+			Drone->SetZeroGMode(true);
+			Drone->SetOrbitHost(Host);
+			Drone->AddTickPrerequisiteActor(StageActor.Get());
+			Drones.Add(Drone);
+		}
+	};
+
+	// Caldera A3 cross-layer drones near the moving slab and lower combat balcony.
+	if (const FOrbitalBodyRuntime* Caldera = StageActor->GetBody(0); Caldera && Caldera->PrimaryZone.IsValid())
+	{
+		const FTransform Site = OrbitalCalderaRift::Frame(Caldera->PrimaryZone->GetSurfaceRadius());
+		SpawnSiteDrone(0, Site.TransformPosition({12., -24., -33.}), 1400.f, EDroneKind::Concept, 0x51A1);
+		SpawnSiteDrone(0, Site.TransformPosition({-14., -22., -48.}), 1600.f, EDroneKind::SciFi, 0x51A2);
+	}
+
+	// Glacier B3 patrol drones inside the sunken city plaza and ice plain ruin.
+	if (const FOrbitalBodyRuntime* Glacier = StageActor->GetBody(2); Glacier && Glacier->PrimaryZone.IsValid())
+	{
+		const float SurfaceR = Glacier->PrimaryZone->GetSurfaceRadius();
+		const float GroundR = Glacier->PrimaryZone->GetSurfaceRadiusAt(OrbitalGlacierSite::SiteNormal);
+		const FTransform Site = OrbitalGlacierSite::Frame(GroundR, SurfaceR);
+		SpawnSiteDrone(2, Site.TransformPosition({20., 16., 18.}), 1500.f, EDroneKind::Concept, 0x52B1);
+		SpawnSiteDrone(2, Site.TransformPosition({26., -32., 12.}), 1400.f, EDroneKind::SciFi, 0x52B2);
 	}
 }
 

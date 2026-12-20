@@ -3,6 +3,7 @@
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Orbital/OrbitalAudio.h"
+#include "Orbital/OrbitalCalderaShifter.h"
 #include "Orbital/OrbitalCharacter.h"
 #include "Orbital/OrbitalGravitySubsystem.h"
 #include "Orbital/OrbitalJetpackComponent.h"
@@ -55,6 +56,8 @@ void UOrbitalReferenceFrameComponent::RefreshAfterTeleport(
 	{
 		ReferenceBodyIndex = Stage->FindReferenceBody(Owner.GetActorLocation(), INDEX_NONE, bRefCoRotating, &Sample);
 	}
+	bStandingOnMovingSlab = false;
+	LastMovingSlabVelWorld = FVector::ZeroVector;
 	Move.SetSuppressBuiltInBaseMovement(ReferenceBodyIndex != INDEX_NONE);
 	Move.SyncSavedBaseTransform();
 	if (bUpdateGravityZone)
@@ -135,6 +138,67 @@ void UOrbitalReferenceFrameComponent::UpdateReferenceFrame(
 		{
 			Targeting->ClearIfMatching(ReferenceBodyIndex);
 		}
+	}
+
+	// Single-application moving-slab carry and jump velocity inheritance (Caldera A3).
+	if (!Owner.IsPiloting() && ReferenceBodyIndex == 0 && DeltaSeconds > 1e-4f)
+	{
+		const UOrbitalCalderaShiftComponent* Shifter = Stage->GetCalderaShifter();
+		const FOrbitalBodyRuntime* Body = Stage->GetBody(0);
+		const bool bOnSlab = Shifter && Body && Move.IsMovingOnGround()
+			&& Shifter->IsMovingSlabComponent(Move.CurrentFloor.HitResult.GetComponent());
+		if (bOnSlab)
+		{
+			const FTransform& PrevS = Shifter->GetPrevLocalTransform();
+			const FTransform& CurrS = Shifter->GetCurrLocalTransform();
+			if (!CurrS.Equals(PrevS, 1e-4f))
+			{
+				const FVector OldWorldLoc = Owner.GetActorLocation();
+				const FVector PlanetLocal = Body->CurrTransform.InverseTransformPosition(OldWorldLoc);
+				const FVector SlabLocal = PrevS.InverseTransformPosition(PlanetLocal);
+				const FVector NextPlanetLocal = CurrS.TransformPosition(SlabLocal);
+				const FVector NextWorldLoc = Body->CurrTransform.TransformPosition(NextPlanetLocal);
+
+				const FQuat DeltaSlabLocalQ = (CurrS.GetRotation() * PrevS.GetRotation().Inverse()).GetNormalized();
+				const FQuat DeltaWorldQ = (Body->CurrTransform.GetRotation() * DeltaSlabLocalQ * Body->CurrTransform.GetRotation().Inverse()).GetNormalized();
+				const FVector UpAxis = (-ActiveGravityDir).GetSafeNormal();
+				if (!UpAxis.IsNearlyZero())
+				{
+					FVector RotVec;
+					float RotAngle = 0.f;
+					DeltaWorldQ.ToAxisAndAngle(RotVec, RotAngle);
+					const float YawAngle = RotAngle * float(FVector::DotProduct(RotVec, UpAxis));
+					if (FMath::Abs(YawAngle) > 1e-6f)
+					{
+						const FQuat YawQ(UpAxis, YawAngle);
+						BodyQuat = (YawQ * BodyQuat).GetNormalized();
+						ViewQuat = (YawQ * ViewQuat).GetNormalized();
+					}
+				}
+				Owner.SetActorLocation(NextWorldLoc, false, nullptr, ETeleportType::None);
+				Move.SyncSavedBaseTransform();
+				LastMovingSlabVelWorld = (NextWorldLoc - OldWorldLoc) / DeltaSeconds;
+			}
+			else
+			{
+				LastMovingSlabVelWorld = FVector::ZeroVector;
+			}
+			bStandingOnMovingSlab = true;
+		}
+		else if (bStandingOnMovingSlab)
+		{
+			if (!Move.IsMovingOnGround() && !LastMovingSlabVelWorld.IsNearlyZero())
+			{
+				Move.Velocity += LastMovingSlabVelWorld;
+			}
+			bStandingOnMovingSlab = false;
+			LastMovingSlabVelWorld = FVector::ZeroVector;
+		}
+	}
+	else
+	{
+		bStandingOnMovingSlab = false;
+		LastMovingSlabVelWorld = FVector::ZeroVector;
 	}
 }
 

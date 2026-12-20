@@ -34,6 +34,7 @@ void UOrbitalMovementComponent::ExitZeroG(const FVector& GravityDir, float NewGr
 	PendingZeroGAccel = FVector::ZeroVector;
 	bBoosting = false;
 	bBraking = false;
+	ClearAtmosphereForce();
 	GravityScale = NewGravityScale;
 	SetGravityDirection(GravityDir);
 	SetMovementMode(MOVE_Falling);
@@ -69,6 +70,18 @@ void UOrbitalMovementComponent::AddZeroGImpulse(const FVector& DeltaVelocity)
 	{
 		Velocity += DeltaVelocity;
 	}
+}
+
+void UOrbitalMovementComponent::SetAtmosphereForce(float InDragRate, const FVector& InWindVelocityWorld)
+{
+	AtmoDragRate = FMath::Max(0.f, InDragRate);
+	AtmoWindVelocity = InWindVelocityWorld;
+}
+
+void UOrbitalMovementComponent::ClearAtmosphereForce()
+{
+	AtmoDragRate = 0.f;
+	AtmoWindVelocity = FVector::ZeroVector;
 }
 
 void UOrbitalMovementComponent::SyncSavedBaseTransform()
@@ -184,6 +197,16 @@ void UOrbitalMovementComponent::PhysCustom(float deltaTime, int32 Iterations)
 		Velocity = Velocity.GetSafeNormal() * HardSafetySpeed;
 	}
 
+	// Atmospheric drag and wind act only on the piloted Skiff relative to local air.
+	if (Ship && AtmoDragRate > 0.f)
+	{
+		const FVector RelAir = Velocity - AtmoWindVelocity;
+		const float AirSpeed = RelAir.Size();
+		const float HighSpeedBoost = 1.f + FMath::Max(0.f, AirSpeed - 4000.f) / 4000.f;
+		const float Factor = FMath::Clamp(AtmoDragRate * HighSpeedBoost * deltaTime, 0.f, 0.85f);
+		Velocity -= RelAir * Factor;
+	}
+
 	ApplyRootMotionToVelocity(deltaTime);
 
 	bJustTeleported = false;
@@ -205,4 +228,5 @@ void UOrbitalMovementComponent::PhysCustom(float deltaTime, int32 Iterations)
 	}
 
 	PendingZeroGAccel = FVector::ZeroVector;
+	ClearAtmosphereForce();
 }

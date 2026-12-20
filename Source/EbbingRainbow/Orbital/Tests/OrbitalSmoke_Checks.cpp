@@ -8,6 +8,7 @@
 #include "Camera/CameraComponent.h"
 #include "Core/ERLog.h"
 #include "Engine/World.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/PostProcessVolume.h"
@@ -29,7 +30,10 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Orbital/OrbitalCharacter.h"
 #include "Orbital/OrbitalCalderaRift.h"
+#include "Orbital/OrbitalCalderaShifter.h"
 #include "Orbital/OrbitalDetailGrid.h"
+#include "Orbital/OrbitalGlacierAtmosphere.h"
+#include "Orbital/OrbitalGlacierSite.h"
 #include "Misc/CommandLine.h"
 #include "Orbital/OrbitalGameMode.h"
 #include "Orbital/OrbitalGravitySubsystem.h"
@@ -627,6 +631,241 @@ namespace ER::OrbitalSmoke
 		}
 		if (Blocked > 0) return false;
 		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Caldera rift PASS (approach, depth, sightline, %d deck, %d spiral samples)"), Samples, SpiralSamples);
+		return true;
+	}
+
+	bool CheckCalderaShift(UWorld* World, const FOrbitalBodyRuntime& Body, const UOrbitalCalderaShiftComponent* Shifter)
+	{
+		using namespace OrbitalCalderaRift;
+		if (!Shifter || !Body.Pivot || !Body.PrimaryZone.IsValid())
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Missing Caldera shifter component"));
+			return false;
+		}
+		const auto* Slab = Cast<UInstancedStaticMeshComponent>(
+			Body.Pivot->FindComponentByTag(UInstancedStaticMeshComponent::StaticClass(), TEXT("CalderaMovingSlab")));
+		if (!Slab || !Slab->IsCollisionEnabled() || Slab->GetInstanceCount() != 2)
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Caldera moving slab missing or wrong collider count"));
+			return false;
+		}
+
+		// Periodicity and C1 velocity continuity across all 5 phase boundaries.
+		const float RadiusCm = Body.PrimaryZone->GetSurfaceRadius();
+		const FTransform Site = Frame(RadiusCm) * Body.Pivot->GetActorTransform();
+		const FTransform T0 = UOrbitalCalderaShiftComponent::EvaluateSlabLocal(0.0, RadiusCm);
+		const FTransform T120 = UOrbitalCalderaShiftComponent::EvaluateSlabLocal(ShiftCycleSeconds, RadiusCm);
+		if (!T0.Equals(T120, 0.05f))
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Caldera shift not periodic at 120s"));
+			return false;
+		}
+		for (double Boundary : {0.0, 45.0, 55.0, 75.0, 105.0, 120.0})
+		{
+			const FTransform A = UOrbitalCalderaShiftComponent::EvaluateSlabLocal(Boundary - 0.01, RadiusCm);
+			const FTransform B = UOrbitalCalderaShiftComponent::EvaluateSlabLocal(Boundary + 0.01, RadiusCm);
+			const double SpeedCmS = FVector::Dist(A.GetLocation(), B.GetLocation()) / 0.02;
+			if (SpeedCmS > 1.0)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Caldera shift velocity discontinuity at t=%.1f speed=%.2f cm/s"), Boundary, SpeedCmS);
+				return false;
+			}
+		}
+		const auto TopState = UOrbitalCalderaShiftComponent::EvaluateState(10.0);
+		const auto BotState = UOrbitalCalderaShiftComponent::EvaluateState(85.0);
+		if (TopState.Phase != 0 || TopState.TravelAlpha != 0.0 || BotState.Phase != 3 || BotState.TravelAlpha != 1.0)
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Caldera shift phase check failed"));
+			return false;
+		}
+
+		// Verify fixed detour route has walkable floor & capsule clearance.
+		const TArray<FVector> Detour = ShiftDetourPath();
+		const FCollisionShape Capsule = FCollisionShape::MakeCapsule(48, 100);
+		int32 DetourSamples = 0;
+		for (int32 Leg = 1; Leg < Detour.Num(); ++Leg)
+		{
+			const int32 Steps = FMath::CeilToInt(FVector::Distance(Detour[Leg - 1], Detour[Leg]));
+			for (int32 I = 0; I <= Steps; ++I)
+			{
+				const FVector P = FMath::Lerp(Detour[Leg - 1], Detour[Leg], double(I) / Steps);
+				const FVector W = Site.TransformPosition(P);
+				const FVector Up = (W - Body.Pivot->GetActorLocation()).GetSafeNormal();
+				FHitResult Floor;
+				const FQuat CapQ = FQuat::FindBetweenNormals(FVector::UpVector, Up);
+				const bool bFloorOk = World->LineTraceSingleByChannel(Floor, W + Up * 250., W - Up * 60., ECC_Pawn)
+					&& FVector::Distance(Floor.ImpactPoint, W) <= 45. && (Floor.ImpactNormal | Up) >= .60;
+				const bool bBlocked = World->OverlapBlockingTestByChannel(W + Up * 145., CapQ, ECC_Pawn, Capsule);
+				if (!bFloorOk || bBlocked)
+				{
+					FString BlockerName = TEXT("none");
+					if (bBlocked)
+					{
+						TArray<FOverlapResult> Overlaps;
+						World->OverlapMultiByChannel(Overlaps, W + Up * 145., CapQ, ECC_Pawn, Capsule);
+						if (!Overlaps.IsEmpty())
+						{
+							BlockerName = FString::Printf(TEXT("%s.%s(item=%d)"),
+								*GetNameSafe(Overlaps[0].GetActor()),
+								*GetNameSafe(Overlaps[0].GetComponent()),
+								Overlaps[0].ItemIndex);
+						}
+					}
+					UE_LOG(LogERWFC, Error, TEXT("[Orbital] Caldera detour blocked leg=%d at %s hit=%s dist=%.1f slope=%.3f overlap=%s"),
+						Leg, *P.ToString(), *GetNameSafe(Floor.GetComponent()), Floor.Distance, Floor.ImpactNormal | Up, *BlockerName);
+					return false;
+				}
+				++DetourSamples;
+			}
+		}
+
+		// Check cross-layer drones exist on Caldera.
+		int32 CalderaDrones = 0;
+		if (const AOrbitalGameMode* GM = World->GetAuthGameMode<AOrbitalGameMode>())
+		{
+			for (const auto& Drone : GM->GetDrones())
+			{
+				if (IsValid(Drone) && FVector::Dist(Drone->GetActorLocation(), Body.Pivot->GetActorLocation()) < RadiusCm * 2.5)
+				{
+					++CalderaDrones;
+				}
+			}
+		}
+		if (CalderaDrones < 2)
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Expected >=2 Caldera drones, got %d"), CalderaDrones);
+			return false;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Caldera shift PASS (periodic=120s, C1 boundaries, %d detour samples, drones=%d)"),
+			DetourSamples, CalderaDrones);
+		return true;
+	}
+
+	bool CheckGlacierSite(UWorld* World, const FOrbitalBodyRuntime& Body, const AOrbitalGlacierAtmosphere* Atmo)
+	{
+		using namespace OrbitalGlacierSite;
+		if (!Atmo || !Atmo->HasLocalEffect() || !Body.Pivot || !Body.PrimaryZone.IsValid())
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Glacier atmosphere missing or unbound"));
+			return false;
+		}
+
+		const float SurfaceR = Body.PrimaryZone->GetSurfaceRadius();
+		const float OuterR = Body.PrimaryZone->GetOuterRadius();
+		const float GroundR = Body.PrimaryZone->GetSurfaceRadiusAt(SiteNormal);
+		const FTransform Site = Frame(GroundR, SurfaceR) * Body.Pivot->GetActorTransform();
+
+		// Tide periodicity, C1 boundaries, height ordering, and airflow signs.
+		const auto T0 = EvaluateTide(0.0);
+		const auto T180 = EvaluateTide(TidePeriodSeconds);
+		if (FMath::Abs(T0.TideHeightM - T180.TideHeightM) > 1e-4 || T0.TideHeightM >= CrossBridgeMid.Z
+			|| HighTideHeightM <= CrossBridgeMid.Z || HighTideHeightM >= CloudPad.Z)
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Glacier tide height ordering invalid"));
+			return false;
+		}
+		for (double B : {0.0, 60.0, 95.0, 135.0, 180.0})
+		{
+			const auto A = EvaluateTide(B - 0.01);
+			const auto C = EvaluateTide(B + 0.01);
+			if (FMath::Abs(C.TideHeightM - A.TideHeightM) / 0.02 > 0.05)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Glacier tide discontinuity at t=%.1f"), B);
+				return false;
+			}
+		}
+		const auto Rising = EvaluateTide(77.5);
+		const auto Receding = EvaluateTide(157.5);
+		if (Rising.VerticalFlow <= 0.5f || Receding.VerticalFlow >= -0.5f)
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Glacier airflow sign invalid rising=%.2f receding=%.2f"),
+				Rising.VerticalFlow, Receding.VerticalFlow);
+			return false;
+		}
+
+		// Atmosphere outer boundary must be zero (no jump on entry/exit), sheltered spots must calm wind.
+		const auto EdgeSample = SampleAtmosphere(SiteNormal * (OuterR + 10.f), SurfaceR, GroundR, OuterR, 115.0);
+		const auto InsideSample = SampleAtmosphere(SiteNormal * (GroundR + 8000.f), SurfaceR, GroundR, OuterR, 115.0);
+		const FTransform LocalSite = Frame(GroundR, SurfaceR);
+		const auto LeewardSample = SampleAtmosphere(LocalSite.TransformPosition(LeewardPad + FVector(0, 0, 2)), SurfaceR, GroundR, OuterR, 115.0);
+		const auto RuinSample = SampleAtmosphere(LocalSite.TransformPosition(IceRuin + FVector(0, 0, 2)), SurfaceR, GroundR, OuterR, 115.0);
+		if (EdgeSample.bInAtmosphere || EdgeSample.DragRate != 0.f || !EdgeSample.WindVelocityLocalCm.IsNearlyZero()
+			|| !InsideSample.bInAtmosphere || InsideSample.DragRate <= 0.2f
+			|| LeewardSample.ShelterAlpha < 0.95f || RuinSample.ShelterAlpha < 0.95f)
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Glacier atmosphere continuity/shelter failed edge=%d inDrag=%.2f lee=%.2f ruin=%.2f"),
+				EdgeSample.bInAtmosphere ? 1 : 0, InsideSample.DragRate, LeewardSample.ShelterAlpha, RuinSample.ShelterAlpha);
+			return false;
+		}
+
+		// CloudPad approach corridor must be unobstructed.
+		const FVector ApproachStart = Site.TransformPosition(CloudPad + FVector(-48., 0., 12.));
+		const FVector ApproachEnd = Site.TransformPosition(CloudPad + FVector(0., 0., 8.));
+		if (World->SweepTestByChannel(ApproachStart, ApproachEnd, Site.GetRotation(),
+			ECC_Pawn, FCollisionShape::MakeBox(FVector(450., 350., 180.))))
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Glacier CloudPad approach corridor obstructed"));
+			return false;
+		}
+
+		// Solid deck checks on all key B1/B2/B3 platforms.
+		const FVector Decks[] = {CloudPad, CrossBridgeMid, SecondTower + FVector(0, 0, 38),
+			CityPlaza, LeewardPad, AerialIslandA, AerialIslandB, IceRuin};
+		for (int32 I = 0; I < int32(UE_ARRAY_COUNT(Decks)); ++I)
+		{
+			const FVector W = Site.TransformPosition(Decks[I]);
+			const FVector Up = (W - Body.Pivot->GetActorLocation()).GetSafeNormal();
+			FHitResult Hit;
+			if (!World->LineTraceSingleByChannel(Hit, W + Up * 320., W - Up * 80., ECC_Pawn)
+				|| FVector::Distance(Hit.ImpactPoint, W) > 60. || (Hit.ImpactNormal | Up) < 0.70)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Glacier deck %d missing at %s hit=%s dist=%.1f"),
+					I, *Decks[I].ToString(), *GetNameSafe(Hit.GetComponent()), Hit.Distance);
+				return false;
+			}
+		}
+
+		// Check Glacier retreat stair samples.
+		const TArray<FVector> Stair = RetreatStairPath();
+		int32 StairSamples = 0;
+		for (int32 Leg = 1; Leg < Stair.Num(); ++Leg)
+		{
+			const int32 Steps = FMath::CeilToInt(FVector::Distance(Stair[Leg - 1], Stair[Leg]) / 2.0);
+			for (int32 I = 0; I <= Steps; ++I)
+			{
+				const FVector P = FMath::Lerp(Stair[Leg - 1], Stair[Leg], double(I) / Steps);
+				const FVector W = Site.TransformPosition(P);
+				const FVector Up = (W - Body.Pivot->GetActorLocation()).GetSafeNormal();
+				FHitResult Hit;
+				if (!World->LineTraceSingleByChannel(Hit, W + Up * 300., W - Up * 120., ECC_Pawn)
+					|| FVector::Distance(Hit.ImpactPoint, W) > 80.)
+				{
+					UE_LOG(LogERWFC, Error, TEXT("[Orbital] Glacier retreat stair gap leg=%d at %s"), Leg, *P.ToString());
+					return false;
+				}
+				++StairSamples;
+			}
+		}
+
+		// Verify Glacier patrol drones exist.
+		int32 GlacierDrones = 0;
+		if (const AOrbitalGameMode* GM = World->GetAuthGameMode<AOrbitalGameMode>())
+		{
+			for (const auto& Drone : GM->GetDrones())
+			{
+				if (IsValid(Drone) && FVector::Dist(Drone->GetActorLocation(), Body.Pivot->GetActorLocation()) < OuterR * 1.6)
+				{
+					++GlacierDrones;
+				}
+			}
+		}
+		if (GlacierDrones < 2)
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Expected >=2 Glacier drones, got %d"), GlacierDrones);
+			return false;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Glacier site PASS (tide=180s, shelter, 8 decks, %d stair samples, drones=%d)"),
+			StairSamples, GlacierDrones);
 		return true;
 	}
 

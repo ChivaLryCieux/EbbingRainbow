@@ -85,4 +85,6 @@ private:
 	EOrbitalGravityShape ActiveGravityShape = EOrbitalGravityShape::DirectionalBox;
 	TWeakObjectPtr<AOrbitalGravityZone> ActiveZone;
 	bool bInZeroG = false;
+	bool bStandingOnMovingSlab = false;
+	FVector LastMovingSlabVelWorld = FVector::ZeroVector;
 };
