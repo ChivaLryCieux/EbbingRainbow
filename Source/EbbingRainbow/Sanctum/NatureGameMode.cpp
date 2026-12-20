@@ -2,7 +2,7 @@
 #include "Campaign/ERProjectilePoolSubsystem.h"
 #include "Campaign/ERRunSubsystem.h"
 #include "Sanctum/NatureHUD.h"
-#include "Sanctum/SanctumAudio.h"
+#include "Audio/ERCombatAudio.h"
 #include "Sanctum/SanctumCharacter.h"
 #include "Sanctum/SanctumEnemy.h"
 #include "Sanctum/SanctumRifle.h"
@@ -284,5 +284,43 @@ void ANatureGameMode::TickLayer(APlayerController* PC, float Dt)
 	if (NextSpawn <= 0 && Drones.Num() < Limit)
 	{
 		NextSpawn = TrySpawnDrone(Pawn) ? EnemyRandom.FRandRange(1.3f, 3.f) : .5f;
+	}
+}
+
+void ANatureGameMode::DestroyAllDrones()
+{
+	for (const TObjectPtr<ASanctumDrone>& DronePtr : Drones)
+	{
+		if (ASanctumDrone* Drone = DronePtr.Get())
+		{
+			Drone->Destroy();
+		}
+	}
+	Drones.Reset();
+}
+
+bool ANatureGameMode::HasEngagedDrone() const
+{
+	for (const TObjectPtr<ASanctumDrone>& DronePtr : Drones)
+	{
+		if (const ASanctumDrone* Drone = DronePtr.Get())
+		{
+			if (!Drone->IsDead() && Drone->IsEngaged())
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+void ANatureGameMode::GatherCombatEnemies(TArray<AActor*>& OutEnemies) const
+{
+	for (const TObjectPtr<ASanctumDrone>& DronePtr : Drones)
+	{
+		if (IsValid(DronePtr))
+		{
+			OutEnemies.Add(DronePtr.Get());
+		}
 	}
 }

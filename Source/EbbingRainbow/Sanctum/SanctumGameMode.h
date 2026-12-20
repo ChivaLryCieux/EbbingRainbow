@@ -5,6 +5,7 @@
 #include "Sanctum/SanctumPlan.h"
 #include "SanctumGameMode.generated.h"
 
+class ASanctumDrone;
 class ASanctumEncounter;
 
 /**
@@ -29,9 +30,20 @@ public:
 
 	virtual ASanctumEncounter* GetSanctum() const override { return Stage.Get(); }
 
+	virtual void DestroyAllEnemies() override { DestroyAllDrones(); }
+	virtual bool HasEngagedEnemy() const override { return HasEngagedDrone(); }
+	virtual void GatherCombatEnemies(TArray<AActor*>& OutEnemies) const override;
+	virtual bool TryHitEncounterProjectileTarget(AActor* CombatFrame, const FVector& Start, const FVector& End, float Damage) override;
+	virtual AActor* ResolveActorCombatFrame(const AActor* HitActor) const override;
+
+	void DestroyAllDrones();
+	bool HasEngagedDrone() const;
+	const TArray<TObjectPtr<ASanctumDrone>>& GetDrones() const { return Drones; }
+
 protected:
 	friend class UERSmokeDriverSubsystem;
 	UPROPERTY() TObjectPtr<ASanctumEncounter> Stage;
+	UPROPERTY() TArray<TObjectPtr<ASanctumDrone>> Drones;
 
 	void BuildFloor(int32 Seed);
 	virtual void TickAmbient(float DeltaSeconds) override;

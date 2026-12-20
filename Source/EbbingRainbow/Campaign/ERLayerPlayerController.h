@@ -1,0 +1,39 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/PlayerController.h"
+#include "ERLayerPlayerController.generated.h"
+
+class AERLayerGameModeBase;
+class UInputMappingContext;
+class UUserWidget;
+
+/**
+ * 共通战斗层 PlayerController：
+ * 承接从 AERLayerGameModeBase 下沉的 Enhanced Input 映射注册、输入模式/光标切换、
+ * 暂停控制与每帧按键/奖励弹窗命中路由。
+ */
+UCLASS()
+class EBBINGRAINBOW_API AERLayerPlayerController : public APlayerController
+{
+	GENERATED_BODY()
+
+public:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+
+	void RegisterCombatInputs();
+	void UnregisterCombatInputs();
+
+	void SetGameplayInputMode();
+	void SetLoadingInputMode(UUserWidget* ScreenWidget);
+	void SetRewardInputMode(bool bActive);
+	void SetMovementPaused(bool bPaused);
+
+	/** 由 GameMode::Tick 按确定顺序调用，保持与烟测一致的帧内时序。返回 true 表示输入已消费本帧流程。 */
+	bool ProcessLayerInput(AERLayerGameModeBase& GM);
+
+private:
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInputMappingContext>> RegisteredInputs;
+};

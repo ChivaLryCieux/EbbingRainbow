@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Campaign/ERRelicCatalog.h"
 #include "Engine/DataTable.h"
 #include "Sanctum/SanctumPlan.h"
 #include "SanctumCatalog.generated.h"
@@ -54,67 +55,6 @@ struct EBBINGRAINBOW_API FSanctumRoomRow : public FTableRowBase
 	FString DesignerNotes;
 };
 
-/** 遗物与道具元信息行 (对应 Content/Sanctum/Data/DT_SanctumRelics.csv) */
-USTRUCT(BlueprintType)
-struct EBBINGRAINBOW_API FSanctumRelicRow : public FTableRowBase
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sanctum")
-	int32 OptionIndex = 1;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sanctum")
-	FString DisplayName;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sanctum")
-	FString ShortEffect;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sanctum")
-	FString DetailedEffect;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sanctum")
-	FString IconKind = TEXT("Diamond");
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sanctum")
-	int32 PowerDelta = 0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sanctum")
-	int32 HasteDelta = 0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sanctum")
-	int32 VitalityDelta = 0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sanctum")
-	int32 MaxVigorDelta = 0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sanctum")
-	int32 HealAmount = 0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sanctum")
-	FString SourceTags;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sanctum")
-	FString DesignerNotes;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sanctum")
-	float DamageBonus = 0.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sanctum")
-	float FireRateMultBonus = 0.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sanctum")
-	float ReloadSpeedMultBonus = 0.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sanctum")
-	float MoveSpeedMultBonus = 0.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sanctum")
-	float JetpackFuelMultBonus = 0.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sanctum")
-	FString AllowedLayers;
-};
-
 /** 遭遇体与怪物池元信息行 (对应 Content/Sanctum/Data/DT_SanctumEnemies.csv) */
 USTRUCT(BlueprintType)
 struct EBBINGRAINBOW_API FSanctumEnemyRow : public FTableRowBase
@@ -164,12 +104,12 @@ namespace ER::Sanctum
 		static void Reload();
 
 		const FSanctumRoomRow& GetRoom(EHall Hall) const;
-		const FSanctumRelicRow& GetRelic(int32 OptionIndex) const;
-		const FSanctumRelicRow* FindRelic(FName RelicId) const;
-		const FSanctumRelicRow* FindRelicByOption(int32 OptionIndex) const;
-		const TArray<FSanctumRelicRow>& GetRelics() const { return Relics; }
-		const TArray<FName>& GetRelicIds() const { return RelicIds; }
-		int32 GetRelicCount() const { return Relics.Num(); }
+		const FSanctumRelicRow& GetRelic(int32 OptionIndex) const { return ER::Campaign::FERRelicCatalog::Get().GetRelic(OptionIndex); }
+		const FSanctumRelicRow* FindRelic(FName RelicId) const { return ER::Campaign::FERRelicCatalog::Get().FindRelic(RelicId); }
+		const FSanctumRelicRow* FindRelicByOption(int32 OptionIndex) const { return ER::Campaign::FERRelicCatalog::Get().FindRelicByOption(OptionIndex); }
+		const TArray<FSanctumRelicRow>& GetRelics() const { return ER::Campaign::FERRelicCatalog::Get().GetRelics(); }
+		const TArray<FName>& GetRelicIds() const { return ER::Campaign::FERRelicCatalog::Get().GetRelicIds(); }
+		int32 GetRelicCount() const { return ER::Campaign::FERRelicCatalog::Get().GetRelicCount(); }
 		const FSanctumEnemyRow* FindEnemy(FName EnemyId) const;
 		const TArray<FSanctumEnemyRow>& GetEnemies() const { return Enemies; }
 		const TArray<FName>& GetEnemyIds() const { return EnemyIds; }
@@ -184,13 +124,10 @@ namespace ER::Sanctum
 		void InitDefaults();
 
 		TStaticArray<FSanctumRoomRow, int32(EHall::Count)> Rooms;
-		TArray<FName> RelicIds;
-		TArray<FSanctumRelicRow> Relics;
 		TArray<FName> EnemyIds;
 		TArray<FSanctumEnemyRow> Enemies;
 
 		FString RoomSource;
-		FString RelicSource;
 		FString EnemySource;
 	};
 }

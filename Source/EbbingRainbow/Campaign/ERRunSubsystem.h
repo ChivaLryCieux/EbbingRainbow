@@ -62,6 +62,7 @@ struct EBBINGRAINBOW_API FERRunSnapshot
 };
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnERHealthChanged, int32 /*NewHealth*/, int32 /*NewMaxHealth*/);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnERPlayerDamaged, int32 /*DamageDelta*/);
 DECLARE_MULTICAST_DELEGATE(FOnERRelicsChanged);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnERStatsRecalculated, const FERComputedStats& /*Stats*/);
 DECLARE_MULTICAST_DELEGATE(FOnERPlayerDied);
@@ -79,6 +80,7 @@ public:
 	static UERRunSubsystem* Get(const UObject* WorldContextObject);
 
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
 
 	void BeginNewCampaign(int32 Seed = 0);
 	void SyncFromLayerEntry(const FString& OptionsString, int32 LayerIndex, int32 ResolvedSeed);
@@ -119,6 +121,7 @@ public:
 	const FERRunSnapshot& GetEntrySnapshot() const { return LayerEntrySnapshot; }
 
 	FOnERHealthChanged OnHealthChanged;
+	FOnERPlayerDamaged OnPlayerDamaged;
 	FOnERRelicsChanged OnRelicsChanged;
 	FOnERStatsRecalculated OnStatsRecalculated;
 	FOnERPlayerDied OnPlayerDied;
@@ -126,6 +129,8 @@ public:
 private:
 	void RecalculateStats();
 	void PopulateDefaultStacksFromLegacyCounters();
+
+	FDelegateHandle CatalogReloadedHandle;
 
 	UPROPERTY(Transient)
 	FERRunSnapshot CurrentState;

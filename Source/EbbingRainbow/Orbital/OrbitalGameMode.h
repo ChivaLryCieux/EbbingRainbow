@@ -7,6 +7,7 @@
 class AOrbitalStageActor;
 class AOrbitalTargetCore;
 class AOrbitalSkiff;
+class ASanctumDrone;
 
 /**
  * 第三层（轨道失重区 /Game/Battle/Maps/Lvl_Cosmos）GameMode：
@@ -40,6 +41,19 @@ public:
 		AActor* ProjectileActor,
 		float MaxFraction) override;
 
+	virtual void DestroyAllEnemies() override { DestroyAllDrones(); }
+	virtual bool HasEngagedEnemy() const override { return HasEngagedDrone(); }
+	virtual void GatherCombatEnemies(TArray<AActor*>& OutEnemies) const override;
+	virtual bool HasCustomGravityEnvironment() const override;
+	virtual bool SampleCustomGravityAt(const FVector& WorldPoint, FVector& OutGravityDir, float& OutGravityScale, AActor*& OutAttachHost) const override;
+	virtual AActor* FindOrbitHostForLocation(const FVector& WorldPoint) const override;
+	virtual bool TryHitEncounterProjectileTarget(AActor* CombatFrame, const FVector& Start, const FVector& End, float Damage) override;
+	virtual AActor* ResolveActorCombatFrame(const AActor* HitActor) const override;
+
+	void DestroyAllDrones();
+	bool HasEngagedDrone() const;
+	const TArray<TObjectPtr<ASanctumDrone>>& GetDrones() const { return Drones; }
+
 	void NotifyTargetHit();
 	void NotifyTargetShattered(AOrbitalTargetCore* Target);
 
@@ -70,6 +84,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<AOrbitalSkiff> Skiff;
+
+	UPROPERTY()
+	TArray<TObjectPtr<ASanctumDrone>> Drones;
 
 	UPROPERTY() TObjectPtr<ASanctumEncounter> Interior;
 	bool bInReliquary = false;

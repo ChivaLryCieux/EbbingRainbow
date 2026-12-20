@@ -3,7 +3,7 @@
 #include "Sanctum/SanctumEncounter.h"
 #include "Sanctum/SanctumCatalog.h"
 #include "Sanctum/SanctumCharacter.h"
-#include "Sanctum/SanctumRelicDrop.h"
+#include "Campaign/ERRelicDrop.h"
 
 #if !UE_BUILD_SHIPPING
 #include "Animation/AnimInstance.h"

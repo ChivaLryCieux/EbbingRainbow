@@ -123,6 +123,7 @@ const FSanctumCatalog& FSanctumCatalog::Get()
 
 void FSanctumCatalog::Reload()
 {
+	ER::Campaign::FERRelicCatalog::Reload();
 	Mutable().Load();
 }
 
@@ -152,30 +153,6 @@ void FSanctumCatalog::InitDefaults()
 	SetRoom(EHall::Reservoir, TEXT("双渠水钟厅"), 3900, 3400, 4000, false, false, TEXT("Seal;Trial"));
 	SetRoom(EHall::Archive,   TEXT("石碑档案馆"), 4600, 3400, 4000, false, false, TEXT("Seal;Trial"));
 	SetRoom(EHall::Theatre,   TEXT("回声剧场"),   4200, 3400, 4000, false, false, TEXT("Seal;Trial"));
-
-	RelicIds.Reset();
-	Relics.Reset();
-	auto AddRelic = [&](FName Id, int32 Opt, const TCHAR* Name, const TCHAR* ShortEff, const TCHAR* DetailEff,
-		const TCHAR* Icon, int32 P, int32 H, int32 V, int32 MaxV, int32 Heal)
-	{
-		FSanctumRelicRow R;
-		R.OptionIndex = Opt;
-		R.DisplayName = Name;
-		R.ShortEffect = ShortEff;
-		R.DetailedEffect = DetailEff;
-		R.IconKind = Icon;
-		R.PowerDelta = P;
-		R.HasteDelta = H;
-		R.VitalityDelta = V;
-		R.MaxVigorDelta = MaxV;
-		R.HealAmount = Heal;
-		R.SourceTags = TEXT("TrialReward;Reliquary");
-		RelicIds.Add(Id);
-		Relics.Add(R);
-	};
-	AddRelic(TEXT("Prism"),       1, TEXT("棱镜"), TEXT("伤害 +9"),        TEXT("步枪单发伤害 +9"),     TEXT("Diamond"), 1, 0, 0, 0,  0);
-	AddRelic(TEXT("Haste"),       2, TEXT("急拍"), TEXT("射速换弹 +18%"), TEXT("射速与换弹速率 +18%"), TEXT("Bars"),    0, 1, 0, 0,  0);
-	AddRelic(TEXT("WhiteBranch"), 3, TEXT("白枝"), TEXT("生命 +30"),       TEXT("生命上限 +30，恢复 55"), TEXT("Cross"),   0, 0, 1, 30, 55);
 
 	EnemyIds.Reset();
 	Enemies.Reset();
@@ -255,40 +232,7 @@ void FSanctumCatalog::Load()
 		}
 	}
 
-	// 2) Relics
-	{
-		TArray<FString> Problems;
-		TStrongObjectPtr<UDataTable> Hold;
-		if (const UDataTable* Table = LoadTableSource<FSanctumRelicRow>(
-			TEXT("DT_SanctumRelics.csv"),
-			TEXT("/Game/Sanctum/Data/DT_SanctumRelics.DT_SanctumRelics"),
-			Problems, RelicSource, Hold))
-		{
-			TArray<FName> ParsedIds;
-			TArray<FSanctumRelicRow> ParsedRows;
-			for (const FName& RowName : Table->GetRowNames())
-			{
-				if (const FSanctumRelicRow* Row = Table->FindRow<FSanctumRelicRow>(RowName, TEXT("SanctumCatalog")))
-				{
-					if (Row->OptionIndex >= 1)
-					{
-						ParsedIds.Add(RowName);
-						ParsedRows.Add(*Row);
-					}
-					else
-					{
-						UE_LOG(LogERWFC, Warning, TEXT("[Sanctum] Relic '%s' has invalid OptionIndex=%d"),
-							*RowName.ToString(), Row->OptionIndex);
-					}
-				}
-			}
-			if (!ParsedRows.IsEmpty())
-			{
-				RelicIds = MoveTemp(ParsedIds);
-				Relics = MoveTemp(ParsedRows);
-			}
-		}
-	}
+	// 2) Relics are loaded and managed by ER::Campaign::FERRelicCatalog
 
 	// 3) Enemies
 	{
@@ -324,39 +268,6 @@ const FSanctumRoomRow& FSanctumCatalog::GetRoom(EHall Hall) const
 	return Rooms[Idx];
 }
 
-const FSanctumRelicRow& FSanctumCatalog::GetRelic(int32 OptionIndex) const
-{
-	if (const FSanctumRelicRow* Found = FindRelicByOption(OptionIndex))
-	{
-		return *Found;
-	}
-	if (!Relics.IsEmpty())
-	{
-		const int32 Idx = FMath::Clamp(OptionIndex - 1, 0, Relics.Num() - 1);
-		return Relics[Idx];
-	}
-	static const FSanctumRelicRow EmptyRelic;
-	return EmptyRelic;
-}
-
-const FSanctumRelicRow* FSanctumCatalog::FindRelic(FName RelicId) const
-{
-	for (int32 I = 0; I < RelicIds.Num(); ++I)
-	{
-		if (RelicIds[I] == RelicId) return &Relics[I];
-	}
-	return nullptr;
-}
-
-const FSanctumRelicRow* FSanctumCatalog::FindRelicByOption(int32 OptionIndex) const
-{
-	for (const FSanctumRelicRow& R : Relics)
-	{
-		if (R.OptionIndex == OptionIndex) return &R;
-	}
-	return nullptr;
-}
-
 const FSanctumEnemyRow* FSanctumCatalog::FindEnemy(FName EnemyId) const
 {
 	for (int32 I = 0; I < EnemyIds.Num(); ++I)
@@ -388,21 +299,9 @@ bool FSanctumCatalog::Validate(FString& OutError) const
 			return false;
 		}
 	}
-	if (Relics.Num() < 3)
+	if (!ER::Campaign::FERRelicCatalog::Get().Validate(OutError))
 	{
-		OutError = TEXT("Relics table must have at least 3 rows");
 		return false;
-	}
-	TSet<int32> SeenOptionIndices;
-	for (int32 I = 0; I < Relics.Num(); ++I)
-	{
-		const FSanctumRelicRow& R = Relics[I];
-		if (R.DisplayName.IsEmpty() || R.ShortEffect.IsEmpty() || R.OptionIndex < 1 || SeenOptionIndices.Contains(R.OptionIndex))
-		{
-			OutError = FString::Printf(TEXT("Relic[%d] invalid metadata"), I);
-			return false;
-		}
-		SeenOptionIndices.Add(R.OptionIndex);
 	}
 	if (Enemies.IsEmpty())
 	{
@@ -430,6 +329,7 @@ bool FSanctumCatalog::Validate(FString& OutError) const
 
 FString FSanctumCatalog::GetSourceSummary() const
 {
+	const FString& RelicSource = ER::Campaign::FERRelicCatalog::Get().GetSource();
 	if (RoomSource == RelicSource && RelicSource == EnemySource)
 	{
 		return RoomSource;

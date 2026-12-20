@@ -1,5 +1,5 @@
 #include "Sanctum/SanctumEnemy.h"
-#include "Sanctum/SanctumAudio.h"
+#include "Audio/ERCombatAudio.h"
 #include "Sanctum/SanctumDroneExhaust.h"
 #include "Components/SphereComponent.h"
 #include "Engine/World.h"

@@ -1,4 +1,4 @@
-#include "Sanctum/SanctumLoadingScreen.h"
+#include "Campaign/ERLoadingScreen.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -25,7 +25,7 @@
 #include "HAL/IConsoleManager.h"
 #include "LandscapeProxy.h"
 #include "LandscapeSubsystem.h"
-#include "Sanctum/SanctumMuralPool.h"
+#include "UI/Common/ERMuralPool.h"
 #include "UI/Common/ERUIStatics.h"
 #include "UI/Common/ERUITheme.h"
 

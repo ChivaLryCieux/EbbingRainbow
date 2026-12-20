@@ -1,4 +1,4 @@
-#include "Sanctum/SanctumAudio.h"
+#include "Audio/ERCombatAudio.h"
 #include "Engine/World.h"
 
 namespace

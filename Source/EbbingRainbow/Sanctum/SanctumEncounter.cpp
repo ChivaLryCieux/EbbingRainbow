@@ -3,11 +3,11 @@
 #include "Campaign/ERHealthComponent.h"
 #include "Campaign/ERProjectilePoolSubsystem.h"
 #include "Campaign/ERRunSubsystem.h"
-#include "Sanctum/SanctumAudio.h"
+#include "Audio/ERCombatAudio.h"
 #include "Sanctum/SanctumCatalog.h"
 #include "Sanctum/SanctumCharacter.h"
 #include "Sanctum/SanctumEnemy.h"
-#include "Sanctum/SanctumRelicDrop.h"
+#include "Campaign/ERRelicDrop.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
@@ -65,11 +65,9 @@ void ASanctumEncounter::ApplyPlayerDamage(int32 Amount)
 	{
 		RunSub->ApplyDamage(Amount);
 		SyncRunFromSubsystem();
+		return;
 	}
-	else
-	{
-		Run.Vigor = FMath::Max(0, Run.Vigor - Amount);
-	}
+	Run.Vigor = FMath::Max(0, Run.Vigor - Amount);
 	Host->NotifyPlayerHurt();
 	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
 	{

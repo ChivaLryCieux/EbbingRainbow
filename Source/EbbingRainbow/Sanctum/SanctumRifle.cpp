@@ -2,7 +2,7 @@
 #include "Campaign/ERLayerGameModeBase.h"
 #include "Campaign/ERProjectilePoolSubsystem.h"
 #include "Campaign/ERRunSubsystem.h"
-#include "Sanctum/SanctumAudio.h"
+#include "Audio/ERCombatAudio.h"
 #include "Sanctum/SanctumCharacter.h"
 #include "Sanctum/SanctumEnemy.h"
 #include "Animation/AnimInstance.h"
@@ -101,7 +101,19 @@ ASanctumRifle::ASanctumRifle()
 void ASanctumRifle::BeginPlay()
 {
 	Super::BeginPlay();
-	CurrentBullets = MagazineSize;
+	CurrentBullets = GetMagazineSize();
+}
+
+void ASanctumRifle::ApplyComputedStats(const FERComputedStats& Stats)
+{
+	const int32 PrevMax = GetMagazineSize();
+	MagazineBonus = FMath::Max(0, Stats.MagazineBonus);
+	const int32 NewMax = GetMagazineSize();
+	if (NewMax > PrevMax)
+	{
+		CurrentBullets += (NewMax - PrevMax);
+	}
+	CurrentBullets = FMath::Clamp(CurrentBullets, 0, NewMax);
 }
 
 void ASanctumRifle::InitWeapon(ASanctumCharacter* InOwner)
@@ -170,7 +182,7 @@ void ASanctumRifle::DisableMuzzleLight()
 
 void ASanctumRifle::StartReload()
 {
-	if (bReloading || CurrentBullets >= MagazineSize)
+	if (bReloading || CurrentBullets >= GetMagazineSize())
 	{
 		return;
 	}
@@ -354,7 +366,7 @@ void ASanctumRifle::Tick(float DeltaSeconds)
 		{
 			bReloading = false;
 			ReloadElapsed = 0.f;
-			CurrentBullets = MagazineSize;
+			CurrentBullets = GetMagazineSize();
 			if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
 			{
 				Audio->PlaySFX2D(ESanctumSFX::RifleReloadDone, 0.82f);

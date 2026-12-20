@@ -35,6 +35,7 @@ private:
 	TArray<TObjectPtr<ASanctumProjectile>> AllProjectiles;
 
 	TArray<TObjectPtr<ASanctumProjectile>> FreeProjectiles;
+	TArray<TWeakObjectPtr<ASanctumProjectile>> ActiveProjectiles;
 
 	UPROPERTY(Transient)
 	TMap<uint32, TObjectPtr<UMaterialInstanceDynamic>> SharedGlowMaterials;

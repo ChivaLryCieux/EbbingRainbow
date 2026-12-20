@@ -14,7 +14,7 @@
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Sanctum/SanctumCharacter.h"
 #include "Sanctum/SanctumEnemy.h"
-#include "Sanctum/SanctumRelicDrop.h"
+#include "Campaign/ERRelicDrop.h"
 #include "Sanctum/SanctumRifle.h"
 #include "TimerManager.h"
 

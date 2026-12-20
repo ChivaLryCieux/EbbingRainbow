@@ -32,6 +32,11 @@ public:
 	void DoSprintEnd() { SetSprinting(false); }
 	void BindFirstPersonAnimRefs();
 
+	virtual void DoStopFiring() {}
+	virtual void DoReload() {}
+	virtual class UERHealthComponent* GetHealthComponent() const { return nullptr; }
+	virtual bool GetWeaponHUDState(bool& bOutReloading, float& OutReloadProgress, int32& OutBullets, int32& OutMagazineSize) const { return false; }
+
 	UCameraComponent* GetFirstPersonCameraComponent() const { return FirstPersonCameraComponent; }
 	USkeletalMeshComponent* GetFirstPersonMesh() const { return FirstPersonMesh; }
 	bool IsSprinting() const { return bSprinting; }

@@ -2,7 +2,6 @@
 #include "Campaign/ERLayerGameModeBase.h"
 #include "Campaign/ERRunSubsystem.h"
 #include "Engine/World.h"
-#include "Sanctum/SanctumAudio.h"
 
 UERHealthComponent::UERHealthComponent()
 {
@@ -26,6 +25,7 @@ int32 UERHealthComponent::ApplyDamage(int32 Amount, AActor* DamageCauser)
 	int32 Delta = 0;
 	if (UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
 	{
+		// RunSub broadcasts OnPlayerDamaged / OnPlayerDied so GameMode & audio react via events.
 		Delta = RunSub->ApplyDamage(Amount);
 	}
 	else
@@ -33,15 +33,7 @@ int32 UERHealthComponent::ApplyDamage(int32 Amount, AActor* DamageCauser)
 		const int32 Prev = FallbackHealth;
 		FallbackHealth = FMath::Max(0, FallbackHealth - Amount);
 		Delta = Prev - FallbackHealth;
-	}
-
-	if (Delta > 0)
-	{
-		if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
-		{
-			Audio->PlaySFX2D(ESanctumSFX::PlayerHurt, 0.85f);
-		}
-		if (GM)
+		if (Delta > 0 && GM)
 		{
 			GM->NotifyPlayerHurt();
 			if (IsDead())
@@ -49,6 +41,11 @@ int32 UERHealthComponent::ApplyDamage(int32 Amount, AActor* DamageCauser)
 				GM->PauseMovement(true);
 			}
 		}
+	}
+
+	if (Delta > 0)
+	{
+		OnDamaged.Broadcast(Delta);
 	}
 	return Delta;
 }

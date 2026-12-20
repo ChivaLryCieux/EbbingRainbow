@@ -1,10 +1,10 @@
 #include "Campaign/ERProjectilePoolSubsystem.h"
+#include "Campaign/ERProjectile.h"
 #include "Core/ERAssetCatalog.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
-#include "Sanctum/SanctumEnemy.h"
 
 UERProjectilePoolSubsystem* UERProjectilePoolSubsystem::Get(const UObject* WorldContextObject)
 {
@@ -44,6 +44,7 @@ ASanctumProjectile* UERProjectilePoolSubsystem::AcquireProjectile(
 		if (IsValid(Recycled))
 		{
 			Recycled->SetActorLocationAndRotation(Location, Rotation, false, nullptr, ETeleportType::TeleportPhysics);
+			ActiveProjectiles.AddUnique(Recycled);
 			return Recycled;
 		}
 	}
@@ -52,9 +53,13 @@ ASanctumProjectile* UERProjectilePoolSubsystem::AcquireProjectile(
 	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	SpawnParams.Owner = FallbackOwner;
 	ASanctumProjectile* Spawned = World->SpawnActor<ASanctumProjectile>(Location, Rotation, SpawnParams);
-	if (Spawned && AllProjectiles.Num() < MaxPooledProjectiles)
+	if (Spawned)
 	{
-		AllProjectiles.Add(Spawned);
+		if (AllProjectiles.Num() < MaxPooledProjectiles)
+		{
+			AllProjectiles.Add(Spawned);
+		}
+		ActiveProjectiles.AddUnique(Spawned);
 	}
 	return Spawned;
 }
@@ -65,6 +70,10 @@ void UERProjectilePoolSubsystem::ReleaseProjectile(ASanctumProjectile* Projectil
 	{
 		return;
 	}
+	ActiveProjectiles.RemoveAllSwap([Projectile](const TWeakObjectPtr<ASanctumProjectile>& Ptr)
+	{
+		return !Ptr.IsValid() || Ptr.Get() == Projectile;
+	});
 	if (AllProjectiles.Contains(Projectile))
 	{
 		if (!FreeProjectiles.Contains(Projectile))
@@ -80,24 +89,46 @@ void UERProjectilePoolSubsystem::ReleaseProjectile(ASanctumProjectile* Projectil
 
 void UERProjectilePoolSubsystem::DeactivateInFrame(const AActor* Frame)
 {
-	// Include overflow shots that did not fit in the pool. Null is world space.
-	for (TActorIterator<ASanctumProjectile> It(GetWorld()); It; ++It)
+	// Snapshot active projectiles (including overflow shots) so Deactivate() can mutate ActiveProjectiles safely.
+	TArray<TWeakObjectPtr<ASanctumProjectile>> Snapshot = ActiveProjectiles;
+	for (const TWeakObjectPtr<ASanctumProjectile>& Ptr : Snapshot)
 	{
-		if (It->IsPoolActive() && It->GetAttachParentActor() == Frame) It->Deactivate();
+		ASanctumProjectile* Proj = Ptr.Get();
+		if (IsValid(Proj) && Proj->IsPoolActive() && Proj->GetAttachParentActor() == Frame)
+		{
+			Proj->Deactivate();
+		}
 	}
+	ActiveProjectiles.RemoveAllSwap([](const TWeakObjectPtr<ASanctumProjectile>& Ptr)
+	{
+		return !Ptr.IsValid();
+	});
 }
 
 void UERProjectilePoolSubsystem::DestroyAllProjectiles()
 {
+	TSet<ASanctumProjectile*> Destroyed;
 	for (const TObjectPtr<ASanctumProjectile>& ProjPtr : AllProjectiles)
 	{
 		if (ASanctumProjectile* Proj = ProjPtr.Get())
 		{
+			Destroyed.Add(Proj);
 			Proj->Destroy();
+		}
+	}
+	for (const TWeakObjectPtr<ASanctumProjectile>& ProjPtr : ActiveProjectiles)
+	{
+		if (ASanctumProjectile* Proj = ProjPtr.Get())
+		{
+			if (!Destroyed.Contains(Proj))
+			{
+				Proj->Destroy();
+			}
 		}
 	}
 	AllProjectiles.Reset();
 	FreeProjectiles.Reset();
+	ActiveProjectiles.Reset();
 
 	if (UWorld* World = GetWorld())
 	{

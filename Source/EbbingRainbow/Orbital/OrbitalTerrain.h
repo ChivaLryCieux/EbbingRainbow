@@ -7,12 +7,14 @@ class UOrbitalTerrainMesh;
 /** Fixed equirectangular, unsigned little-endian height data shared by physics and rendering. */
 struct FOrbitalTerrain
 {
-	bool Load(const TCHAR* FileName, float InRelief);
+	bool Load(const TCHAR* FileName, float InRelief, float InRiftRadius = 0.f);
 	float Offset(const FVector& Unit) const;
+	bool HasRift() const { return RiftRadius > 0.f; }
 	void Build(UOrbitalTerrainMesh& Mesh, float Radius, int32 Steps, bool bIce) const;
 
 private:
 	static constexpr int32 Width = 512, Height = 257;
 	float Relief = 0.f;
+	float RiftRadius = 0.f;
 	TArray<uint8> Data;
 };

@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "Orbital/OrbitalSolarSystem.h"
 #include "Orbital/OrbitalReliquary.h"
+#include "Orbital/OrbitalTargetCore.h"
 #include "OrbitalSceneBuilder.generated.h"
 
 class AOrbitalGravityZone;
@@ -26,53 +27,6 @@ EBBINGRAINBOW_API UProceduralMeshComponent* CreateOrbitalDustRingMesh(
 	float OuterRadius,
 	int32 Segments = 192,
 	bool bTransientPreview = false);
-
-/**
- * Shootable floating orbital target core placed on orbiting planets and space stations.
- */
-UCLASS()
-class EBBINGRAINBOW_API AOrbitalTargetCore : public AActor
-{
-	GENERATED_BODY()
-
-public:
-	AOrbitalTargetCore();
-
-	void InitTarget(const FLinearColor& InColor, int32 InIndex);
-	virtual void Tick(float DeltaSeconds) override;
-	virtual float TakeDamage(
-		float DamageAmount,
-		struct FDamageEvent const& DamageEvent,
-		AController* EventInstigator,
-		AActor* DamageCauser) override;
-
-	bool IsShattered() const { return bShattered; }
-	int32 GetTargetIndex() const { return TargetIndex; }
-	float GetHitRadius() const;
-
-private:
-	UPROPERTY()
-	TObjectPtr<USphereComponent> HitSphere;
-
-	UPROPERTY()
-	TObjectPtr<UStaticMeshComponent> CoreMesh;
-
-	UPROPERTY()
-	TObjectPtr<UStaticMeshComponent> FrameMesh;
-
-	UPROPERTY()
-	TObjectPtr<UPointLightComponent> GlowLight;
-
-	UPROPERTY()
-	TObjectPtr<UMaterialInstanceDynamic> CoreMID;
-
-	FLinearColor BaseColor = FLinearColor(0.25f, 0.90f, 1.0f);
-	float HP = 48.f;
-	float FlashTimer = 0.f;
-	float SpinPhase = 0.f;
-	int32 TargetIndex = 0;
-	bool bShattered = false;
-};
 
 /**
  * Owns the central Sun, five orbiting bodies (Caldera, Oasis, Glacier, Meridian, Reliquary),
@@ -114,6 +68,14 @@ public:
 
 	const TArray<TObjectPtr<AOrbitalGravityZone>>& GetZones() const { return Zones; }
 	const TArray<TObjectPtr<AOrbitalTargetCore>>& GetTargets() const { return Targets; }
+	bool TryHitTargetCoreInRestFrame(
+		const FVector& Start,
+		const FVector& End,
+		float Radius,
+		float Damage,
+		AActor* ShooterActor,
+		AActor* ProjectileActor,
+		float MaxFraction);
 	int32 GetShatteredCount() const;
 	int32 GetTotalTargetCount() const { return Targets.Num(); }
 
@@ -142,6 +104,7 @@ private:
 	TObjectPtr<UMaterialInstanceDynamic> CanopyWindows;
 	UPROPERTY(Transient)
 	TObjectPtr<USpotLightComponent> CanopySun;
+	void InitOasisSunlight();
 	void UpdateOasisSunlight();
 	void StreamDetails();
 	int32 FirstStreamBody = 0;

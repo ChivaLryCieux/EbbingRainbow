@@ -1,15 +1,13 @@
-#include "Sanctum/SanctumRelicDrop.h"
+#include "Campaign/ERRelicDrop.h"
+#include "Campaign/ERLayerGameModeBase.h"
 #include "Core/ERAssetCatalog.h"
 #include "Core/ERCollisionChannels.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
-#include "EngineUtils.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
-#include "Orbital/OrbitalGravitySubsystem.h"
-#include "Orbital/OrbitalSceneBuilder.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -113,37 +111,27 @@ void ASanctumRelicDrop::InitDrop(const FVector& InSafeOrigin)
 	CubeMesh->SetSimulatePhysics(true);
 	CubeMesh->WakeRigidBody();
 
-	const UOrbitalGravitySubsystem* GravSub = UOrbitalGravitySubsystem::Get(GetWorld());
-	if (GravSub && !GravSub->GetRegisteredZones().IsEmpty())
+	const AERLayerGameModeBase* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AERLayerGameModeBase>() : nullptr;
+	if (GM && GM->HasCustomGravityEnvironment())
 	{
-		FOrbitalGravitySample Sample;
-		const bool bInGravity = GravSub->SampleGravity(InSafeOrigin, Sample) && Sample.bHasGravity;
-		if (bInGravity && Sample.SourceZone.IsValid())
+		FVector GravityDir = FVector::DownVector;
+		float GravityScale = 1.f;
+		AActor* AttachHost = nullptr;
+		const bool bInGravity = GM->SampleCustomGravityAt(InSafeOrigin, GravityDir, GravityScale, AttachHost);
+		if (bInGravity && AttachHost)
 		{
-			if (AActor* ParentHost = Sample.SourceZone->GetAttachParentActor())
-			{
-				AttachToOrbitHost(ParentHost);
-			}
+			AttachToOrbitHost(AttachHost);
 		}
-		else if (UWorld* World = GetWorld())
+		else if (AActor* Host = GM->FindOrbitHostForLocation(InSafeOrigin))
 		{
-			for (TActorIterator<AOrbitalStageActor> It(World); It; ++It)
-			{
-				bool bCoRotate = false;
-				const int32 BodyIdx = (*It)->FindReferenceBody(InSafeOrigin, INDEX_NONE, bCoRotate);
-				if (AActor* Host = (*It)->GetBodyHostActor(BodyIdx))
-				{
-					AttachToOrbitHost(Host);
-				}
-				break;
-			}
+			AttachToOrbitHost(Host);
 		}
 		CubeMesh->SetEnableGravity(false);
 		if (bInGravity)
 		{
 			CubeMesh->SetLinearDamping(0.35f);
 			CubeMesh->SetAngularDamping(0.45f);
-			const FVector LocalUp = -Sample.GravityDir.GetSafeNormal();
+			const FVector LocalUp = -GravityDir.GetSafeNormal();
 			FVector TangentA, TangentB;
 			LocalUp.FindBestAxisVectors(TangentA, TangentB);
 			CubeMesh->SetPhysicsLinearVelocity(
@@ -237,14 +225,16 @@ void ASanctumRelicDrop::Tick(float DeltaSeconds)
 		}
 	}
 
-	const UOrbitalGravitySubsystem* GravSub = UOrbitalGravitySubsystem::Get(GetWorld());
-	if (GravSub && !GravSub->GetRegisteredZones().IsEmpty())
+	const AERLayerGameModeBase* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AERLayerGameModeBase>() : nullptr;
+	if (GM && GM->HasCustomGravityEnvironment())
 	{
 		CubeMesh->SetEnableGravity(false);
-		FOrbitalGravitySample Sample;
-		if (GravSub->SampleGravity(GetActorLocation(), Sample) && Sample.bHasGravity)
+		FVector GravityDir = FVector::DownVector;
+		float GravityScale = 1.f;
+		AActor* AttachHost = nullptr;
+		if (GM->SampleCustomGravityAt(GetActorLocation(), GravityDir, GravityScale, AttachHost))
 		{
-			CubeMesh->AddForce(Sample.GravityDir * (980.f * Sample.GravityScale), NAME_None, true);
+			CubeMesh->AddForce(GravityDir * (980.f * GravityScale), NAME_None, true);
 		}
 		else if (FVector::DistSquared(GetActorLocation(), SafeOrigin) > FMath::Square(900.f))
 		{

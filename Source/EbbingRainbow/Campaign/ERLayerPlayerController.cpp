@@ -1,0 +1,227 @@
+#include "Campaign/ERLayerPlayerController.h"
+#include "Blueprint/UserWidget.h"
+#include "Campaign/ERFirstPersonCharacter.h"
+#include "Campaign/ERLayerGameModeBase.h"
+#include "Campaign/ERRewardSubsystem.h"
+#include "Core/ERAssetCatalog.h"
+#include "Engine/LocalPlayer.h"
+#include "EnhancedInputSubsystems.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "InputCoreTypes.h"
+#include "InputMappingContext.h"
+
+void AERLayerPlayerController::BeginPlay()
+{
+	Super::BeginPlay();
+	RegisterCombatInputs();
+}
+
+void AERLayerPlayerController::EndPlay(const EEndPlayReason::Type Reason)
+{
+	UnregisterCombatInputs();
+	Super::EndPlay(Reason);
+}
+
+void AERLayerPlayerController::RegisterCombatInputs()
+{
+	UEnhancedInputLocalPlayerSubsystem* Sub = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer());
+	if (!Sub)
+	{
+		return;
+	}
+
+	struct FInputSpec { const TCHAR* Path; int32 Priority; };
+	const FInputSpec Specs[] = {
+		{TEXT("/Game/Input/IMC_Default.IMC_Default"), 0},
+		{TEXT("/Game/Input/IMC_MouseLook.IMC_MouseLook"), 0},
+		{TEXT("/Game/Variant_Shooter/Input/IMC_Weapons.IMC_Weapons"), 1}
+	};
+	UERAssetCatalog* AssetCat = UERAssetCatalog::Get(this);
+	for (const FInputSpec& Spec : Specs)
+	{
+		UInputMappingContext* MC = AssetCat ? AssetCat->LoadAsset<UInputMappingContext>(Spec.Path) : nullptr;
+		if (!MC)
+		{
+			MC = LoadObject<UInputMappingContext>(nullptr, Spec.Path);
+		}
+		if (MC && !Sub->HasMappingContext(MC))
+		{
+			Sub->AddMappingContext(MC, Spec.Priority);
+			RegisteredInputs.Add(MC);
+		}
+	}
+}
+
+void AERLayerPlayerController::UnregisterCombatInputs()
+{
+	if (UEnhancedInputLocalPlayerSubsystem* Sub = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
+	{
+		for (UInputMappingContext* MC : RegisteredInputs)
+		{
+			if (MC)
+			{
+				Sub->RemoveMappingContext(MC);
+			}
+		}
+	}
+	RegisteredInputs.Reset();
+}
+
+void AERLayerPlayerController::SetGameplayInputMode()
+{
+	bShowMouseCursor = false;
+	bEnableClickEvents = false;
+	bEnableMouseOverEvents = false;
+	CurrentMouseCursor = EMouseCursor::Default;
+	SetInputMode(FInputModeGameOnly());
+}
+
+void AERLayerPlayerController::SetLoadingInputMode(UUserWidget* ScreenWidget)
+{
+	SetMovementPaused(true);
+	bShowMouseCursor = true;
+	bEnableClickEvents = true;
+	bEnableMouseOverEvents = true;
+	CurrentMouseCursor = EMouseCursor::Default;
+	FInputModeUIOnly Mode;
+	if (ScreenWidget)
+	{
+		Mode.SetWidgetToFocus(ScreenWidget->TakeWidget());
+	}
+	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	SetInputMode(Mode);
+}
+
+void AERLayerPlayerController::SetRewardInputMode(bool bActive)
+{
+	if (bActive)
+	{
+		if (AERFirstPersonCharacter* Hero = Cast<AERFirstPersonCharacter>(GetPawn()))
+		{
+			Hero->DoStopFiring();
+		}
+		bShowMouseCursor = true;
+		bEnableClickEvents = true;
+		bEnableMouseOverEvents = true;
+		CurrentMouseCursor = EMouseCursor::Default;
+		FInputModeGameAndUI Mode;
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		Mode.SetHideCursorDuringCapture(false);
+		SetInputMode(Mode);
+	}
+	else
+	{
+		SetGameplayInputMode();
+	}
+}
+
+void AERLayerPlayerController::SetMovementPaused(bool bPaused)
+{
+	if (bPaused)
+	{
+		if (AERFirstPersonCharacter* Hero = Cast<AERFirstPersonCharacter>(GetPawn()))
+		{
+			Hero->DoStopFiring();
+		}
+	}
+	SetIgnoreMoveInput(bPaused);
+	SetIgnoreLookInput(bPaused);
+	if (bPaused && GetCharacter() && GetCharacter()->GetCharacterMovement())
+	{
+		GetCharacter()->GetCharacterMovement()->StopMovementImmediately();
+	}
+}
+
+bool AERLayerPlayerController::ProcessLayerInput(AERLayerGameModeBase& GM)
+{
+	const bool bMapOpen = GM.ShouldToggleMapWithTab() && IsInputKeyDown(EKeys::Tab);
+	GM.SetMapOpen(bMapOpen);
+
+	if (GM.IsPlayerDead())
+	{
+		if (WasInputKeyJustPressed(EKeys::H) || WasInputKeyJustPressed(EKeys::Escape))
+		{
+			GM.ReturnToHall();
+			return true;
+		}
+		const bool bNew = WasInputKeyJustPressed(EKeys::N);
+		if (bNew || WasInputKeyJustPressed(EKeys::R))
+		{
+			GM.RequestRetryFromInput(bNew);
+		}
+		return true;
+	}
+
+	if (bMapOpen && !GM.IsRewardOpen() && WasInputKeyJustPressed(EKeys::H))
+	{
+		GM.ReturnToHall();
+		return true;
+	}
+
+	if (GM.IsRewardOpen())
+	{
+		int32 VW = 0, VH = 0;
+		float MX = 0.f, MY = 0.f;
+		GetViewportSize(VW, VH);
+		const bool bHasMouse = GetMousePosition(MX, MY);
+		const int32 Hovered = bHasMouse ? UERRewardSubsystem::HitTestRewardCard(MX, MY, float(VW), float(VH)) : INDEX_NONE;
+		if (UERRewardSubsystem* RewardSub = UERRewardSubsystem::Get(this))
+		{
+			RewardSub->SetHoveredReward(Hovered);
+		}
+		CurrentMouseCursor = (Hovered != INDEX_NONE) ? EMouseCursor::Hand : EMouseCursor::Default;
+
+		int32 ChosenSlot = INDEX_NONE;
+		if (Hovered != INDEX_NONE && WasInputKeyJustPressed(EKeys::LeftMouseButton))
+		{
+			ChosenSlot = Hovered;
+		}
+		else
+		{
+			int32 Slot = 0;
+			for (const FKey& Key : {EKeys::One, EKeys::Two, EKeys::Three})
+			{
+				if (WasInputKeyJustPressed(Key))
+				{
+					ChosenSlot = Slot;
+					break;
+				}
+				++Slot;
+			}
+		}
+
+		if (ChosenSlot != INDEX_NONE)
+		{
+			const TArray<int32>& Options = GM.GetActiveRewardOptions();
+			const int32 OptionIndex = Options.IsValidIndex(ChosenSlot) ? Options[ChosenSlot] : (ChosenSlot + 1);
+			if (UERRewardSubsystem* RewardSub = UERRewardSubsystem::Get(this))
+			{
+				RewardSub->ApplyRewardSelection(GM, this, OptionIndex);
+			}
+		}
+		return true;
+	}
+
+	if (GM.IsCombatActive() && WasInputKeyJustPressed(EKeys::R))
+	{
+		if (AERFirstPersonCharacter* Hero = Cast<AERFirstPersonCharacter>(GetPawn()))
+		{
+			Hero->DoReload();
+		}
+	}
+
+	if (GM.IsCombatActive() && WasInputKeyJustPressed(AERLayerGameModeBase::InteractKey))
+	{
+		if (GM.TryOpenRelicDrop(this))
+		{
+			return true;
+		}
+		if (GM.DispatchLayerInteract(this))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}

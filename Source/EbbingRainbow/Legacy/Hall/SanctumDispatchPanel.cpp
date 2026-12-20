@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Sanctum/SanctumDispatchPanel.h"
+#include "Legacy/Hall/SanctumDispatchPanel.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -19,7 +19,7 @@
 #include "Engine/Texture2D.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Rendering/DrawElements.h"
-#include "Sanctum/SanctumDispatchActor.h"
+#include "Legacy/Hall/SanctumDispatchActor.h"
 #include "Styling/CoreStyle.h"
 #include "UI/Common/ERUIStatics.h"
 #include "UI/Common/ERUITheme.h"

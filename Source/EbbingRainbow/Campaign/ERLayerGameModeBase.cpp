@@ -1,42 +1,52 @@
 #include "Campaign/ERLayerGameModeBase.h"
+#include "Audio/ERCombatAudio.h"
+#include "Campaign/ERFirstPersonCharacter.h"
+#include "Campaign/ERLayerPlayerController.h"
+#include "Campaign/ERLoadingScreen.h"
 #include "Campaign/ERProjectilePoolSubsystem.h"
+#include "Campaign/ERRewardSubsystem.h"
 #include "Campaign/ERRunSubsystem.h"
 #include "Camera/CameraComponent.h"
-#include "Core/ERAssetCatalog.h"
-#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
-#include "EngineUtils.h"
-#include "EnhancedInputSubsystems.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
-#include "InputMappingContext.h"
 #include "Kismet/GameplayStatics.h"
-#include "Sanctum/SanctumAudio.h"
-#include "Sanctum/SanctumCatalog.h"
-#include "Sanctum/SanctumCharacter.h"
-#include "Sanctum/SanctumEnemy.h"
-#include "Sanctum/SanctumLoadingScreen.h"
-#include "Sanctum/SanctumRelicDrop.h"
 
 const FKey AERLayerGameModeBase::InteractKey = EKeys::F;
 
 AERLayerGameModeBase::AERLayerGameModeBase()
 {
-	DefaultPawnClass = ASanctumCharacter::StaticClass();
+	DefaultPawnClass = AERFirstPersonCharacter::StaticClass();
+	PlayerControllerClass = AERLayerPlayerController::StaticClass();
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = true;
-	ActiveRewardOptions = {1, 2, 3};
 }
 
 void AERLayerGameModeBase::StartPlay()
 {
 	Super::StartPlay();
 
+	if (UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
+	{
+		if (!PlayerDamagedHandle.IsValid())
+		{
+			PlayerDamagedHandle = RunSub->OnPlayerDamaged.AddUObject(this, &AERLayerGameModeBase::HandleRunPlayerDamaged);
+		}
+		if (!PlayerDiedHandle.IsValid())
+		{
+			PlayerDiedHandle = RunSub->OnPlayerDied.AddUObject(this, &AERLayerGameModeBase::HandleRunPlayerDied);
+		}
+	}
+
 	if (UWorld* World = GetWorld())
 	{
 		if (APlayerController* PC = World->GetFirstPlayerController())
 		{
-			RegisterCombatInputs(PC);
+			if (AERLayerPlayerController* LayerPC = Cast<AERLayerPlayerController>(PC))
+			{
+				LayerPC->RegisterCombatInputs();
+			}
 			ConfigurePlayerCamera(PC);
 		}
 	}
@@ -44,74 +54,57 @@ void AERLayerGameModeBase::StartPlay()
 
 void AERLayerGameModeBase::EndPlay(const EEndPlayReason::Type Reason)
 {
+	if (UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
+	{
+		if (PlayerDamagedHandle.IsValid())
+		{
+			RunSub->OnPlayerDamaged.Remove(PlayerDamagedHandle);
+			PlayerDamagedHandle.Reset();
+		}
+		if (PlayerDiedHandle.IsValid())
+		{
+			RunSub->OnPlayerDied.Remove(PlayerDiedHandle);
+			PlayerDiedHandle.Reset();
+		}
+	}
+
 	if (DeployScreen)
 	{
 		DeployScreen->RemoveFromParent();
 		DeployScreen = nullptr;
 	}
-	DestroyAllDrones();
+	DestroyAllEnemies();
 	DestroyAllRelicDrops();
 	if (UERProjectilePoolSubsystem* Pool = UERProjectilePoolSubsystem::Get(this))
 	{
 		Pool->DestroyAllProjectiles();
 	}
-	UnregisterCombatInputs();
+	if (UWorld* World = GetWorld())
+	{
+		if (AERLayerPlayerController* LayerPC = Cast<AERLayerPlayerController>(World->GetFirstPlayerController()))
+		{
+			LayerPC->UnregisterCombatInputs();
+		}
+	}
 	Super::EndPlay(Reason);
 }
 
-void AERLayerGameModeBase::RegisterCombatInputs(APlayerController* PC)
+void AERLayerGameModeBase::HandleRunPlayerDamaged(int32 DamageDelta)
 {
-	if (!PC)
+	if (DamageDelta <= 0)
 	{
 		return;
 	}
-	UEnhancedInputLocalPlayerSubsystem* Sub = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer());
-	if (!Sub)
+	NotifyPlayerHurt();
+	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
 	{
-		return;
-	}
-
-	struct FInputSpec { const TCHAR* Path; int32 Priority; };
-	const FInputSpec Specs[] = {
-		{TEXT("/Game/Input/IMC_Default.IMC_Default"), 0},
-		{TEXT("/Game/Input/IMC_MouseLook.IMC_MouseLook"), 0},
-		{TEXT("/Game/Variant_Shooter/Input/IMC_Weapons.IMC_Weapons"), 1}
-	};
-	UERAssetCatalog* AssetCat = UERAssetCatalog::Get(this);
-	for (const FInputSpec& Spec : Specs)
-	{
-		UInputMappingContext* MC = AssetCat ? AssetCat->LoadAsset<UInputMappingContext>(Spec.Path) : nullptr;
-		if (!MC)
-		{
-			MC = LoadObject<UInputMappingContext>(nullptr, Spec.Path);
-		}
-		if (MC && !Sub->HasMappingContext(MC))
-		{
-			Sub->AddMappingContext(MC, Spec.Priority);
-			RegisteredInputs.Add(MC);
-		}
+		Audio->PlaySFX2D(ESanctumSFX::PlayerHurt, 0.85f);
 	}
 }
 
-void AERLayerGameModeBase::UnregisterCombatInputs()
+void AERLayerGameModeBase::HandleRunPlayerDied()
 {
-	if (UWorld* World = GetWorld())
-	{
-		if (APlayerController* PC = World->GetFirstPlayerController())
-		{
-			if (UEnhancedInputLocalPlayerSubsystem* Sub = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()))
-			{
-				for (UInputMappingContext* MC : RegisteredInputs)
-				{
-					if (MC)
-					{
-						Sub->RemoveMappingContext(MC);
-					}
-				}
-			}
-		}
-	}
-	RegisteredInputs.Reset();
+	PauseMovement(true);
 }
 
 void AERLayerGameModeBase::ConfigurePlayerCamera(APlayerController* PC)
@@ -120,7 +113,7 @@ void AERLayerGameModeBase::ConfigurePlayerCamera(APlayerController* PC)
 	{
 		return;
 	}
-	if (ASanctumCharacter* Hero = Cast<ASanctumCharacter>(PC->GetPawn()))
+	if (AERFirstPersonCharacter* Hero = Cast<AERFirstPersonCharacter>(PC->GetPawn()))
 	{
 		if (UCameraComponent* Camera = Hero->GetFirstPersonCameraComponent())
 		{
@@ -142,7 +135,7 @@ bool AERLayerGameModeBase::IsPlayerDead() const
 
 bool AERLayerGameModeBase::IsCombatActive() const
 {
-	return bEntered && !bRewardOpen && !bLayerWon && !IsPlayerDead() && !bMapOpen;
+	return bEntered && !IsRewardOpen() && !bLayerWon && !IsPlayerDead() && !bMapOpen;
 }
 
 bool AERLayerGameModeBase::IsAutomatedSmoke() const
@@ -187,25 +180,39 @@ void AERLayerGameModeBase::BeginLayerEntry(APlayerController* PC, bool bWaitForG
 			bEntered = false;
 			Screen->SetupLoading(bWaitForGrass);
 			Screen->AddToViewport(500);
-			PauseMovement(true);
-			PC->bShowMouseCursor = true;
-			PC->bEnableClickEvents = true;
-			PC->bEnableMouseOverEvents = true;
-			PC->CurrentMouseCursor = EMouseCursor::Default;
-			FInputModeUIOnly Mode;
-			Mode.SetWidgetToFocus(Screen->TakeWidget());
-			Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-			PC->SetInputMode(Mode);
+			if (AERLayerPlayerController* LayerPC = Cast<AERLayerPlayerController>(PC))
+			{
+				LayerPC->SetLoadingInputMode(Screen);
+			}
+			else
+			{
+				PauseMovement(true);
+				PC->bShowMouseCursor = true;
+				PC->bEnableClickEvents = true;
+				PC->bEnableMouseOverEvents = true;
+				PC->CurrentMouseCursor = EMouseCursor::Default;
+				FInputModeUIOnly Mode;
+				Mode.SetWidgetToFocus(Screen->TakeWidget());
+				Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+				PC->SetInputMode(Mode);
+			}
 			return;
 		}
 	}
 
 	bEntered = true;
 	PauseMovement(false);
-	PC->bShowMouseCursor = false;
-	PC->bEnableClickEvents = false;
-	PC->bEnableMouseOverEvents = false;
-	PC->SetInputMode(FInputModeGameOnly());
+	if (AERLayerPlayerController* LayerPC = Cast<AERLayerPlayerController>(PC))
+	{
+		LayerPC->SetGameplayInputMode();
+	}
+	else
+	{
+		PC->bShowMouseCursor = false;
+		PC->bEnableClickEvents = false;
+		PC->bEnableMouseOverEvents = false;
+		PC->SetInputMode(FInputModeGameOnly());
+	}
 }
 
 void AERLayerGameModeBase::TickEntryScreen(APlayerController* PC, float DeltaSeconds)
@@ -220,16 +227,23 @@ void AERLayerGameModeBase::TickEntryScreen(APlayerController* PC, float DeltaSec
 	PauseMovement(false);
 	if (PC)
 	{
-		PC->bShowMouseCursor = false;
-		PC->bEnableClickEvents = false;
-		PC->bEnableMouseOverEvents = false;
-		PC->SetInputMode(FInputModeGameOnly());
+		if (AERLayerPlayerController* LayerPC = Cast<AERLayerPlayerController>(PC))
+		{
+			LayerPC->SetGameplayInputMode();
+		}
+		else
+		{
+			PC->bShowMouseCursor = false;
+			PC->bEnableClickEvents = false;
+			PC->bEnableMouseOverEvents = false;
+			PC->SetInputMode(FInputModeGameOnly());
+		}
 	}
 }
 
 float AERLayerGameModeBase::GetMusicThreatIntensity() const
 {
-	return HasEngagedDrone() ? 0.38f : 0.0f;
+	return HasEngagedEnemy() ? 0.38f : 0.0f;
 }
 
 void AERLayerGameModeBase::NotifyHitFeedback()
@@ -267,9 +281,14 @@ void AERLayerGameModeBase::PauseMovement(bool bPaused)
 {
 	if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
 	{
+		if (AERLayerPlayerController* LayerPC = Cast<AERLayerPlayerController>(PC))
+		{
+			LayerPC->SetMovementPaused(bPaused);
+			return;
+		}
 		if (bPaused)
 		{
-			if (ASanctumCharacter* Hero = Cast<ASanctumCharacter>(PC->GetPawn()))
+			if (AERFirstPersonCharacter* Hero = Cast<AERFirstPersonCharacter>(PC->GetPawn()))
 			{
 				Hero->DoStopFiring();
 			}
@@ -285,14 +304,22 @@ void AERLayerGameModeBase::PauseMovement(bool bPaused)
 
 void AERLayerGameModeBase::SetRewardInput(APlayerController* PC, bool bActive)
 {
-	HoveredReward = INDEX_NONE;
+	if (UERRewardSubsystem* RewardSub = UERRewardSubsystem::Get(this))
+	{
+		RewardSub->SetHoveredReward(INDEX_NONE);
+	}
 	if (!PC)
 	{
 		return;
 	}
+	if (AERLayerPlayerController* LayerPC = Cast<AERLayerPlayerController>(PC))
+	{
+		LayerPC->SetRewardInputMode(bActive);
+		return;
+	}
 	if (bActive)
 	{
-		if (ASanctumCharacter* Hero = Cast<ASanctumCharacter>(PC->GetPawn()))
+		if (AERFirstPersonCharacter* Hero = Cast<AERFirstPersonCharacter>(PC->GetPawn()))
 		{
 			Hero->DoStopFiring();
 		}
@@ -362,225 +389,99 @@ void AERLayerGameModeBase::OnLayerRetryRequested(bool bNewSeed)
 
 ASanctumRelicDrop* AERLayerGameModeBase::SpawnRelicDrop(const FVector& Location)
 {
-	UWorld* World = GetWorld();
-	if (!World)
-	{
-		return nullptr;
-	}
-	FActorSpawnParameters SpawnParams;
-	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-	SpawnParams.Owner = this;
-	if (ASanctumRelicDrop* Drop = World->SpawnActor<ASanctumRelicDrop>(Location, FRotator::ZeroRotator, SpawnParams))
-	{
-		Drop->InitDrop(Location);
-		RelicDrops.Add(Drop);
-		return Drop;
-	}
-	return nullptr;
-}
-
-void AERLayerGameModeBase::DestroyRelicDropsFor(AActor* Frame)
-{
-	RelicDrops.RemoveAll([Frame](const TObjectPtr<ASanctumRelicDrop>& Drop)
-	{
-		if (!IsValid(Drop)) return true;
-		if (Drop->GetOwner() != Frame) return false;
-		Drop->Destroy();
-		return true;
-	});
-}
-
-bool AERLayerGameModeBase::IsLocalDrop(const ASanctumRelicDrop* Drop) const
-{
-	const AActor* Frame = GetCombatFrame();
-	return IsValid(Drop) && !Drop->IsHidden() && Drop->GetOwner() == (Frame ? Frame : this);
+	UERRewardSubsystem* RewardSub = UERRewardSubsystem::Get(this);
+	return RewardSub ? RewardSub->SpawnRelicDrop(*this, Location) : nullptr;
 }
 
 void AERLayerGameModeBase::DestroyAllRelicDrops()
 {
-	for (const TObjectPtr<ASanctumRelicDrop>& DropPtr : RelicDrops)
+	if (UERRewardSubsystem* RewardSub = UERRewardSubsystem::Get(this))
 	{
-		if (ASanctumRelicDrop* Drop = DropPtr.Get())
-		{
-			Drop->Destroy();
-		}
-	}
-	RelicDrops.Reset();
-	if (UWorld* World = GetWorld())
-	{
-		for (TActorIterator<ASanctumRelicDrop> It(World); It; ++It)
-		{
-			It->Destroy();
-		}
+		RewardSub->DestroyAllRelicDrops();
 	}
 }
 
-void AERLayerGameModeBase::DestroyAllDrones()
+void AERLayerGameModeBase::DestroyRelicDropsFor(AActor* Frame)
 {
-	for (const TObjectPtr<ASanctumDrone>& DronePtr : Drones)
+	if (UERRewardSubsystem* RewardSub = UERRewardSubsystem::Get(this))
 	{
-		if (ASanctumDrone* Drone = DronePtr.Get())
-		{
-			Drone->Destroy();
-		}
+		RewardSub->DestroyRelicDropsFor(Frame);
 	}
-	Drones.Reset();
+}
+
+bool AERLayerGameModeBase::IsLocalDrop(const ASanctumRelicDrop* Drop) const
+{
+	const UERRewardSubsystem* RewardSub = UERRewardSubsystem::Get(this);
+	return RewardSub && RewardSub->IsLocalDrop(*this, Drop);
 }
 
 ASanctumRelicDrop* AERLayerGameModeBase::FindNearestRelicDrop(const APawn* Pawn) const
 {
-	if (!Pawn || bRewardOpen || bLayerWon || IsPlayerDead())
-	{
-		return nullptr;
-	}
-	const FVector Eye = Pawn->GetPawnViewLocation();
-	const FVector PawnLoc = Pawn->GetActorLocation();
-	const double MaxDistSq = FMath::Square(290.);
-	double BestDistSq = MaxDistSq;
-	ASanctumRelicDrop* BestDrop = nullptr;
-
-	for (const TObjectPtr<ASanctumRelicDrop>& DropPtr : RelicDrops)
-	{
-		ASanctumRelicDrop* Drop = DropPtr.Get();
-		if (!IsLocalDrop(Drop))
-		{
-			continue;
-		}
-		const FVector Target = Drop->GetActorLocation();
-		const double DistSq = FVector::DistSquared(PawnLoc, Target);
-		if (DistSq > BestDistSq)
-		{
-			continue;
-		}
-		FCollisionQueryParams Params(SCENE_QUERY_STAT(ERRelicDrop), false, Pawn);
-		Params.AddIgnoredActor(Drop);
-		if (GetWorld() && !GetWorld()->LineTraceTestByChannel(Eye, Target, ECC_Visibility, Params))
-		{
-			BestDistSq = DistSq;
-			BestDrop = Drop;
-		}
-	}
-	return BestDrop;
+	const UERRewardSubsystem* RewardSub = UERRewardSubsystem::Get(this);
+	return RewardSub ? RewardSub->FindNearestRelicDrop(*this, Pawn) : nullptr;
 }
 
 bool AERLayerGameModeBase::NearRelicDrop(const APawn* Pawn) const
 {
-	return FindNearestRelicDrop(Pawn) != nullptr;
+	const UERRewardSubsystem* RewardSub = UERRewardSubsystem::Get(this);
+	return RewardSub && RewardSub->NearRelicDrop(*this, Pawn);
 }
 
 bool AERLayerGameModeBase::TryOpenRelicDrop(APlayerController* PC)
 {
-	ASanctumRelicDrop* Drop = FindNearestRelicDrop(PC ? PC->GetPawn() : nullptr);
-	if (!Drop)
-	{
-		return false;
-	}
-	RelicDrops.RemoveAll([Drop](const TObjectPtr<ASanctumRelicDrop>& Ptr)
-	{
-		return !IsValid(Ptr.Get()) || Ptr.Get() == Drop;
-	});
-	Drop->Destroy();
-
-	OpenRewardModal(PC);
-	return true;
+	UERRewardSubsystem* RewardSub = UERRewardSubsystem::Get(this);
+	return RewardSub && RewardSub->TryOpenRelicDrop(*this, PC);
 }
 
 void AERLayerGameModeBase::OpenRewardModal(APlayerController* PC)
 {
-	if (UERProjectilePoolSubsystem* Pool = UERProjectilePoolSubsystem::Get(this))
+	if (UERRewardSubsystem* RewardSub = UERRewardSubsystem::Get(this))
 	{
-		Pool->DeactivateInFrame(GetCombatFrame());
-	}
-
-	ActiveRewardOptions = {1, 2, 3};
-	if (const UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
-	{
-		FRandomStream RollRng(LayerSeed ^ int32(FPlatformTime::Cycles() & 0x7fffffff));
-		TArray<int32> Rolled = RunSub->RollRelicOptionIndices(3, GetLayerRewardTag(), RollRng);
-		if (Rolled.Num() >= 3)
-		{
-			ActiveRewardOptions = MoveTemp(Rolled);
-		}
-	}
-
-	bRewardOpen = true;
-	OnRewardModalOpened();
-	PauseMovement(true);
-	SetRewardInput(PC, true);
-	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
-	{
-		Audio->PlaySFX2D(ESanctumSFX::RelicPickup, 0.88f);
+		RewardSub->OpenRewardModal(*this, PC);
 	}
 }
 
 bool AERLayerGameModeBase::ApplyRewardSelection(APlayerController* PC, int32 OptionIndex)
 {
-	bool bApplied = false;
-	if (UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
-	{
-		bApplied = RunSub->ApplyRelicByOption(OptionIndex);
-	}
-	else
-	{
-		bApplied = ER::Sanctum::FSanctumCatalog::Get().FindRelicByOption(OptionIndex) != nullptr;
-	}
-
-	if (!bApplied)
-	{
-		return false;
-	}
-
-	bRewardOpen = false;
-	OnRelicChosen(OptionIndex);
-
-	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
-	{
-		Audio->PlaySFX2D(ESanctumSFX::RelicPickup, 0.88f);
-	}
-	SetRewardInput(PC, false);
-	PauseMovement(false);
-	const FString PostNotice = GetPostRewardNotice();
-	if (!PostNotice.IsEmpty())
-	{
-		ShowNotice(PostNotice);
-	}
-	return true;
+	UERRewardSubsystem* RewardSub = UERRewardSubsystem::Get(this);
+	return RewardSub && RewardSub->ApplyRewardSelection(*this, PC, OptionIndex);
 }
 
-bool AERLayerGameModeBase::HasEngagedDrone() const
+const TArray<TObjectPtr<ASanctumRelicDrop>>& AERLayerGameModeBase::GetRelicDrops() const
 {
-	for (const TObjectPtr<ASanctumDrone>& DronePtr : Drones)
+	if (const UERRewardSubsystem* RewardSub = UERRewardSubsystem::Get(this))
 	{
-		if (const ASanctumDrone* Drone = DronePtr.Get())
-		{
-			if (!Drone->IsDead() && Drone->IsEngaged())
-			{
-				return true;
-			}
-		}
+		return RewardSub->GetRelicDrops();
 	}
-	return false;
+	static const TArray<TObjectPtr<ASanctumRelicDrop>> Empty;
+	return Empty;
+}
+
+bool AERLayerGameModeBase::IsRewardOpen() const
+{
+	const UERRewardSubsystem* RewardSub = UERRewardSubsystem::Get(this);
+	return RewardSub && RewardSub->IsRewardOpen();
+}
+
+int32 AERLayerGameModeBase::GetHoveredReward() const
+{
+	const UERRewardSubsystem* RewardSub = UERRewardSubsystem::Get(this);
+	return RewardSub ? RewardSub->GetHoveredReward() : INDEX_NONE;
+}
+
+const TArray<int32>& AERLayerGameModeBase::GetActiveRewardOptions() const
+{
+	if (const UERRewardSubsystem* RewardSub = UERRewardSubsystem::Get(this))
+	{
+		return RewardSub->GetActiveRewardOptions();
+	}
+	static const TArray<int32> DefaultOptions = {1, 2, 3};
+	return DefaultOptions;
 }
 
 int32 AERLayerGameModeBase::HitTestRewardCard(float MouseX, float MouseY, float ViewW, float ViewH)
 {
-	if (ViewW <= 0.f || ViewH <= 0.f)
-	{
-		return INDEX_NONE;
-	}
-	const float S = FMath::Min(ViewW / 1520.f, ViewH / 870.f);
-	const float X = ViewW * .5f;
-	const float Y = ViewH * .5f;
-	for (int32 K = 0; K < 3; ++K)
-	{
-		const float U = X + (K - 1) * 318.f * S;
-		if (MouseX >= U - 147.f * S && MouseX <= U + 147.f * S &&
-			MouseY >= Y - 54.f * S && MouseY <= Y + 107.f * S)
-		{
-			return K;
-		}
-	}
-	return INDEX_NONE;
+	return UERRewardSubsystem::HitTestRewardCard(MouseX, MouseY, ViewW, ViewH);
 }
 
 void AERLayerGameModeBase::Tick(float DeltaSeconds)
@@ -601,7 +502,6 @@ void AERLayerGameModeBase::Tick(float DeltaSeconds)
 		return;
 	}
 
-	bMapOpen = ShouldToggleMapWithTab() && PC->IsInputKeyDown(EKeys::Tab);
 	NoticeTime = FMath::Max(0.f, NoticeTime - DeltaSeconds);
 	HurtTime = FMath::Max(0.f, HurtTime - DeltaSeconds);
 	FeedbackTime = FMath::Max(0.f, FeedbackTime - DeltaSeconds);
@@ -613,82 +513,52 @@ void AERLayerGameModeBase::Tick(float DeltaSeconds)
 		return;
 	}
 
-	if (IsPlayerDead())
+	if (AERLayerPlayerController* LayerPC = Cast<AERLayerPlayerController>(PC))
 	{
-		if (PC->WasInputKeyJustPressed(EKeys::H) || PC->WasInputKeyJustPressed(EKeys::Escape))
+		if (LayerPC->ProcessLayerInput(*this))
+		{
+			return;
+		}
+	}
+	else
+	{
+		bMapOpen = ShouldToggleMapWithTab() && PC->IsInputKeyDown(EKeys::Tab);
+		if (IsPlayerDead())
+		{
+			if (PC->WasInputKeyJustPressed(EKeys::H) || PC->WasInputKeyJustPressed(EKeys::Escape))
+			{
+				ReturnToHall();
+				return;
+			}
+			const bool bNew = PC->WasInputKeyJustPressed(EKeys::N);
+			if (bNew || PC->WasInputKeyJustPressed(EKeys::R))
+			{
+				OnLayerRetryRequested(bNew);
+			}
+			return;
+		}
+		if (bMapOpen && !IsRewardOpen() && PC->WasInputKeyJustPressed(EKeys::H))
 		{
 			ReturnToHall();
 			return;
 		}
-		const bool bNew = PC->WasInputKeyJustPressed(EKeys::N);
-		if (bNew || PC->WasInputKeyJustPressed(EKeys::R))
+		if (IsRewardOpen())
 		{
-			OnLayerRetryRequested(bNew);
+			return;
 		}
-		return;
-	}
-
-	if (bMapOpen && !bRewardOpen && PC->WasInputKeyJustPressed(EKeys::H))
-	{
-		ReturnToHall();
-		return;
-	}
-
-	if (bRewardOpen)
-	{
-		int32 VW = 0, VH = 0;
-		float MX = 0.f, MY = 0.f;
-		PC->GetViewportSize(VW, VH);
-		const bool bHasMouse = PC->GetMousePosition(MX, MY);
-		HoveredReward = bHasMouse ? HitTestRewardCard(MX, MY, float(VW), float(VH)) : INDEX_NONE;
-		PC->CurrentMouseCursor = (HoveredReward != INDEX_NONE) ? EMouseCursor::Hand : EMouseCursor::Default;
-
-		int32 ChosenSlot = INDEX_NONE;
-		if (HoveredReward != INDEX_NONE && PC->WasInputKeyJustPressed(EKeys::LeftMouseButton))
+		if (IsCombatActive() && PC->WasInputKeyJustPressed(EKeys::R))
 		{
-			ChosenSlot = HoveredReward;
-		}
-		else
-		{
-			int32 Slot = 0;
-			for (const FKey& Key : {EKeys::One, EKeys::Two, EKeys::Three})
+			if (AERFirstPersonCharacter* Hero = Cast<AERFirstPersonCharacter>(PC->GetPawn()))
 			{
-				if (PC->WasInputKeyJustPressed(Key))
-				{
-					ChosenSlot = Slot;
-					break;
-				}
-				++Slot;
+				Hero->DoReload();
 			}
 		}
-
-		if (ChosenSlot != INDEX_NONE)
+		if (IsCombatActive() && PC->WasInputKeyJustPressed(InteractKey))
 		{
-			const int32 OptionIndex = ActiveRewardOptions.IsValidIndex(ChosenSlot)
-				? ActiveRewardOptions[ChosenSlot]
-				: (ChosenSlot + 1);
-			ApplyRewardSelection(PC, OptionIndex);
-		}
-		return;
-	}
-
-	if (IsCombatActive() && PC->WasInputKeyJustPressed(EKeys::R))
-	{
-		if (ASanctumCharacter* Hero = Cast<ASanctumCharacter>(PC->GetPawn()))
-		{
-			Hero->DoReload();
-		}
-	}
-
-	if (IsCombatActive() && PC->WasInputKeyJustPressed(InteractKey))
-	{
-		if (TryOpenRelicDrop(PC))
-		{
-			return;
-		}
-		if (HandleLayerInteract(PC))
-		{
-			return;
+			if (TryOpenRelicDrop(PC) || HandleLayerInteract(PC))
+			{
+				return;
+			}
 		}
 	}
 

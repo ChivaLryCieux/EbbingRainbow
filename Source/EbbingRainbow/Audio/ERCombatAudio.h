@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Audio/ERProceduralAudioBase.h"
-#include "SanctumAudio.generated.h"
+#include "ERCombatAudio.generated.h"
 
 enum class ESanctumSFX : uint8
 {

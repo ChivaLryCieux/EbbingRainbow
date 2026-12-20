@@ -1,7 +1,11 @@
 #include "Campaign/ERLayerHUD.h"
-#include "Sanctum/SanctumEncounter.h"
+#include "Campaign/ERCombatInterfaces.h"
+#include "Campaign/ERFirstPersonCharacter.h"
 #include "Campaign/ERHealthComponent.h"
 #include "Campaign/ERLayerGameModeBase.h"
+#include "Campaign/ERRelicCatalog.h"
+#include "Campaign/ERRelicDrop.h"
+#include "Campaign/ERRewardSubsystem.h"
 #include "Campaign/ERRunSubsystem.h"
 #include "CanvasItem.h"
 #include "Core/ERCollisionChannels.h"
@@ -11,11 +15,6 @@
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
-#include "Sanctum/SanctumCatalog.h"
-#include "Sanctum/SanctumCharacter.h"
-#include "Sanctum/SanctumEnemy.h"
-#include "Sanctum/SanctumRelicDrop.h"
-#include "Sanctum/SanctumRifle.h"
 #include "UI/Common/ERUIStatics.h"
 
 namespace
@@ -176,15 +175,15 @@ void AERLayerHUD::DrawKeycapPrompt(float CX, float CY, float S, const TCHAR* Key
 	OutSymbolX = CX + 24.f * S;
 }
 
-bool AERLayerHUD::ShouldShowDroneHealthBar(const AERLayerGameModeBase* GM, const ASanctumDrone* Drone) const
+bool AERLayerHUD::ShouldShowEnemyHealthBar(const AERLayerGameModeBase* GM, const IERCombatEnemy* Enemy) const
 {
 	// 统一规则：任意层敌人只在受到攻击后短暂显示血条，未受击/已击毁均不显示。
-	return Drone && Drone->IsHealthBarVisible();
+	return Enemy && Enemy->IsEnemyHealthBarVisible();
 }
 
-void AERLayerHUD::DrawEnemyHealthBar(const AERLayerGameModeBase* GM, const ASanctumDrone* Drone, float W, float H, float S)
+void AERLayerHUD::DrawEnemyHealthBar(const AERLayerGameModeBase* GM, const AActor* EnemyActor, const IERCombatEnemy* Enemy, float W, float H, float S)
 {
-	if (!Drone || !Canvas || !PlayerOwner || !ShouldShowDroneHealthBar(GM, Drone))
+	if (!EnemyActor || !Enemy || !Canvas || !PlayerOwner || !ShouldShowEnemyHealthBar(GM, Enemy))
 	{
 		return;
 	}
@@ -203,8 +202,8 @@ void AERLayerHUD::DrawEnemyHealthBar(const AERLayerGameModeBase* GM, const ASanc
 	const FVector CamUp = CamBasis.GetScaledAxis(EAxis::Z);
 
 	// 锚点取屏幕正上方的机体上沿：对零重力任意姿态与相机滚转都稳定
-	const float BodyRadius = Drone->GetBodyRadius();
-	const FVector WorldAnchor = Drone->GetActorLocation() + CamUp * (BodyRadius * 0.78f + 26.f);
+	const float BodyRadius = Enemy->GetEnemyBodyRadius();
+	const FVector WorldAnchor = EnemyActor->GetActorLocation() + CamUp * (BodyRadius * 0.78f + 26.f);
 	const float Depth = FVector::DotProduct(WorldAnchor - CamLoc, CamFwd);
 	if (Depth <= 60.f)
 	{
@@ -216,12 +215,12 @@ void AERLayerHUD::DrawEnemyHealthBar(const AERLayerGameModeBase* GM, const ASanc
 		return;
 	}
 
-	const float Alpha = Drone->GetHealthBarAlpha();
+	const float Alpha = Enemy->GetEnemyHealthBarAlpha();
 	if (Alpha <= 0.f)
 	{
 		return;
 	}
-	const float Ratio = FMath::Clamp(Drone->GetHP() / FMath::Max(1.f, Drone->GetMaxHP()), 0.f, 1.f);
+	const float Ratio = FMath::Clamp(Enemy->GetEnemyHP() / FMath::Max(1.f, Enemy->GetEnemyMaxHP()), 0.f, 1.f);
 	const float DistScale = FMath::Clamp(2100.f / Depth, 0.62f, 1.f);
 
 	// 小号血条：总宽约 47px（旧版 68px）
@@ -241,7 +240,7 @@ void AERLayerHUD::DrawEnemyHealthBar(const AERLayerGameModeBase* GM, const ASanc
 	const float WorldPerPx = 2.f * Depth * FMath::Tan(FMath::DegreesToRadians(HFov * 0.5f)) / FMath::Max(1.f, W);
 	constexpr int32 SampleCols = 10;
 	uint32 VisMask = 0;
-	FCollisionQueryParams LOSParams(SCENE_QUERY_STAT(EnemyHealthBarLOS), true, Drone);
+	FCollisionQueryParams LOSParams(SCENE_QUERY_STAT(EnemyHealthBarLOS), true, EnemyActor);
 	// 相机位于玩家胶囊内，而玩家胶囊对 BattleLOS 默认响应为 Block：
 	// 必须显式忽略玩家 Pawn，否则所有列都会在起点处命中自身被误判为遮挡。
 	if (const APawn* ViewPawn = PlayerOwner->GetPawn())
@@ -383,7 +382,7 @@ void AERLayerHUD::DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubs
 	const float Y = H * 0.5f;
 	const float Time = GetWorld()->GetTimeSeconds();
 	const APawn* Pawn = PlayerOwner->GetPawn();
-	const ASanctumCharacter* Hero = Cast<ASanctumCharacter>(Pawn);
+	const AERFirstPersonCharacter* Hero = Cast<AERFirstPersonCharacter>(Pawn);
 
 	// 1. 左下角：生命数字 + 血条 + 已获遗物图标（三层完全一致）
 	int32 Health = 100;
@@ -456,22 +455,25 @@ void AERLayerHUD::DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubs
 	// 3. 右下角步枪弹匣 / 换弹状态（三层完全一致）
 	if (Hero)
 	{
-		if (const ASanctumRifle* Rifle = Hero->GetSanctumRifle())
+		bool bReloading = false;
+		float ReloadProgress = 0.f;
+		int32 Cur = 0;
+		int32 Max = 1;
+		if (Hero->GetWeaponHUDState(bReloading, ReloadProgress, Cur, Max))
 		{
+			Max = FMath::Max(1, Max);
 			const float RightX = W - 48.f * S;
 			const float AmmoBarY = H - 52.f * S;
-			if (Rifle->IsReloading())
+			if (bReloading)
 			{
 				const float ProgW = 140.f * S;
 				const float Pulse = 1.f + 0.18f * FMath::Sin(Time * 10.f);
 				DrawDiamond(RightX - 7.f * S, AmmoBarY - 16.f * S, 6.f * S * Pulse, S, HUDGold, 1.6f * S, true);
 				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.50f), RightX - ProgW, AmmoBarY, ProgW, 4.f * S);
-				DrawRect(HUDGold, RightX - ProgW, AmmoBarY, ProgW * Rifle->GetReloadProgress(), 4.f * S);
+				DrawRect(HUDGold, RightX - ProgW, AmmoBarY, ProgW * ReloadProgress, 4.f * S);
 			}
 			else
 			{
-				const int32 Cur = Rifle->GetBulletCount();
-				const int32 Max = FMath::Max(1, Rifle->GetMagazineSize());
 				const FLinearColor AmmoCol = (Cur <= 6) ? HUDDanger : HUDWhite;
 				const FString CurStr = FString::Printf(TEXT("%d"), Cur);
 				const FString MaxStr = FString::Printf(TEXT("/ %d"), Max);
@@ -493,10 +495,17 @@ void AERLayerHUD::DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubs
 	}
 
 	// 4. 世界空间：敌人受击后短暂浮现的小号白色流动血条（黑框描边、被障碍物遮挡裁切）+ 藏品物理立方体脉冲标识
-	const auto* Room = GM->GetSanctum();
-	for (const auto& DronePtr : (Room ? Room->GetRoomDrones() : GM->GetDrones()))
+	TArray<AActor*> CombatEnemies;
+	GM->GatherCombatEnemies(CombatEnemies);
+	for (AActor* EnemyActor : CombatEnemies)
 	{
-		if (IsValid(DronePtr) && !DronePtr->IsHidden()) DrawEnemyHealthBar(GM, DronePtr.Get(), W, H, S);
+		if (IsValid(EnemyActor) && !EnemyActor->IsHidden())
+		{
+			if (const IERCombatEnemy* Enemy = Cast<IERCombatEnemy>(EnemyActor))
+			{
+				DrawEnemyHealthBar(GM, EnemyActor, Enemy, W, H, S);
+			}
+		}
 	}
 
 	for (const TObjectPtr<ASanctumRelicDrop>& DropPtr : GM->GetRelicDrops())
@@ -532,14 +541,15 @@ void AERLayerHUD::DrawRewardModal(AERLayerGameModeBase* GM, float W, float H, fl
 	DrawRect(FLinearColor(HUDPureInk.R, HUDPureInk.G, HUDPureInk.B, 0.88f), 0.f, 0.f, W, H);
 	DrawResonantText(TEXT("选择遗物"), X, Y - 132.f * S, 32, S, HUDWhite, true);
 
-	const auto& Catalog = ER::Sanctum::FSanctumCatalog::Get();
+	const auto& Catalog = ER::Campaign::FERRelicCatalog::Get();
 	const TArray<int32>& Options = GM->GetActiveRewardOptions();
 	for (int32 K = 0; K < 3; ++K)
 	{
 		const int32 OptIdx = Options.IsValidIndex(K) ? Options[K] : (K + 1);
 		const FSanctumRelicRow& Relic = Catalog.GetRelic(OptIdx);
-		const float U = X + (K - 1) * 318.f * S;
-		const float CardL = U - 147.f * S, CardT = Y - 54.f * S, CardW = 294.f * S, CardH = 161.f * S;
+		const FERRewardCardRect Card = UERRewardSubsystem::GetRewardCardRect(K, W, H);
+		const float U = Card.CenterX;
+		const float CardL = Card.Left, CardT = Card.Top, CardW = Card.Width, CardH = Card.Height;
 		const bool bHover = (K == GM->GetHoveredReward());
 		const FLinearColor Fill = bHover ? HUDWhite : HUDObsidian;
 		const FLinearColor Ink = bHover ? HUDPureInk : HUDWhite;

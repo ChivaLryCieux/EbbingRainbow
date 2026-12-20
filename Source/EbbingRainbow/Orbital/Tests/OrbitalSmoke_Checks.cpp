@@ -1,0 +1,705 @@
+#include "Campaign/Tests/ERSmokeDriverSubsystem.h"
+
+#if !UE_BUILD_SHIPPING
+#include "Campaign/ERHealthComponent.h"
+#include "Campaign/ERProjectilePoolSubsystem.h"
+#include "Sanctum/SanctumEncounter.h"
+#include "Campaign/ERRunSubsystem.h"
+#include "Camera/CameraComponent.h"
+#include "Core/ERLog.h"
+#include "Engine/World.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/PostProcessVolume.h"
+#include "EngineUtils.h"
+#include "Components/PointLightComponent.h"
+#include "Components/ArrowComponent.h"
+#include "Components/PoseableMeshComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Orbital/OrbitalOasisAtmosphere.h"
+#include "Components/LocalFogVolumeComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/InstancedSkinnedMeshComponent.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/Material.h"
+#include "ProceduralMeshComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Orbital/OrbitalCharacter.h"
+#include "Orbital/OrbitalCalderaRift.h"
+#include "Orbital/OrbitalDetailGrid.h"
+#include "Misc/CommandLine.h"
+#include "Orbital/OrbitalGameMode.h"
+#include "Orbital/OrbitalGravitySubsystem.h"
+#include "Orbital/OrbitalGravityZone.h"
+#include "Orbital/OrbitalHabitat.h"
+#include "Orbital/OrbitalOasisHall.h"
+#include "Kismet/GameplayStatics.h"
+#include "Orbital/OrbitalMeadowStreamer.h"
+#include "Orbital/OrbitalMovementComponent.h"
+#include "Orbital/OrbitalSceneBuilder.h"
+#include "Orbital/OrbitalSkiff.h"
+#include "Orbital/OrbitalSolarSystem.h"
+#include "Sanctum/SanctumEnemy.h"
+#include "Campaign/ERRelicDrop.h"
+#include "Sanctum/SanctumRifle.h"
+
+#include "Orbital/Tests/OrbitalSmokeInternal.h"
+
+namespace ER::OrbitalSmoke
+{
+	bool CheckCanopy(const AOrbitalSkiff& Ship, ECanopyPose Expected)
+	{
+		if (Ship.IsActorTickEnabled() != (Expected == ECanopyPose::Sliding)) return false;
+		TInlineComponentArray<UStaticMeshComponent*> Parts(&Ship);
+		bool bLeft = false, bRight = false;
+		for (const auto* Part : Parts)
+		{
+			const int32 Slot = Part->GetMaterialIndex(TEXT("Glazing"));
+			if (Slot == INDEX_NONE) continue;
+			const auto* Glass = Part->GetMaterial(Slot);
+			if (!Glass || !Glass->IsTwoSided() || Glass->GetBlendMode() != BLEND_Translucent ||
+				Part->GetCollisionEnabled() != ECollisionEnabled::NoCollision || !Part->IsVisible()) return false;
+			const FVector P = Part->GetRelativeLocation();
+			const double Side = Part->GetRelativeScale3D().Y;
+			if (Expected == ECanopyPose::Closed && !P.IsNearlyZero(.01)) return false;
+			if (Expected == ECanopyPose::Sliding && !(P.X < 0 && P.X > -204)) return false;
+			if (Expected == ECanopyPose::Stowed && !P.Equals(FVector(-204,-93*Side,-58),.01)) return false;
+			if (Side < 0) bRight = true;
+			else bLeft = true;
+		}
+		return bLeft && bRight;
+	}
+
+	int32 ExpectedFloatingMonoliths(const ER::Sanctum::FFloor& Plan)
+	{
+		int32 Count = 0;
+		for (const ER::Sanctum::FRoom& Room : Plan.Rooms)
+		{
+			if (Room.Hall == ER::Sanctum::EHall::Hollow || Room.Hall == ER::Sanctum::EHall::Crypt ||
+				Room.Hall == ER::Sanctum::EHall::Archive || Room.Hall == ER::Sanctum::EHall::Theatre ||
+				Room.Hall == ER::Sanctum::EHall::Gate)
+			{
+				++Count;
+			}
+		}
+		return Count;
+	}
+
+	int32 CountMonolithMeshes(const AActor* Stage)
+	{
+		TInlineComponentArray<UStaticMeshComponent*> Components(Stage);
+		int32 Count = 0;
+		for (const UStaticMeshComponent* Component : Components)
+		{
+			if (Cast<UInstancedStaticMeshComponent>(Component)) continue;
+			const UStaticMesh* Mesh = Component ? Component->GetStaticMesh() : nullptr;
+			if (Mesh && Mesh->GetFName() == TEXT("SM_SanctumTetra"))
+			{
+				++Count;
+			}
+		}
+		return Count;
+	}
+
+	bool CheckEphemerides(const TArray<FOrbitalBodyRuntime>& Bodies)
+	{
+		const FVector Center(3.e8, -4.e8, 1.e8);
+		const FVector Local(42000., -19000., 45000.);
+		for (const FOrbitalBodyRuntime& Source : Bodies)
+		{
+			FOrbitalBodyRuntime Probe;
+			Probe.Orbit = Source.Orbit;
+			for (double Scale : {1., 100.})
+			{
+				Probe.Orbit.SemiMajorAxis = Source.Orbit.SemiMajorAxis * Scale;
+				for (double Rate : {0., 0.5, 1., 2.})
+				for (double T : {0., 0.25, 0.75, 274.93, double(Probe.Orbit.OrbitalPeriodSeconds)})
+				{
+					Probe.AdvanceKinematics(T, Center, Rate);
+					const FVector P = Probe.CurrTransform.TransformPosition(Local);
+					// At 100x spacing the probe applies a second 100x to position.
+					// A binary-exact step avoids subtracting nearly equal 10^10 cm
+					// values over a 1 ms interval at the orbital period boundary.
+					constexpr double H = 1. / 128.;
+					const FVector A = Probe.Orbit.EvaluateTransform(T - Rate*H, Center).TransformPosition(Local);
+					const FVector B = Probe.Orbit.EvaluateTransform(T + Rate*H, Center).TransformPosition(Local);
+					const double Error = FVector::Dist((B-A)/(2.*H), Probe.GetVelocityAtPoint(P, true));
+					if (!FMath::IsFinite(Error) || Error > 0.05 || !Probe.CurrTransform.InverseTransformPosition(P).Equals(Local, 0.001))
+					{
+						UE_LOG(LogERWFC, Error, TEXT("[Orbital] ephemeris idx=%d scale=%.0f t=%.3f rate=%.1f err=%.5f"),
+							Source.BodyIndex, Scale, T, Rate, Error);
+						return false;
+					}
+				}
+			}
+		}
+		return true;
+	}
+
+	bool CheckDetailGrid(UWorld* World)
+	{
+		AOrbitalOrbitPivot* Pivot = World->SpawnActor<AOrbitalOrbitPivot>();
+		if (!Pivot) return false;
+		UOrbitalDetailGrid* Grid = Pivot->DetailGrid;
+		FOrbitalDetailPlacement Entry;
+		Entry.ActorClass = AOrbitalLocalLamp::StaticClass();
+		for (int32 I = 0; I < 10000; ++I)
+		{
+			Entry.LocalTransform.SetLocation(FVector(200000. + I*200., 500., 100.));
+			if (!Grid->RegisterDetail(Entry)) return false;
+		}
+		for (int32 I = 0; I < 12; ++I)
+		{
+			Entry.LocalTransform.SetLocation(FVector(100. + I*200., 500., 100.));
+			if (!Grid->RegisterDetail(Entry)) return false;
+		}
+		auto Check = [Grid](double X, int32 Expected)
+		{
+			int32 Budget = 5;
+			Grid->UpdateViewer(FVector(X, 0., 0.), Budget);
+			return Grid->GetResidentCount() == Expected && Budget >= 0;
+		};
+		bool bOk = Check(-1.e12, 0) && Check(0., 5) && Check(0., 10) && Check(0., 12)
+			&& Check(41000., 12) && Check(-1.e12, 7) && Check(0., 12);
+		TArray<AActor*> Children;
+		Pivot->GetAttachedActors(Children);
+		bOk &= Children.Num() == 12;
+		Pivot->SetActorLocationAndRotation(FVector(5.e7, -2.e7, 3.e7), FRotator(7., 56., 40.));
+		for (AActor* Child : Children)
+		{
+			const FVector Local = Pivot->GetActorTransform().InverseTransformPosition(Child->GetActorLocation());
+			bOk &= FMath::Abs(Local.Y - 500.) < 0.01 && FMath::Abs(Local.Z - 100.) < 0.01;
+		}
+		bOk &= Check(-1.e12, 7) && Check(-1.e12, 2) && Check(-1.e12, 0);
+		Pivot->Destroy();
+		if (bOk) UE_LOG(LogERWFC, Log, TEXT("[Orbital] DetailGrid PASS placements=10012 resident=12 ops=5 evacuated=0"));
+		return bOk;
+	}
+
+	bool CheckOasisRuins(const AOrbitalHabitat& Habitat)
+	{
+		const AActor* Pivot = Habitat.GetAttachParentActor();
+		if (!Pivot) return false;
+		const FTransform Hull = Habitat.GetActorTransform();
+		int32 Tall[3] = {};
+		int32 Parts = 0, Tetras = 0;
+		TSet<FName> Finishes;
+		TInlineComponentArray<UInstancedStaticMeshComponent*> Groups(Pivot);
+		for (const auto* Group : Groups)
+		{
+			const UStaticMesh* Mesh = Group->GetStaticMesh();
+			if (!Mesh) return false;
+			for (int32 Slot = 0; Slot < Group->GetNumMaterials(); ++Slot)
+			{
+				UMaterialInterface* Mat = Group->GetMaterial(Slot);
+				if (!Mat || !Mat->GetMaterial()) return false;
+				const FName Name = Mat->GetMaterial()->GetFName();
+				if (Name == TEXT("M_TemplePrecast") || Name == TEXT("M_SanctumAshlar")
+					|| Name == TEXT("M_TempleInlay") || Name == TEXT("M_Voxel_Glow"))
+				{
+					UE_LOG(LogERWFC, Error, TEXT("[Orbital] World projection on %s slot %d: %s"),
+						*Mesh->GetName(), Slot, *Name.ToString());
+					return false;
+				}
+				Finishes.Add(Name);
+			}
+			const FBox Bounds = Mesh->GetBoundingBox();
+			for (int32 I = 0; I < Group->GetInstanceCount(); ++I)
+			{
+				FTransform World;
+				if (!Group->GetInstanceTransform(I, World, true) || World.ContainsNaN()) return false;
+				const FTransform Local = World.GetRelativeTransform(Hull);
+				const FVector P = Local.GetLocation();
+				if (FMath::Abs(P.X) > 100000.) continue; // External satellite on the same pivot.
+				++Parts;
+				if (Mesh->GetFName() == TEXT("SM_SanctumTetra")) ++Tetras;
+				const double R = FMath::Sqrt(P.Y * P.Y + P.Z * P.Z);
+				if (R < 38000.) ++Tall[P.Z < 0. ? 0 : (P.Y < 0. ? 1 : 2)];
+				for (int32 K = 0; K < 8; ++K)
+				{
+					const FVector Corner = Local.TransformPosition({Bounds[K & 1].X, Bounds[(K >> 1) & 1].Y, Bounds[K >> 2].Z});
+					const double Radius = FMath::Sqrt(Corner.Y * Corner.Y + Corner.Z * Corner.Z);
+					if (Radius < 16000. || Radius > 45500. || FMath::Abs(Corner.X) > 88000.)
+					{
+						UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis ruin %s outside interior at %s"), *Mesh->GetName(), *Corner.ToString());
+						return false;
+					}
+				}
+			}
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis ruins parts=%d tetras=%d high=%d/%d/%d batches=%d"),
+			Parts, Tetras, Tall[0], Tall[1], Tall[2], Groups.Num());
+		return Tetras >= 5 && Tall[0] && Tall[1] && Tall[2] && Groups.Num() <= 16
+			&& Finishes.Contains(TEXT("M_OrbitalPrecast")) && Finishes.Contains(TEXT("M_OrbitalAshlar"))
+			&& Finishes.Contains(TEXT("M_OrbitalInlay")) && Finishes.Contains(TEXT("M_OrbitalGlow"));
+	}
+
+	bool CheckOasis(UWorld* World, const UOrbitalGravitySubsystem* Gravity, const AOrbitalGravityZone& Field)
+	{
+		TActorIterator<AOrbitalHabitat> It(World);
+		if (!It) return false;
+		const AOrbitalHabitat* Habitat = *It;
+		if (!CheckOasisRuins(*Habitat) || !Habitat->HallBase.IsValid()) return false;
+		const FTransform Deck = Habitat->HallBase->GetActorTransform();
+		const FTransform Frame = Habitat->GetActorTransform();
+		const auto Local = [&](FVector P) { return Frame.TransformPosition(P); };
+		FOrbitalGravitySample Sample;
+		const FVector Mouth = Local({-109000, 0, 0});
+		const FVector Inside = Local({-76500, 0, 0});
+		if (Gravity->SampleGravity(Inside, Sample) || World->SweepTestByChannel(Mouth, Inside,
+			FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(200.f)))
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis entrance blocked or under gravity"));
+			return false;
+		}
+		FCollisionQueryParams Query;
+		Query.bReturnFaceIndex = true;
+		for (int32 I = 0; I < 6; ++I)
+		{
+			const double A = I * UE_PI / 3 + .047;
+			const FVector Out(0, -FMath::Sin(A), -FMath::Cos(A));
+			const FVector Center(12345, 0, 0);
+			const FVector Probe = Local(Center + Out * 42500.);
+			FHitResult Hit;
+			if (!Gravity->SampleGravity(Probe, Sample) || Sample.SourceZone.Get() != &Field ||
+				!Sample.GravityDir.Equals(Frame.TransformVectorNoScale(Out), .001) ||
+				!World->LineTraceSingleByChannel(Hit, Probe, Local(Center + Out * 45500.), ECC_Visibility, Query) ||
+				Hit.GetActor() != Habitat || Hit.Distance < 1350 || Hit.Distance > 2505)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis sector %d hit=%s distance=%.1f"), I, *GetNameSafe(Hit.GetActor()), Hit.Distance);
+				return false;
+			}
+			int32 Section;
+			const auto* Mat = Hit.GetComponent()->GetMaterialFromCollisionFaceIndex(Hit.FaceIndex, Section);
+			if (!Mat || (I % 2 ? Mat->GetBlendMode() != BLEND_Translucent : Mat->GetFName() != TEXT("M_OasisMeadow")))
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis sector %d material %s"), I, *GetNameSafe(Mat));
+				return false;
+			}
+		}
+		const auto ValidPlant = [&](const TCHAR* Name, const FTransform& Plant, double UpDotLimit = -.999)
+		{
+			const FVector P = Frame.InverseTransformPosition(Plant.GetLocation());
+			const FVector Radial(0, P.Y, P.Z);
+			const FVector Up = Frame.InverseTransformVectorNoScale(Plant.GetUnitAxis(EAxis::Z));
+			const double Angle = FMath::Atan2(-P.Y, -P.Z);
+			if (FMath::Cos(3 * Angle) <= 0 || Radial.Size() < 43900 || Radial.Size() > 45030
+				|| (Radial.GetSafeNormal() | Up) > UpDotLimit ||
+				OrbitalHall::InClearing(Deck.InverseTransformPosition(Plant.GetLocation()), 0.))
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis %s misplaced %s up=%s"), Name, *P.ToCompactString(), *Up.ToCompactString());
+				return false;
+			}
+			return true;
+		};
+		if (Habitat->GetStaticMeshComponent()->CanEverAffectNavigation())
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis 700k-tri hull must not affect dynamic NavMesh"));
+			return false;
+		}
+		int32 Firs = 0, Bushes = 0;
+		TSet<FString> FirVariants, BushVariants;
+		TInlineComponentArray<UInstancedStaticMeshComponent*> Groups(Habitat);
+		for (const auto* Group : Groups)
+		{
+			const int32 Count = Group->GetInstanceCount();
+			const FString Name = GetNameSafe(Group->GetStaticMesh());
+			const bool bIsFir = Name.StartsWith(TEXT("SM_Fir_Tree"));
+			const bool bIsBush = Name.StartsWith(TEXT("SM_Bush_"));
+			if (!bIsFir && !bIsBush) continue;
+			if (bIsFir) { Firs += Count; if (Count) FirVariants.Add(Name); }
+			if (bIsBush) { Bushes += Count; if (Count) BushVariants.Add(Name); }
+			if (!Count) continue;
+			if (Group->GetAttachParent() != Habitat->GetStaticMeshComponent())
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis %s is not attached to the hull root"), *Name);
+				return false;
+			}
+			if (Group->CanEverAffectNavigation() || Group->bAffectDistanceFieldLighting || Group->bVisibleInRayTracing)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis %s has expensive dynamic flags nav=%d df=%d rt=%d"),
+					*Name, Group->CanEverAffectNavigation() ? 1 : 0,
+					Group->bAffectDistanceFieldLighting ? 1 : 0,
+					Group->bVisibleInRayTracing ? 1 : 0);
+				return false;
+			}
+			if (bIsBush && Group->CastShadow)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis bush %s should not cast dynamic VSM shadows"), *Name);
+				return false;
+			}
+			if ((bIsFir && !Group->CastShadow) || Group->GetWorldPositionOffsetDisableDistance() != 2600)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis invalid canopy shadow/wind settings %s"), *Name);
+				return false;
+			}
+			for (int32 Slot = 0; Slot < Group->GetNumMaterials(); ++Slot)
+			{
+				const UMaterialInterface* SlotMat = Group->GetMaterial(Slot);
+				const UMaterial* BaseMat = SlotMat ? SlotMat->GetMaterial() : nullptr;
+				const FName BaseName = BaseMat ? BaseMat->GetFName() : NAME_None;
+				if (BaseName == TEXT("M_Foliage") || BaseName == TEXT("MTL_MWAM_CoverFoliage_MASTER"))
+				{
+					UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis %s slot %d still uses world-space wind material %s"),
+						*Name, Slot, *BaseName.ToString());
+					return false;
+				}
+			}
+			const double UpLimit = bIsBush ? -.86 : -.999;
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				FTransform Plant;
+				if (!Group->GetInstanceTransform(Index, Plant, true) || !ValidPlant(*Name, Plant, UpLimit))
+				{
+					return false;
+				}
+			}
+		}
+
+		// Level 2's Megaplant species + flowering Knotweed shrub live in InstancedSkinnedMeshComponents.
+		static const TCHAR* SpeciesKeys[] = { TEXT("Tree_Himalayan_Cedar"), TEXT("Tree_Japanese_Cypress"),
+			TEXT("Tree_Black_Alder"), TEXT("Tree_Ginkgo"), TEXT("Tree_Yoshino_Cherry"),
+			TEXT("Shrub_Japanese_Knotweed") };
+		int32 Species[UE_ARRAY_COUNT(SpeciesKeys)] = {};
+		int32 MeadowTrees = 0;
+		TInlineComponentArray<UInstancedSkinnedMeshComponent*> SkinnedGroups(Habitat);
+		for (const UInstancedSkinnedMeshComponent* Group : SkinnedGroups)
+		{
+			if (!Group) continue;
+			const FString Name = Group->GetSkinnedAsset() ? Group->GetSkinnedAsset()->GetName() : FString();
+			int32 Which = INDEX_NONE;
+			for (int32 I = 0; I < static_cast<int32>(UE_ARRAY_COUNT(SpeciesKeys)); ++I)
+			{
+				if (Name.Contains(SpeciesKeys[I])) Which = I;
+			}
+			if (Which == INDEX_NONE)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis unexpected skinned foliage %s"), *Name);
+				return false;
+			}
+			const int32 Count = Group->GetInstanceCount();
+			Species[Which] += Count;
+			if (Which < 5) MeadowTrees += Count;
+			if (Which < 5 && Count && !Group->CastShadow)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis missing tree shadows %s"), *Name);
+				return false;
+			}
+			if (Count && Group->GetAttachParent() != Habitat->GetStaticMeshComponent())
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis Megaplant %s is not attached to the hull root"), *Name);
+				return false;
+			}
+			if (Group->CanEverAffectNavigation() || Group->bAffectDistanceFieldLighting || Group->bVisibleInRayTracing)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis Megaplant %s has expensive dynamic flags nav=%d df=%d rt=%d"),
+					*Name, Group->CanEverAffectNavigation() ? 1 : 0,
+					Group->bAffectDistanceFieldLighting ? 1 : 0,
+					Group->bVisibleInRayTracing ? 1 : 0);
+				return false;
+			}
+			const double UpLimit = (Which == 5) ? -.86 : -.999;
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				FTransform Plant;
+				if (!Group->GetInstanceTransform(Group->GetInstanceId(Index), Plant, true) || !ValidPlant(*Name, Plant, UpLimit))
+				{
+					UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis Megaplant %s[%d] has no valid world transform"), *Name, Index);
+					return false;
+				}
+			}
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis sectors=6 firs=%d (%d vars) bushes=%d (%d vars) mega=%d [cedar=%d cypress=%d alder=%d ginkgo=%d cherry=%d knotweed=%d]"),
+			Firs, FirVariants.Num(), Bushes, BushVariants.Num(), MeadowTrees,
+			Species[0], Species[1], Species[2], Species[3], Species[4], Species[5]);
+		for (int32 I = 0; I < 5; ++I)
+		{
+			if (Species[I] < 180)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis species %s has only %d instances"), SpeciesKeys[I], Species[I]);
+				return false;
+			}
+		}
+		if (Species[5] < 150)
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis Knotweed shrub has only %d instances"), Species[5]);
+			return false;
+		}
+		// While player stands on Glacier in phase 7, the streamed meadow MUST be culled to 0.
+		if (const UOrbitalMeadowStreamer* Streamer = Habitat->MeadowStreamer)
+		{
+			const int32 ActiveOut = Streamer->GetActiveNearGrassCount() + Streamer->GetActiveNearFlowerCount()
+				+ Streamer->GetActiveFineGrassCount() + Streamer->GetActiveMidGrassCount() + Streamer->GetActiveMidFlowerCount()
+				+ Streamer->GetActiveFarGrassCount() + Streamer->GetActiveFarFlowerCount();
+			if (Streamer->IsStreamingActive() || ActiveOut != 0)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis MeadowStreamer should cull outside Oasis (active=%d count=%d)"),
+					Streamer->IsStreamingActive() ? 1 : 0, ActiveOut);
+				return false;
+			}
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis MeadowStreamer distant-planet cull PASS (0 active instances)"));
+		}
+		else
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis missing UOrbitalMeadowStreamer"));
+			return false;
+		}
+		return Firs > 7500 && FirVariants.Num() == 8 && Bushes > 1800 && BushVariants.Num() == 4 && MeadowTrees > 1500;
+	}
+
+	bool CheckCalderaShelves(const FOrbitalBodyRuntime& Body, UProceduralMeshComponent& Crust)
+	{
+		using namespace OrbitalCalderaRift;
+		const FTransform T = Body.Pivot->GetActorTransform();
+		const double Unit = Body.PrimaryZone->GetSurfaceRadius() / ReferenceRadius;
+		TInlineComponentArray<UProceduralMeshComponent*> Meshes(Body.Pivot);
+		UProceduralMeshComponent* Layers[UE_ARRAY_COUNT(ShelfRadii)] = {};
+		for (auto* Mesh : Meshes)
+		{
+			if (!Mesh->ComponentHasTag(ShelfTag)) continue;
+			const auto* Section = Mesh->GetProcMeshSection(0);
+			if (!Section || !Mesh->IsCollisionEnabled() || !Mesh->GetMaterial(0)
+				|| Section->ProcIndexBuffer.Num() != (Section->ProcVertexBuffer.Num() - 2 * 18) * 6) return false;
+			const double Radius = Section->ProcVertexBuffer[0].Position.Size() / Unit;
+			for (int32 L = 0; L < int32(UE_ARRAY_COUNT(Layers)); ++L)
+				if (FMath::Abs(Radius - ShelfRadii[L]) < 10.) Layers[L] = Mesh;
+		}
+		for (auto* Layer : Layers) if (!Layer) return false;
+
+		// Cast into the shell from each entrance. Count only the first solid rock
+		// hit, so one fully occluded shelf cannot pass behind another one.
+		FCollisionQueryParams Params;
+		int32 Entrances = 0;
+		for (const FVector& D : Breaches)
+		{
+			FVector X, Y;
+			D.FindBestAxisVectors(X, Y);
+			const FVector Start = T.TransformPosition(D * Unit * 410.);
+			int32 Hits[UE_ARRAY_COUNT(Layers)] = {};
+			for (int32 I = 0; I < 192; ++I)
+			{
+				const double A = 2.399963 * I;
+				const FVector Offset = (X * FMath::Cos(A) + Y * FMath::Sin(A)) * (94. * FMath::Sqrt((I + .5) / 192.));
+				const FVector End = T.TransformPosition((D * 60. + Offset) * Unit);
+				FHitResult Hit;
+				if (Crust.LineTraceComponent(Hit, Start, End, Params)) continue;
+				for (int32 L = 0; L < int32(UE_ARRAY_COUNT(Layers)); ++L)
+				{
+					if (!Layers[L]->LineTraceComponent(Hit, Start, End, Params)) continue;
+					++Hits[L];
+					break;
+				}
+			}
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Shelf first hits %d / %d / %d"), Hits[0], Hits[1], Hits[2]);
+			for (int32 Count : Hits) if (Count < 3) return false;
+			++Entrances;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Caldera shelves PASS entrances=%d layers=3"), Entrances);
+		return true;
+	}
+
+	bool CheckBrokenCrust(UWorld* World, const FOrbitalBodyRuntime& Body, UProceduralMeshComponent& Mesh)
+	{
+		const auto* Section = Mesh.GetProcMeshSection(0);
+		const FTransform T = Body.Pivot->GetActorTransform();
+		const double R = Body.PrimaryZone->GetSurfaceRadius();
+		const FVector O = T.GetLocation();
+		// Every independent, closed genus-zero piece contributes two to V - F/2.
+		const int32 Euler = Section->ProcVertexBuffer.Num() - Section->ProcIndexBuffer.Num() / 6;
+		FHitResult Hit;
+		FCollisionQueryParams Params;
+		auto Cast = [&](FVector A, FVector B)
+		{
+			return Mesh.LineTraceComponent(Hit, T.TransformPosition(A * R), T.TransformPosition(B * R), Params);
+		};
+		auto Anchored = [&](FVector D)
+		{
+			const bool bHit = Cast(D * 1.6, FVector::ZeroVector);
+			const double Error = FMath::Abs(FVector::Distance(Hit.ImpactPoint, O) - Body.PrimaryZone->GetSurfaceRadiusAt(D));
+			if (bHit && Error < 3.) return true;
+			UE_LOG(LogERWFC, Warning, TEXT("[Orbital] Crust anchor %s hit=%d error=%.2fcm"), *D.ToString(), bHit, Error);
+			return false;
+		};
+		int32 Anchors = Anchored(-FVector::ForwardVector) ? 1 : 0;
+		if (Anchored(FVector::UpVector)) ++Anchors;
+		for (FVector D : OrbitalCalderaRift::MonolithDirs) if (Anchored(D)) ++Anchors;
+		int32 Gaps = 0;
+		for (int32 I = 0; I < 512; ++I)
+		{
+			const double Z = 1. - (2. * I + 1.) / 512.;
+			const double XY = FMath::Sqrt(1. - Z * Z);
+			const FVector D(XY * FMath::Cos(2.399963 * I), XY * FMath::Sin(2.399963 * I), Z);
+			if (!Cast(D * 1.7, FVector::ZeroVector)) ++Gaps;
+		}
+		// A broken outline must be visible from multiple directions, not just over the dock.
+		double MinSpan = 2.;
+		for (FVector View : {FVector::ForwardVector, FVector::RightVector, FVector::UpVector, OrbitalCalderaRift::Normal})
+		{
+			FVector X, Y;
+			View.FindBestAxisVectors(X, Y);
+			double Lo = 2., Hi = 0.;
+			for (int32 I = 0; I < 48; ++I)
+			{
+				const double A = UE_TWO_PI * I / 48.;
+				const FVector Dir = X * FMath::Cos(A) + Y * FMath::Sin(A);
+				double Edge = 1.65;
+				for (; Edge > .5; Edge -= .05)
+					if (Cast(Dir * Edge + View * 1.7, Dir * Edge - View * 1.7)) break;
+				Lo = FMath::Min(Lo, Edge);
+				Hi = FMath::Max(Hi, Edge);
+			}
+			MinSpan = FMath::Min(MinSpan, Hi - Lo);
+		}
+		int32 Lanes = 0;
+		for (int32 I = 1; I < int32(UE_ARRAY_COUNT(OrbitalCalderaRift::Breaches)); ++I)
+		{
+			const FVector Out = T.TransformVectorNoScale(OrbitalCalderaRift::Breaches[I]);
+			if (!World->SweepTestByChannel(O + Out * R * 1.7, O + Out * R * .68, FQuat::Identity,
+				ECC_Pawn, FCollisionShape::MakeSphere(600.f))) ++Lanes;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Crust Euler=%d anchors=%d gaps=%d minSpan=%.2f lanes=%d"), Euler, Anchors, Gaps, MinSpan, Lanes);
+		if (Euler != 50 || Anchors != 6 || Gaps < 130 || Gaps > 320 || MinSpan < .32 || Lanes != 3) return false;
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Broken crust PASS gaps=%d/512 minOutlineSpan=%.2fR lanes=%d"), Gaps, MinSpan, Lanes);
+		return true;
+	}
+
+	bool CheckCalderaRift(UWorld* World, const FOrbitalBodyRuntime& Body)
+	{
+		using namespace OrbitalCalderaRift;
+		const FTransform Site = Frame(Body.PrimaryZone->GetSurfaceRadius()) * Body.Pivot->GetActorTransform();
+		auto At = [&Site](FVector P) { return Site.TransformPosition(P); };
+		FHitResult Floor;
+		if (!World->LineTraceSingleByChannel(Floor, At({9, 0, 45}), Body.Pivot->GetActorLocation(), ECC_Pawn)
+			|| Site.InverseTransformPosition(Floor.ImpactPoint).Z > -90.) return false;
+		if (World->LineTraceTestByChannel(At(Lookout + FVector(0, 0, 1.8)), At(Dock + FVector(0, 0, 4)), ECC_Pawn))
+			return false;
+		if (World->SweepTestByChannel(At(Dock + FVector(0, 0, 40)), At(Dock + FVector(0, 0, 3)),
+			Site.GetRotation(), ECC_Pawn, FCollisionShape::MakeBox(FVector(500, 350, 180)))) return false;
+
+		const FVector Path[] = {Dock, {-38, -10, 6}, {22, -10, -13}, {26, -10, -13},
+			Lookout, {22, 10, -13}, {-22, 10, -29}, Vault};
+		const FCollisionShape Capsule = FCollisionShape::MakeCapsule(48, 100);
+		int32 Samples = 0;
+		for (int32 Leg = 1; Leg < int32(UE_ARRAY_COUNT(Path)); ++Leg)
+		{
+			const int32 Steps = FMath::CeilToInt(FVector::Distance(Path[Leg-1], Path[Leg]));
+			for (int32 I = 0; I <= Steps; ++I)
+			{
+				const FVector P = FMath::Lerp(Path[Leg-1], Path[Leg], double(I) / Steps);
+				const FVector Up = (At(P) - Body.Pivot->GetActorLocation()).GetSafeNormal();
+				if (!World->LineTraceSingleByChannel(Floor, At(P) + Up * 250., At(P) - Up * 30., ECC_Pawn)
+					|| FVector::Distance(Floor.ImpactPoint, At(P)) > 10. || (Floor.ImpactNormal | Up) < .75
+					|| World->OverlapBlockingTestByChannel(At(P) + Up * 125.,
+						FQuat::FindBetweenNormals(FVector::UpVector, Up), ECC_Pawn, Capsule))
+				{
+					UE_LOG(LogERWFC, Error, TEXT("[Orbital] Caldera route blocked at %s"), *P.ToString());
+					return false;
+				}
+				++Samples;
+			}
+		}
+		const FDescent Route = Descent();
+		int32 SpiralSamples = 0;
+		int32 Blocked = 0;
+		for (int32 I = 1; I < Route.Path.Num(); ++I)
+		{
+			const FVector A = Route.Path[I-1], B = Route.Path[I];
+			const int32 Steps = FMath::CeilToInt((B-A).Size() / .7);
+			for (int32 J = 0; J < Steps; ++J)
+			{
+				const FVector P = At(FMath::Lerp(A, B, (J + .5) / Steps));
+				const FVector Up = (P - Body.Pivot->GetActorLocation()).GetSafeNormal();
+				if (!World->LineTraceSingleByChannel(Floor, P + Up * 250., P - Up * 65., ECC_Pawn)
+					|| FVector::Distance(Floor.ImpactPoint, P) > 42. || (Floor.ImpactNormal | Up) < .61
+					|| World->OverlapBlockingTestByChannel(P + Up * 150.,
+						FQuat::FindBetweenNormals(FVector::UpVector, Up), ECC_Pawn, Capsule))
+				{
+					++Blocked;
+					UE_LOG(LogERWFC, Error, TEXT("[Orbital] Spiral blocked leg=%d at %s hit=%s dist=%.1f slope=%.3f"),
+						I, *Site.InverseTransformPosition(P).ToString(), *GetNameSafe(Floor.GetComponent()),
+						Floor.Distance, Floor.ImpactNormal | Up);
+				}
+				++SpiralSamples;
+			}
+		}
+		if (Blocked > 0) return false;
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Caldera rift PASS (approach, depth, sightline, %d deck, %d spiral samples)"), Samples, SpiralSamples);
+		return true;
+	}
+
+	bool CheckMeridianDeck(UWorld* World, const UOrbitalGravitySubsystem* Gravity,
+		const AOrbitalGravityZone& Field, int32 Count, double HalfWidth)
+	{
+		const FTransform Hub = Field.GetActorTransform();
+		const double Deck = Field.GetRingOuterRadius();
+		const double Roof = Field.GetRingInnerRadius();
+		const FVector Axis = Hub.GetUnitAxis(EAxis::X);
+		FCollisionQueryParams Params;
+		Params.bReturnFaceIndex = true;
+		const FCollisionShape Capsule = FCollisionShape::MakeCapsule(48, 100);
+		FVector Last = Hub.TransformPosition({0., 0., Deck - 125.});
+		for (int32 I = 1; I <= Count * 8; ++I)
+		{
+			const double A = UE_TWO_PI * I / (Count * 8);
+			const FVector Out = Hub.TransformVectorNoScale({0, FMath::Sin(A), FMath::Cos(A)});
+			const FVector Here = Hub.GetLocation() + Out * (Deck - 125);
+			const FQuat Rotation = FQuat::FindBetweenNormals(FVector::UpVector, -Out);
+			FHitResult Support;
+			if (World->SweepTestByChannel(Last, Here, Rotation, ECC_Pawn, Capsule)
+				|| !World->SweepSingleByChannel(Support, Here, Here + Out * 50, Rotation, ECC_Pawn, Capsule)
+				|| (Support.ImpactNormal | Out) > -.98 || FMath::Abs(Support.Distance - 25) > 3)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian seam %d/%d support=%.2f"), I, Count * 8, Support.Distance);
+				return false;
+			}
+			Last = Here;
+		}
+		for (int32 I = 0; I < Count; ++I)
+		{
+			const double A = UE_TWO_PI * (I + .53) / Count;
+			const FVector Out = Hub.TransformVectorNoScale({0, FMath::Sin(A), FMath::Cos(A)});
+			const FVector Probe = Hub.GetLocation() + Out * (Deck - 220) + Axis * 33.;
+			FOrbitalGravitySample Sample;
+			FHitResult Hit;
+			if (!Gravity->SampleGravity(Probe, Sample) || Sample.SourceZone.Get() != &Field
+				|| !Sample.GravityDir.Equals(Out, .001) || Gravity->SampleGravity(Probe + Axis * (HalfWidth + 500), Sample))
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian gravity mismatch %d/%d"), I, Count);
+				return false;
+			}
+			if (!World->LineTraceSingleByChannel(Hit, Probe, Probe + Out * 350, ECC_Visibility)
+				|| !Hit.GetActor() || !Hit.GetActor()->ActorHasTag(TEXT("Orbital_Meridian"))
+				|| FMath::Abs(Hit.Distance - 220) > 4)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian floor %d/%d hit=%s d=%.1f"), I, Count, *GetNameSafe(Hit.GetActor()), Hit.Distance);
+				return false;
+			}
+			if (I % 8 == 4 && World->SweepTestByChannel(Probe - Axis * (HalfWidth + 850), Probe + Axis * (HalfWidth + 850),
+				FQuat::FindBetweenNormals(FVector::UpVector, -Out), ECC_Pawn, Capsule))
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian hatch %d/%d blocked"), I, Count);
+				return false;
+			}
+			const FVector End = I % 2 == 0 ? Probe - Out * (Deck - Roof + 100) :
+				Probe + Axis * ((I % 4 == 1 ? -1. : 1.) * (HalfWidth + 500));
+			if (!World->LineTraceSingleByChannel(Hit, Probe, End, ECC_Visibility, Params) || !Hit.GetComponent())
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian glazing missing %d/%d"), I, Count);
+				return false;
+			}
+			int32 Section = INDEX_NONE;
+			const auto* Pane = Hit.GetComponent()->GetMaterialFromCollisionFaceIndex(Hit.FaceIndex, Section);
+			if (!Pane || Pane->GetBlendMode() != BLEND_Translucent)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian window %d/%d face=%d"), I, Count, Hit.FaceIndex);
+				return false;
+			}
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Meridian PASS deck=%.0f windows=%d entrances=%d seams=%d"), Deck, Count, Count / 4, Count * 8);
+		return true;
+	}
+}
+#endif

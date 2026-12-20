@@ -32,8 +32,9 @@ public:
 		AActor* DamageCauser) override;
 
 	void DoStartFiring();
-	void DoStopFiring();
-	void DoReload();
+	virtual void DoStopFiring() override;
+	virtual void DoReload() override;
+	virtual bool GetWeaponHUDState(bool& bOutReloading, float& OutReloadProgress, int32& OutBullets, int32& OutMagazineSize) const override;
 
 	FVector GetWeaponTargetLocation() const;
 	virtual FVector GetProjectileInertialVelocity() const { return FVector::ZeroVector; }
@@ -41,7 +42,7 @@ public:
 	virtual void AddWeaponRecoil(float Recoil);
 
 	ASanctumRifle* GetSanctumRifle() const { return EquippedRifle; }
-	UERHealthComponent* GetHealthComponent() const { return HealthComponent; }
+	virtual UERHealthComponent* GetHealthComponent() const override { return HealthComponent; }
 
 protected:
 	virtual bool CanFireWeapon() const;

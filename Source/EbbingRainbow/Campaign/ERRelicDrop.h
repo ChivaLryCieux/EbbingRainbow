@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
-#include "SanctumRelicDrop.generated.h"
+#include "ERRelicDrop.generated.h"
 
 class UMaterialInstanceDynamic;
 class UPhysicalMaterial;

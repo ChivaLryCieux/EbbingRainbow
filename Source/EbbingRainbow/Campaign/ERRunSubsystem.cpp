@@ -1,10 +1,32 @@
 #include "Campaign/ERRunSubsystem.h"
+#include "Campaign/ERRelicCatalog.h"
 #include "Core/ERLog.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
-#include "Sanctum/SanctumCatalog.h"
-#include "Sanctum/SanctumPlan.h"
+
+namespace
+{
+	struct FParsedTravelBuild
+	{
+		int32 Power = 0;
+		int32 Haste = 0;
+		int32 Vitality = 0;
+		int32 Capacity = 100;
+		int32 Vigor = 100;
+	};
+
+	FParsedTravelBuild ParseTravelBuildOptions(const FString& Options)
+	{
+		FParsedTravelBuild Result;
+		Result.Power = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Power"), 0), 0, 32);
+		Result.Haste = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Haste"), 0), 0, 32);
+		Result.Vitality = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Vitality"), 0), 0, 32);
+		Result.Capacity = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Capacity"), 100), 100, 2000);
+		Result.Vigor = FMath::Clamp(UGameplayStatics::GetIntOption(Options, TEXT("Vigor"), 100), 1, Result.Capacity);
+		return Result;
+	}
+}
 
 UERRunSubsystem* UERRunSubsystem::Get(const UObject* WorldContextObject)
 {
@@ -23,7 +45,18 @@ void UERRunSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	LayerEntrySnapshot = FERRunSnapshot();
 	CurrentLayerIndex = INDEX_NONE;
 	bHasEntrySnapshot = false;
+	CatalogReloadedHandle = ER::Campaign::FERRelicCatalog::OnCatalogReloaded.AddUObject(this, &UERRunSubsystem::RecalculateStats);
 	RecalculateStats();
+}
+
+void UERRunSubsystem::Deinitialize()
+{
+	if (CatalogReloadedHandle.IsValid())
+	{
+		ER::Campaign::FERRelicCatalog::OnCatalogReloaded.Remove(CatalogReloadedHandle);
+		CatalogReloadedHandle.Reset();
+	}
+	Super::Deinitialize();
 }
 
 void UERRunSubsystem::BeginNewCampaign(int32 Seed)
@@ -57,7 +90,7 @@ void UERRunSubsystem::SyncFromLayerEntry(const FString& OptionsString, int32 Lay
 	}
 	else if (!CurrentState.bCampaignActive || (bHasExplicitTravelBuild && CurrentLayerIndex == INDEX_NONE))
 	{
-		const ER::Sanctum::FRun Parsed = ER::Sanctum::FRun::FromTravel(OptionsString);
+		const FParsedTravelBuild Parsed = ParseTravelBuildOptions(OptionsString);
 		CurrentState = FERRunSnapshot();
 		CurrentState.CampaignSeed = ResolvedSeed;
 		CurrentState.Power = Parsed.Power;
@@ -79,7 +112,7 @@ void UERRunSubsystem::SyncFromLayerEntry(const FString& OptionsString, int32 Lay
 		if (bHasExplicitTravelBuild && CurrentLayerIndex != LayerIndex)
 		{
 			// Ensure legacy travel URLs that alter build stats stay consistent if modified externally.
-			const ER::Sanctum::FRun Parsed = ER::Sanctum::FRun::FromTravel(OptionsString);
+			const FParsedTravelBuild Parsed = ParseTravelBuildOptions(OptionsString);
 			if (Parsed.Power > CurrentState.Power || Parsed.Haste > CurrentState.Haste || Parsed.Vitality > CurrentState.Vitality)
 			{
 				CurrentState.Power = Parsed.Power;
@@ -140,6 +173,7 @@ int32 UERRunSubsystem::ApplyDamage(int32 Amount)
 	CurrentState.Health = FMath::Max(0, CurrentState.Health - Amount);
 	const int32 Delta = Prev - CurrentState.Health;
 	OnHealthChanged.Broadcast(CurrentState.Health, CurrentState.MaxHealth);
+	OnPlayerDamaged.Broadcast(Delta);
 	if (CurrentState.Health <= 0)
 	{
 		OnPlayerDied.Broadcast();
@@ -176,7 +210,7 @@ void UERRunSubsystem::HealToFull()
 
 bool UERRunSubsystem::ApplyRelicByOption(int32 OptionIndex)
 {
-	const auto& Cat = ER::Sanctum::FSanctumCatalog::Get();
+	const auto& Cat = ER::Campaign::FERRelicCatalog::Get();
 	const int32 Count = Cat.GetRelicCount();
 	if (Count <= 0)
 	{
@@ -196,7 +230,7 @@ bool UERRunSubsystem::ApplyRelicByOption(int32 OptionIndex)
 
 bool UERRunSubsystem::ApplyRelicById(FName RelicId)
 {
-	const auto& Cat = ER::Sanctum::FSanctumCatalog::Get();
+	const auto& Cat = ER::Campaign::FERRelicCatalog::Get();
 	const FSanctumRelicRow* Relic = Cat.FindRelic(RelicId);
 	if (!Relic)
 	{
@@ -220,7 +254,7 @@ bool UERRunSubsystem::ApplyRelicById(FName RelicId)
 
 TArray<int32> UERRunSubsystem::RollRelicOptionIndices(int32 Count, FName LayerTag, FRandomStream& Rng) const
 {
-	const auto& Cat = ER::Sanctum::FSanctumCatalog::Get();
+	const auto& Cat = ER::Campaign::FERRelicCatalog::Get();
 	const auto& Rows = Cat.GetRelics();
 	TArray<int32> Pool;
 	const FString LayerStr = LayerTag.IsNone() ? FString() : LayerTag.ToString();
@@ -323,8 +357,9 @@ void UERRunSubsystem::RecalculateStats()
 	float ExtraReload = 0.f;
 	float ExtraMoveSpeed = 0.f;
 	float ExtraJetpackFuel = 0.f;
+	int32 ExtraMagazine = 0;
 
-	const auto& Cat = ER::Sanctum::FSanctumCatalog::Get();
+	const auto& Cat = ER::Campaign::FERRelicCatalog::Get();
 	for (const TPair<FName, int32>& Pair : CurrentState.RelicStacks)
 	{
 		if (Pair.Value <= 0)
@@ -339,12 +374,14 @@ void UERRunSubsystem::RecalculateStats()
 			ExtraReload += Row->ReloadSpeedMultBonus * Count;
 			ExtraMoveSpeed += Row->MoveSpeedMultBonus * Count;
 			ExtraJetpackFuel += Row->JetpackFuelMultBonus * Count;
+			ExtraMagazine += Row->MagazineBonus * Pair.Value;
 		}
 	}
 
 	Next.WeaponDamage = FMath::Max(1.f, 24.f + 9.f * float(CurrentState.Power) + ExtraDamage);
 	Next.FireRateMult = FMath::Max(0.25f, (1.f + 0.18f * float(CurrentState.Haste)) * (1.f + ExtraFireRate));
 	Next.ReloadSpeedMult = FMath::Max(0.25f, (1.f + 0.18f * float(CurrentState.Haste)) * (1.f + ExtraReload));
+	Next.MagazineBonus = FMath::Max(0, ExtraMagazine);
 	Next.MoveSpeedMult = FMath::Clamp(1.f + ExtraMoveSpeed, 0.5f, 2.5f);
 	Next.JetpackFuelMult = FMath::Clamp(1.f + ExtraJetpackFuel, 0.5f, 3.0f);
 

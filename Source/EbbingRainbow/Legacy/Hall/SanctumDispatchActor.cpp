@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Sanctum/SanctumDispatchActor.h"
+#include "Legacy/Hall/SanctumDispatchActor.h"
 
 #include "Components/SceneComponent.h"
 #include "Components/SphereComponent.h"

@@ -4,6 +4,7 @@
 #include "Campaign/ERLayerGameModeBase.h"
 #include "NatureGameMode.generated.h"
 
+class ASanctumDrone;
 class UStaticMeshComponent;
 
 UCLASS()
@@ -22,6 +23,13 @@ public:
 	virtual float GetMusicObjectiveIntensity() const override;
 
 	static constexpr int32 RequiredKills = 8;
+	virtual void DestroyAllEnemies() override { DestroyAllDrones(); }
+	virtual bool HasEngagedEnemy() const override { return HasEngagedDrone(); }
+	virtual void GatherCombatEnemies(TArray<AActor*>& OutEnemies) const override;
+	void DestroyAllDrones();
+	bool HasEngagedDrone() const;
+	const TArray<TObjectPtr<ASanctumDrone>>& GetDrones() const { return Drones; }
+
 	int32 GetKills() const { return Kills; }
 	bool IsPortalOpen() const { return Kills >= RequiredKills; }
 	bool IsNearPortal(const APawn* Pawn) const;
@@ -31,6 +39,7 @@ public:
 
 protected:
 	friend class UERSmokeDriverSubsystem;
+	UPROPERTY() TArray<TObjectPtr<ASanctumDrone>> Drones;
 	virtual void TickLayer(APlayerController* PC, float Dt) override;
 	virtual bool HandleLayerInteract(APlayerController* PC) override;
 	virtual FName GetLayerRewardTag() const override { return TEXT("Nature"); }

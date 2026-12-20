@@ -1,4 +1,5 @@
 #include "Orbital/OrbitalTerrain.h"
+#include "Orbital/OrbitalCalderaRift.h"
 #include "Core/ERLog.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -13,8 +14,9 @@ void UOrbitalTerrainMesh::IdentifySurface(const TArray<FVector>& Positions, cons
 	GeometryKey = TEXT("Orbital_") + FGuid::NewGuidFromHash(Hash.Finalize()).ToString();
 }
 
-bool FOrbitalTerrain::Load(const TCHAR* FileName, float InRelief)
+bool FOrbitalTerrain::Load(const TCHAR* FileName, float InRelief, float InRiftRadius)
 {
+	RiftRadius = InRiftRadius;
 	const FString Path = FPaths::ProjectContentDir() / TEXT("Orbital/Heights") / FileName;
 	if (!FFileHelper::LoadFileToArray(Data, *Path) || Data.Num() != Width * Height * 2)
 	{
@@ -44,6 +46,11 @@ float FOrbitalTerrain::Offset(const FVector& Unit) const
 
 void FOrbitalTerrain::Build(UOrbitalTerrainMesh& Mesh, float Radius, int32 Steps, bool bIce) const
 {
+	if (HasRift())
+	{
+		OrbitalCalderaRift::BuildCrust(*this, Mesh, Radius, Steps);
+		return;
+	}
 	// Integer cube coordinates weld all twelve edges and eight corners before displacement.
 	TMap<FIntVector, int32> Index;
 	TArray<FVector> Positions, Normals;

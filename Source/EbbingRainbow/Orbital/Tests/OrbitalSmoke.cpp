@@ -14,6 +14,7 @@
 #include "EngineUtils.h"
 #include "Components/PointLightComponent.h"
 #include "Components/ArrowComponent.h"
+#include "Components/PoseableMeshComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Orbital/OrbitalOasisAtmosphere.h"
@@ -27,6 +28,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Orbital/OrbitalCharacter.h"
+#include "Orbital/OrbitalCalderaRift.h"
 #include "Orbital/OrbitalDetailGrid.h"
 #include "Misc/CommandLine.h"
 #include "Orbital/OrbitalGameMode.h"
@@ -41,8 +43,12 @@
 #include "Orbital/OrbitalSkiff.h"
 #include "Orbital/OrbitalSolarSystem.h"
 #include "Sanctum/SanctumEnemy.h"
-#include "Sanctum/SanctumRelicDrop.h"
+#include "Campaign/ERRelicDrop.h"
 #include "Sanctum/SanctumRifle.h"
+
+#include "Orbital/Tests/OrbitalSmokeInternal.h"
+
+using namespace ER::OrbitalSmoke;
 
 namespace
 {
@@ -62,454 +68,6 @@ namespace
 	double GJumpMaxAirDrift = 0.0;
 	bool bJumpSawAirborne = false;
 
-	int32 ExpectedFloatingMonoliths(const ER::Sanctum::FFloor& Plan)
-	{
-		int32 Count = 0;
-		for (const ER::Sanctum::FRoom& Room : Plan.Rooms)
-		{
-			if (Room.Hall == ER::Sanctum::EHall::Hollow || Room.Hall == ER::Sanctum::EHall::Crypt ||
-				Room.Hall == ER::Sanctum::EHall::Archive || Room.Hall == ER::Sanctum::EHall::Theatre ||
-				Room.Hall == ER::Sanctum::EHall::Gate)
-			{
-				++Count;
-			}
-		}
-		return Count;
-	}
-
-	int32 CountMonolithMeshes(const AActor* Stage)
-	{
-		TInlineComponentArray<UStaticMeshComponent*> Components(Stage);
-		int32 Count = 0;
-		for (const UStaticMeshComponent* Component : Components)
-		{
-			if (Cast<UInstancedStaticMeshComponent>(Component)) continue;
-			const UStaticMesh* Mesh = Component ? Component->GetStaticMesh() : nullptr;
-			if (Mesh && Mesh->GetFName() == TEXT("SM_SanctumTetra"))
-			{
-				++Count;
-			}
-		}
-		return Count;
-	}
-
-	bool CheckEphemerides(const TArray<FOrbitalBodyRuntime>& Bodies)
-	{
-		const FVector Center(3.e8, -4.e8, 1.e8);
-		const FVector Local(42000., -19000., 45000.);
-		for (const FOrbitalBodyRuntime& Source : Bodies)
-		{
-			FOrbitalBodyRuntime Probe;
-			Probe.Orbit = Source.Orbit;
-			for (double Scale : {1., 100.})
-			{
-				Probe.Orbit.SemiMajorAxis = Source.Orbit.SemiMajorAxis * Scale;
-				for (double Rate : {0., 0.5, 1., 2.})
-				for (double T : {0., 0.25, 0.75, 274.93, double(Probe.Orbit.OrbitalPeriodSeconds)})
-				{
-					Probe.AdvanceKinematics(T, Center, Rate);
-					const FVector P = Probe.CurrTransform.TransformPosition(Local);
-					// At 100x spacing the probe applies a second 100x to position.
-					// A binary-exact step avoids subtracting nearly equal 10^10 cm
-					// values over a 1 ms interval at the orbital period boundary.
-					constexpr double H = 1. / 128.;
-					const FVector A = Probe.Orbit.EvaluateTransform(T - Rate*H, Center).TransformPosition(Local);
-					const FVector B = Probe.Orbit.EvaluateTransform(T + Rate*H, Center).TransformPosition(Local);
-					const double Error = FVector::Dist((B-A)/(2.*H), Probe.GetVelocityAtPoint(P, true));
-					if (!FMath::IsFinite(Error) || Error > 0.05 || !Probe.CurrTransform.InverseTransformPosition(P).Equals(Local, 0.001))
-					{
-						UE_LOG(LogERWFC, Error, TEXT("[Orbital] ephemeris idx=%d scale=%.0f t=%.3f rate=%.1f err=%.5f"),
-							Source.BodyIndex, Scale, T, Rate, Error);
-						return false;
-					}
-				}
-			}
-		}
-		return true;
-	}
-
-	bool CheckDetailGrid(UWorld* World)
-	{
-		AOrbitalOrbitPivot* Pivot = World->SpawnActor<AOrbitalOrbitPivot>();
-		if (!Pivot) return false;
-		UOrbitalDetailGrid* Grid = Pivot->DetailGrid;
-		FOrbitalDetailPlacement Entry;
-		Entry.ActorClass = AOrbitalLocalLamp::StaticClass();
-		for (int32 I = 0; I < 10000; ++I)
-		{
-			Entry.LocalTransform.SetLocation(FVector(200000. + I*200., 500., 100.));
-			if (!Grid->RegisterDetail(Entry)) return false;
-		}
-		for (int32 I = 0; I < 12; ++I)
-		{
-			Entry.LocalTransform.SetLocation(FVector(100. + I*200., 500., 100.));
-			if (!Grid->RegisterDetail(Entry)) return false;
-		}
-		auto Check = [Grid](double X, int32 Expected)
-		{
-			int32 Budget = 5;
-			Grid->UpdateViewer(FVector(X, 0., 0.), Budget);
-			return Grid->GetResidentCount() == Expected && Budget >= 0;
-		};
-		bool bOk = Check(-1.e12, 0) && Check(0., 5) && Check(0., 10) && Check(0., 12)
-			&& Check(41000., 12) && Check(-1.e12, 7) && Check(0., 12);
-		TArray<AActor*> Children;
-		Pivot->GetAttachedActors(Children);
-		bOk &= Children.Num() == 12;
-		Pivot->SetActorLocationAndRotation(FVector(5.e7, -2.e7, 3.e7), FRotator(7., 56., 40.));
-		for (AActor* Child : Children)
-		{
-			const FVector Local = Pivot->GetActorTransform().InverseTransformPosition(Child->GetActorLocation());
-			bOk &= FMath::Abs(Local.Y - 500.) < 0.01 && FMath::Abs(Local.Z - 100.) < 0.01;
-		}
-		bOk &= Check(-1.e12, 7) && Check(-1.e12, 2) && Check(-1.e12, 0);
-		Pivot->Destroy();
-		if (bOk) UE_LOG(LogERWFC, Log, TEXT("[Orbital] DetailGrid PASS placements=10012 resident=12 ops=5 evacuated=0"));
-		return bOk;
-	}
-
-	bool CheckOasisRuins(const AOrbitalHabitat& Habitat)
-	{
-		const AActor* Pivot = Habitat.GetAttachParentActor();
-		if (!Pivot) return false;
-		const FTransform Hull = Habitat.GetActorTransform();
-		int32 Tall[3] = {};
-		int32 Parts = 0, Tetras = 0;
-		TSet<FName> Finishes;
-		TInlineComponentArray<UInstancedStaticMeshComponent*> Groups(Pivot);
-		for (const auto* Group : Groups)
-		{
-			const UStaticMesh* Mesh = Group->GetStaticMesh();
-			if (!Mesh) return false;
-			for (int32 Slot = 0; Slot < Group->GetNumMaterials(); ++Slot)
-			{
-				UMaterialInterface* Mat = Group->GetMaterial(Slot);
-				if (!Mat || !Mat->GetMaterial()) return false;
-				const FName Name = Mat->GetMaterial()->GetFName();
-				if (Name == TEXT("M_TemplePrecast") || Name == TEXT("M_SanctumAshlar")
-					|| Name == TEXT("M_TempleInlay") || Name == TEXT("M_Voxel_Glow"))
-				{
-					UE_LOG(LogERWFC, Error, TEXT("[Orbital] World projection on %s slot %d: %s"),
-						*Mesh->GetName(), Slot, *Name.ToString());
-					return false;
-				}
-				Finishes.Add(Name);
-			}
-			const FBox Bounds = Mesh->GetBoundingBox();
-			for (int32 I = 0; I < Group->GetInstanceCount(); ++I)
-			{
-				FTransform World;
-				if (!Group->GetInstanceTransform(I, World, true) || World.ContainsNaN()) return false;
-				const FTransform Local = World.GetRelativeTransform(Hull);
-				const FVector P = Local.GetLocation();
-				if (FMath::Abs(P.X) > 100000.) continue; // External satellite on the same pivot.
-				++Parts;
-				if (Mesh->GetFName() == TEXT("SM_SanctumTetra")) ++Tetras;
-				const double R = FMath::Sqrt(P.Y * P.Y + P.Z * P.Z);
-				if (R < 38000.) ++Tall[P.Z < 0. ? 0 : (P.Y < 0. ? 1 : 2)];
-				for (int32 K = 0; K < 8; ++K)
-				{
-					const FVector Corner = Local.TransformPosition({Bounds[K & 1].X, Bounds[(K >> 1) & 1].Y, Bounds[K >> 2].Z});
-					const double Radius = FMath::Sqrt(Corner.Y * Corner.Y + Corner.Z * Corner.Z);
-					if (Radius < 16000. || Radius > 45500. || FMath::Abs(Corner.X) > 88000.)
-					{
-						UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis ruin %s outside interior at %s"), *Mesh->GetName(), *Corner.ToString());
-						return false;
-					}
-				}
-			}
-		}
-		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis ruins parts=%d tetras=%d high=%d/%d/%d batches=%d"),
-			Parts, Tetras, Tall[0], Tall[1], Tall[2], Groups.Num());
-		return Tetras >= 5 && Tall[0] && Tall[1] && Tall[2] && Groups.Num() <= 16
-			&& Finishes.Contains(TEXT("M_OrbitalPrecast")) && Finishes.Contains(TEXT("M_OrbitalAshlar"))
-			&& Finishes.Contains(TEXT("M_OrbitalInlay")) && Finishes.Contains(TEXT("M_OrbitalGlow"));
-	}
-
-	bool CheckOasis(UWorld* World, const UOrbitalGravitySubsystem* Gravity, const AOrbitalGravityZone& Field)
-	{
-		TActorIterator<AOrbitalHabitat> It(World);
-		if (!It) return false;
-		const AOrbitalHabitat* Habitat = *It;
-		if (!CheckOasisRuins(*Habitat) || !Habitat->HallBase.IsValid()) return false;
-		const FTransform Deck = Habitat->HallBase->GetActorTransform();
-		const FTransform Frame = Habitat->GetActorTransform();
-		const auto Local = [&](FVector P) { return Frame.TransformPosition(P); };
-		FOrbitalGravitySample Sample;
-		const FVector Mouth = Local({-109000, 0, 0});
-		const FVector Inside = Local({-76500, 0, 0});
-		if (Gravity->SampleGravity(Inside, Sample) || World->SweepTestByChannel(Mouth, Inside,
-			FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(200.f)))
-		{
-			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis entrance blocked or under gravity"));
-			return false;
-		}
-		FCollisionQueryParams Query;
-		Query.bReturnFaceIndex = true;
-		for (int32 I = 0; I < 6; ++I)
-		{
-			const double A = I * UE_PI / 3 + .047;
-			const FVector Out(0, -FMath::Sin(A), -FMath::Cos(A));
-			const FVector Center(12345, 0, 0);
-			const FVector Probe = Local(Center + Out * 42500.);
-			FHitResult Hit;
-			if (!Gravity->SampleGravity(Probe, Sample) || Sample.SourceZone.Get() != &Field ||
-				!Sample.GravityDir.Equals(Frame.TransformVectorNoScale(Out), .001) ||
-				!World->LineTraceSingleByChannel(Hit, Probe, Local(Center + Out * 45500.), ECC_Visibility, Query) ||
-				Hit.GetActor() != Habitat || Hit.Distance < 1350 || Hit.Distance > 2505)
-			{
-				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis sector %d hit=%s distance=%.1f"), I, *GetNameSafe(Hit.GetActor()), Hit.Distance);
-				return false;
-			}
-			int32 Section;
-			const auto* Mat = Hit.GetComponent()->GetMaterialFromCollisionFaceIndex(Hit.FaceIndex, Section);
-			if (!Mat || (I % 2 ? Mat->GetBlendMode() != BLEND_Translucent : Mat->GetFName() != TEXT("M_OasisMeadow")))
-			{
-				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis sector %d material %s"), I, *GetNameSafe(Mat));
-				return false;
-			}
-		}
-		const auto ValidPlant = [&](const TCHAR* Name, const FTransform& Plant, double UpDotLimit = -.999)
-		{
-			const FVector P = Frame.InverseTransformPosition(Plant.GetLocation());
-			const FVector Radial(0, P.Y, P.Z);
-			const FVector Up = Frame.InverseTransformVectorNoScale(Plant.GetUnitAxis(EAxis::Z));
-			const double Angle = FMath::Atan2(-P.Y, -P.Z);
-			if (FMath::Cos(3 * Angle) <= 0 || Radial.Size() < 43900 || Radial.Size() > 45030
-				|| (Radial.GetSafeNormal() | Up) > UpDotLimit ||
-				OrbitalHall::InClearing(Deck.InverseTransformPosition(Plant.GetLocation()), 0.))
-			{
-				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis %s misplaced %s up=%s"), Name, *P.ToCompactString(), *Up.ToCompactString());
-				return false;
-			}
-			return true;
-		};
-		if (Habitat->GetStaticMeshComponent()->CanEverAffectNavigation())
-		{
-			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis 700k-tri hull must not affect dynamic NavMesh"));
-			return false;
-		}
-		int32 Firs = 0, Bushes = 0;
-		TSet<FString> FirVariants, BushVariants;
-		TInlineComponentArray<UInstancedStaticMeshComponent*> Groups(Habitat);
-		for (const auto* Group : Groups)
-		{
-			const int32 Count = Group->GetInstanceCount();
-			const FString Name = GetNameSafe(Group->GetStaticMesh());
-			const bool bIsFir = Name.StartsWith(TEXT("SM_Fir_Tree"));
-			const bool bIsBush = Name.StartsWith(TEXT("SM_Bush_"));
-			if (!bIsFir && !bIsBush) continue;
-			if (bIsFir) { Firs += Count; if (Count) FirVariants.Add(Name); }
-			if (bIsBush) { Bushes += Count; if (Count) BushVariants.Add(Name); }
-			if (!Count) continue;
-			if (Group->GetAttachParent() != Habitat->GetStaticMeshComponent())
-			{
-				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis %s is not attached to the hull root"), *Name);
-				return false;
-			}
-			if (Group->CanEverAffectNavigation() || Group->bAffectDistanceFieldLighting || Group->bVisibleInRayTracing)
-			{
-				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis %s has expensive dynamic flags nav=%d df=%d rt=%d"),
-					*Name, Group->CanEverAffectNavigation() ? 1 : 0,
-					Group->bAffectDistanceFieldLighting ? 1 : 0,
-					Group->bVisibleInRayTracing ? 1 : 0);
-				return false;
-			}
-			if (bIsBush && Group->CastShadow)
-			{
-				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis bush %s should not cast dynamic VSM shadows"), *Name);
-				return false;
-			}
-			if ((bIsFir && !Group->CastShadow) || Group->GetWorldPositionOffsetDisableDistance() != 2600)
-			{
-				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis invalid canopy shadow/wind settings %s"), *Name);
-				return false;
-			}
-			for (int32 Slot = 0; Slot < Group->GetNumMaterials(); ++Slot)
-			{
-				const UMaterialInterface* SlotMat = Group->GetMaterial(Slot);
-				const UMaterial* BaseMat = SlotMat ? SlotMat->GetMaterial() : nullptr;
-				const FName BaseName = BaseMat ? BaseMat->GetFName() : NAME_None;
-				if (BaseName == TEXT("M_Foliage") || BaseName == TEXT("MTL_MWAM_CoverFoliage_MASTER"))
-				{
-					UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis %s slot %d still uses world-space wind material %s"),
-						*Name, Slot, *BaseName.ToString());
-					return false;
-				}
-			}
-			const double UpLimit = bIsBush ? -.86 : -.999;
-			for (int32 Index = 0; Index < Count; ++Index)
-			{
-				FTransform Plant;
-				if (!Group->GetInstanceTransform(Index, Plant, true) || !ValidPlant(*Name, Plant, UpLimit))
-				{
-					return false;
-				}
-			}
-		}
-
-		// Level 2's Megaplant species + flowering Knotweed shrub live in InstancedSkinnedMeshComponents.
-		static const TCHAR* SpeciesKeys[] = { TEXT("Tree_Himalayan_Cedar"), TEXT("Tree_Japanese_Cypress"),
-			TEXT("Tree_Black_Alder"), TEXT("Tree_Ginkgo"), TEXT("Tree_Yoshino_Cherry"),
-			TEXT("Shrub_Japanese_Knotweed") };
-		int32 Species[UE_ARRAY_COUNT(SpeciesKeys)] = {};
-		int32 MeadowTrees = 0;
-		TInlineComponentArray<UInstancedSkinnedMeshComponent*> SkinnedGroups(Habitat);
-		for (const UInstancedSkinnedMeshComponent* Group : SkinnedGroups)
-		{
-			if (!Group) continue;
-			const FString Name = Group->GetSkinnedAsset() ? Group->GetSkinnedAsset()->GetName() : FString();
-			int32 Which = INDEX_NONE;
-			for (int32 I = 0; I < static_cast<int32>(UE_ARRAY_COUNT(SpeciesKeys)); ++I)
-			{
-				if (Name.Contains(SpeciesKeys[I])) Which = I;
-			}
-			if (Which == INDEX_NONE)
-			{
-				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis unexpected skinned foliage %s"), *Name);
-				return false;
-			}
-			const int32 Count = Group->GetInstanceCount();
-			Species[Which] += Count;
-			if (Which < 5) MeadowTrees += Count;
-			if (Which < 5 && Count && !Group->CastShadow)
-			{
-				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis missing tree shadows %s"), *Name);
-				return false;
-			}
-			if (Count && Group->GetAttachParent() != Habitat->GetStaticMeshComponent())
-			{
-				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis Megaplant %s is not attached to the hull root"), *Name);
-				return false;
-			}
-			if (Group->CanEverAffectNavigation() || Group->bAffectDistanceFieldLighting || Group->bVisibleInRayTracing)
-			{
-				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis Megaplant %s has expensive dynamic flags nav=%d df=%d rt=%d"),
-					*Name, Group->CanEverAffectNavigation() ? 1 : 0,
-					Group->bAffectDistanceFieldLighting ? 1 : 0,
-					Group->bVisibleInRayTracing ? 1 : 0);
-				return false;
-			}
-			const double UpLimit = (Which == 5) ? -.86 : -.999;
-			for (int32 Index = 0; Index < Count; ++Index)
-			{
-				FTransform Plant;
-				if (!Group->GetInstanceTransform(Group->GetInstanceId(Index), Plant, true) || !ValidPlant(*Name, Plant, UpLimit))
-				{
-					UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis Megaplant %s[%d] has no valid world transform"), *Name, Index);
-					return false;
-				}
-			}
-		}
-		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis sectors=6 firs=%d (%d vars) bushes=%d (%d vars) mega=%d [cedar=%d cypress=%d alder=%d ginkgo=%d cherry=%d knotweed=%d]"),
-			Firs, FirVariants.Num(), Bushes, BushVariants.Num(), MeadowTrees,
-			Species[0], Species[1], Species[2], Species[3], Species[4], Species[5]);
-		for (int32 I = 0; I < 5; ++I)
-		{
-			if (Species[I] < 180)
-			{
-				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis species %s has only %d instances"), SpeciesKeys[I], Species[I]);
-				return false;
-			}
-		}
-		if (Species[5] < 150)
-		{
-			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis Knotweed shrub has only %d instances"), Species[5]);
-			return false;
-		}
-		// While player stands on Glacier in phase 7, the streamed meadow MUST be culled to 0.
-		if (const UOrbitalMeadowStreamer* Streamer = Habitat->MeadowStreamer)
-		{
-			const int32 ActiveOut = Streamer->GetActiveNearGrassCount() + Streamer->GetActiveNearFlowerCount()
-				+ Streamer->GetActiveFineGrassCount() + Streamer->GetActiveMidGrassCount() + Streamer->GetActiveMidFlowerCount()
-				+ Streamer->GetActiveFarGrassCount() + Streamer->GetActiveFarFlowerCount();
-			if (Streamer->IsStreamingActive() || ActiveOut != 0)
-			{
-				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis MeadowStreamer should cull outside Oasis (active=%d count=%d)"),
-					Streamer->IsStreamingActive() ? 1 : 0, ActiveOut);
-				return false;
-			}
-			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis MeadowStreamer distant-planet cull PASS (0 active instances)"));
-		}
-		else
-		{
-			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis missing UOrbitalMeadowStreamer"));
-			return false;
-		}
-		return Firs > 7500 && FirVariants.Num() == 8 && Bushes > 1800 && BushVariants.Num() == 4 && MeadowTrees > 1500;
-	}
-
-	bool CheckMeridianDeck(UWorld* World, const UOrbitalGravitySubsystem* Gravity,
-		const AOrbitalGravityZone& Field, int32 Count, double HalfWidth)
-	{
-		const FTransform Hub = Field.GetActorTransform();
-		const double Deck = Field.GetRingOuterRadius();
-		const double Roof = Field.GetRingInnerRadius();
-		const FVector Axis = Hub.GetUnitAxis(EAxis::X);
-		FCollisionQueryParams Params;
-		Params.bReturnFaceIndex = true;
-		const FCollisionShape Capsule = FCollisionShape::MakeCapsule(48, 100);
-		FVector Last = Hub.TransformPosition({0., 0., Deck - 125.});
-		for (int32 I = 1; I <= Count * 8; ++I)
-		{
-			const double A = UE_TWO_PI * I / (Count * 8);
-			const FVector Out = Hub.TransformVectorNoScale({0, FMath::Sin(A), FMath::Cos(A)});
-			const FVector Here = Hub.GetLocation() + Out * (Deck - 125);
-			const FQuat Rotation = FQuat::FindBetweenNormals(FVector::UpVector, -Out);
-			FHitResult Support;
-			if (World->SweepTestByChannel(Last, Here, Rotation, ECC_Pawn, Capsule)
-				|| !World->SweepSingleByChannel(Support, Here, Here + Out * 50, Rotation, ECC_Pawn, Capsule)
-				|| (Support.ImpactNormal | Out) > -.98 || FMath::Abs(Support.Distance - 25) > 3)
-			{
-				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian seam %d/%d support=%.2f"), I, Count * 8, Support.Distance);
-				return false;
-			}
-			Last = Here;
-		}
-		for (int32 I = 0; I < Count; ++I)
-		{
-			const double A = UE_TWO_PI * (I + .53) / Count;
-			const FVector Out = Hub.TransformVectorNoScale({0, FMath::Sin(A), FMath::Cos(A)});
-			const FVector Probe = Hub.GetLocation() + Out * (Deck - 220) + Axis * 33.;
-			FOrbitalGravitySample Sample;
-			FHitResult Hit;
-			if (!Gravity->SampleGravity(Probe, Sample) || Sample.SourceZone.Get() != &Field
-				|| !Sample.GravityDir.Equals(Out, .001) || Gravity->SampleGravity(Probe + Axis * (HalfWidth + 500), Sample))
-			{
-				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian gravity mismatch %d/%d"), I, Count);
-				return false;
-			}
-			if (!World->LineTraceSingleByChannel(Hit, Probe, Probe + Out * 350, ECC_Visibility)
-				|| !Hit.GetActor() || !Hit.GetActor()->ActorHasTag(TEXT("Orbital_Meridian"))
-				|| FMath::Abs(Hit.Distance - 220) > 4)
-			{
-				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian floor %d/%d hit=%s d=%.1f"), I, Count, *GetNameSafe(Hit.GetActor()), Hit.Distance);
-				return false;
-			}
-			if (I % 8 == 4 && World->SweepTestByChannel(Probe - Axis * (HalfWidth + 850), Probe + Axis * (HalfWidth + 850),
-				FQuat::FindBetweenNormals(FVector::UpVector, -Out), ECC_Pawn, Capsule))
-			{
-				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian hatch %d/%d blocked"), I, Count);
-				return false;
-			}
-			const FVector End = I % 2 == 0 ? Probe - Out * (Deck - Roof + 100) :
-				Probe + Axis * ((I % 4 == 1 ? -1. : 1.) * (HalfWidth + 500));
-			if (!World->LineTraceSingleByChannel(Hit, Probe, End, ECC_Visibility, Params) || !Hit.GetComponent())
-			{
-				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian glazing missing %d/%d"), I, Count);
-				return false;
-			}
-			int32 Section = INDEX_NONE;
-			const auto* Pane = Hit.GetComponent()->GetMaterialFromCollisionFaceIndex(Hit.FaceIndex, Section);
-			if (!Pane || Pane->GetBlendMode() != BLEND_Translucent)
-			{
-				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian window %d/%d face=%d"), I, Count, Hit.FaceIndex);
-				return false;
-			}
-		}
-		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Meridian PASS deck=%.0f windows=%d entrances=%d seams=%d"), Deck, Count, Count / 4, Count * 8);
-		return true;
-	}
 }
 
 void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
@@ -541,9 +99,120 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		UKismetSystemLibrary::QuitGame(World, PC, EQuitPreference::Quit, true);
 	};
 
+	// Dedicated traversal run. Only the initial placement is teleported; descent,
+	// return on foot and the final ascent use the normal movement component.
+	if (FParse::Param(FCommandLine::Get(), TEXT("CalderaWalk")))
+	{
+		using namespace OrbitalCalderaRift;
+		if (SmokePhase == 0 && SmokePhaseTime < .4f) return;
+		const auto* Body = StageActor ? StageActor->GetBody(0) : nullptr;
+		if (!Body || !Body->PrimaryZone.IsValid()) { Fail(TEXT("No Caldera")); return; }
+		const FTransform Site = Frame(Body->PrimaryZone->GetSurfaceRadius()) * Body->CurrTransform;
+		static const FDescent Route = Descent();
+		static int32 Node = 0;
+		static int32 Spur = 0;
+		if (SmokePhase == 0)
+		{
+			if (!CheckCalderaRift(World, *Body)) { Fail(TEXT("Descent geometry")); return; }
+			Hero->SetActorLocation(Site.TransformPosition(Vault + FVector(0,0,1.5)), false, nullptr, ETeleportType::TeleportPhysics);
+			Move->StopMovementImmediately();
+			Hero->RefreshOrbitalFrameAfterTeleport();
+			Node = 0;
+			Spur = 0;
+			SmokePhase = 1;
+			SmokePhaseTime = 0.f;
+			return;
+		}
+		const FVector P = Site.InverseTransformPosition(Hero->GetActorLocation());
+		if (SmokePhaseTime > (SmokePhase == 5 ? 18.f : 12.f))
+		{
+			Fail(FString::Printf(TEXT("Caldera walk node=%d at %s velocity=%s grounded=%d"),
+				Node, *P.ToString(), *Site.InverseTransformVector(Move->Velocity).ToString(), Move->IsMovingOnGround()));
+			return;
+		}
+		if (SmokePhase == 5)
+		{
+			if (Move->IsMovingOnGround() && (P - WellLanding).Size() < 2.4)
+			{
+				Hero->SetSmokeJumpHeld(false);
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Caldera walk PASS descent, return, core and well landing in %.2fs"), SmokePhaseTime);
+				bOrbitalSmokeActive = false;
+				UKismetSystemLibrary::QuitGame(World, PC, EQuitPreference::Quit, true);
+			}
+			return;
+		}
+		FVector Goal = SmokePhase == 4 ? Core + FVector::UpVector * (HeartHalfSize / Heart.GetAxisZ().Z) : Route.Path[Node];
+		if (SmokePhase == 6)
+		{
+			// Probe the actual tilted deck at the far end of each spur. Only
+			// accept the expected landing, not a missed turn on the shelf below.
+			constexpr double Distance[] = {60., 36.5, 19.};
+			constexpr double Height[] = {186.5, 128.5, 84.5};
+			Goal = Goal.GetSafeNormal2D() * Distance[Spur];
+			Goal.Z = Height[Spur] - ReferenceRadius;
+			FHitResult Deck;
+			if (!World->LineTraceSingleByChannel(Deck, Site.TransformPosition(Goal + FVector(0,0,4)),
+				Site.TransformPosition(Goal - FVector(0,0,4)), ECC_Pawn, FCollisionQueryParams(NAME_None, false, Hero))
+				|| !Deck.GetComponent() || !Deck.GetComponent()->ComponentHasTag(TEXT("CalderaRift"))
+				|| Deck.GetComponent()->ComponentHasTag(ShelfTag) || (Deck.ImpactNormal | Site.GetUnitAxis(EAxis::Z)) < .7)
+			{
+				Fail(FString::Printf(TEXT("Missing shelf %d landing at %s"), Spur + 1, *Goal.ToString()));
+				return;
+			}
+			Goal = Site.InverseTransformPosition(Deck.ImpactPoint);
+		}
+		const FVector Feet = P - (P - Core).GetSafeNormal() * (Hero->GetSimpleCollisionHalfHeight() / Site.GetScale3D().X);
+		const FVector D = Goal - Feet;
+		if (D.Size2D() < .65 && FMath::Abs(D.Z) < 1.2 && Move->IsMovingOnGround())
+		{
+			SmokePhaseTime = 0.f;
+			if (SmokePhase == 6)
+			{
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Reached Caldera shelf %d on foot"), Spur + 1);
+				++Spur;
+				SmokePhase = 1;
+				return;
+			}
+			if (SmokePhase == 1 && Spur < 3 && Node == Route.Junctions[Spur])
+			{
+				SmokePhase = 6;
+				return;
+			}
+			if (SmokePhase == 4)
+			{
+				Move->StopMovementImmediately();
+				Hero->SetSmokeJumpHeld(true);
+				SmokePhase = 5;
+				return;
+			}
+			if (Node == Route.Path.Num() - 1)
+			{
+				if (SmokePhase == 3) { SmokePhase = 4; return; }
+				SmokePhase = 2;
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Reached Caldera core rim on foot"));
+			}
+			else if (Node == 0 && SmokePhase == 2)
+			{
+				SmokePhase = 3;
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Returned to Caldera gallery on foot"));
+			}
+			Node += SmokePhase == 2 ? -1 : 1;
+			return;
+		}
+		const FVector Input = FVector::VectorPlaneProject(D, (P - Core).GetSafeNormal());
+		Hero->AddMovementInput(Site.TransformVectorNoScale(Input.GetSafeNormal()), FMath::Clamp(Input.Size() * .7, .3, 1.));
+		return;
+	}
+
 	if (SmokePhaseTime > 12.f || SmokeFrames > 6000 + FMath::CeilToInt(50.f / FMath::Max(DeltaSeconds, .001f)))
 	{
 		Fail(TEXT("Timeout"));
+		return;
+	}
+
+	if (SmokePhase >= 30 && SmokePhase < 50)
+	{
+		TickOrbitalReliquarySmoke(World, GM, StageActor, Hero, Move, PC, DeltaSeconds);
 		return;
 	}
 
@@ -1025,12 +694,20 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			FVector::Dist(Bodies[1].CurrTransform.GetLocation(), GSmokeInitBodyPos[1]),
 			FVector::Dist(RelOasisNow, GSmokeInitHeroRelOasis));
 
-		if (!Ship || !Ship->HasHull() || Ship->GetAttachParentActor() != Bodies[1].Pivot.Get() || Ship->CanBoard(*Hero))
+		if (!Ship || !Ship->HasHull() || Ship->GetAttachParentActor() != Bodies[1].Pivot.Get() || Ship->CanBoard(*Hero)
+			|| !CheckCanopy(*Ship, ECanopyPose::Stowed))
 		{
-			Fail(TEXT("Skiff missing, unmoored or reachable from outside the cockpit"));
+			Fail(TEXT("Skiff missing, unmoored, canopy not stowed or reachable from outside the cockpit"));
 			return;
 		}
 		GSkiffStart = Ship->GetActorTransform().GetRelativeTransform(Bodies[1].CurrTransform);
+		int32 SkiffCount = 0;
+		for (TActorIterator<AOrbitalSkiff> It(GetWorld()); It; ++It) ++SkiffCount;
+		if (SkiffCount != 1 || !Ship->HasAnyFlags(RF_WasLoaded))
+		{
+			Fail(TEXT("Expected one level-placed Skiff"));
+			return;
+		}
 		SmokePhase = GHallStart ? 50 : 51;
 		SmokePhaseTime = 0.f;
 		break;
@@ -1138,12 +815,12 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 	}
 	case 21:
 	{
-		if (SmokePhaseTime < .10f) break;
+		if (SmokePhaseTime < .18f) break;
 		Key(EKeys::F,false);
 		if (!Hero->IsPiloting() || !Move->IsInZeroG() || Ship->GetAttachParentActor() != Hero ||
-			!Hero->GetSanctumRifle()->IsHidden() || Ship->IsHidden())
+			!Hero->GetSanctumRifle()->IsHidden() || Ship->IsHidden() || !CheckCanopy(*Ship, ECanopyPose::Sliding))
 		{
-			Fail(TEXT("F did not transfer control to skiff"));
+			Fail(TEXT("F did not transfer control to skiff and start canopy closure"));
 			return;
 		}
 		GSkiffFuel = Hero->GetJetpackFuel();
@@ -1166,6 +843,29 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 	{
 		if (SmokePhaseTime < .74f) break;
 		Key(EKeys::SpaceBar,false);
+		if (!CheckCanopy(*Ship, ECanopyPose::Closed))
+		{
+			Fail(TEXT("Skiff canopy did not seal during lift"));
+			return;
+		}
+		auto* Pilot = Ship->FindComponentByClass<UPoseableMeshComponent>();
+		if (!Pilot || !Pilot->GetSkinnedAsset() || !Pilot->GetComponentScale().Equals(FVector::OneVector,.001))
+		{
+			Fail(TEXT("Skiff pilot missing or scaled with airframe"));
+			return;
+		}
+		auto At = [&](FName Bone, FVector Local)
+		{
+			const FVector P = Ship->GetActorTransform().InverseTransformPosition(Pilot->GetSocketLocation(Bone));
+			return FVector::Dist(P, Local) < 3.;
+		};
+		if (!At(TEXT("pelvis"), {-20,0,4}) || !At(TEXT("hand_l"), {5,-35,10}) || !At(TEXT("hand_r"), {5,35,10}) ||
+			!At(TEXT("foot_l"), {32,-15,-35}) || !At(TEXT("foot_r"), {32,15,-35}))
+		{
+			Fail(TEXT("Pilot missed seat, controls or pedals"));
+			return;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff seated pilot + hands + feet PASS"));
 		const FVector Pos = StageActor->GetBody(1)->CurrTransform.InverseTransformPosition(Ship->GetActorLocation());
 		if (Pos.Z - GSkiffStart.GetLocation().Z < 400 || Hero->GetSanctumRifle()->GetBulletCount() != SmokeInitialAmmo)
 		{
@@ -1185,9 +885,11 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 	{
 		if (SmokePhaseTime < .54f) break;
 		const auto* Eye = Hero->GetFirstPersonCameraComponent();
+		const auto* Seat = Ship->FindComponentByClass<UArrowComponent>();
 		const FQuat LocalQ = StageActor->GetBody(1)->CurrTransform.GetRotation().Inverse() * Ship->GetActorQuat();
-		if (!Eye || !Eye->GetComponentQuat().Equals(Ship->GetActorQuat(),.0001) ||
-			!Ship->GetActorTransform().InverseTransformPosition(Eye->GetComponentLocation()).Equals(Eye->GetRelativeLocation(),.1) ||
+		if (!Eye || !Seat || !Eye->GetComponentQuat().Equals(Ship->GetActorQuat(),.0001) ||
+			!Eye->GetComponentLocation().Equals(Seat->GetComponentLocation(),.1) ||
+			!Ship->GetActorScale3D().Equals(GSkiffStart.GetScale3D(),.001) ||
 			FMath::Abs(LocalQ.Rotator().Roll) < 12 || !Hero->IsBoostActive() ||
 			(Move->Velocity | Ship->GetActorForwardVector()) < 2100 || Hero->GetJetpackFuel() != GSkiffFuel)
 		{
@@ -1221,11 +923,25 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		if (SmokePhaseTime < .12f) break;
 		Key(EKeys::F,false);
 		if (Hero->IsPiloting() || Hero->GetSanctumRifle()->IsHidden() || Hero->IsHidden() ||
-			Ship->GetAttachParentActor() != StageActor->GetBodyHostActor(1) || Hero->IsInZeroG())
+			Ship->GetAttachParentActor() != StageActor->GetBodyHostActor(1) || Hero->IsInZeroG() ||
+			!CheckCanopy(*Ship, ECanopyPose::Sliding))
 		{
-			Fail(TEXT("Skiff exit did not restore pilot and mooring"));
+			Fail(TEXT("Skiff exit did not restore pilot, mooring and canopy movement"));
 			return;
 		}
+		SmokePhase = 27;
+		SmokePhaseTime = 0.f;
+		break;
+	}
+	case 27:
+	{
+		if (SmokePhaseTime < .74f) break;
+		if (!CheckCanopy(*Ship, ECanopyPose::Stowed) || Ship->FindComponentByClass<UPoseableMeshComponent>())
+		{
+			Fail(TEXT("Skiff canopy did not retract clear of the stair"));
+			return;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff sliding canopy close + retract PASS"));
 		Key(EKeys::B,true);
 		SmokePhase = 26;
 		SmokePhaseTime = 0.f;
@@ -1237,7 +953,8 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		Key(EKeys::B,false);
 		const FTransform Docked = Ship->GetActorTransform().GetRelativeTransform(StageActor->GetBody(1)->CurrTransform);
 		const FVector Recalled = StageActor->GetBody(1)->CurrTransform.InverseTransformPosition(Hero->GetActorLocation());
-		if (!Docked.Equals(GSkiffStart,.01) || FVector::Dist(Recalled, GSmokeInitHeroRelOasis) > 50.)
+		if (!Docked.Equals(GSkiffStart,.01) || FVector::Dist(Recalled, GSmokeInitHeroRelOasis) > 50.
+			|| !CheckCanopy(*Ship, ECanopyPose::Stowed))
 		{
 			Fail(TEXT("B recall missed the chosen home or moving dock"));
 			return;
@@ -1494,22 +1211,44 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			}
 		}
 
-		// Verify both planet Cube-Sphere meshes in their current orbiting transforms
+		// Caldera uses independent sealed plates. Glacier retains its welded cube-sphere.
 		int32 ValidPlanets = 0;
 		for (int32 BIdx : {0, 2})
 		{
 			const FOrbitalBodyRuntime* Body = StageActor->GetBody(BIdx);
 			if (!Body || !Body->Pivot || !Body->PrimaryZone.IsValid()) continue;
+			if (BIdx == 0 && !CheckCalderaRift(World, *Body))
+			{
+				Fail(TEXT("Caldera rift approach, depth, sightline or route failed"));
+				return;
+			}
 			TInlineComponentArray<UProceduralMeshComponent*> Meshes(Body->Pivot);
 			for (UProceduralMeshComponent* Mesh : Meshes)
 			{
 				if (!Mesh || !Mesh->IsCollisionEnabled()) continue;
+				if (BIdx == 0 && (Mesh->ComponentHasTag(OrbitalCalderaRift::ShelfTag)
+					|| Mesh->ComponentHasTag(TEXT("CalderaDescent")))) continue;
 				const auto* Section = Mesh->GetProcMeshSection(0);
 				if (!Section || !Mesh->GetMaterial(0) || Mesh->GetMaterial(0)->GetMaterial()->GetFName() != TEXT("M_OrbitalStrata")
-					|| Section->ProcIndexBuffer.Num() != (Section->ProcVertexBuffer.Num() - 2) * 6)
+					|| (BIdx == 2 && Section->ProcIndexBuffer.Num() != (Section->ProcVertexBuffer.Num() - 2) * 6))
 				{
 					Fail(TEXT("Planet mesh topology or material invalid"));
 					return;
+				}
+				if (BIdx == 0)
+				{
+					if (!CheckBrokenCrust(World, *Body, *Mesh))
+					{
+						Fail(TEXT("Caldera crust topology, anchor, silhouette or flight lane failed"));
+						return;
+					}
+					if (!CheckCalderaShelves(*Body, *Mesh))
+					{
+						Fail(TEXT("Caldera shelf topology, collision or exposed depth failed"));
+						return;
+					}
+					++ValidPlanets;
+					continue;
 				}
 				double MaxR = 0.;
 				for (const auto& V : Section->ProcVertexBuffer)
@@ -1624,405 +1363,6 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		Hero->RefreshOrbitalFrameAfterTeleport();
 		SmokePhase = 30;
 		SmokePhaseTime = 0.f;
-		return;
-	}
-	case 30:
-	{
-		if (!StageActor->GetReliquary().IsReady() || !Move->IsMovingOnGround()) break;
-		const auto& Cube = *StageActor->GetBody(4);
-		if (Hero->GetActiveZone() != Cube.PrimaryZone.Get())
-		{
-			Fail(TEXT("Missing artificial gravity on the landing pad"));
-			return;
-		}
-		const int32 Seed = StageActor->GetReliquary().GetLayout().Seed == 10 ? 3 : 10;
-		if (!StageActor->RequestReliquaryLayout(Seed) || StageActor->GetReliquary().IsReady() ||
-			StageActor->RequestReliquaryLayout(Seed+1))
-		{
-			Fail(TEXT("Reliquary dock reset failed to lock the interior"));
-			return;
-		}
-		FHitResult DoorHit;
-		if (!World->LineTraceSingleByChannel(DoorHit, Cube.CurrTransform.TransformPosition({-30000.,0.,-4200.}),
-			Cube.CurrTransform.TransformPosition({-28000.,0.,-4200.}), ECC_Pawn))
-		{
-			Fail(TEXT("Reliquary reset left the threshold open"));
-			return;
-		}
-		SmokePhase = Seed == 10 ? 35 : 36;
-		SmokePhaseTime = 0.f;
-		return;
-	}
-	case 35:
-	case 36:
-	{
-		const auto& Cube = *StageActor->GetBody(4);
-		const auto& Interior = StageActor->GetReliquary();
-		const int32 Expected = SmokePhase == 35 ? 10 : 3;
-		if (!Interior.IsReady()) break;
-		if (!(Interior.GetLayout() == ER::Sanctum::Generate(Expected)) ||
-			Interior.ResidentSections() != Interior.GetLayout().Rooms.Num() + 1 ||
-			Hero->GetActiveZone() != Cube.PrimaryZone.Get() || !Move->IsMovingOnGround() ||
-			StageActor->GetShatteredCount() != 1 || StageActor->GetTotalTargetCount() != 9)
-		{
-			Fail(TEXT("Reliquary reset lost layout, deck or campaign progress"));
-			return;
-		}
-		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Reliquary reseed PASS seed=%d, dock and beacons preserved"), Expected);
-		// Start outside the arrival room's collision range. Then approach the
-		// threshold and exercise both directions with normal character movement.
-		Hero->SetActorLocation(Cube.CurrTransform.TransformPosition({-26800.,0.,-4220.}),
-			false, nullptr, ETeleportType::TeleportPhysics);
-		Move->StopMovementImmediately();
-		Hero->RefreshOrbitalFrameAfterTeleport();
-		SmokePhase = 34;
-		SmokePhaseTime = 0.f;
-		return;
-	}
-	case 34:
-	{
-		const FOrbitalBodyRuntime& Cube = *StageActor->GetBody(4);
-		const FOrbitalReliquary& Interior = StageActor->GetReliquary();
-		if (SmokePhaseTime < .6f || !Interior.IsReady()) break;
-		const auto& Plan = Interior.GetLayout();
-		const FTransform& T = Cube.CurrTransform;
-		const FVector Origin = FOrbitalReliquary::Arrival();
-		const FVector P = T.InverseTransformPosition(Hero->GetActorLocation());
-		bool bRotate = false;
-		FOrbitalGravitySample Field;
-		if (!Plan.Check() || !Move->IsMovingOnGround() || Hero->GetActiveZone() != Cube.PrimaryZone.Get() ||
-			Hero->GetReferenceBodyIndex() != Cube.BodyIndex || FMath::Abs(P.X+26800.) > 25. ||
-			StageActor->FindReferenceBody(T.TransformPosition({-41000,0,0}), INDEX_NONE, bRotate, &Field) != Cube.BodyIndex ||
-			bRotate || Field.bHasGravity)
-		{
-			Fail(FString::Printf(TEXT("Reliquary frame, plan or gravity mismatch %s"), *P.ToCompactString()));
-			return;
-		}
-		const FCollisionQueryParams Query(SCENE_QUERY_STAT(ReliquaryRoute), false, Hero);
-		auto Blocked = [&](FVector A, FVector B, FCollisionShape Shape)
-		{
-			FHitResult Hit;
-			return World->SweepSingleByChannel(Hit, T.TransformPosition(A), T.TransformPosition(B),
-				T.GetRotation(), ECC_Pawn, Shape, Query);
-		};
-		const FCollisionShape Capsule = FCollisionShape::MakeCapsule(Hero->GetSimpleCollisionRadius(), Hero->GetSimpleCollisionHalfHeight());
-		const FVector Waist(0, 0, 125);
-		if (Blocked({-43000,0,0}, {-31000,0,0}, FCollisionShape::MakeBox(FVector(500,720,250))) ||
-			!Blocked({-43000,6500,0}, {-36000,6500,0}, Capsule) ||
-			!Blocked({-31000,0,0}, {-27000,0,0}, Capsule) ||
-			Blocked({-34600,0,-4275}, Origin + Waist, Capsule))
-		{
-			Fail(TEXT("Reliquary inlet, hull, bulkhead or Arrival passage invalid"));
-			return;
-		}
-		for (const FIntPoint& E : Plan.Links)
-		{
-			const auto& A = Plan.Rooms[E.X];
-			const auto& B = Plan.Rooms[E.Y];
-			const FVector Dir = (B.Center()-A.Center()).GetSafeNormal();
-			const FVector Start = Origin + A.Center() + Dir*(A.Half-100) + Waist;
-			const FVector End = Origin + B.Center() - Dir*(B.Half-100) + Waist;
-			const FVector Center = (Start+End)*.5;
-			const bool bLocked = E.X == Plan.Exit || E.Y == Plan.Exit;
-			const bool bBlocked = Blocked(Start, End, Capsule);
-			if (bBlocked != bLocked || !Blocked(Center, Center-FVector(0,0,190), Capsule) ||
-				!Blocked(Center, Center+FVector(0,0,510), Capsule))
-			{
-				Fail(FString::Printf(TEXT("Reliquary corridor %d -> %d locked=%d blocked=%d"), E.X, E.Y, bLocked, bBlocked));
-				return;
-			}
-		}
-		SmokePhase = 31;
-		SmokePhaseTime = 0.f;
-		return;
-	}
-	case 31:
-	case 32:
-	{
-		const auto& Cube = *StageActor->GetBody(4);
-		const FVector Local = Cube.CurrTransform.InverseTransformPosition(Hero->GetActorLocation());
-		const bool bEnter = SmokePhase == 31;
-		if (bEnter ? Local.X < -25400 : Local.X > -26700)
-		{
-			Hero->AddMovementInput(Cube.CurrTransform.GetUnitAxis(EAxis::X), bEnter ? 1.f : -1.f, true);
-			break;
-		}
-		if (!Move->IsMovingOnGround() || Hero->GetActiveZone() != Cube.PrimaryZone.Get())
-		{
-			Fail(TEXT("Lost Reliquary deck while walking through threshold"));
-			return;
-		}
-		Move->StopMovementImmediately();
-		if (bEnter && (StageActor->RequestReliquaryLayout(17) || !StageActor->GetReliquary().IsReady()))
-		{
-			Fail(TEXT("Reliquary accepted a reset inside Arrival"));
-			return;
-		}
-		auto* Room = GM->GetSanctum();
-		if (!Room || Room->Run.Seals || Room->Run.Pressure || Room->Door->GetCollisionEnabled() == ECollisionEnabled::NoCollision)
-		{
-			Fail(TEXT("Missing fresh embedded floor or locked gate"));
-			return;
-		}
-		const int32 ExpectedMonoliths = ExpectedFloatingMonoliths(Room->Floor);
-		if (!ExpectedMonoliths || Room->GetMonoliths().Num() != ExpectedMonoliths ||
-			CountMonolithMeshes(Room) != ExpectedMonoliths * 7)
-		{
-			Fail(FString::Printf(TEXT("Embedded floor monoliths expected=%d mains=%d meshes=%d"),
-				ExpectedMonoliths, Room->GetMonoliths().Num(), CountMonolithMeshes(Room)));
-			return;
-		}
-		for (const TObjectPtr<UStaticMeshComponent>& MonoPtr : Room->GetMonoliths())
-		{
-			const UStaticMeshComponent* Mono = MonoPtr.Get();
-			const int32 RoomIndex = Mono ? Room->Floor.Locate(Room->ToLocal(Mono->GetComponentLocation())) : INDEX_NONE;
-			if (!Room->Floor.Rooms.IsValidIndex(RoomIndex))
-			{
-				Fail(TEXT("Embedded floor monolith is outside the generated rooms"));
-				return;
-			}
-		}
-		if (!bEnter)
-		{
-			const int32 Id = Room->Floor.Rooms.IndexOfByPredicate([](const ER::Sanctum::FRoom& R)
-			{
-				return R.Role == ER::Sanctum::ERole::Seal;
-			});
-			Hero->SetActorLocation(Room->TrialKeys[Id]->GetComponentLocation(), false, nullptr, ETeleportType::TeleportPhysics);
-			Hero->RefreshOrbitalFrameAfterTeleport();
-		}
-		SmokePhase = bEnter ? 32 : 37;
-		SmokePhaseTime = 0.f;
-		return;
-	}
-	case 37:
-	case 39:
-	{
-		if (SmokePhaseTime < .15f) break;
-		auto* Room = GM->GetSanctum();
-		if (!Room || Room->Current < 0 || !GM->HandleLayerInteract(PC) || Room->Active != Room->Current)
-		{
-			Fail(TEXT("Cannot take trial key inside moving room"));
-			return;
-		}
-		ASanctumDrone* Guard = nullptr;
-		for (auto& D : Room->Drones)
-			if (IsValid(D) && !D->IsHidden() && D->GetRoomIndex() == Room->Current) Guard = D;
-		if (!Guard || Guard->IsZeroGMode() || GM->GetDrones().Contains(Guard))
-		{
-			Fail(TEXT("Room guards missing or mixed into space roster"));
-			return;
-		}
-		Guard->ApplyDroneDamage(10000.f, FVector::UpVector);
-		if (!Guard->IsDead()) { Fail(TEXT("Room guard damage")); return; }
-		++SmokePhase;
-		SmokePhaseTime = 0.f;
-		return;
-	}
-	case 38:
-	case 40:
-	{
-		if (SmokePhaseTime < .2f) break;
-		auto* Room = GM->GetSanctum();
-		auto* Pool = UERProjectilePoolSubsystem::Get(World);
-		const auto* Stats = UERRunSubsystem::Get(World);
-		if (!Room || !Pool || !Stats || !Room->IsTrialActive()) { Fail(TEXT("Trial unavailable")); return; }
-		for (int32 J = 0; J < Room->Integrity.Num(); ++J)
-		{
-			const FVector C = Room->Cores[J]->GetComponentLocation();
-			auto* Shot = Pool->AcquireProjectile(C, FRotator::ZeroRotator, Hero);
-			Shot->InitProjectile(Hero, true, FVector(6800,0,0), 1200.f, 8.f, FLinearColor::White, 1.f, FVector(.1), 1.f);
-			if (Shot->GetAttachParentActor() != Room) { Fail(TEXT("Shot not in room frame")); return; }
-			Shot->Tick(.01f);
-			if (Room->Integrity[J] > 0 || Shot->IsPoolActive() || Shot->GetAttachParentActor())
-			{
-				Fail(TEXT("Core hit or recycled projectile frame invalid"));
-				return;
-			}
-		}
-		if (Room->IsTrialActive() || Room->Run.Seals != 1 || Room->Door->GetCollisionEnabled() != ECollisionEnabled::NoCollision ||
-			Stats->GetPressure() != 0 || GM->IsLayerWon() || GM->GetOrbitalDroneKills() != 0 ||
-			StageActor->GetShatteredCount() != 1 || StageActor->GetTotalTargetCount() != 9)
-		{
-			Fail(TEXT("Trial completion leaked into orbital campaign"));
-			return;
-		}
-		if (SmokePhase == 38)
-		{
-			Hero->SetActorLocation(Room->ToWorld({-11000,0,170}), false, nullptr, ETeleportType::TeleportPhysics);
-			SmokePhase = 41;
-		}
-		else
-		{
-			if (!Room->Run.bWon || Room->Run.Pressure != 2) { Fail(TEXT("Local victory missing")); return; }
-			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Reliquary combat PASS guards, keys, core shots, seal, gate, loot, local victory"));
-			Hero->RecallToStartBay();
-			SmokePhase = 33;
-		}
-		Move->StopMovementImmediately();
-		Hero->RefreshOrbitalFrameAfterTeleport();
-		SmokePhaseTime = 0.f;
-		return;
-	}
-	case 41:
-	case 42:
-	case 44:
-	{
-		if (SmokePhaseTime < .2f) break;
-		auto* Room = GM->Interior.Get();
-		auto* Drop = GM->GetRelicDrops().IsEmpty() ? nullptr : GM->GetRelicDrops().Last().Get();
-		if (!Room || !Drop || Drop->GetOwner() != Room || Room->Run.Seals != 1)
-		{
-			Fail(TEXT("Lost trial loot or seal when leaving the floor"));
-			return;
-		}
-		if (SmokePhase == 41)
-		{
-			if (GM->GetSanctum() || Room->AwakeRooms || Drop->GetAttachParentActor() != Room || !Drop->IsHidden())
-			{
-				Fail(TEXT("Guards or drop still active on dock"));
-				return;
-			}
-			Hero->SetActorLocation(Drop->GetActorLocation() + FVector(0,0,145), false, nullptr, ETeleportType::TeleportPhysics);
-			Move->StopMovementImmediately();
-			Hero->RefreshOrbitalFrameAfterTeleport();
-			SmokePhase = 42;
-			SmokePhaseTime = 0.f;
-			return;
-		}
-		if (GM->GetSanctum() != Room || Drop->IsHidden() || Drop->GetAttachParentActor() || !Room->AwakeRooms)
-		{
-			Fail(TEXT("Room did not resume on return"));
-			return;
-		}
-		if (SmokePhase == 42)
-		{
-			if (FVector::Dist2D(Drop->GetActorLocation(), Hero->GetActorLocation()) > 180.)
-			{
-				Fail(TEXT("Resumed drop inherited deck velocity"));
-				return;
-			}
-			SmokePhase = 44;
-			SmokePhaseTime = 0.f;
-			return;
-		}
-		if (SmokePhaseTime < 2.f) break;
-		// The random impulse and bounce can legitimately put the cube beyond
-		// the 290 cm pickup radius. Check for drift before approaching it.
-		if (FVector::Dist2D(Drop->GetActorLocation(), Hero->GetActorLocation()) > 650. ||
-			Room->ToLocal(Drop->GetActorLocation()).Z < -700.)
-		{
-			Fail(TEXT("Loot escaped the room after landing"));
-			return;
-		}
-		Hero->SetActorLocation(Drop->GetActorLocation() + FVector(0,0,125), false, nullptr, ETeleportType::TeleportPhysics);
-		auto* Pool = UERProjectilePoolSubsystem::Get(World);
-		const auto* Stats = UERRunSubsystem::Get(World);
-		auto* External = Pool->AcquireProjectile(Hero->GetActorLocation(), FRotator::ZeroRotator, GM->GetDrones()[0]);
-		External->InitProjectile(GM->GetDrones()[0], false, FVector(0,0,1), 1.f, 5.f, FLinearColor::White, 1.f, FVector(.1), 1.f);
-		Room->SpawnCoreOrb(Hero->GetActorLocation(), FVector::UpVector, 1200, 20, 9);
-		const int32 Before = Stats->GetHaste();
-		if (GM->FindNearestRelicDrop(Hero) != Drop)
-		{
-			Fail(FString::Printf(TEXT("Pickup after resume player=%s drop=%s velocity=%s local=%d"),
-				*Room->ToLocal(Hero->GetActorLocation()).ToCompactString(),
-				*Room->ToLocal(Drop->GetActorLocation()).ToCompactString(),
-				*Drop->GetVelocity().ToCompactString(), GM->IsLocalDrop(Drop)));
-			return;
-		}
-		if (!GM->TryOpenRelicDrop(PC) || !Room->Run.bReward || !External->IsPoolActive())
-		{
-			Fail(TEXT("Trial reward menu or projectile isolation"));
-			return;
-		}
-		External->Deactivate();
-		Hero->SetActorLocation(Room->ToWorld({-11000,0,170}), false, nullptr, ETeleportType::TeleportPhysics);
-		GM->TickAmbient(0.f);
-		if (GM->GetSanctum() || !GM->ApplyRewardSelection(PC, 2) || Room->Run.bReward || Stats->GetHaste() != Before + 1)
-		{
-			Fail(TEXT("Reward source lost on leaving the room"));
-			return;
-		}
-		Hero->SetActorLocation(Room->TrialKeys[Room->Floor.Exit]->GetComponentLocation(), false, nullptr, ETeleportType::TeleportPhysics);
-		Move->StopMovementImmediately();
-		Hero->RefreshOrbitalFrameAfterTeleport();
-		SmokePhase = 39;
-		SmokePhaseTime = 0.f;
-		return;
-	}
-	case 33:
-	{
-		const auto& Interior = StageActor->GetReliquary();
-		if (Interior.IsReady() || Interior.ResidentSections() || !Move->IsMovingOnGround()) break;
-		if (GM->GetSanctum() || !GM->Interior || !GM->Interior->Run.bWon || GM->Interior->AwakeRooms ||
-			GM->IsLayerWon() || GM->GetOrbitalDroneKills()) { Fail(TEXT("Interior unload isolation")); return; }
-		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Reliquary PASS shell, dock, gravity, %d corridors, two-way walk and unload"),
-			Interior.GetLayout().Links.Num());
-
-		if (!StageActor->RequestReliquaryLayout(18)) { Fail(TEXT("Cannot reset cleared floor")); return; }
-		SmokePhase = 43;
-		SmokePhaseTime = 0.f;
-		return;
-	}
-	case 43:
-	{
-		if (SmokePhaseTime < .1f) break;
-		if (GM->Interior || StageActor->GetReliquary().GetLayout().Seed != 18 ||
-			StageActor->GetShatteredCount() != 1 || UERRunSubsystem::Get(World)->GetHaste() != 1)
-		{
-			Fail(TEXT("Reset leaked room state or removed player build"));
-			return;
-		}
-		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Reliquary revisit PASS dormant drop, pickup, reset, build and beacons preserved"));
-
-		if (GM->GetDrones().Num() < 4 || !GM->GetDrones()[0] || !GM->GetDrones()[0]->IsZeroGMode())
-		{
-			Fail(FString::Printf(TEXT("Expected >= 4 Zero-G orbital drones, got %d"), GM->GetDrones().Num()));
-			return;
-		}
-
-		UERHealthComponent* HealthComp = Hero->GetHealthComponent();
-		if (!HealthComp || HealthComp->GetHealth() <= 20)
-		{
-			Fail(TEXT("Missing or invalid HealthComponent on OrbitalCharacter"));
-			return;
-		}
-		const int32 BeforeHP = HealthComp->GetHealth();
-		HealthComp->ApplyDamage(20, nullptr);
-		if (HealthComp->GetHealth() != BeforeHP - 20)
-		{
-			Fail(TEXT("HealthComponent damage check failed in Orbital"));
-			return;
-		}
-		HealthComp->HealToFull();
-
-		const FVector DropLoc = Hero->GetActorLocation() + Hero->GetActorForwardVector() * 90.f;
-		ASanctumRelicDrop* Drop = GM->SpawnRelicDrop(DropLoc);
-		if (!Drop || !GM->NearRelicDrop(Hero) || !GM->TryOpenRelicDrop(PC) || !GM->IsRewardOpen())
-		{
-			Fail(TEXT("Orbital relic drop or reward modal check failed"));
-			return;
-		}
-		if (!GM->ApplyRewardSelection(PC, 1) || GM->IsRewardOpen())
-		{
-			Fail(TEXT("Orbital reward selection failed"));
-			return;
-		}
-		const UERRunSubsystem* RunSub = UERRunSubsystem::Get(World);
-		if (!RunSub || RunSub->GetPower() < 1)
-		{
-			Fail(TEXT("Orbital relic stat bonus not applied to UERRunSubsystem"));
-			return;
-		}
-
-		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Smoke PASS (Bodies=%d Zones=%d Shattered=%d Drones=%d Power=%d)"),
-			StageActor->GetBodies().Num(),
-			StageActor->GetZones().Num(),
-			StageActor->GetShatteredCount(),
-			GM->GetDrones().Num(),
-			RunSub->GetPower());
-		bOrbitalSmokeActive = false;
-		UKismetSystemLibrary::QuitGame(World, PC, EQuitPreference::Quit, false);
 		return;
 	}
 	default:

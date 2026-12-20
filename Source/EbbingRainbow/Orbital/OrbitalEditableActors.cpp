@@ -1,4 +1,5 @@
 #include "Orbital/OrbitalEditableActors.h"
+#include "Orbital/OrbitalCalderaRift.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalTerrain.h"
 #include "Orbital/OrbitalTerrainMesh.h"
@@ -178,6 +179,12 @@ void AOrbitalPlanetActor::ConsumeForRuntime()
 {
 	if (PreviewTerrain)
 	{
+		TArray<USceneComponent*> RiftBatches;
+		PreviewTerrain->GetChildrenComponents(false, RiftBatches);
+		for (USceneComponent* Batch : RiftBatches)
+		{
+			if (Batch->ComponentHasTag(TEXT("CalderaRift"))) Batch->DestroyComponent();
+		}
 		PreviewTerrain->DestroyComponent();
 		PreviewTerrain = nullptr;
 	}
@@ -234,7 +241,7 @@ void AOrbitalPlanetActor::OnConstruction(const FTransform& Transform)
 	PreviewTerrain->SetCastShadow(true);
 
 	FOrbitalTerrain Terrain;
-	Terrain.Load(*HeightFile, Relief);
+	Terrain.Load(*HeightFile, Relief, bIceWorld ? 0.f : SurfaceRadius);
 	Terrain.Build(*PreviewTerrain, SurfaceRadius, Steps, bIceWorld);
 	PreviewTerrain->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
@@ -245,6 +252,7 @@ void AOrbitalPlanetActor::OnConstruction(const FTransform& Transform)
 		PreviewTerrain->SetMaterial(0, Surface);
 	}
 	PreviewTerrain->RegisterComponent();
+	if (!bIceWorld) OrbitalCalderaRift::Build(*PreviewTerrain, SurfaceRadius, true);
 
 	if (bHasDustRing)
 	{

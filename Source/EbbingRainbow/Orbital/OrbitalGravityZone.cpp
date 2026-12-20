@@ -166,6 +166,11 @@ bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbit
 		const FVector WorldOut = -ToCenter / Dist;
 		const float Ground = GetSurfaceRadiusAt(GetActorQuat().UnrotateVector(WorldOut));
 		float EffectiveScale = GravityScale;
+		if (Terrain.HasRift())
+		{
+			// Retain an inward bias on the core and enough jetpack range to climb back out.
+			EffectiveScale *= FMath::Lerp(.12f, 1.f, FMath::SmoothStep(.24f, .92f, Dist / SurfaceRadius));
+		}
 		if (Dist > Ground)
 		{
 			const float Alpha = FMath::Clamp(

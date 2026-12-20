@@ -41,6 +41,10 @@ void ASanctumCharacter::BeginPlay()
 		{
 			EquippedRifle = Rifle;
 			Rifle->InitWeapon(this);
+			if (const UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
+			{
+				Rifle->ApplyComputedStats(RunSub->GetStats());
+			}
 		}
 	}
 
@@ -105,6 +109,10 @@ void ASanctumCharacter::HandleStatsRecalculated(const FERComputedStats& Stats)
 	{
 		Move->MaxWalkSpeed = (bSprinting ? SprintSpeed : WalkSpeed) * MoveSpeedMultiplier;
 	}
+	if (EquippedRifle)
+	{
+		EquippedRifle->ApplyComputedStats(Stats);
+	}
 }
 
 bool ASanctumCharacter::CanFireWeapon() const
@@ -143,6 +151,19 @@ void ASanctumCharacter::DoReload()
 	{
 		EquippedRifle->StartReload();
 	}
+}
+
+bool ASanctumCharacter::GetWeaponHUDState(bool& bOutReloading, float& OutReloadProgress, int32& OutBullets, int32& OutMagazineSize) const
+{
+	if (!EquippedRifle)
+	{
+		return false;
+	}
+	bOutReloading = EquippedRifle->IsReloading();
+	OutReloadProgress = EquippedRifle->GetReloadProgress();
+	OutBullets = EquippedRifle->GetBulletCount();
+	OutMagazineSize = EquippedRifle->GetMagazineSize();
+	return true;
 }
 
 FVector ASanctumCharacter::GetWeaponTargetLocation() const

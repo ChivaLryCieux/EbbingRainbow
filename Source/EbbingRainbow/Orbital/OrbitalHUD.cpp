@@ -293,7 +293,7 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 	if (const auto* Ship = OrbGM->GetSkiff(); Ship && !Hero->IsPiloting())
 	{
 		const bool bReady = Ship->CanBoard(*Hero);
-		const FVector P = Canvas->Project(Ship->GetActorLocation()+Ship->GetActorUpVector()*201.);
+		const FVector P = Canvas->Project(Ship->GetActorTransform().TransformPosition(FVector(0,0,201)));
 		const float Range = FVector::Distance(Ship->GetActorLocation(), Hero->GetActorLocation());
 		if (bReady || (P.Z > 0 && Range < 8500 && Range > 220))
 		{

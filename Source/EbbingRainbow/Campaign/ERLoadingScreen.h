@@ -3,7 +3,7 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "UI/Motion/ERUIMotion.h"
-#include "SanctumLoadingScreen.generated.h"
+#include "ERLoadingScreen.generated.h"
 
 class IConsoleVariable;
 class UBorder;

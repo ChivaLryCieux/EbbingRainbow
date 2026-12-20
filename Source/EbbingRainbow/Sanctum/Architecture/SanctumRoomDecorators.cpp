@@ -1,5 +1,5 @@
 #include "Sanctum/Architecture/SanctumRoomRegistry.h"
-#include "Sanctum/SanctumMuralPool.h"
+#include "UI/Common/ERMuralPool.h"
 
 #include "Core/ERLog.h"
 #include "Components/InstancedStaticMeshComponent.h"

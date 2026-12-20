@@ -1,6 +1,6 @@
 #include "Sanctum/SanctumEnemy.h"
 #include "Campaign/ERProjectilePoolSubsystem.h"
-#include "Sanctum/SanctumAudio.h"
+#include "Audio/ERCombatAudio.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"

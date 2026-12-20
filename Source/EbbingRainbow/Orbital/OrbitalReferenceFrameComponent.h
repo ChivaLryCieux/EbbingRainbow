@@ -1,0 +1,88 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "Orbital/OrbitalGravityZone.h"
+#include "OrbitalReferenceFrameComponent.generated.h"
+
+class AOrbitalCharacter;
+class AOrbitalStageActor;
+class UOrbitalJetpackComponent;
+class UOrbitalMovementComponent;
+class UOrbitalTargetingComponent;
+
+/**
+ * 轨道参考系与任意方向重力组件：
+ * 承载星体随动、参考系切换速度守恒、重力区采样与 6DOF/重力姿态对齐。
+ */
+UCLASS(ClassGroup = (Orbital), meta = (BlueprintSpawnableComponent))
+class EBBINGRAINBOW_API UOrbitalReferenceFrameComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UOrbitalReferenceFrameComponent();
+
+	void ResetPose(const FQuat& WorldRot);
+	void EnterSkiffAttitude(const FQuat& SkiffQuat);
+	void ClearRollVelocity() { RollAngularVel = 0.f; }
+	void AddGravityPitch(float Recoil) { GravityLocalPitch = FMath::Clamp(GravityLocalPitch + Recoil, -84.f, 84.f); }
+
+	void RefreshAfterTeleport(
+		AOrbitalCharacter& Owner,
+		AOrbitalStageActor* Stage,
+		UOrbitalMovementComponent& Move,
+		bool bUpdateGravityZone);
+
+	void UpdateReferenceFrame(
+		AOrbitalCharacter& Owner,
+		AOrbitalStageActor* Stage,
+		UOrbitalMovementComponent& Move,
+		UOrbitalTargetingComponent* Targeting,
+		float DeltaSeconds,
+		FOrbitalGravitySample& OutSample);
+
+	void UpdateGravityZone(
+		AOrbitalCharacter& Owner,
+		UOrbitalMovementComponent& Move,
+		const FOrbitalGravitySample& Sample,
+		bool bInitialSnap);
+
+	void UpdateOrientation(
+		AOrbitalCharacter& Owner,
+		const UOrbitalJetpackComponent* Jetpack,
+		float DeltaSeconds);
+
+	void ApplyLookDelta(AOrbitalCharacter& Owner, float YawDeg, float PitchDeg, float RollDeg);
+
+#if !UE_BUILD_SHIPPING
+	void SetSmokeViewDirection(AOrbitalCharacter& Owner, const FVector& WorldDir);
+#endif
+
+	bool IsInZeroG() const { return bInZeroG; }
+	const FQuat& GetViewQuat() const { return ViewQuat; }
+	const FQuat& GetBodyQuat() const { return BodyQuat; }
+	const FVector& GetActiveGravityDir() const { return ActiveGravityDir; }
+	float GetActiveGravityScale() const { return ActiveGravityScale; }
+	float GetActiveSurfaceAltitude() const { return ActiveSurfaceAltitude; }
+	EOrbitalGravityShape GetActiveGravityShape() const { return ActiveGravityShape; }
+	AOrbitalGravityZone* GetActiveZone() const { return ActiveZone.Get(); }
+	int32 GetReferenceBodyIndex() const { return ReferenceBodyIndex; }
+	bool IsReferenceCoRotating() const { return bRefCoRotating; }
+
+private:
+	int32 ReferenceBodyIndex = INDEX_NONE;
+	bool bRefCoRotating = false;
+
+	FQuat BodyQuat = FQuat::Identity;
+	FQuat ViewQuat = FQuat::Identity;
+	float GravityLocalPitch = 0.f;
+	float RollAngularVel = 0.f;
+
+	FVector ActiveGravityDir = FVector(0.f, 0.f, -1.f);
+	float ActiveGravityScale = 1.25f;
+	float ActiveSurfaceAltitude = 0.f;
+	EOrbitalGravityShape ActiveGravityShape = EOrbitalGravityShape::DirectionalBox;
+	TWeakObjectPtr<AOrbitalGravityZone> ActiveZone;
+	bool bInZeroG = false;
+};

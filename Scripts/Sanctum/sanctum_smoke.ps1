@@ -9,13 +9,16 @@ $ErrorActionPreference = 'Stop'
 if ($Seed -eq 0) { throw 'Use a nonzero seed' }
 if ($InputTest -and $DroneTest) { throw 'Choose one test per run' }
 $mode = if ($DroneTest) { 'SanctumDroneSmoke' } elseif ($InputTest) { 'SanctumInputSmoke' } else { 'SanctumSmoke' }
-$extra = if ($DroneTest) { '-AgentMode -NoDeployScreen -ExitTimeout=210' } else { '' }
 $log = Join-Path $LogDir "${mode}_$Seed.log"
-$p = Start-Process -FilePath $EditorExe -ArgumentList @(
+$procArgs = @(
     "`"$UProject`"", '"/Game/Battle/Maps/Lvl_Sanctum"', '-game', '-unattended',
     '-nullrhi', '-nosound', '-nop4', '-nosplash', '-DisablePython', "-$mode", '-UseFixedTimeStep', '-FPS=60',
-    "-SanctumSeed=$Seed", "-SanctumSamples=$Samples", "-abslog=`"$log`"", $extra
-) -WindowStyle Hidden -PassThru
+    "-SanctumSeed=$Seed", "-SanctumSamples=$Samples", "-abslog=`"$log`""
+)
+if ($DroneTest) {
+    $procArgs += @('-AgentMode', '-NoDeployScreen', '-ExitTimeout=210')
+}
+$p = Start-Process -FilePath $EditorExe -ArgumentList $procArgs -WindowStyle Hidden -PassThru
 if (!$p.WaitForExit(240000)) {
     Stop-Process -Id $p.Id -Force
     throw "Timed out. See $log"

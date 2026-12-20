@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Sanctum/SanctumCharacterSelectPanel.h"
+#include "Legacy/Hall/SanctumCharacterSelectPanel.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -19,7 +19,7 @@
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/Texture2D.h"
-#include "Sanctum/SanctumCharacterSelectActor.h"
+#include "Legacy/Hall/SanctumCharacterSelectActor.h"
 #include "UI/Common/ERUIStatics.h"
 #include "UI/Common/ERUITheme.h"
 

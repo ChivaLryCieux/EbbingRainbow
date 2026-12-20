@@ -25,7 +25,7 @@ public:
 
 protected:
 	virtual bool ShouldDrawLayerHUD(const AERLayerGameModeBase* GM) const { return true; }
-	virtual bool ShouldShowDroneHealthBar(const AERLayerGameModeBase* GM, const class ASanctumDrone* Drone) const;
+	virtual bool ShouldShowEnemyHealthBar(const AERLayerGameModeBase* GM, const class IERCombatEnemy* Enemy) const;
 	virtual void DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H, float S) {}
 	virtual void DrawLayerInteractPrompt(AERLayerGameModeBase* GM, float W, float H, float S) {}
 	virtual void DrawLayerMapOverlay(AERLayerGameModeBase* GM, float W, float H, float S) {}
@@ -53,7 +53,7 @@ protected:
 private:
 	void DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubsystem* RunSub, float W, float H, float S);
 	/** 世界空间敌人血条：受击显隐 + 纯白填充/黑框 + 逐列地形遮挡裁切。 */
-	void DrawEnemyHealthBar(const AERLayerGameModeBase* GM, const class ASanctumDrone* Drone, float W, float H, float S);
+	void DrawEnemyHealthBar(const AERLayerGameModeBase* GM, const AActor* EnemyActor, const class IERCombatEnemy* Enemy, float W, float H, float S);
 	void DrawRewardModal(AERLayerGameModeBase* GM, float W, float H, float S);
 	void DrawEndingOverlay(AERLayerGameModeBase* GM, float W, float H, float S, bool bWon);
 

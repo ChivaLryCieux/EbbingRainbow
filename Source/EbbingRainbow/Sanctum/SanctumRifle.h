@@ -5,6 +5,7 @@
 #include "SanctumRifle.generated.h"
 
 class ASanctumCharacter;
+struct FERComputedStats;
 class UAnimInstance;
 class UAnimMontage;
 class UAnimSequence;
@@ -31,11 +32,12 @@ public:
 	void StopFiring();
 	void StartReload();
 	void DisableMuzzleLight();
+	void ApplyComputedStats(const FERComputedStats& Stats);
 
 	bool IsReloading() const { return bReloading; }
 	float GetReloadProgress() const;
 	int32 GetBulletCount() const { return CurrentBullets; }
-	int32 GetMagazineSize() const { return MagazineSize; }
+	int32 GetMagazineSize() const { return FMath::Max(1, BaseMagazineSize + MagazineBonus); }
 	const TSubclassOf<UAnimInstance>& GetFirstPersonAnimInstanceClass() const { return FirstPersonAnimInstanceClass; }
 	const TSubclassOf<UAnimInstance>& GetThirdPersonAnimInstanceClass() const { return ThirdPersonAnimInstanceClass; }
 
@@ -79,7 +81,8 @@ private:
 	FVector BaseRelLoc = FVector(0.f, 16.f, -10.f);
 	FRotator BaseRelRot = FRotator(0.f, 180.f, 0.f);
 
-	int32 MagazineSize = 30;
+	int32 BaseMagazineSize = 30;
+	int32 MagazineBonus = 0;
 	int32 CurrentBullets = 30;
 	bool bFullAuto = true;
 	bool bIsFiring = false;

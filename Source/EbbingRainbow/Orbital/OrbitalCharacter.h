@@ -7,13 +7,15 @@
 
 class AOrbitalStageActor;
 class AOrbitalSkiff;
+class UOrbitalJetpackComponent;
 class UOrbitalMovementComponent;
+class UOrbitalReferenceFrameComponent;
+class UOrbitalTargetingComponent;
 
 /**
  * First-person shooter character for Lvl_Cosmos.
- * Supports arbitrary directional gravity inside orbiting stations/planets,
- * Outer Wilds-style orbital reference frames (with velocity conservation),
- * target lock-on + Match Velocity, and 6DOF Zero-G thrusters outside.
+ * Coordinates UOrbitalReferenceFrameComponent, UOrbitalJetpackComponent, and
+ * UOrbitalTargetingComponent while handling input forwarding and Skiff seating.
  */
 UCLASS()
 class EBBINGRAINBOW_API AOrbitalCharacter : public ASanctumCharacter
@@ -43,25 +45,25 @@ public:
 	void RefreshOrbitalFrameAfterTeleport();
 	void PreMovementOrbitalStep(float DeltaSeconds);
 
-	bool IsInZeroG() const { return bInZeroG; }
-	const FQuat& GetViewQuat() const { return ViewQuat; }
-	const FQuat& GetBodyQuat() const { return BodyQuat; }
-	const FVector& GetActiveGravityDir() const { return ActiveGravityDir; }
-	float GetActiveGravityScale() const { return ActiveGravityScale; }
-	float GetActiveSurfaceAltitude() const { return ActiveSurfaceAltitude; }
-	EOrbitalGravityShape GetActiveGravityShape() const { return ActiveGravityShape; }
-	AOrbitalGravityZone* GetActiveZone() const { return ActiveZone.Get(); }
-	float GetJetpackFuel() const { return JetpackFuel; }
-	const FVector& GetLocalThrustAxes() const { return LocalThrustAxes; }
-	bool IsThrusterActive() const { return bThrusterActive; }
-	bool IsBoostActive() const { return bBoostActive; }
-	bool IsRetroBrakeActive() const { return bRetroBrakeActive; }
+	bool IsInZeroG() const;
+	const FQuat& GetViewQuat() const;
+	const FQuat& GetBodyQuat() const;
+	const FVector& GetActiveGravityDir() const;
+	float GetActiveGravityScale() const;
+	float GetActiveSurfaceAltitude() const;
+	EOrbitalGravityShape GetActiveGravityShape() const;
+	AOrbitalGravityZone* GetActiveZone() const;
+	float GetJetpackFuel() const;
+	const FVector& GetLocalThrustAxes() const;
+	bool IsThrusterActive() const;
+	bool IsBoostActive() const;
+	bool IsRetroBrakeActive() const;
 	bool AreDampenersEnabled() const;
 
-	int32 GetReferenceBodyIndex() const { return ReferenceBodyIndex; }
-	bool IsReferenceCoRotating() const { return bRefCoRotating; }
-	int32 GetLockedTargetIndex() const { return LockedTargetIndex; }
-	float GetSunHeatAlpha() const { return SunHeatAlpha; }
+	int32 GetReferenceBodyIndex() const;
+	bool IsReferenceCoRotating() const;
+	int32 GetLockedTargetIndex() const;
+	float GetSunHeatAlpha() const;
 	FVector GetLockedTargetWorldLocation() const;
 	FVector GetLockedTargetVelocity() const;
 	FLinearColor GetLockedTargetAccent() const;
@@ -69,6 +71,9 @@ public:
 	float GetDisplaySpeedCmPerSec() const;
 
 	UOrbitalMovementComponent* GetOrbitalMovement() const;
+	UOrbitalReferenceFrameComponent* GetReferenceFrameComponent() const { return ReferenceFrame.Get(); }
+	UOrbitalJetpackComponent* GetJetpackComponent() const { return Jetpack.Get(); }
+	UOrbitalTargetingComponent* GetTargetingComponent() const { return Targeting.Get(); }
 	AOrbitalStageActor* GetStageActor() const { return StageActor.Get(); }
 
 #if !UE_BUILD_SHIPPING
@@ -87,59 +92,30 @@ protected:
 
 private:
 	void LeaveSeat(AOrbitalSkiff& Skiff);
+	void EnsureStageBinding();
+	void SyncCameraAndBodyTransform(bool bTeleport = false);
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UOrbitalReferenceFrameComponent> ReferenceFrame;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UOrbitalJetpackComponent> Jetpack;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UOrbitalTargetingComponent> Targeting;
+
 	TWeakObjectPtr<AOrbitalSkiff> PilotedSkiff;
 	bool bSuitDampeners = false;
 	FVector StandingCameraOffset = FVector::ZeroVector;
-	void EnsureStageBinding();
-	void UpdateOrbitalReferenceFrame(float DeltaSeconds, FOrbitalGravitySample& Sample);
-	void UpdateSolarHazard(float DeltaSeconds);
-	void UpdateGravityZone(const FOrbitalGravitySample& Sample, bool bInitialSnap);
-	void UpdateOrientation(float DeltaSeconds);
-	void UpdateThrustersAndFuel(float DeltaSeconds);
-	void SyncCameraAndBodyTransform(bool bTeleport = false);
-
 	TWeakObjectPtr<AOrbitalStageActor> StageActor;
-	int32 ReferenceBodyIndex = INDEX_NONE;
-	bool bRefCoRotating = false;
-	int32 LockedTargetIndex = INDEX_NONE; // Body index, or Bodies.Num() for Sol
-	float SunHeatAlpha = 0.f;
-	float SunScorchCooldown = 0.f;
-
-	FQuat BodyQuat = FQuat::Identity;
-	FQuat ViewQuat = FQuat::Identity;
-	float GravityLocalPitch = 0.f;
-	float RollAngularVel = 0.f;
-
-	FVector ActiveGravityDir = FVector(0.f, 0.f, -1.f);
-	float ActiveGravityScale = 1.25f;
-	float ActiveSurfaceAltitude = 0.f;
-	EOrbitalGravityShape ActiveGravityShape = EOrbitalGravityShape::DirectionalBox;
-	TWeakObjectPtr<AOrbitalGravityZone> ActiveZone;
-	bool bInZeroG = false;
 
 	float PendingMoveForward = 0.f;
 	float PendingMoveRight = 0.f;
 	bool bJumpHeld = false;
-	float AirborneHoldTime = 0.f;
-
-	float JetpackFuel = 1.0f;
-	float FuelRegenDelay = 0.f;
-	FVector LocalThrustAxes = FVector::ZeroVector;
-	bool bThrusterActive = false;
-	bool bBoostActive = false;
-	bool bRetroBrakeActive = false;
 	/** GFrameCounter of the last PreMovementOrbitalStep so the co-rotating carry runs exactly once per frame. */
 	uint64 LastOrbitalStepFrame = TNumericLimits<uint64>::Max();
 
 	TWeakObjectPtr<AActor> SpawnHostActor;
 	FVector SpawnHomeLocation = FVector(-550.f, 0.f, 112.f);
 	FQuat SpawnHomeRotation = FQuat::Identity;
-
-#if !UE_BUILD_SHIPPING
-	bool bSmokeOverride = false;
-	FVector SmokeLocalThrust = FVector::ZeroVector;
-	bool bSmokeBoost = false;
-	bool bSmokeBrake = false;
-	float SmokeRollInput = 0.f;
-#endif
 };

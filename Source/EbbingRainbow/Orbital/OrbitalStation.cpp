@@ -1,4 +1,5 @@
 #include "Orbital/OrbitalBuilder.h"
+#include "Orbital/OrbitalCalderaRift.h"
 #include "Orbital/OrbitalEditableActors.h"
 #include "Orbital/OrbitalGravityZone.h"
 #include "Orbital/OrbitalHabitat.h"
@@ -216,7 +217,7 @@ void FOrbitalBuilder::BuildOrbit1Caldera(int32 Seed)
 	AOrbitalGravityZone* Field = Zone();
 	if (!Field) return;
 	Field->ConfigureSphereZone(Radius, OuterRadius, GravityScale, Priority, Label, Accent);
-	Field->GetTerrain().Load(*HeightFile, Relief);
+	Field->GetTerrain().Load(*HeightFile, Relief, Radius);
 
 	auto* Mesh = NewObject<UOrbitalTerrainMesh>(Pivot);
 	Mesh->SetMobility(EComponentMobility::Movable);
@@ -232,6 +233,7 @@ void FOrbitalBuilder::BuildOrbit1Caldera(int32 Seed)
 		Mesh->SetMaterial(0, Surface);
 	}
 	Mesh->RegisterComponent();
+	OrbitalCalderaRift::Build(*Pivot->GetRootComponent(), Radius, false);
 
 	for (int32 I = 0; I < ObsCount; ++I)
 	{
@@ -240,12 +242,7 @@ void FOrbitalBuilder::BuildOrbit1Caldera(int32 Seed)
 		Observatory(Amber, FRandomStream((Seed ^ 0x7200) + I * 37), I == 0);
 	}
 
-	const FVector MonolithDirs[] = {
-		FVector(0.62, 0.56, 0.55).GetSafeNormal(),
-		FVector(-0.58, 0.64, -0.50).GetSafeNormal(),
-		FVector(0.55, -0.68, -0.49).GetSafeNormal(),
-		FVector(-0.52, -0.55, 0.65).GetSafeNormal()
-	};
+	const auto& MonolithDirs = OrbitalCalderaRift::MonolithDirs;
 	for (int32 M = 0; M < int32(UE_ARRAY_COUNT(MonolithDirs)); ++M)
 	{
 		PlanetMonolith(*Field, MonolithDirs[M], Amber, FRandomStream((Seed ^ 0x7400) + M * 53));

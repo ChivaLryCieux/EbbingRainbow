@@ -1,0 +1,64 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "ERProjectile.generated.h"
+
+class USphereComponent;
+class UStaticMeshComponent;
+
+enum class ESanctumRound : uint8
+{
+	Standard,
+	Pulse,
+	Tracer
+};
+
+/**
+ * 共通战斗弹丸 Actor（由 UERProjectilePoolSubsystem 复用托管）：
+ * 从 SanctumEnemy 中独立出来，消除 Campaign/ 底座对具体敌人头文件的反向依赖。
+ */
+UCLASS()
+class EBBINGRAINBOW_API ASanctumProjectile : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ASanctumProjectile();
+
+	void InitProjectile(
+		AActor* InShooter,
+		bool bInFromPlayer,
+		const FVector& InVelocity,
+		float InDamage,
+		float InRadius,
+		const FLinearColor& Color,
+		float EmissiveStrength,
+		const FVector& VisualScale,
+		float InLifeSeconds,
+		ESanctumRound InRound = ESanctumRound::Standard);
+
+	virtual void Tick(float DeltaSeconds) override;
+	void Deactivate();
+	bool IsPoolActive() const { return bActive; }
+
+private:
+	friend class UERSmokeDriverSubsystem;
+	bool TryHitPlayer(APawn* Player, const FVector& Start, const FVector& End, const FHitResult& Hit);
+	void AdvancePulse(float Dt, APawn* Player);
+	ESanctumRound Round = ESanctumRound::Standard;
+
+	UPROPERTY()
+	TObjectPtr<USphereComponent> Collision;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Visual;
+
+	TWeakObjectPtr<AActor> Shooter;
+	FVector Velocity = FVector::ZeroVector;
+	bool bActive = false;
+	bool bFromPlayer = false;
+	float Damage = 10.f;
+	float Radius = 14.f;
+	float LifeRemaining = 4.f;
+};

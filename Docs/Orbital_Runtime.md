@@ -8,6 +8,14 @@
 2. **确定角色由谁携带。** [`AOrbitalCharacter`](../Source/EbbingRainbow/Orbital/OrbitalCharacter.cpp) 先按上一参考系随动，再由[引力子系统](../Source/EbbingRainbow/Orbital/OrbitalGravitySubsystem.cpp)一次采样选出主引力场。进入天体引力区时角色随天体平移和旋转；离开引力区但仍在捕获范围内时只跟随平移。当前天体有 45 m 额外退出余量，太阳与独立场没有公转宿主。
 3. **切换参考系时保持世界速度连续。** 参考系在角色位置的速度等于天体质心速度加 `ω × r`，仅共转时计入旋转项。按 `新相对速度 = 旧相对速度 + 旧参考系点速度 − 新参考系点速度` 换算。[移动组件](../Source/EbbingRainbow/Orbital/OrbitalMovementComponent.cpp)在手动随动时抑制引擎重复施加基座运动，避免跳跃时再次叠加公转速度。移动后的角色速度保存在当前参考系中。
 
+## 摆放单人飞船
+
+在 `Lvl_Cosmos` 世界大纲里搜索 **Skiff | 单人飞船**。选中 **Oasis | 奥尼尔生态筒** 下的这艘船，按 `F` 聚焦，切到局部坐标，用 `W` 移动、`E` 旋转，保存关卡。机头朝局部 +X，尾梯位于 −X 一侧。给尾梯留出步行通道，起落架贴近地面，翼尖与周围建筑、树木保持间距。初始等比缩放为 1.2，翼展约 15.9 米，机长约 9 米。
+
+游戏直接读取关卡里的 [`AOrbitalSkiff`](../Source/EbbingRainbow/Orbital/OrbitalSkiff.cpp)，保留一个实例即可。按 `B` 会回到开局记录的相对位置、朝向和缩放。选中 `PilotEye` 箭头可微调驾驶视点的位置。舱盖停放时收起，按 `F` 入座后自动合拢。外部视角能看到主角坐在驾驶席上，第一人称隐藏自身模型。
+
+用 [Blender 脚本](../Scripts/Orbital/model_skiff.py) 生成机身和单侧舱盖，再运行 [UE 导入脚本](../Scripts/Orbital/import_skiff.py) 更新模型。仅在关卡缺少飞船时才需要运行[放置脚本](../Scripts/Orbital/place_skiff.py)，加 `-SkiffVerify` 可只读检查。
+
 ## Oasis 大厅基地
 
 在 `Lvl_Cosmos` 的世界大纲搜索 **大厅基地**。[`AOrbitalOasisHall`](../Source/EbbingRainbow/Orbital/OrbitalOasisHall.cpp) 是挂在 **Oasis | 奥尼尔生态筒** 下的关卡 Actor。选中后按 `F` 聚焦，切到局部坐标，用 `W` 移动、`E` 旋转。大厅、门廊、坡道和 88 m 外壳会一起移动。局部 +X 沿坡道朝外，+Z 朝筒轴。初始相对位置为 `(-9600, 1468, -44200)` cm。保持父子关系，停玩后调整并保存关卡。坡道长度固定，移动后检查坡脚与地表的衔接。飞船泊位独立保留在原林径上。

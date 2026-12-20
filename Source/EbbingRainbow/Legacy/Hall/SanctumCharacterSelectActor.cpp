@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Sanctum/SanctumCharacterSelectActor.h"
+#include "Legacy/Hall/SanctumCharacterSelectActor.h"
 
 #include "Animation/AnimInstance.h"
 #include "Components/CapsuleComponent.h"

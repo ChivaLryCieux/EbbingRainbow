@@ -127,3 +127,60 @@ void ASanctumGameMode::TickLayer(APlayerController* PC, float Dt)
 	if (!Stage || !IsCombatActive()) return;
 	Stage->TickLayer(PC, Dt);
 }
+
+void ASanctumGameMode::DestroyAllDrones()
+{
+	for (const TObjectPtr<ASanctumDrone>& DronePtr : Drones)
+	{
+		if (ASanctumDrone* Drone = DronePtr.Get())
+		{
+			Drone->Destroy();
+		}
+	}
+	Drones.Reset();
+}
+
+bool ASanctumGameMode::HasEngagedDrone() const
+{
+	for (const TObjectPtr<ASanctumDrone>& DronePtr : Drones)
+	{
+		if (const ASanctumDrone* Drone = DronePtr.Get())
+		{
+			if (!Drone->IsDead() && Drone->IsEngaged())
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+void ASanctumGameMode::GatherCombatEnemies(TArray<AActor*>& OutEnemies) const
+{
+	const auto& List = Stage ? Stage->GetRoomDrones() : Drones;
+	for (const TObjectPtr<ASanctumDrone>& DronePtr : List)
+	{
+		if (IsValid(DronePtr))
+		{
+			OutEnemies.Add(DronePtr.Get());
+		}
+	}
+}
+
+bool ASanctumGameMode::TryHitEncounterProjectileTarget(AActor* CombatFrame, const FVector& Start, const FVector& End, float Damage)
+{
+	if (ASanctumEncounter* Trial = GetSanctum(); Trial && GetCombatFrame() == CombatFrame)
+	{
+		return Trial->TryHitTrialCore(Start, End, FMath::Max(1, FMath::RoundToInt(Damage / 12.f)));
+	}
+	return false;
+}
+
+AActor* ASanctumGameMode::ResolveActorCombatFrame(const AActor* HitActor) const
+{
+	if (const ASanctumEncounter* Room = HitActor ? Cast<ASanctumEncounter>(HitActor->GetOwner()) : nullptr)
+	{
+		return Room->GetAttachParentActor() ? const_cast<ASanctumEncounter*>(Room) : nullptr;
+	}
+	return nullptr;
+}

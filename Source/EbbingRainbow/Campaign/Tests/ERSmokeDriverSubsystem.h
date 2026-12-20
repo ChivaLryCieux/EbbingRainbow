@@ -47,6 +47,14 @@ private:
 	void TickCampaignSmoke(int32 Frame);
 	void StartOrbitalViewSmoke();
 	void TickOrbitalSmoke(float DeltaSeconds);
+	void TickOrbitalReliquarySmoke(
+		UWorld* World,
+		class AOrbitalGameMode* GM,
+		class AOrbitalStageActor* StageActor,
+		class AOrbitalCharacter* Hero,
+		class UOrbitalMovementComponent* Move,
+		APlayerController* PC,
+		float DeltaSeconds);
 
 	bool bOrbitalSmokeActive = false;
 	int32 SmokePhase = 0;

@@ -1,6 +1,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Campaign/ERCombatInterfaces.h"
+#include "Campaign/ERProjectile.h"
 #include "GameFramework/Actor.h"
 #include "SanctumEnemy.generated.h"
 
@@ -18,60 +20,8 @@ enum class EDroneKind : uint8
 	SciFi
 };
 
-enum class ESanctumRound : uint8
-{
-	Standard,
-	Pulse,
-	Tracer
-};
-
 UCLASS()
-class EBBINGRAINBOW_API ASanctumProjectile : public AActor
-{
-	GENERATED_BODY()
-
-public:
-	ASanctumProjectile();
-
-	void InitProjectile(
-		AActor* InShooter,
-		bool bInFromPlayer,
-		const FVector& InVelocity,
-		float InDamage,
-		float InRadius,
-		const FLinearColor& Color,
-		float EmissiveStrength,
-		const FVector& VisualScale,
-		float InLifeSeconds,
-		ESanctumRound InRound = ESanctumRound::Standard);
-
-	virtual void Tick(float DeltaSeconds) override;
-	void Deactivate();
-	bool IsPoolActive() const { return bActive; }
-
-private:
-	friend class UERSmokeDriverSubsystem;
-	bool TryHitPlayer(APawn* Player, const FVector& Start, const FVector& End, const FHitResult& Hit);
-	void AdvancePulse(float Dt, APawn* Player);
-	ESanctumRound Round = ESanctumRound::Standard;
-
-	UPROPERTY()
-	TObjectPtr<USphereComponent> Collision;
-
-	UPROPERTY()
-	TObjectPtr<UStaticMeshComponent> Visual;
-
-	TWeakObjectPtr<AActor> Shooter;
-	FVector Velocity = FVector::ZeroVector;
-	bool bActive = false;
-	bool bFromPlayer = false;
-	float Damage = 10.f;
-	float Radius = 14.f;
-	float LifeRemaining = 4.f;
-};
-
-UCLASS()
-class EBBINGRAINBOW_API ASanctumDrone : public AActor
+class EBBINGRAINBOW_API ASanctumDrone : public AActor, public IERCombatEnemy
 {
 	GENERATED_BODY()
 
@@ -113,6 +63,16 @@ public:
 	/** 敌人血条：仅在受击后的一段时间内可见，随后淡出。 */
 	bool IsHealthBarVisible() const { return !bDead && HP > 0.f && HealthBarTimer > 0.f; }
 	float GetHealthBarAlpha() const { return HealthBarAlpha; }
+
+	//~ Begin IERCombatEnemy
+	virtual bool IsEnemyDead() const override { return IsDead(); }
+	virtual bool IsEnemyEngaged() const override { return IsEngaged(); }
+	virtual bool IsEnemyHealthBarVisible() const override { return IsHealthBarVisible(); }
+	virtual float GetEnemyHealthBarAlpha() const override { return GetHealthBarAlpha(); }
+	virtual float GetEnemyHP() const override { return GetHP(); }
+	virtual float GetEnemyMaxHP() const override { return GetMaxHP(); }
+	virtual float GetEnemyBodyRadius() const override { return GetBodyRadius(); }
+	//~ End IERCombatEnemy
 
 private:
 	friend class UERSmokeDriverSubsystem;

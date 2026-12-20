@@ -2,29 +2,33 @@
 
 本文记录当前太空 FPS + RPG 主线的公共子系统与模块边界。当前核心关卡是 `Lvl_Cosmos`（含其圣匣）；`Lvl_Hall`、`Lvl_Woodland`、`Lvl_Sanctum` 是场景测试关卡，其中 `Lvl_Sanctum` 与轨道圣匣共用 `ASanctumEncounter`、生成器和视觉装配。实际玩法见[试玩指南](Gameplay_Sanctum.md)，空间实现见[圣殿空间设计](Design_TempleInterior.md)与[轨道运行架构](Orbital_Runtime.md)。
 
-## 共享底座
+## 共享底座与单向依赖边界
 
-轨道关、圣匣与场景测试关卡共享以下六组设施。宿主只提供场景接入与生命周期，不另建状态、输入、藏品或结算真相源。
+轨道关、圣匣与场景测试关卡共享以下六组设施。宿主只提供场景接入与生命周期，不另建状态、输入、藏品或结算真相源。依赖关系严格遵守单向原则：**非 `Tests/` 的 `Campaign/` 文件不 `#include "Sanctum/..."` 或 `"Orbital/..."`；非 `Tests/` 的 `Sanctum/` 文件不 `#include "Orbital/..."`；所有活跃模块不 `#include "Legacy/..."`。**
 
-1. **跨关状态与战役流（`Campaign/ERRunSubsystem`）**  
-   `UERRunSubsystem`（`UGameInstanceSubsystem`）集中管理生命、生命上限、藏品叠层、`FERComputedStats` 动态属性、重试快照和 Travel 参数同步。跨关跳转辅助接口保留在代码中；`Lvl_Sanctum` 场景测试关卡以 `INDEX_NONE` 作为非战役入口。
+1. **跨关状态与事件闭环（`Campaign/ERRunSubsystem`）**  
+   `UERRunSubsystem`（`UGameInstanceSubsystem`）集中管理生命、生命上限、藏品叠层、`FERComputedStats` 动态属性（含 `WeaponDamage`、`FireRateMult`、`ReloadSpeedMult`、`MagazineBonus`、`MoveSpeedMult`、`JetpackFuelMult`）、重试快照和 Travel 参数解析。受击/死亡通过 `OnPlayerDamaged` / `OnPlayerDied` 委托广播，由 `AERLayerGameModeBase` 响应受击红屏、音效与死亡停控；遗物目录热重载通过 `FERRelicCatalog::OnCatalogReloaded` 自动重算属性。
 
-2. **数据驱动藏品与属性管线（`Sanctum/SanctumCatalog` + `UERRunSubsystem`）**  
-   `FSanctumCatalog` 开发期热读 `Content/Sanctum/Data/DT_Sanctum*.csv`，打包期回退 `UDataTable`；支持多维属性增益与按层过滤（`AllowedLayers`）。`UERRunSubsystem` 统一重算属性，实时驱动武器、机动和喷气推进。数据维护见[圣殿数据总表](Sanctum_Catalog.md)。
+2. **数据驱动藏品与属性管线（`Campaign/ERRelicCatalog` + `Sanctum/SanctumCatalog` + `UERRunSubsystem`）**  
+   `ER::Campaign::FERRelicCatalog` 承载跨关遗物结构 `FSanctumRelicRow`（含 `MagazineBonus` 与 `AllowedLayers`）并热读 `Content/Sanctum/Data/DT_SanctumRelics.csv`，打包期回退 `UDataTable` 与内置默认值；`FSanctumCatalog` 聚焦圣殿房型与怪物表并转发遗物查询。数据维护见[圣殿数据总表](Sanctum_Catalog.md)。
 
-3. **统一 FPS 角色与战斗组件栈（`Campaign/ERFirstPersonCharacter` + `Campaign/ERHealthComponent`）**  
-   `AERFirstPersonCharacter` 为大厅与战斗角色提供一致的第一人称骨架、视角和基础移动，不依赖 `Legacy/`。默认角色使用 `Content/Characters/Meridian/SK_C3_Paradox/`，复用 `SK_Mannequin` 骨架、物理资产与手部 Socket；`UERHealthComponent` 统一承接 `TakeDamage` 并同步生命到 `UERRunSubsystem`。
+3. **统一 FPS 角色与战斗组件栈（`Campaign/ERFirstPersonCharacter` + `Campaign/ERHealthComponent` + `Campaign/ERCombatInterfaces`）**  
+   `AERFirstPersonCharacter` 提供第一人称骨架、视角、移动及武器/生命虚钩子（`DoStopFiring`、`DoReload`、`GetHealthComponent`、`GetWeaponHUDState`），不依赖 `Sanctum/` 或 `Legacy/`；`UERHealthComponent` 承接伤害并同步到 `UERRunSubsystem` 与 `OnDamaged` 事件，不直接耦合音频或 GameMode；`IERCombatEnemy` 为 HUD/底座提供只读敌人查询接口。  
+   在 `Lvl_Cosmos` 中，`AOrbitalCharacter` 已拆分为三个职责正交的组件：`UOrbitalReferenceFrameComponent`（星体参考系随动、速度守恒、引力采样与姿态对齐）、`UOrbitalJetpackComponent`（6DOF 推力、燃料、Caldera 引力井与太阳热危害）和 `UOrbitalTargetingComponent`（天体目标锁定与相对速度遥测）。
 
-4. **战斗弹丸池与程序化声景（`Campaign/ERProjectilePoolSubsystem` + `Audio/`）**  
-   `UERProjectilePoolSubsystem`（`UWorldSubsystem`）托管 192 槽 `ASanctumProjectile` 复用池与共享 MID 缓存；`UERProceduralAudioSubsystemBase` 为圣殿与轨道音效提供共用的 16-bit PCM DSP 合成和播放池；`UERSacredMusicSubsystem` 实时驱动跨层 D Dorian 配乐，无声或 NullRHI 环境自动静默。
+4. **战斗弹丸池、掉落与程序化声景（`Campaign/ERProjectile*` + `Campaign/ERRelicDrop` + `Audio/`）**  
+   `ASanctumProjectile` 独立于 `Campaign/ERProjectile.h/.cpp`；`UERProjectilePoolSubsystem`（`UWorldSubsystem`）托管 192 槽复用池、`ActiveProjectiles` 活跃表（按参考系 O(active) 回收，含溢出弹丸）与共享 MID 缓存。`ASanctumRelicDrop` 位于 `Campaign/ERRelicDrop.h/.cpp`，通过 GameMode 虚钩子接入轨道引力与随动宿主。`Audio/ERCombatAudio`（`USanctumAudioSubsystem`）与 `UOrbitalAudioSubsystem` 共用 `UERProceduralAudioSubsystemBase` 16-bit PCM DSP 合成底座；`UERSacredMusicSubsystem` 实时驱动跨层配乐。
 
-5. **宿主适配 GameMode 与独立烟测驱动（`Campaign/ERLayerGameModeBase` + `Campaign/Tests/ERSmokeDriverSubsystem`）**
-   `AERLayerGameModeBase` 提供统一 `F` 交互、藏品拾取、三选一构筑和基础战斗流程；当前宿主是轨道 GameMode 与 `Lvl_Sanctum` 场景测试关卡 GameMode。`UERSmokeDriverSubsystem` 仅在非 Shipping 且携带对应命令行参数时创建，把 `SanctumSmoke`、`OrbitalSmoke`、`OrbitalViewSmoke` 等状态机与业务逻辑隔离；旧 `CampaignSmoke` 入口不再属于当前验收流程。
-
-   [`ASanctumEncounter`](../Source/EbbingRainbow/Sanctum/SanctumEncounter.h) 持有单个箱庭的规划、房间守卫、试炼、门禁、掉落与全部圣殿视觉构件的装配。`Lvl_Sanctum` 场景测试关卡 GameMode 在原点直接启动它；轨道 GameMode 把同一实例挂到圣匣的运动根，只在仓内通过 `GetSanctum()` 暴露该实例。`GetCombatFrame()` 区分跟随圣匣的局部弹丸和世界空间弹丸，拾取及重置只清理所属区域。两个入口的终试炼都只结束当前房间进度，不触发关卡胜利、跳图或后续事件。
+5. **职责归位的宿主 GameMode / PlayerController / 奖励子系统与独立烟测驱动**  
+   - `AERLayerPlayerController`（`Campaign/ERLayerPlayerController`）承接 `EnhancedInput` 映射注册、输入模式/光标切换、暂停控制与每帧按键/奖励命中路由；`AOrbitalPlayerController` 继承该基类并放开 6DOF 俯仰/滚转限制。  
+   - `UERRewardSubsystem`（`Campaign/ERRewardSubsystem`）托管掉落物生命周期、拾取检测、三选一弹窗状态及卡片几何矩形单一真相源（`GetRewardCardRect` / `HitTestRewardCard`）。  
+   - `AERLayerGameModeBase` 收敛为关卡生命周期、加载屏（`Campaign/ERLoadingScreen`）、态势查询与事件响应基类，通过虚钩子协调 `ASanctumGameMode`、`ANatureGameMode`、`AOrbitalGameMode`。  
+   - `AOrbitalStageActor`（`Orbital/OrbitalSceneBuilder`）将可射击目标拆至 `OrbitalTargetCore`，天空与星环构建拆至 `OrbitalSkyBuilder`，Oasis 窗光调度拆至 `OrbitalOasisSunlight`，并在自身内聚 `TryHitTargetCoreInRestFrame`。  
+   - `UERSmokeDriverSubsystem`（`Campaign/Tests/ERSmokeDriverSubsystem`）隔离非 Shipping 烟测；轨道烟测按域拆分为 `OrbitalSmoke.cpp`（主运动/飞船/行星）、`OrbitalSmoke_Checks.cpp`（拓扑与材质校验）与 `OrbitalSmoke_Reliquary.cpp`（圣匣战斗与折返刷新）。  
+   - [`ASanctumEncounter`](../Source/EbbingRainbow/Sanctum/SanctumEncounter.h) 持有单个箱庭的规划、守卫、试炼、门禁、掉落与全部圣殿视觉构件；`Lvl_Sanctum` 与第五轨道圣匣共用同一实现。
 
 6. **分层 HUD（`Campaign/ERLayerHUD`）**  
-   `AERLayerHUD` 绘制共享血条、藏品栏、弹匣 / 换弹、受击反馈、交互、三选一与结算；`ASanctumHUD`、`ANatureHUD`、`AOrbitalHUD` 仅叠加拓扑图、雷达与传送门方位、重力 / 0G 遥测和路标等本层 Overlay。
+   `AERLayerHUD` 通过 `AERFirstPersonCharacter::GetWeaponHUDState`、`IERCombatEnemy`、`FERRelicCatalog` 与 `UERRewardSubsystem::GetRewardCardRect` 绘制共享血条、藏品栏、弹匣/换弹、受击反馈、交互、三选一与结算，零 `Sanctum/` 反向依赖；`ASanctumHUD`、`ANatureHUD`、`AOrbitalHUD` 仅叠加本层 Overlay。
 
 ## Source 目录布局
 
@@ -32,23 +36,26 @@
 
 | 目录 | 职责 |
 | :--- | :--- |
-| `Campaign/` | 跨关六大公共底座：状态与属性、弹丸池、生命组件、第一人称角色、GameMode / HUD 基类、独立烟测驱动 |
-| `Sanctum/` | 圣匣遭遇与共享圣殿内容：`SanctumPlan`、`Architecture/`、`SanctumCatalog`、角色与步枪、无人机、藏品、音频、`Lvl_Sanctum` 场景测试关卡 GameMode / HUD、`Lvl_Woodland` 的 NatureGameMode / HUD、`Tests/` |
-| `Orbital/` | 轨道关：`OrbitalSolarSystem`、`OrbitalDetailGrid`、`OrbitalLocalISM`、重力场与 6DOF 移动、星球、站体与圣匣外壳/泊位、Oasis 与 `OrbitalMeadowStreamer`、音频、HUD、GameMode 和 `Tests/` |
+| `Campaign/` | 跨关公共底座：`ERRunSubsystem`、`ERRelicCatalog`、`ERFirstPersonCharacter`、`ERHealthComponent`、`ERCombatInterfaces`、`ERProjectile`、`ERProjectilePoolSubsystem`、`ERRelicDrop`、`ERRewardSubsystem`、`ERLoadingScreen`、`ERLayerPlayerController`、`ERLayerGameModeBase`、`ERLayerHUD`、`Tests/ERSmokeDriverSubsystem` |
+| `Sanctum/` | 圣匣遭遇与共享圣殿内容：`SanctumPlan`、`Architecture/`、`SanctumCatalog`（房型/敌人表）、角色与步枪、无人机（`SanctumEnemy` / `Flight` / `Weapons` / `Wreck` / `Exhaust`）、`Lvl_Sanctum` 与 `Lvl_Woodland` 的 GameMode/HUD、`Tests/` |
+| `Orbital/` | 轨道关：`OrbitalSolarSystem`、`OrbitalDetailGrid`、`OrbitalLocalISM`、参考系/喷气/锁定三组件与 `OrbitalCharacter`、`OrbitalMovementComponent`、`OrbitalTargetCore`、`OrbitalSkyBuilder`、`OrbitalOasisSunlight`、`OrbitalSceneBuilder`、`OrbitalStation`、`OrbitalReliquary`、Oasis 与 `OrbitalMeadowStreamer`、音频、HUD、GameMode/Controller 和 `Tests/` |
 | `Core/` | `ERLog`、`ERDebug`、`ERAssetCatalog`、`ERCollisionChannels` |
-| `Audio/` | 共用程序化 PCM 合成底座与 `ERSacredMusicSubsystem` |
+| `Audio/` | 共用程序化 PCM 合成底座、`ERCombatAudio`（`USanctumAudioSubsystem`）与 `ERSacredMusicSubsystem` |
 | `Rendering/` | `PainterlyStyleSubsystem` |
 | `Environment/` | 动态气象与光影 `LegionWeather`（沿用的基础设施名称，不表示恢复军团玩法） |
-| `UI/` | 公共界面层 `Common/`、`Primitives/`、`Motion/` |
-| `Legacy/` | 已归档原型代码；`Sanctum/` 与 `Orbital/` 禁止 `#include "Legacy/..."`，详见[旧案索引](Deprecated/README.md) |
+| `UI/` | 公共界面层 `Common/`（含 `ERMuralPool`）、`Primitives/`、`Motion/` |
+| `Legacy/` | 已归档原型代码（含迁回的 `Legacy/Hall/SanctumDispatch*` 与 `SanctumCharacterSelect*`）；活跃模块禁止 `#include "Legacy/..."`，详见[旧案索引](Deprecated/README.md) |
 
 关键入口：
 
 - 公共角色：[`ERFirstPersonCharacter`](../Source/EbbingRainbow/Campaign/ERFirstPersonCharacter.h)
 - 跨关状态：[`ERRunSubsystem`](../Source/EbbingRainbow/Campaign/ERRunSubsystem.h)
-- 弹丸池：[`ERProjectilePoolSubsystem`](../Source/EbbingRainbow/Campaign/ERProjectilePoolSubsystem.h)
-- 楼层规划：[`SanctumPlan`](../Source/EbbingRainbow/Sanctum/SanctumPlan.cpp)
-- 轨道场景：[`OrbitalSceneBuilder`](../Source/EbbingRainbow/Orbital/OrbitalSceneBuilder.cpp)
+- 遗物目录：[`ERRelicCatalog`](../Source/EbbingRainbow/Campaign/ERRelicCatalog.h)
+- 奖励子系统：[`ERRewardSubsystem`](../Source/EbbingRainbow/Campaign/ERRewardSubsystem.h)
+- 公共控制器：[`ERLayerPlayerController`](../Source/EbbingRainbow/Campaign/ERLayerPlayerController.h)
+- 弹丸与复用池：[`ERProjectile`](../Source/EbbingRainbow/Campaign/ERProjectile.h) · [`ERProjectilePoolSubsystem`](../Source/EbbingRainbow/Campaign/ERProjectilePoolSubsystem.h)
+- 轨道角色与组件：[`OrbitalCharacter`](../Source/EbbingRainbow/Orbital/OrbitalCharacter.h) · [`OrbitalReferenceFrameComponent`](../Source/EbbingRainbow/Orbital/OrbitalReferenceFrameComponent.h) · [`OrbitalJetpackComponent`](../Source/EbbingRainbow/Orbital/OrbitalJetpackComponent.h) · [`OrbitalTargetingComponent`](../Source/EbbingRainbow/Orbital/OrbitalTargetingComponent.h)
+- 轨道场景：[`OrbitalSceneBuilder`](../Source/EbbingRainbow/Orbital/OrbitalSceneBuilder.h) · [`OrbitalTargetCore`](../Source/EbbingRainbow/Orbital/OrbitalTargetCore.h)
 
 ## 主线扩展约定
 
