@@ -27,12 +27,8 @@ enum class EERSacredMusicScene : uint8
 };
 
 /**
- * 绝境北地 / Control / Blackshard 风格动态神性配乐子系统 (UE 5.8)：
- *
- * - 纯程序化 DSP 合成与圣咏片段 (零第三方版权/零 AI 音频，100% 商业合规);
- * - 统一 D Dorian 调性，4 条持续循环层 (管风琴/Synth Drone、北地松林风、威胁震音、撤离钟声)
- *   + 稀疏随机触发的 4 条无词圣咏乐句与 2 条泛音钟声点缀;
- * - 自动随 Lvl_Hall / Lvl_Recycle (威胁强度、物资入库、撤离倒计时、结算收尾) 平滑插值混音。
+ * 轨道探索播放《第五轨道的回信》，进入圣匣时切回动态神性配乐。
+ * 两种编配共用音乐主音量、静音和战斗态势。
  */
 UCLASS()
 class EBBINGRAINBOW_API UERSacredMusicSubsystem : public UTickableWorldSubsystem
@@ -102,7 +98,18 @@ private:
 	bool bAssetsLoaded = false;
 	int32 LoadedAssetCount = 0;
 
-	// 10 条程序化音频资产
+	// 仅轨道关加载，进出圣匣时保留播放位置。
+	UPROPERTY(Transient)
+	TObjectPtr<USoundWave> FifthOrbitAsset = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> FifthOrbitComp = nullptr;
+
+	float CurrentFifthOrbitVol = 0.0f;
+	bool bPlayFifthOrbit = false;
+	TArray<TWeakObjectPtr<UAudioComponent>> OrbitalAccents;
+
+	// 10 条神性配乐资产
 	UPROPERTY(Transient)
 	TObjectPtr<USoundWave> DroneBaseAsset = nullptr;
 

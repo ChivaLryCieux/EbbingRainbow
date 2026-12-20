@@ -18,13 +18,13 @@
 static TAutoConsoleVariable<float> CVarERMusicVolume(
 	TEXT("ER.Music.Volume"),
 	0.75f,
-	TEXT("Master volume multiplier for EbbingRainbow procedural sacred music (0.0 - 1.5)."),
+	TEXT("Master volume multiplier for EbbingRainbow music (0.0 - 1.5)."),
 	ECVF_Default);
 
 static TAutoConsoleVariable<int32> CVarERMusicMute(
 	TEXT("ER.Music.Mute"),
 	0,
-	TEXT("Mute EbbingRainbow procedural sacred music (0 = unmuted, 1 = muted)."),
+	TEXT("Mute EbbingRainbow music (0 = unmuted, 1 = muted)."),
 	ECVF_Default);
 
 static TWeakObjectPtr<UERSacredMusicSubsystem> GActiveSacredMusicSubsystem;
@@ -163,14 +163,15 @@ void UERSacredMusicSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		break;
 	}
 
-	UE_LOG(LogERAudio, Log, TEXT("[ERMusic] begin scene=%s audio=%s loaded=%d/10"),
+	UE_LOG(LogERAudio, Log, TEXT("[ERMusic] begin scene=%s audio=%s loaded=%d/%d"),
 		SceneToString(CurrentScene),
 		bAudioAvailable ? TEXT("active") : TEXT("muted_or_null"),
-		LoadedAssetCount);
+		LoadedAssetCount, CurrentScene == EERSacredMusicScene::Orbital ? 11 : 10);
 }
 
 void UERSacredMusicSubsystem::Deinitialize()
 {
+	StopAndDestroyComponent(FifthOrbitComp);
 	StopAndDestroyComponent(DroneComp);
 	StopAndDestroyComponent(WindComp);
 	StopAndDestroyComponent(ThreatComp);
@@ -308,6 +309,15 @@ void UERSacredMusicSubsystem::LoadMusicAssets(UWorld& InWorld)
 
 	ThreatLayerAsset = LoadOne(TEXT("/Game/Audio/Music/SW_Sacred_Threat_Layer.SW_Sacred_Threat_Layer"));
 	ExtractPulseAsset = LoadOne(TEXT("/Game/Audio/Music/SW_Sacred_Extract_Pulse.SW_Sacred_Extract_Pulse"));
+	if (CurrentScene == EERSacredMusicScene::Orbital)
+	{
+		FifthOrbitAsset = LoadOne(TEXT("/Game/Audio/Music/SW_FifthOrbit_Loop.SW_FifthOrbit_Loop"));
+		if (!FifthOrbitAsset || !FifthOrbitAsset->bLooping)
+		{
+			UE_LOG(LogERAudio, Warning, TEXT("[ERMusic] Fifth Orbit loop unavailable, keeping sacred mix"));
+			FifthOrbitAsset = nullptr;
+		}
+	}
 	bAssetsLoaded = true;
 }
 
@@ -340,10 +350,21 @@ void UERSacredMusicSubsystem::Tick(float DeltaTime)
 
 	if (bAudioAvailable)
 	{
+		if (FifthOrbitAsset)
+		{
+			const float ThemeVol = bPlayFifthOrbit ? FMath::Lerp(0.56f, 0.25f, ThreatIntensity) : 0.0f;
+			UpdateLayerComponent(FifthOrbitComp, FifthOrbitAsset, CurrentFifthOrbitVol, ThemeVol * MasterVol, 2.1f, DeltaTime);
+		}
 		UpdateLayerComponent(DroneComp, DroneBaseAsset, CurrentDroneVol, TargetDroneVol * MasterVol, 0.85f, DeltaTime);
 		UpdateLayerComponent(WindComp, WindNorthAsset, CurrentWindVol, TargetWindVol * MasterVol, 0.75f, DeltaTime);
 		UpdateLayerComponent(ThreatComp, ThreatLayerAsset, CurrentThreatVol, TargetThreatVol * MasterVol, 1.45f, DeltaTime);
 		UpdateLayerComponent(ExtractComp, ExtractPulseAsset, CurrentExtractVol, TargetExtractVol * MasterVol, 1.25f, DeltaTime);
+	}
+
+	// 主题曲自带旋律与玻璃泛音，圣匣内才继续计时。
+	if (bPlayFifthOrbit)
+	{
+		return;
 	}
 
 	// 稀疏生成式乐句调度 (大厅与探索期保持大量留白)
@@ -440,7 +461,29 @@ void UERSacredMusicSubsystem::UpdateLayerState(UWorld& World, float DeltaTime)
 		TargetWindVol = FMath::Lerp(0.24f, 0.14f, ThreatIntensity);
 		break;
 	case EERLayerMusicTheme::Orbital:
-		TargetDroneVol = FMath::Lerp(0.30f, 0.48f, ThreatIntensity);
+		if (const bool bExplore = FifthOrbitAsset && !GM->GetSanctum(); bExplore != bPlayFifthOrbit)
+		{
+			bPlayFifthOrbit = bExplore;
+			UE_LOG(LogERAudio, Log, TEXT("[ERMusic] orbital mix=%s"), bExplore ? TEXT("FifthOrbit") : TEXT("Sacred"));
+			if (bExplore)
+			{
+				for (const auto& Accent : OrbitalAccents)
+				{
+					if (UAudioComponent* Playing = Accent.Get())
+					{
+						Playing->FadeOut(1.5f, 0.0f);
+					}
+				}
+				OrbitalAccents.Reset();
+			}
+		}
+		TargetDroneVol = bPlayFifthOrbit ? 0.0f : FMath::Lerp(0.30f, 0.48f, ThreatIntensity);
+		if (bPlayFifthOrbit)
+		{
+			// Keep combat cues, but leave the quiet opening free of the ambient threat bed.
+			TargetThreatVol = FMath::Max(0.0f, ThreatIntensity - 0.35f) * 0.62f;
+			TargetExtractVol *= 0.5f;
+		}
 		TargetWindVol = 0.0f;
 		break;
 	default:
@@ -490,16 +533,25 @@ void UERSacredMusicSubsystem::UpdateLayerComponent(
 	{
 		if (CurrentVolume < 0.002f && TargetVolume < 0.002f)
 		{
-			if (Comp->IsPlaying())
+			if (Comp == FifthOrbitComp)
 			{
-				Comp->Stop();
+				if (Comp->GetPlayState() != EAudioComponentPlayState::Paused)
+				{
+					Comp->SetPaused(true);
+				}
 			}
-			Comp->DestroyComponent();
-			Comp = nullptr;
+			else
+			{
+				StopAndDestroyComponent(Comp);
+			}
 			CurrentVolume = 0.0f;
 		}
 		else
 		{
+			if (Comp == FifthOrbitComp && Comp->GetPlayState() == EAudioComponentPlayState::Paused)
+			{
+				Comp->SetPaused(false);
+			}
 			if (!Comp->IsPlaying() && CurrentVolume > 0.003f)
 			{
 				Comp->Play();
@@ -544,6 +596,11 @@ void UERSacredMusicSubsystem::PlayOneShot2D(USoundWave* Asset, float Volume)
 	{
 		OneShot->bIsUISound = true;
 		OneShot->bAllowSpatialization = false;
+		if (FifthOrbitAsset)
+		{
+			OrbitalAccents.RemoveAll([](const auto& Accent) { return !Accent.IsValid(); });
+			OrbitalAccents.Add(OneShot);
+		}
 	}
 }
 
@@ -616,12 +673,15 @@ void UERSacredMusicSubsystem::SetDebugExtractOverride(float InValue)
 FString UERSacredMusicSubsystem::GetDebugStatusString() const
 {
 	return FString::Printf(
-		TEXT("scene=%s audio=%d loaded=%d/10 vol=%.2f mute=%d drone=%.2f wind=%.2f threat=%.2f extract=%.2f nextChoir=%.1fs nextHarm=%.1fs"),
+		TEXT("scene=%s audio=%d loaded=%d/%d vol=%.2f mute=%d fifthOrbit=%.2f playing=%d drone=%.2f wind=%.2f threat=%.2f extract=%.2f nextChoir=%.1fs nextHarm=%.1fs"),
 		SceneToString(CurrentScene),
 		bAudioAvailable ? 1 : 0,
 		LoadedAssetCount,
+		CurrentScene == EERSacredMusicScene::Orbital ? 11 : 10,
 		GetMasterMusicVolume(),
 		IsMuted() ? 1 : 0,
+		CurrentFifthOrbitVol,
+		FifthOrbitComp && FifthOrbitComp->GetPlayState() == EAudioComponentPlayState::Playing ? 1 : 0,
 		CurrentDroneVol,
 		CurrentWindVol,
 		CurrentThreatVol,

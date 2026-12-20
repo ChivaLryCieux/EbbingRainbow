@@ -2,7 +2,7 @@
 
 > **UE 5.9 太空 FPS + RPG 游戏**：《虹不我与》是以太空为舞台的第一人称射击与角色扮演游戏，玩法参考《元气骑士》《雨中冒险 2》《星际拓荒》，当前核心关卡为 `Lvl_Cosmos`。视觉参考《Blackshard》的清水混凝土巨构、高反差黑白空间与克制的虹彩点缀。
 
-项目已从早期的战棋、军事指挥、搜打撤、卡牌解谜和股市原型收敛为单一的太空 FPS + RPG 主线。旧代码保留在 `Source/EbbingRainbow/Legacy/`，旧文档见[归档索引](Docs/Deprecated/README.md)与[早期原型总档案](Docs/Deprecated/Legacy_Prototypes.md)，均不属于当前玩法或开发待办。
+旧代码保留在 `Source/EbbingRainbow/Legacy/`，旧文档见[归档索引](Docs/Deprecated/README.md)与[早期原型总档案](Docs/Deprecated/Legacy_Prototypes.md)，均不属于当前玩法或开发待办。
 
 ## 快速开始
 
@@ -19,7 +19,7 @@ powershell -ExecutionPolicy Bypass -File Scripts/Common/setup_machine.ps1 -Apply
 - 固定种子 `10` 可在 `Lvl_Sanctum` 场景测试关卡体验双渠水钟厅、石碑档案馆与回声剧场：`/Game/Battle/Maps/Lvl_Sanctum?SanctumSeed=10`。
 - 完整键位与规则见[试玩指南](Docs/Gameplay_Sanctum.md)；克隆依赖、可选插件与构建说明见[开发与自动化](Docs/Development.md)。
 
-## 当前开发重点：轨道关与圣匣
+## 当前开发主线：太空关卡场景
 
 当前开发与验收以 **`Lvl_Cosmos` 及其圣匣**为主。`Lvl_Hall`、`Lvl_Woodland`、`Lvl_Sanctum` 是场景测试关卡，可单独打开测试对应场景，不属于核心关卡流程。
 
@@ -30,7 +30,7 @@ powershell -ExecutionPolicy Bypass -File Scripts/Common/setup_machine.ps1 -Apply
 | `Lvl_Woodland` | 场景测试关卡。单独测试林地场景。 |
 | **`Lvl_Sanctum`** | 场景测试关卡。使用同一个 `ASanctumEncounter`、楼层规划和场景装配，无需先进入轨道；相同 `SanctumSeed` 会得到相同的圣匣楼层与房间陈设。 |
 
-轨道场景采用“星系坐标组织天体、天体局部坐标组织地表与舱内物件”的结构，覆盖球面高度图、任意法向重力、参考系连续切换、离心生态筒和局部内容流送。实现接入见[轨道运行架构](Docs/Orbital_Runtime.md)，地形、建筑、植被与性能方案见[轨道重构设计](Docs/Orbital_Redesign.md)。
+太空场景采用“星系坐标组织天体、天体局部坐标组织地表与舱内物件”的结构，覆盖球面高度图、任意法向重力、参考系连续切换、离心生态筒和局部内容流送。实现接入见[轨道运行架构](Docs/Orbital_Runtime.md)，地形、建筑、植被与性能方案见[轨道重构设计](Docs/Orbital_Redesign.md)。
 
 ### 第五轨道的圣匣
 
@@ -41,6 +41,27 @@ powershell -ExecutionPolicy Bypass -File Scripts/Common/setup_machine.ps1 -Apply
 3. **打完仍留在圣匣**　终试炼完成后目前不会触发事件，也不会自动跳关；圣匣保持可活动，可原路返回飞船。生命和藏品强化随角色带回太空，圣匣内的击杀与共鸣压力单独计算。中途离开再折返，已击败的守卫不会重生，试炼进度和未拾取的藏品也会保留。
 
 开发时可退到泊位内门外至少 10 米，在控制台输入 `Orbital.ReliquarySeed 10` 单独刷新箱庭。请使用与当前布局不同的正整数。换种会重置守卫、试炼、门禁和未拾取的掉落，保留已选强化与信标进度。详见[圣匣试玩指南](Docs/Gameplay_Sanctum.md#第五轨道的圣匣)和[生成与流送机制](Docs/Orbital_Runtime.md#第五轨道的圣匣)。
+
+## 主题曲《第五轨道的回信》
+
+[试听完整版 · 2 分 56 秒](Art/Audio/FifthOrbit/SW_FifthOrbit.wav) · [游戏循环版 · 2 分 51 秒](Art/Audio/FifthOrbit/SW_FifthOrbit_Loop.wav) · [分轨 MIDI](Art/Audio/FifthOrbit/FifthOrbit.mid)
+
+从 Oasis 发出的四个音 **D–A–C–B**，在第五轨道等到回信。开头的玻璃泛音像断续的信号，约 0:15 时独奏小提琴把它连成旋律。到 1:55，圆号在低八度重现这句旋律，弦乐向上展开，长号和定音鼓托住低音。尾声又只剩下几声遥远的回响。
+
+进入 `Lvl_Cosmos` 后，主题曲从 Oasis 一直伴随太空探索。遇敌时音乐会让出一些音量。步行越过圣匣泊位内门，主题曲淡出并暂停，管风琴、圣咏和试炼音层接手。离开圣匣后，主题曲从暂停处续播。可用 `ER.Music.Volume` 调节总音量，或用 `ER.Music.Mute 1` 静音、`ER.Music.Mute 0` 恢复。
+
+### 制作方式
+
+1. **作曲与配器**　[Python 乐谱](Scripts/Audio/fifth_orbit_score.py)以八分音符为单位写出 96 小节的 6/8 拍乐曲，沿用圣咏的 D 多利亚调式。逐句编排速度、力度与连奏，并导出含速度变化的 14 个乐器轨。
+2. **音色与空间**　[渲染脚本](Scripts/Audio/generate_fifth_orbit.py)使用 NumPy 和 SciPy 合成声音。弦乐叠加琴体共鸣、揉弦和换把滑音，铜管随吹奏力度增加高次谐波。各声部按舞台位置混合，再用程序生成的立体声脉冲响应做卷积混响。全曲未使用外部录音、采样库、外部 MIDI 或神经音频模型。
+3. **循环与接入**　完整版保留最后两小节的收束。游戏版在第 94 小节结束后回到开头，把自然衰减的余响叠回首拍，导出为 48 kHz、16 位立体声 WAV。[导入脚本](Scripts/Audio/import_fifth_orbit.py)只将循环版保存为 `/Game/Audio/Music/SW_FifthOrbit_Loop`，由[音乐子系统](Source/EbbingRainbow/Audio/ERSacredMusicSubsystem.cpp)控制播放。
+
+修改乐谱后，在工程根目录重新渲染。第二条命令通过已打开的 UE 编辑器更新游戏资产。
+
+```powershell
+uv run --no-project --with numpy --with scipy --with mido python Scripts/Audio/generate_fifth_orbit.py
+python -m steeragents py (Resolve-Path Scripts/Audio/import_fifth_orbit.py).Path
+```
 
 ## 美术与交互方向
 
@@ -74,4 +95,4 @@ powershell -ExecutionPolicy Bypass -File Scripts/Common/setup_machine.ps1 -Apply
 
 ## 版权与合规
 
-配乐与声景为原创程序化 DSP 合成，不使用第三方录音、外部 MIDI 或 AI 音频生成；溯源见[音频 PROVENANCE](Content/Audio/Music/PROVENANCE.md)。第三方素材与插件的入库边界见[环境准备](Docs/Development.md#1-克隆与依赖)。
+配乐与声景为原创程序化 DSP 合成。制作记录见[主题曲说明](Art/Audio/FifthOrbit/README.md)与[神性配乐溯源](Content/Audio/Music/PROVENANCE.md)。第三方素材与插件的入库边界见[环境准备](Docs/Development.md#1-克隆与依赖)。
