@@ -11,7 +11,7 @@ class AOrbitalStageActor;
  * 第三层（轨道失重区）HUD：
  * 继承共通战斗底座 AERLayerHUD（血条、遗物栏、弹匣、掉落藏品交互与三选一），
  * 叠加面罩曲面 chrome、6DOF 运动仪（平移三轴 + 转动三轴 + 速度球）、重力场状态指示、
- * 太阳系实时星图雷达、目标锁定与相对速度矢量。
+ * 星系实时星图雷达、目标锁定与相对速度矢量。
  *
  * 弯曲约定：屏幕 chrome 走面罩曲面（GetVisorStrength），世界空间标记 bypass，
  * 保证标记始终指向真实世界位置。
@@ -46,7 +46,7 @@ private:
 	/** 面罩边框：柔和边缘暗角 + 曲面发丝 + 受光照薄膜彩虹干涉（不走曲面映射） */
 	void DrawVisorFrame(const AOrbitalStageActor* Stage, const AOrbitalCharacter* Hero, float W, float H, float S);
 
-	/** 受太阳光方向与遮挡驱动的透明薄膜彩虹（隐形女力场式极克制边缘色散） */
+	/** 受强光（恒星阑宿五/近距强光源）照度、遮挡与直视角度驱动的局部面罩彩虹折射（隐形女力场式淡红黄蓝光晕） */
 	void DrawVisorIridescence(const AOrbitalStageActor* Stage, const AOrbitalCharacter* Hero, float W, float H, float S);
 
 	/** 6DOF 运动仪：底部三根平移刻度 + 三段转动弧 + 速度读数 + 燃料发丝线 */
@@ -63,7 +63,9 @@ private:
 	double PrevViewTime = 0.0;
 	FVector SmoothedAngVel = FVector::ZeroVector;
 
-	float SmoothedSunLit = 0.2f;
-	float CachedSunLit = 0.2f;
+	float SmoothedSunLit = 0.f;
+	float CachedSunLit = 0.f;
 	double NextSunTraceTime = 0.0;
+	float SmoothedIridescence = 0.f;
+	FVector2D SmoothedIridescenceDir = FVector2D(-0.78f, -0.62f);
 };

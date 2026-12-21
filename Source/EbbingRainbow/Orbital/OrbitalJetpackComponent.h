@@ -10,7 +10,7 @@ class APlayerController;
 class UOrbitalMovementComponent;
 
 /**
- * 轨道 6DOF 喷气推进、燃料、Caldera 引力井与太阳热危害组件。
+ * 轨道 6DOF 喷气推进、燃料、Caldera 引力井与阑宿五热危害组件。
  */
 UCLASS(ClassGroup = (Orbital), meta = (BlueprintSpawnableComponent))
 class EBBINGRAINBOW_API UOrbitalJetpackComponent : public UActorComponent

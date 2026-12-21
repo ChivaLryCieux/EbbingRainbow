@@ -142,7 +142,7 @@ public:
 };
 
 /**
- * Central star (Sol) placed at the solar system origin.
+ * Central star (Languen V / 阑宿五) placed at the solar system origin.
  * Renders a procedural black-red photosphere plus a camera-facing corona / flare billboard and owns
  * the inner gravity / thermal hazard zone. The key light is the separate, editor-authored
  * AOrbitalSolarPointLight attached to this actor.
@@ -178,7 +178,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Sun", meta = (ClampMin = "0.05"))
 	float GravityScale = 0.38f;
 
-	/** Tint used by the HUD waypoint marker for Sol (the rendered star is material driven). */
+	/** Tint used by the HUD waypoint marker for Languen V (阑宿五); the rendered star is material driven. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Sun")
 	FLinearColor SunColor = FLinearColor(1.0f, 0.28f, 0.10f);
 
@@ -194,7 +194,7 @@ private:
 };
 
 /**
- * Editor-authored key light placed at Sol. It is a real APointLight Actor in Lvl_Cosmos
+ * Editor-authored key light placed at Languen V (阑宿五). It is a real APointLight Actor in Lvl_Cosmos
  * (not a component created by the PIE builder), using inverse-square falloff in candelas,
  * a 5778 K blackbody tint, and a source radius equal to the rendered solar photosphere.
  * Six-face VSM solar shadows stay opt-in because they cost a full-scene cubemap every frame.

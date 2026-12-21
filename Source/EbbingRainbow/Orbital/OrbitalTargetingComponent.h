@@ -29,5 +29,5 @@ public:
 	FString GetLockedTargetLabel(const AOrbitalStageActor* Stage) const;
 
 private:
-	int32 LockedTargetIndex = INDEX_NONE; // Body index, or Bodies.Num() for Sol
+	int32 LockedTargetIndex = INDEX_NONE; // Body index, or Bodies.Num() for Languen V (阑宿五)
 };

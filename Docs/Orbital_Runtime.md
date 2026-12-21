@@ -7,7 +7,7 @@
 **材质约束：** 凡随公转根移动的可见表面，纹理、噪声、法线和风场必须使用局部 UV 或 `LocalPosition(Primitive)` 采样，禁止 `WorldPosition`；否则公转会让采样点逐帧滑动。共享材质的局部化副本与替换入口见[第五轨道的圣匣](#第五轨道的圣匣)及 [`build_orbital_material.py`](../Scripts/Orbital/build_orbital_material.py)。
 
 1. **求解所有天体的运动。** [`AOrbitalStageActor`](../Source/EbbingRainbow/Orbital/OrbitalSceneBuilder.cpp) 在物理模拟前推进双精度时钟；[`FOrbitalKeplerOrbit`](../Source/EbbingRainbow/Orbital/OrbitalSolarSystem.cpp) 根据同一时刻的轨道参数解析求出位置、姿态、线速度和角速度。顺行空间站的角速度包含轨道切线转向和轴向自转。全部状态写入 `FOrbitalBodyRuntime` 后才移动各天体根节点，角色、射弹与锁定系统读取同一时刻的数据。
-2. **确定角色由谁携带。** [`AOrbitalCharacter`](../Source/EbbingRainbow/Orbital/OrbitalCharacter.cpp) 先按上一参考系随动，再由[引力子系统](../Source/EbbingRainbow/Orbital/OrbitalGravitySubsystem.cpp)一次采样选出主引力场。进入天体引力区时角色随天体平移和旋转；离开引力区但仍在捕获范围内时只跟随平移。当前天体有 45 m 额外退出余量，太阳与独立场没有公转宿主。
+2. **确定角色由谁携带。** [`AOrbitalCharacter`](../Source/EbbingRainbow/Orbital/OrbitalCharacter.cpp) 先按上一参考系随动，再由[引力子系统](../Source/EbbingRainbow/Orbital/OrbitalGravitySubsystem.cpp)一次采样选出主引力场。进入天体引力区时角色随天体平移和旋转；离开引力区但仍在捕获范围内时只跟随平移。当前天体有 45 m 额外退出余量，阑宿五与独立场没有公转宿主。
 3. **切换参考系时保持世界速度连续。** 参考系在角色位置的速度等于天体质心速度加 `ω × r`，仅共转时计入旋转项。按 `新相对速度 = 旧相对速度 + 旧参考系点速度 − 新参考系点速度` 换算。[移动组件](../Source/EbbingRainbow/Orbital/OrbitalMovementComponent.cpp)在手动随动时抑制引擎重复施加基座运动，避免跳跃时再次叠加公转速度。移动后的角色速度保存在当前参考系中。
 
 ## 摆放单人飞船
@@ -45,9 +45,9 @@ $Place = Join-Path $Proj 'Scripts/Orbital/place_oasis_hall.py'
 
 ## 编辑器持久化光照
 
-`Lvl_Cosmos` 的自然光由 Editor Actor 提供：`Sol | 太阳恒星`（`AOrbitalSunActor`）及其子 Actor `Sol | 恒星主点光源（物理）`（`AOrbitalSolarPointLight : APointLight`）。主点光使用平方反比衰减与坎德拉单位，`5778 K` 色温，`SourceRadius` 与太阳光球半径一致，是唯一主导光源；关卡中没有 `DirectionalLight`。`Orbital_CosmicAmbient` SkyLight 与 `Orbital_PostProcess` 也是 Editor Actor，自动曝光范围保持 `2.0..4.0 EV100`。调节 Oasis 亮面时使用筒内的 Sunlit Gain，避免改变行星与太空的曝光。
+`Lvl_Cosmos` 的自然光由 Editor Actor 提供：`阑宿五 | 恒星`（`AOrbitalSunActor`）及其子 Actor `阑宿五 | 恒星主点光源（物理）`（`AOrbitalSolarPointLight : APointLight`）。主点光使用平方反比衰减与坎德拉单位，`5778 K` 色温，`SourceRadius` 与阑宿五光球半径一致，是唯一主导光源；关卡中没有 `DirectionalLight`。`Orbital_CosmicAmbient` SkyLight 与 `Orbital_PostProcess` 也是 Editor Actor，自动曝光范围保持 `2.0..4.0 EV100`。调节 Oasis 亮面时使用筒内的 Sunlit Gain，避免改变行星与太空的曝光。
 
-在编辑器视口确认左上角渲染模式为 **Lit**（`Alt+3` 可在 Unlit 与 Lit 间切换）；Unlit 模式会直接显示 BaseColor / Emissive，任何光照优化都不会产生明暗面。主点光的 `SourceRadius = 225000 cm` 会产生真实的太阳半影包裹（Caldera 约 ±16°）；`CastShadows` 为性能默认关闭，可在点光 Actor 的 Details 中打开做全局六面 VSM 阴影，但成本很高。
+在编辑器视口确认左上角渲染模式为 **Lit**（`Alt+3` 可在 Unlit 与 Lit 间切换）；Unlit 模式会直接显示 BaseColor / Emissive，任何光照优化都不会产生明暗面。主点光的 `SourceRadius = 225000 cm` 会产生真实的恒星半影包裹（Caldera 约 ±16°）；`CastShadows` 为性能默认关闭，可在点光 Actor 的 Details 中打开做全局六面 VSM 阴影，但成本很高。
 
 `FOrbitalBuilder::BuildSky()` 绑定关卡保存的恒星和天空光。靠近 Oasis 时，`AOrbitalStageActor` 将筒内直射光交给始终指向生态筒的投影聚光灯。它与恒星同位置，两个互补的光函数避免重复照明。五段轴灯负责背光区的树影。
 
@@ -94,7 +94,7 @@ $Place = Join-Path $Proj 'Scripts/Orbital/place_oasis_hall.py'
 
 轨道长度使用厘米，时间使用游戏秒。编辑关卡中行星、生态筒或 Meridian 轨道组件的半长轴和周期。半长轴与周期按同一倍率放大时，公转线速度保持原量级，跨星飞行时间增加。只放大半长轴会同比增大线速度，需另行评估推进、制动和弹速上限。
 
-地图保存的前四条轨道以原版半长轴和周期的 5 倍运行，半长轴依次为 8.00 / 15.50 / 23.25 / 34.25 km，周期依次为 800 / 1700 / 2800 / 4500 s。Sol 光球直径为 4.5 km，日冕外半径为 6 km，热区与引力区半径分别为 3 / 4.5 km。星空球半径为 100 km，随视点移动；主点光强按平方反比补偿至 2.25×10⁹ cd，保持原有曝光标定。
+地图保存的前四条轨道以原版半长轴和周期的 5 倍运行，半长轴依次为 8.00 / 15.50 / 23.25 / 34.25 km，周期依次为 800 / 1700 / 2800 / 4500 s。阑宿五（Languen V）光球直径为 4.5 km，日冕外半径为 6 km，热区与引力区半径分别为 3 / 4.5 km。星空球半径为 100 km，随视点移动；主点光强按平方反比补偿至 2.25×10⁹ cd，保持原有曝光标定。
 
 通过 `Scripts/Orbital/build_orbital_solar_system.py` 加 `-OrbitalResizeOnly` 可直接更新现有地图的天体轨道、出生点、恒星与光照，加 `-OrbitalResizeVerifyOnly` 可回读校验。
 

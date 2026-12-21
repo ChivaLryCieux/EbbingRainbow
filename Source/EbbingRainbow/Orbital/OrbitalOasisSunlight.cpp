@@ -18,7 +18,7 @@ void AOrbitalStageActor::InitOasisSunlight()
 		TEXT("/Game/Orbital/Oasis/M_OasisSunWindows.M_OasisSunWindows")))
 	{
 		OasisWindows = UMaterialInstanceDynamic::Create(Mask, this);
-		// One tight shadow frustum from Sol instead of six solar-system-sized
+		// One tight shadow frustum from Languen V instead of six solar-system-sized
 		// point-light faces. The two light functions partition the same flux.
 		CanopyWindows = UMaterialInstanceDynamic::Create(Mask, this);
 		CanopyWindows->SetScalarParameterValue(TEXT("SunPass"), 1.f);

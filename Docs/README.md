@@ -7,10 +7,12 @@
 | 文档 | 用途 |
 | :--- | :--- |
 | [项目 README](../README.md) | 项目定位、快速试玩、当前开发重点与工程速览 |
+| [设定集](设定集.md) | 核心主旨、母恒星「阑宿五（Languen V）」及后续世界观设定 |
 | [AGENTS.md](../AGENTS.md) | Agent 必须遵守的路径、构建、验证和模块边界 |
 | [开发与自动化](Development.md) | 多机环境、依赖、完整构建、无头烟测、UE 5.9 诊断和 MCP / SteerAgents |
 | [编码规范](Coding_Guidelines.md) | UE 5.9 API、C++、Slate / UMG、动画和资产脚本避坑 |
 | [架构与源码地图](Architecture.md) | 六个公共子系统、完整 Source 布局与扩展约定 |
+| [星系武器开发指南](Design_WeaponPipeline.md) | 参考《遗迹2》的原创枪械制作规划、单枪开发模板、首批样枪与验收清单 |
 
 ## 圣匣、场景测试关卡与圣殿内容
 

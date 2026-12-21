@@ -135,5 +135,5 @@ FString UOrbitalTargetingComponent::GetLockedTargetLabel(const AOrbitalStageActo
 	{
 		return Body->Label;
 	}
-	return TEXT("Sol");
+	return TEXT("阑宿五");
 }

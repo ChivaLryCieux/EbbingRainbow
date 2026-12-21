@@ -14,7 +14,7 @@
 
 3. **统一 FPS 角色与战斗组件栈（`Campaign/ERFirstPersonCharacter` + `Campaign/ERHealthComponent` + `Campaign/ERCombatInterfaces`）**  
    `AERFirstPersonCharacter` 提供第一人称骨架、视角、移动及武器/生命虚钩子（`DoStopFiring`、`DoReload`、`GetHealthComponent`、`GetWeaponHUDState`），不依赖 `Sanctum/` 或 `Legacy/`；`UERHealthComponent` 承接伤害并同步到 `UERRunSubsystem` 与 `OnDamaged` 事件，不直接耦合音频或 GameMode；`IERCombatEnemy` 为 HUD/底座提供只读敌人查询接口。  
-   在 `Lvl_Cosmos` 中，`AOrbitalCharacter` 已拆分为三个职责正交的组件：`UOrbitalReferenceFrameComponent`（星体参考系随动、速度守恒、引力采样与姿态对齐）、`UOrbitalJetpackComponent`（6DOF 推力、燃料、Caldera 引力井与太阳热危害）和 `UOrbitalTargetingComponent`（天体目标锁定与相对速度遥测）。
+   在 `Lvl_Cosmos` 中，`AOrbitalCharacter` 已拆分为三个职责正交的组件：`UOrbitalReferenceFrameComponent`（星体参考系随动、速度守恒、引力采样与姿态对齐）、`UOrbitalJetpackComponent`（6DOF 推力、燃料、Caldera 引力井与阑宿五热危害）和 `UOrbitalTargetingComponent`（天体目标锁定与相对速度遥测）。
 
 4. **战斗弹丸池、掉落与程序化声景（`Campaign/ERProjectile*` + `Campaign/ERRelicDrop` + `Audio/`）**  
    `ASanctumProjectile` 独立于 `Campaign/ERProjectile.h/.cpp`；`UERProjectilePoolSubsystem`（`UWorldSubsystem`）托管 192 槽复用池、`ActiveProjectiles` 活跃表（按参考系 O(active) 回收，含溢出弹丸）与共享 MID 缓存。`ASanctumRelicDrop` 位于 `Campaign/ERRelicDrop.h/.cpp`，通过 GameMode 虚钩子接入轨道引力与随动宿主。`Audio/ERCombatAudio`（`USanctumAudioSubsystem`）与 `UOrbitalAudioSubsystem` 共用 `UERProceduralAudioSubsystemBase` 16-bit PCM DSP 合成底座；`UERSacredMusicSubsystem` 实时驱动跨层配乐。

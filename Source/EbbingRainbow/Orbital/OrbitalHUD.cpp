@@ -3,6 +3,7 @@
 #include "Orbital/OrbitalGameMode.h"
 #include "Orbital/OrbitalGravitySubsystem.h"
 #include "Orbital/OrbitalGravityZone.h"
+#include "Orbital/OrbitalHabitat.h"
 #include "Orbital/OrbitalMovementComponent.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalSkiff.h"
@@ -14,6 +15,7 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GlobalRenderResources.h"
+#include "HAL/IConsoleManager.h"
 #include "TextureResource.h"
 #include "UI/Visor/ERVisor.h"
 
@@ -137,28 +139,49 @@ namespace
 		return FMath::Lerp(FMath::Lerp(A, B, UX), FMath::Lerp(C, D, UX), UY);
 	}
 
-	float Fbm4(float X, float Y)
+#if !UE_BUILD_SHIPPING
+	static TAutoConsoleVariable<float> CVarVisorIridescenceScale(
+		TEXT("ER.VisorIridescence"),
+		1.0f,
+		TEXT("Scale for orbital visor light-driven iridescence (0 disables)."),
+		ECVF_Cheat);
+#endif
+
+	struct FVisorAdaptState
 	{
-		float Sum = 0.f;
-		float Amp = 0.5f;
-		float Freq = 1.f;
-		for (int32 Oct = 0; Oct < 4; ++Oct)
+		float ExposureSec = 0.f;
+		float SmoothedMul = 1.f;
+		FVector PrevLightWorldDir = FVector::ForwardVector;
+		bool bHasPrevLightDir = false;
+	};
+
+	FVisorAdaptState& GetVisorAdaptState(const AOrbitalHUD* OwnerHUD)
+	{
+		static TWeakObjectPtr<const AOrbitalHUD> CachedOwner;
+		static FVisorAdaptState State;
+		if (CachedOwner.Get() != OwnerHUD)
 		{
-			Sum += Amp * ValueNoise(X * Freq, Y * Freq);
-			const float NX = X * 0.80f - Y * 0.60f;
-			const float NY = X * 0.60f + Y * 0.80f;
-			X = NX;
-			Y = NY;
-			Freq *= 2.04f;
-			Amp *= 0.5f;
+			CachedOwner = OwnerHUD;
+			State = FVisorAdaptState();
 		}
-		return Sum;
+		return State;
+	}
+
+	float Fbm2(float X, float Y)
+	{
+		const float A = ValueNoise(X, Y);
+		const float NX = X * 0.80f - Y * 0.60f;
+		const float NY = X * 0.60f + Y * 0.80f;
+		const float B = ValueNoise(NX * 2.03f + 2.7f, NY * 2.03f - 1.9f);
+		return 0.64f * A + 0.36f * B;
 	}
 
 	/**
-	 * 程序化生成隐形女力场式薄膜干涉彩虹柔雾贴图（256x256，sRGB 编码防止暗场色带断层）。
-	 * 采用域扭曲 (domain-warped) FBM 流体涟漪 + 物理三波长薄膜干涉 (630/532/465nm)，
-	 * 中心与四周自然羽化至纯黑 (additive=0)，无硬边、无廉价霓虹感。
+	 * 程序化生成隐形女力场式清透玻璃弧形色散贴图（512x256，sRGB 编码避免暗场色带断层）。
+	 * 设计要点：
+	 *  - 局部月牙弧形玻璃折射，两端与四周平滑归零，无矩形接缝与颗粒脏点。
+	 *  - 高明度通透三原色（淡珊瑚红 / 明亮浅金黄 / 清透冰天蓝）+ 珠光玻璃高光脊 + 极细次级力场光丝；
+	 *    将淡黄严格集中在高亮度核心，外缘仅保留淡蓝与淡粉柔雾，杜绝暗场下发灰/发绿/发脏。
 	 */
 	UTexture2D* GetVisorIridescenceTexture()
 	{
@@ -167,8 +190,9 @@ namespace
 		{
 			return CachedTex.Get();
 		}
-		constexpr int32 Size = 256;
-		UTexture2D* Tex = UTexture2D::CreateTransient(Size, Size, PF_B8G8R8A8);
+		constexpr int32 Width = 512;
+		constexpr int32 Height = 256;
+		UTexture2D* Tex = UTexture2D::CreateTransient(Width, Height, PF_B8G8R8A8);
 		if (!Tex || !Tex->GetPlatformData() || Tex->GetPlatformData()->Mips.Num() == 0)
 		{
 			return nullptr;
@@ -182,48 +206,85 @@ namespace
 #endif
 		FTexture2DMipMap& Mip = Tex->GetPlatformData()->Mips[0];
 		FColor* Pixels = static_cast<FColor*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
-		for (int32 Y = 0; Y < Size; ++Y)
+		for (int32 Y = 0; Y < Height; ++Y)
 		{
-			const float V = (float(Y) + 0.5f) / float(Size) * 2.f - 1.f;
-			for (int32 X = 0; X < Size; ++X)
+			const float V = (float(Y) + 0.5f) / float(Height) * 2.f - 1.f;
+			const float VBorder = 1.f - SmoothRange(0.58f, 0.98f, FMath::Abs(V));
+			for (int32 X = 0; X < Width; ++X)
 			{
-				const float U = (float(X) + 0.5f) / float(Size) * 2.f - 1.f;
-				const float R = FMath::Sqrt(U * U + V * V);
-				if (R >= 0.98f)
+				const float U = (float(X) + 0.5f) / float(Width) * 2.f - 1.f;
+				const float Taper = 1.f - SmoothRange(0.04f, 0.94f, FMath::Abs(U - 0.05f));
+				const float UEnv = FMath::Pow(Taper, 1.50f);
+				const float BaseEnv = UEnv * VBorder;
+				if (BaseEnv <= 1e-4f)
 				{
-					Pixels[Y * Size + X] = FColor(0, 0, 0, 255);
+					Pixels[Y * Width + X] = FColor(0, 0, 0, 255);
 					continue;
 				}
 
-				// 域扭曲流体薄纱，模拟光学玻璃上的不规则力场涟漪
-				const float QX = Fbm4(U * 1.9f + 1.7f, V * 1.9f - 0.8f);
-				const float QY = Fbm4(U * 1.9f + 5.2f, V * 1.9f + 2.3f);
-				const float Warp = Fbm4(U * 2.3f + 1.65f * QX, V * 2.3f + 1.65f * QY);
-				const float Fine = Fbm4(U * 4.4f - 1.1f * QY + 3.1f, V * 4.4f + 1.1f * QX - 1.9f);
+				// 沿头盔玻璃曲率自然内弯的月牙弧脊 + 极柔和低频力场涟漪（无高频杂点）
+				const float Arch = V + 0.56f * U * U - 0.24f;
+				const float W1 = Fbm2(U * 1.45f + 1.3f, V * 1.45f - 0.8f) - 0.5f;
+				const float W2 = Fbm2(U * 2.60f - 3.1f + W1 * 0.9f, V * 2.60f + 1.7f) - 0.5f;
+				const float D = Arch + W1 * 0.105f + W2 * 0.038f;
+				const float WidthScale = 0.48f + 0.52f * Taper;
 
-				// 中空圆环 + 非对称波弧，让虹彩呈流动的弧形薄雾而非死板圆饼
-				const float InnerClear = SmoothRange(0.14f, 0.42f, R);
-				const float OuterFade = 1.f - SmoothRange(0.56f, 0.97f, R);
-				const float Angle = FMath::Atan2(V, U);
-				const float ArcMod = 0.45f + 0.55f * FMath::Clamp(0.5f + 0.5f * FMath::Sin(Angle * 2.0f + Warp * 3.8f - 0.6f), 0.f, 1.f);
-				const float Wisp = SmoothRange(0.32f, 0.84f, Warp * 0.72f + Fine * 0.28f);
-				const float Ribbon = 0.30f + 0.70f * FMath::Pow(FMath::Abs(FMath::Sin((Warp * 3.2f + R * 1.4f) * UE_PI)), 0.75f);
-				const float Density = InnerClear * OuterFade * ArcMod * Wisp * Ribbon;
+				auto Gauss = [](float Val, float Sigma) -> float
+				{
+					const float K = Val / FMath::Max(1e-4f, Sigma);
+					return FMath::Exp(-(K * K));
+				};
 
-				// 真实薄膜干涉光程差 (630nm R / 532nm G / 465nm B) + 轻度珠光混白
-				const float FilmDist = 0.52f + 1.25f * Warp + 0.45f * Fine + 0.28f * (U * 0.7f - V * 0.5f);
-				const float RawR = 0.5f + 0.5f * FMath::Cos(UE_TWO_PI * FilmDist / 0.630f);
-				const float RawG = 0.5f + 0.5f * FMath::Cos(UE_TWO_PI * FilmDist / 0.532f);
-				const float RawB = 0.5f + 0.5f * FMath::Cos(UE_TWO_PI * FilmDist / 0.465f);
-				const float IR = FMath::Lerp(0.36f, RawR, 0.78f);
-				const float IG = FMath::Lerp(0.38f, RawG, 0.78f);
-				const float IB = FMath::Lerp(0.42f, RawB, 0.78f);
+				// 1. 清透珠光玻璃高光脊（略带暖香槟光感，保住核心明亮度）
+				const float Spine = Gauss(D + 0.015f * WidthScale - 0.02f * W2, 0.044f * WidthScale);
 
-				// 柔和焦散高光丝：强化类似电影力场的细腻透光质感
-				const float Caustic = FMath::Pow(FMath::Clamp(FMath::Sin(FilmDist * 9.5f), 0.f, 1.f), 4.f) * 0.45f;
-				const float OutScale = Density * (0.78f + Caustic);
-				const FLinearColor Col(IR * OutScale, IG * OutScale, IB * OutScale, 1.f);
-				Pixels[Y * Size + X] = Col.ToFColor(true);
+				// 2. 内侧极细次级力场折射光丝（隐形女力场式双层玻璃感）
+				const float DFil = D + 0.145f * WidthScale + 0.032f * FMath::Sin(U * 3.6f + W1 * 3.0f);
+				const float Filament = Gauss(DFil, 0.036f * WidthScale) * (0.52f * SmoothRange(0.12f, 0.72f, Taper));
+
+				// 3. 干净的高明度红-黄-蓝三色棱镜色散（外淡珊瑚红 / 中亮浅黄 / 内清透冰蓝）
+				const float Disp = (0.115f + 0.032f * W1) * WidthScale;
+				const float UShift = 0.24f * FMath::Sin(U * 2.1f + 0.45f + W1 * 1.7f);
+				const float BandRed  = Gauss(D - Disp * 1.32f, 0.132f * WidthScale) * (1.02f + 0.24f * UShift);
+				const float BandYel  = Gauss(D - Disp * 0.18f, 0.115f * WidthScale) * (1.06f + 0.16f * FMath::Cos(U * 1.9f - 0.3f));
+				const float BandBlue = Gauss(D + Disp * 1.18f, 0.155f * WidthScale) * (1.08f - 0.24f * UShift);
+
+				// 4. 通透冰蓝与淡粉外围空气感薄纱（衰减到暗场时不产生浑浊橄榄绿/暗灰）
+				const float VeilBlue = Gauss(D + 0.09f, 0.28f * WidthScale) * 0.24f;
+				const float VeilRose = Gauss(D - 0.11f, 0.23f * WidthScale) * 0.17f;
+
+				const float Shimmer = 0.80f + 0.20f * (0.5f + 0.5f * FMath::Sin(U * 4.2f + D * 7.5f + W1 * 3.8f));
+				const float Env = BaseEnv * Shimmer;
+
+				float R = (1.00f * BandRed * 0.64f
+					+ 1.00f * BandYel * 0.64f
+					+ 0.30f * BandBlue * 0.66f
+					+ 1.00f * Spine * 0.56f
+					+ 0.72f * Filament * 0.45f
+					+ 0.38f * VeilBlue
+					+ 1.00f * VeilRose) * Env;
+				float G = (0.34f * BandRed * 0.64f
+					+ 0.90f * BandYel * 0.64f
+					+ 0.76f * BandBlue * 0.66f
+					+ 0.97f * Spine * 0.56f
+					+ 0.88f * Filament * 0.45f
+					+ 0.78f * VeilBlue
+					+ 0.46f * VeilRose) * Env;
+				float B = (0.48f * BandRed * 0.64f
+					+ 0.26f * BandYel * 0.64f
+					+ 1.00f * BandBlue * 0.66f
+					+ 0.86f * Spine * 0.56f
+					+ 1.00f * Filament * 0.45f
+					+ 1.00f * VeilBlue
+					+ 0.64f * VeilRose) * Env;
+
+				// 柔和光学肩部压缩，保持明亮清透且不过曝断层
+				R = 1.f - FMath::Exp(-R * 1.15f);
+				G = 1.f - FMath::Exp(-G * 1.15f);
+				B = 1.f - FMath::Exp(-B * 1.15f);
+
+				const FLinearColor Col(R, G, B, 1.f);
+				Pixels[Y * Width + X] = Col.ToFColor(true);
 			}
 		}
 		Mip.BulkData.Unlock();
@@ -485,6 +546,15 @@ void AOrbitalHUD::DrawVisorIridescence(const AOrbitalStageActor* Stage, const AO
 	{
 		return;
 	}
+#if !UE_BUILD_SHIPPING
+	const float UserScale = FMath::Max(0.f, CVarVisorIridescenceScale.GetValueOnGameThread());
+	if (UserScale <= 1e-3f)
+	{
+		return;
+	}
+#else
+	constexpr float UserScale = 1.0f;
+#endif
 	UTexture2D* FilmTex = GetVisorIridescenceTexture();
 	if (!FilmTex || !FilmTex->GetResource())
 	{
@@ -501,135 +571,319 @@ void AOrbitalHUD::DrawVisorIridescence(const AOrbitalStageActor* Stage, const AO
 	const FVector CamRight = CamBasis.GetScaledAxis(EAxis::Y);
 	const FVector CamUp = CamBasis.GetScaledAxis(EAxis::Z);
 
-	// 实时太阳方向与遮挡驱动：正对/侧掠太阳时最明显，进入阴影时收敛为柔和微光
-	FVector2D SunOffsetN(0.f, 0.f);
-	float DirectGlare = 0.65f;
+	// 评估玩家是否身处 Oasis 滚筒内部（其单一舱壳网格含采光窗，需用解析窗带判断是否透光）
+	const AOrbitalHabitat* Oasis = nullptr;
+	bool bInsideOasis = false;
+	FVector CamOasisMeters = FVector::ZeroVector;
+	if (Stage)
+	{
+		if (const FOrbitalBodyRuntime* OasisBody = Stage->FindBodyByKind(EOrbitalBodyKind::BarrelStation))
+		{
+			Oasis = Cast<AOrbitalHabitat>(OasisBody->PrimaryActor.Get());
+			if (Oasis)
+			{
+				CamOasisMeters = Oasis->GetActorTransform().InverseTransformPosition(CamLoc) * 0.01;
+				bInsideOasis = (FMath::Abs(CamOasisMeters.X) < 1090.0)
+					&& ((CamOasisMeters.Y * CamOasisMeters.Y + CamOasisMeters.Z * CamOasisMeters.Z) < (460.0 * 460.0));
+			}
+		}
+	}
+
+	auto EvalIlluminanceStrength = [](float Lux) -> float
+	{
+		// 光照过暗时严格归零，强光区域随物理照度平滑拉升
+		const float Threshold = SmoothRange(0.55f, 1.80f, Lux);
+		const float ToneMapped = (Lux / (Lux + 5.2f)) / (35.f / 40.2f);
+		return FMath::Clamp(Threshold * ToneMapped, 0.f, 1.12f);
+	};
+
+	auto EvalGazeFactor = [](float CosAngle) -> float
+	{
+		// 背光与大侧角完全不显示；光源进入视野并接近直视时清晰显现
+		return FMath::Pow(SmoothRange(0.35f, 0.97f, CosAngle), 1.85f);
+	};
+
+	float BestEnergy = 0.f;
+	FVector2D BestLightProj = FVector2D::ZeroVector;
+	FVector BestLightWorldDir = FVector::ForwardVector;
+
+	// 1. 主光源：恒星（阑宿五）——物理平方反比照度 + 真实遮挡检测 + 视角直视响应
 	if (Stage && Stage->GetSunActor())
 	{
 		const AOrbitalSunActor* Sun = Stage->GetSunActor();
-		const FVector ToSunRaw = Sun->GetActorLocation() - CamLoc;
+		const FVector SunLoc = Sun->GetActorLocation();
+		const FVector ToSunRaw = SunLoc - CamLoc;
 		const float DistToSun = float(ToSunRaw.Size());
 		if (DistToSun > 10.f)
 		{
 			const FVector ToSun = ToSunRaw / DistToSun;
-			const float SunDot = float(FVector::DotProduct(CamFwd, ToSun));
-			DirectGlare = FMath::Clamp((SunDot + 0.45f) / 1.45f, 0.f, 1.f);
-
-			const FVector2D Proj(float(FVector::DotProduct(ToSun, CamRight)), -float(FVector::DotProduct(ToSun, CamUp)));
-			SunOffsetN = Proj.GetClampedToMaxSize(1.f);
+			const float SunCos = float(FVector::DotProduct(CamFwd, ToSun));
 
 			if (Now >= NextSunTraceTime)
 			{
-				NextSunTraceTime = Now + 0.10;
-				FCollisionQueryParams Params(SCENE_QUERY_STAT(VisorSunLOS), false);
-				if (Hero)
+				NextSunTraceTime = Now + 0.08;
+				float SunVis = 0.f;
+				bool bDoTrace = true;
+				float WindowFactor = 1.f;
+				bool bIgnoreOasisHull = false;
+
+				if (bInsideOasis && Oasis)
 				{
-					Params.AddIgnoredActor(Hero);
-					if (const AOrbitalSkiff* Ship = Hero->GetPilotedSkiff())
+					const FVector SunLocalM = Oasis->GetActorTransform().InverseTransformPosition(SunLoc) * 0.01;
+					const FVector D = (SunLocalM - CamOasisMeters).GetSafeNormal();
+					const double A = FMath::Max(1.e-7, D.Y * D.Y + D.Z * D.Z);
+					const double B = CamOasisMeters.Y * D.Y + CamOasisMeters.Z * D.Z;
+					const double Disc = FMath::Max(0.0, B * B + A * (450.0 * 450.0 - CamOasisMeters.Y * CamOasisMeters.Y - CamOasisMeters.Z * CamOasisMeters.Z));
+					const double T = (FMath::Sqrt(Disc) - B) / A;
+					const FVector Hit = CamOasisMeters + T * D;
+					const double C = FMath::Clamp(-Hit.Z / 450.0, -1.0, 1.0);
+					const double Pane = (1.0 - FMath::SmoothStep(-0.98, 0.98, C * (4.0 * C * C - 3.0)))
+						* (1.0 - FMath::SmoothStep(690.0, 1070.0, FMath::Abs(Hit.X)));
+					if (Pane <= 0.02)
 					{
-						Params.AddIgnoredActor(Ship);
+						bDoTrace = false;
+						SunVis = 0.f;
+					}
+					else
+					{
+						WindowFactor = float(Pane) * FMath::Clamp(Oasis->WindowTransmission * Oasis->SunlitGain, 0.f, 1.f);
+						bIgnoreOasisHull = true;
 					}
 				}
-				const float TraceLen = FMath::Min(FMath::Max(100.f, DistToSun - Sun->SunRadius * 1.1f), 300000.f);
-				const bool bOccluded = World->LineTraceTestByChannel(CamLoc + ToSun * 40.f, CamLoc + ToSun * TraceLen, ECC_Visibility, Params);
-				CachedSunLit = bOccluded ? 0.15f : 1.0f;
+
+				if (bDoTrace)
+				{
+					FCollisionQueryParams Params(SCENE_QUERY_STAT(VisorSunLOS), false);
+					if (Hero)
+					{
+						Params.AddIgnoredActor(Hero);
+						if (const AOrbitalSkiff* Ship = Hero->GetPilotedSkiff())
+						{
+							Params.AddIgnoredActor(Ship);
+						}
+					}
+					if (bIgnoreOasisHull && Oasis)
+					{
+						Params.AddIgnoredActor(Oasis);
+					}
+					const float TraceLen = FMath::Min(FMath::Max(100.f, DistToSun - Sun->SunRadius * 1.05f), 5000000.f);
+					const bool bOccluded = World->LineTraceTestByChannel(CamLoc + ToSun * 40.f, CamLoc + ToSun * TraceLen, ECC_Visibility, Params);
+					SunVis = bOccluded ? 0.f : WindowFactor;
+				}
+				CachedSunLit = SunVis;
+			}
+
+			SmoothedSunLit = FMath::FInterpTo(SmoothedSunLit, CachedSunLit, Dt, CachedSunLit > SmoothedSunLit ? 6.0f : 4.5f);
+
+			const float DistMeters = FMath::Max(1.f, DistToSun * 0.01f);
+			const float SunLux = (OrbitalLighting::SolarKeyCandelas / (DistMeters * DistMeters)) * SmoothedSunLit;
+			const float SunEnergy = EvalIlluminanceStrength(SunLux) * EvalGazeFactor(SunCos);
+			if (SunEnergy > BestEnergy)
+			{
+				BestEnergy = SunEnergy;
+				BestLightProj = FVector2D(float(FVector::DotProduct(ToSun, CamRight)), -float(FVector::DotProduct(ToSun, CamUp)));
+				BestLightWorldDir = ToSun;
 			}
 		}
 	}
 	else
 	{
-		CachedSunLit = 0.35f;
+		CachedSunLit = 0.f;
+		SmoothedSunLit = FMath::FInterpTo(SmoothedSunLit, 0.f, Dt, 5.f);
 	}
-	SmoothedSunLit = FMath::FInterpTo(SmoothedSunLit, CachedSunLit, Dt, 3.2f);
 
-	const float LightEnergy = SmoothedSunLit * (0.30f + 0.70f * DirectGlare);
-	if (LightEnergy <= 0.01f)
+	// 2. 次级强光源：近距离直视 Oasis 轴心强光灯管时（地面远距照度低于阈值不触发）
+	if (bInsideOasis && Oasis && Oasis->AxialStripBrightness > 0.05f)
+	{
+		const FTransform& OasisT = Oasis->GetActorTransform();
+		const float AxialCd = OrbitalLighting::HabitatAxialCandelas * Oasis->AxialStripBrightness;
+		float BestAxialCandidate = 0.f;
+		FVector BestAxialPos = FVector::ZeroVector;
+		FVector BestAxialDir = FVector::ForwardVector;
+
+		for (int32 I = -2; I <= 2; ++I)
+		{
+			const FVector LightPos = OasisT.TransformPosition(FVector(34000.0 * double(I), 0.0, 0.0));
+			const FVector ToL = LightPos - CamLoc;
+			const float DistCm = float(ToL.Size());
+			if (DistCm < 100.f || DistCm > OrbitalLighting::HabitatAxialAttenuationRadius)
+			{
+				continue;
+			}
+			const FVector DirL = ToL / DistCm;
+			const float DistM = DistCm * 0.01f;
+			const float Lux = AxialCd / (DistM * DistM);
+			const float E = EvalIlluminanceStrength(Lux) * EvalGazeFactor(float(FVector::DotProduct(CamFwd, DirL))) * 0.80f;
+			if (E > BestAxialCandidate)
+			{
+				BestAxialCandidate = E;
+				BestAxialPos = LightPos;
+				BestAxialDir = DirL;
+			}
+		}
+
+		if (BestAxialCandidate > BestEnergy && BestAxialCandidate > 0.01f)
+		{
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(VisorAxialLOS), false);
+			if (Hero)
+			{
+				Params.AddIgnoredActor(Hero);
+				if (const AOrbitalSkiff* Ship = Hero->GetPilotedSkiff())
+				{
+					Params.AddIgnoredActor(Ship);
+				}
+			}
+			Params.AddIgnoredActor(Oasis);
+			if (!World->LineTraceTestByChannel(CamLoc + BestAxialDir * 40.f, BestAxialPos, ECC_Visibility, Params))
+			{
+				BestEnergy = BestAxialCandidate;
+				BestLightProj = FVector2D(float(FVector::DotProduct(BestAxialDir, CamRight)), -float(FVector::DotProduct(BestAxialDir, CamUp)));
+				BestLightWorldDir = BestAxialDir;
+			}
+		}
+	}
+
+	// 3. 长时间注视强光的视觉/面罩自适应变淡：初见强光清晰绽放，持续盯着看后平滑淡化至仅剩一点点余色，移开视线或换看新光源后恢复
+	FVisorAdaptState& Adapt = GetVisorAdaptState(this);
+	if (BestEnergy > 0.08f && Adapt.bHasPrevLightDir)
+	{
+		const float DirAlign = float(FVector::DotProduct(Adapt.PrevLightWorldDir, BestLightWorldDir));
+		if (DirAlign < 0.70f)
+		{
+			Adapt.ExposureSec *= FMath::Clamp((DirAlign + 1.f) / 1.70f, 0.f, 1.f);
+		}
+	}
+	if (BestEnergy > 0.08f)
+	{
+		Adapt.PrevLightWorldDir = BestLightWorldDir;
+		Adapt.bHasPrevLightDir = true;
+	}
+
+	constexpr float AdaptHoldSec = 0.85f;
+	constexpr float AdaptFadeSpanSec = 3.2f;
+	constexpr float AdaptMaxSec = AdaptHoldSec + AdaptFadeSpanSec;
+	constexpr float AdaptResidualFloor = 0.17f;
+
+	if (BestEnergy > 0.10f)
+	{
+		const float AccumRate = FMath::Lerp(0.45f, 1.15f, FMath::Clamp(BestEnergy, 0.f, 1.f));
+		Adapt.ExposureSec = FMath::Min(AdaptMaxSec, Adapt.ExposureSec + Dt * AccumRate);
+	}
+	else
+	{
+		Adapt.ExposureSec = FMath::Max(0.f, Adapt.ExposureSec - Dt * 1.9f);
+		if (Adapt.ExposureSec <= 0.01f)
+		{
+			Adapt.bHasPrevLightDir = false;
+		}
+	}
+
+	const float AdaptFadeT = SmoothRange(AdaptHoldSec, AdaptMaxSec, Adapt.ExposureSec);
+	const float TargetAdaptMul = FMath::Lerp(1.0f, AdaptResidualFloor, AdaptFadeT);
+	Adapt.SmoothedMul = FMath::FInterpTo(Adapt.SmoothedMul, TargetAdaptMul, Dt, 2.8f);
+
+	const float TargetEnergy = BestEnergy * Adapt.SmoothedMul * UserScale;
+	SmoothedIridescence = FMath::FInterpTo(SmoothedIridescence, TargetEnergy, Dt, TargetEnergy > SmoothedIridescence ? 5.5f : 3.5f);
+	if (SmoothedIridescence <= 0.004f)
 	{
 		return;
+	}
+
+	// 单块局部玻璃弧光方向：跟随强光方位在面罩弧面上滑动；直视光源时稳稳停在空旷的左上方玻璃曲面上，避免在准星周围旋转抖动
+	const FVector2D DefaultDomeDir(-0.78f, -0.62f);
+	FVector2D TargetDir = BestLightProj + DefaultDomeDir * 0.28f;
+	if (!TargetDir.Normalize())
+	{
+		TargetDir = DefaultDomeDir.GetSafeNormal();
+	}
+	SmoothedIridescenceDir = FMath::Vector2DInterpTo(SmoothedIridescenceDir, TargetDir, Dt, 7.5f);
+	if (!SmoothedIridescenceDir.Normalize())
+	{
+		SmoothedIridescenceDir = DefaultDomeDir.GetSafeNormal();
 	}
 
 	const float TimeF = float(Now);
 	const float CX = W * 0.5f;
 	const float CY = H * 0.5f;
-	// 跟随视角产生极轻微视差滑动，让虹彩像真正贴在弧形光学镜片内
-	const FVector2D Parallax(FMath::Fmod(CamRot.Yaw, 360.f) * 0.16f, FMath::Fmod(CamRot.Pitch, 360.f) * 0.16f);
+	const FVector2D RadDir = SmoothedIridescenceDir;
+	// 极轻微的光学呼吸摆动，让玻璃折射有生命力而不僵硬
+	const float BreathAng = FMath::Sin(TimeF * 0.45f) * 0.028f;
+	const float Cb = FMath::Cos(BreathAng);
+	const float Sb = FMath::Sin(BreathAng);
+	const FVector2D RotRad(RadDir.X * Cb - RadDir.Y * Sb, RadDir.X * Sb + RadDir.Y * Cb);
+	const FVector2D RotTan(-RotRad.Y, RotRad.X);
 
-	auto EmitFilmDisc = [&](const FVector2D& FlatCenter, float HalfW, float HalfH, float AngleRad,
-		float Gain, const FLinearColor& Tint, TArray<FCanvasUVTri>& OutTris)
+	// 仅在屏幕外侧弧面上的单一局部区域出现，远离中心准星与速度球
+	const FVector2D PatchCenter(CX + RotRad.X * (W * 0.33f), CY + RotRad.Y * (H * 0.29f));
+	const float HalfLen = FMath::Min(W * 0.25f, H * 0.42f);
+	const float HalfThick = H * 0.155f * (1.f + 0.03f * FMath::Cos(TimeF * 0.62f));
+	const float BaseGain = 0.68f * SmoothedIridescence;
+
+	// 右上角雷达避让几何（与 DrawLayerPlayingHUD 中一致）
+	const float U = S * GetChromeScale();
+	const float RadarR = 72.f * U;
+	const FVector2D RadarCenter(W - 64.f * S - RadarR, 64.f * S + RadarR);
+	const float CrossInnerClear = FMath::Max(160.f * S, H * 0.23f);
+	const float CrossOuterClear = FMath::Max(250.f * S, H * 0.36f);
+
+	constexpr int32 GridU = 18;
+	constexpr int32 GridV = 10;
+	const bool bWarp = Visor.IsActive();
+
+	TArray<FCanvasUVTri> Tris;
+	Tris.Reserve(GridU * GridV * 2);
+
+	auto SampleVert = [&](float U01, float V01, FVector2D& OutPos, FLinearColor& OutCol)
 	{
-		constexpr int32 Grid = 14;
-		const float Ca = FMath::Cos(AngleRad);
-		const float Sa = FMath::Sin(AngleRad);
-		const bool bWarp = Visor.IsActive();
+		const float LU = (U01 * 2.f - 1.f) * HalfLen;
+		const float LV = (V01 * 2.f - 1.f) * HalfThick;
+		const FVector2D Raw = PatchCenter + RotTan * LU + RotRad * LV;
+		OutPos = bWarp ? Visor.Map(Raw) : Raw;
 
-		auto SampleVert = [&](float U01, float V01, FVector2D& OutPos, FLinearColor& OutCol)
-		{
-			const float LU = (U01 * 2.f - 1.f) * HalfW;
-			const float LV = (V01 * 2.f - 1.f) * HalfH;
-			const FVector2D Raw(FlatCenter.X + LU * Ca - LV * Sa, FlatCenter.Y + LU * Sa + LV * Ca);
-			OutPos = bWarp ? Visor.Map(Raw) : Raw;
+		// 1. 严格远离鼠标准星与中心速度球（中心大片区域完全归零）
+		const float DistToCross = float(FVector2D::Distance(OutPos, FVector2D(CX, CY)));
+		const float CrossClear = SmoothRange(CrossInnerClear, CrossOuterClear, DistToCross);
 
-			// 严格避开四周 HUD 区域（左下血条、右下弹匣/遥测、底部 6DOF、右上星图）
-			const float NX = float(OutPos.X / FMath::Max(1.f, W));
-			const float NY = float(OutPos.Y / FMath::Max(1.f, H));
-			const float SafeX = SmoothRange(0.18f, 0.30f, NX) * SmoothRange(0.18f, 0.30f, 1.f - NX);
-			const float SafeY = SmoothRange(0.08f, 0.22f, NY) * SmoothRange(0.24f, 0.38f, 1.f - NY);
-			// 准星正中心极小区域微弱让位，确保瞄准丝毫不浑浊
-			const float DistToCross = float(FVector2D::Distance(OutPos, FVector2D(CX, CY)));
-			const float CrossClear = 0.28f + 0.72f * SmoothRange(36.f * S, 118.f * S, DistToCross);
+		// 2. 柔和避让屏幕最边缘、底部 HUD 栏（血条/6DOF/弹匣）与右上角星图雷达
+		const float NX = float(OutPos.X / FMath::Max(1.f, W));
+		const float NY = float(OutPos.Y / FMath::Max(1.f, H));
+		const float EdgeSafe = SmoothRange(0.015f, 0.075f, NX) * SmoothRange(0.015f, 0.075f, 1.f - NX)
+			* SmoothRange(0.015f, 0.085f, NY) * (1.f - SmoothRange(0.70f, 0.86f, NY));
+		const float DistToRadar = float(FVector2D::Distance(OutPos, RadarCenter));
+		const float RadarSafe = SmoothRange(RadarR * 1.05f, RadarR * 1.48f, DistToRadar);
 
-			const float Weight = Gain * LightEnergy * SafeX * SafeY * CrossClear;
-			OutCol = FLinearColor(Tint.R * Weight, Tint.G * Weight, Tint.B * Weight, 1.f);
-		};
-
-		for (int32 IY = 0; IY < Grid; ++IY)
-		{
-			const float V0 = float(IY) / float(Grid);
-			const float V1 = float(IY + 1) / float(Grid);
-			for (int32 IX = 0; IX < Grid; ++IX)
-			{
-				const float U0 = float(IX) / float(Grid);
-				const float U1 = float(IX + 1) / float(Grid);
-				FVector2D P00, P10, P11, P01;
-				FLinearColor C00, C10, C11, C01;
-				SampleVert(U0, V0, P00, C00);
-				SampleVert(U1, V0, P10, C10);
-				SampleVert(U1, V1, P11, C11);
-				SampleVert(U0, V1, P01, C01);
-
-				FCanvasUVTri T0;
-				T0.V0_Pos = P00; T0.V0_UV = FVector2D(U0, V0); T0.V0_Color = C00;
-				T0.V1_Pos = P10; T0.V1_UV = FVector2D(U1, V0); T0.V1_Color = C10;
-				T0.V2_Pos = P11; T0.V2_UV = FVector2D(U1, V1); T0.V2_Color = C11;
-				FCanvasUVTri T1;
-				T1.V0_Pos = P00; T1.V0_UV = FVector2D(U0, V0); T1.V0_Color = C00;
-				T1.V1_Pos = P11; T1.V1_UV = FVector2D(U1, V1); T1.V1_Color = C11;
-				T1.V2_Pos = P01; T1.V2_UV = FVector2D(U0, V1); T1.V2_Color = C01;
-				OutTris.Add(T0);
-				OutTris.Add(T1);
-			}
-		}
+		// SE_BLEND_Additive 不乘 Alpha，强度直接写入 RGB
+		const float Weight = BaseGain * CrossClear * EdgeSafe * RadarSafe;
+		OutCol = FLinearColor(Weight, Weight, Weight, 1.f);
 	};
 
-	// 双层反向缓慢漂移的内部空旷区薄膜虹彩（围绕准星四周柔和绽放，不触碰任何边缘 HUD）
-	TArray<FCanvasUVTri> Tris;
-	Tris.Reserve(14 * 14 * 2 * 2);
-	const float ShiftPxX = SunOffsetN.X * FMath::Min(W * 0.08f, 110.f * S);
-	const float ShiftPxY = SunOffsetN.Y * FMath::Min(H * 0.07f, 70.f * S);
-	const float BaseHalfW = FMath::Min(W * 0.25f, H * 0.48f);
-	const float BaseHalfH = H * 0.35f;
+	for (int32 IV = 0; IV < GridV; ++IV)
+	{
+		const float V0 = float(IV) / float(GridV);
+		const float V1 = float(IV + 1) / float(GridV);
+		for (int32 IU = 0; IU < GridU; ++IU)
+		{
+			const float U0 = float(IU) / float(GridU);
+			const float U1 = float(IU + 1) / float(GridU);
+			FVector2D P00, P10, P11, P01;
+			FLinearColor C00, C10, C11, C01;
+			SampleVert(U0, V0, P00, C00);
+			SampleVert(U1, V0, P10, C10);
+			SampleVert(U1, V1, P11, C11);
+			SampleVert(U0, V1, P01, C01);
 
-	EmitFilmDisc(
-		FVector2D(CX + ShiftPxX, CY + ShiftPxY - H * 0.03f),
-		BaseHalfW, BaseHalfH,
-		TimeF * 0.045f + (Parallax.X - Parallax.Y) * 0.02f,
-		0.42f, FLinearColor(1.00f, 0.96f, 0.94f, 1.f), Tris);
-
-	EmitFilmDisc(
-		FVector2D(CX - ShiftPxX * 0.55f, CY - ShiftPxY * 0.45f - H * 0.02f),
-		BaseHalfW * 0.80f, BaseHalfH * 0.82f,
-		-TimeF * 0.060f + 1.85f + Parallax.Y * 0.025f,
-		0.30f, FLinearColor(0.88f, 0.98f, 1.06f, 1.f), Tris);
+			FCanvasUVTri T0;
+			T0.V0_Pos = P00; T0.V0_UV = FVector2D(U0, V0); T0.V0_Color = C00;
+			T0.V1_Pos = P10; T0.V1_UV = FVector2D(U1, V0); T0.V1_Color = C10;
+			T0.V2_Pos = P11; T0.V2_UV = FVector2D(U1, V1); T0.V2_Color = C11;
+			FCanvasUVTri T1;
+			T1.V0_Pos = P00; T1.V0_UV = FVector2D(U0, V0); T1.V0_Color = C00;
+			T1.V1_Pos = P11; T1.V1_UV = FVector2D(U1, V1); T1.V1_Color = C11;
+			T1.V2_Pos = P01; T1.V2_UV = FVector2D(U0, V1); T1.V2_Color = C01;
+			Tris.Add(T0);
+			Tris.Add(T1);
+		}
+	}
 
 	FCanvasTriangleItem Item(Tris, FilmTex->GetResource());
 	Item.BlendMode = SE_BLEND_Additive;

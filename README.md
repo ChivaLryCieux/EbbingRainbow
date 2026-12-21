@@ -44,6 +44,14 @@ powershell -ExecutionPolicy Bypass -File Scripts/Common/setup_machine.ps1 -Apply
 
 开发时可退到泊位内门外至少 10 米，在控制台输入 `Orbital.ReliquarySeed 10` 单独刷新箱庭。请使用与当前布局不同的正整数。换种会重置守卫、试炼、门禁和未拾取的掉落，保留已选强化与信标进度。详见[圣匣试玩指南](Docs/Gameplay_Sanctum.md#第五轨道的圣匣)和[生成与流送机制](Docs/Orbital_Runtime.md#第五轨道的圣匣)。
 
+## 散布在星系各处的武器（开发规划）
+
+武器设计参考《遗迹2》，计划让玩家在 `Lvl_Cosmos` 探索时发现几十把各有来历的原创枪械。**每把枪都要有值得记住的发现地点和射击方式。** 例如，玩家等赤砾星的岩板对接，走到隐藏的维护平台，找到散射枪「错层」。拿到枪后，同样的节奏也能用在战斗中。连续开火时弹束散开，等两片护板合拢再打，就能集中火力命中远处的无人机。
+
+制作时，先为每个武器家族精修一把母型，再用 Blender 参数化生成枪体与活动件。UE 导入脚本负责校验握点、枪口和材质，武器共用持枪与换弹动作，通过数据表配置攻击方式、数值和星系发现点。这样，同一套握姿可以支撑多种外形和射击节奏。
+
+**当前进度**　游戏已接入全自动步枪。首批计划用现有步枪验证数值迁移，用库存手枪验证切换与握姿，再用「错层」走通从建模到拾取的全过程。详见[星系武器开发指南](Docs/Design_WeaponPipeline.md)。
+
 ## 主题曲《第五轨道的回信》
 
 [试听完整版 · 2 分 56 秒](Art/Audio/FifthOrbit/SW_FifthOrbit.wav) · [游戏循环版 · 2 分 51 秒](Art/Audio/FifthOrbit/SW_FifthOrbit_Loop.wav) · [分轨 MIDI](Art/Audio/FifthOrbit/FifthOrbit.mid)
@@ -69,7 +77,7 @@ python -m steeragents py (Resolve-Path Scripts/Audio/import_fifth_orbit.py).Path
 
 - **空间**：严格封闭的室内边界、可见且可抵达的地标、可回望的多层路线；远行看轮廓，交战读构造，近看有分形粗野主义细节。详见[圣殿空间设计](Docs/Design_TempleInterior.md)与[素材及构件登记](Docs/Sanctum_Art.md)。
 - **视听**：原创程序化 DSP 配乐与声景以 D Dorian 统一调性驱动分层混音，见[神性配乐系统](Docs/Audio_SacredMusic.md)；可选的厚涂手绘后处理见[Painterly 风格](Docs/PainterlyStyle.md)。
-- **UI/UX 与面罩式 HUD**：坚持「自解释的 UI/UX，使用图形而非文字」。实时 HUD 不写长句教学或播报，以几何图元、键帽、数字刻度、进度条与世界标记表达状态；轨道关采用 **C² 连续凹面视角面罩式 HUD**（白/灰单色规范、解析抗锯齿丝带、2× 超采样逐字形曲面文字、右上角正透视星图雷达）及受太阳光方向与遮挡驱动的**薄膜彩虹玻璃干涉特效**，原理与高清 HUD 制作工作流见[凹面面罩式 HUD 与彩虹干涉](Docs/Visor_HUD.md)。
+- **UI/UX 与面罩式 HUD**：坚持「自解释的 UI/UX，使用图形而非文字」。实时 HUD 不写长句教学或播报，以几何图元、键帽、数字刻度、进度条与世界标记表达状态；轨道关采用 **C² 连续凹面视角面罩式 HUD**（白/灰单色规范、解析抗锯齿丝带、2× 超采样逐字形曲面文字、右上角正透视星图雷达）及受恒星（阑宿五）光照方向与遮挡驱动的**薄膜彩虹玻璃干涉特效**，原理与高清 HUD 制作工作流见[凹面面罩式 HUD 与彩虹干涉](Docs/Visor_HUD.md)。
 
 ## 工程结构速览
 
@@ -87,7 +95,9 @@ python -m steeragents py (Resolve-Path Scripts/Audio/import_fifth_orbit.py).Path
 | 目的 | 入口 |
 | :--- | :--- |
 | 查找全部现行文档 | **[文档中心](Docs/README.md)** |
+| 核心主旨与世界观设定 | [设定集](Docs/设定集.md) |
 | 试玩、规则与完整键位 | [圣匣试玩与场景测试关卡指南](Docs/Gameplay_Sanctum.md) |
+| 枪械参数化建模、动画、攻击配置与星系拾取 | [星系武器开发指南](Docs/Design_WeaponPipeline.md) |
 | 房型、藏品、敌人和 CSV 工作流 | [圣殿数据总表](Docs/Sanctum_Catalog.md) |
 | 架构、源码目录与模块边界 | [架构与源码地图](Docs/Architecture.md) |
 | 凹面面罩式 HUD、彩虹干涉与高清制作流 | [凹面视角面罩式 HUD 与彩虹玻璃干涉](Docs/Visor_HUD.md) |

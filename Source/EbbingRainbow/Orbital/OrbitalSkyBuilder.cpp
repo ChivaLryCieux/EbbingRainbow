@@ -158,7 +158,7 @@ void FOrbitalBuilder::BuildSky()
 	}
 	if (SunCount == 0)
 	{
-		UE_LOG(LogERWFC, Error, TEXT("[Orbital] Lvl_Cosmos is missing its editor-authored Sol OrbitalSunActor."));
+		UE_LOG(LogERWFC, Error, TEXT("[Orbital] Lvl_Cosmos is missing its editor-authored Languen V (阑宿五) OrbitalSunActor."));
 	}
 	if (SolarLightCount == 0)
 	{
@@ -188,7 +188,7 @@ void FOrbitalBuilder::BuildSky()
 				FoundSun->GravityOuterRadius,
 				FoundSun->GravityScale,
 				1,
-				TEXT("Sol | 恒星"),
+				TEXT("阑宿五 | 恒星"),
 				FoundSun->SunColor);
 			SunZone->SetKeepSixDofOnFoot(true);
 			Stage.SunGravityZone = SunZone;
