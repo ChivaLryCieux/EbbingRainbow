@@ -10,7 +10,11 @@ class AOrbitalStageActor;
 /**
  * 第三层（轨道失重区）HUD：
  * 继承共通战斗底座 AERLayerHUD（血条、遗物栏、弹匣、掉落藏品交互与三选一），
- * 叠加图形化 6DOF 飞行遥测、重力场状态指示、太阳系实时星图雷达、目标锁定与相对速度矢量。
+ * 叠加面罩曲面 chrome、6DOF 运动仪（平移三轴 + 转动三轴 + 速度球）、重力场状态指示、
+ * 太阳系实时星图雷达、目标锁定与相对速度矢量。
+ *
+ * 弯曲约定：屏幕 chrome 走面罩曲面（GetVisorStrength），世界空间标记 bypass，
+ * 保证标记始终指向真实世界位置。
  */
 UCLASS()
 class EBBINGRAINBOW_API AOrbitalHUD : public ASanctumHUD
@@ -19,6 +23,10 @@ class EBBINGRAINBOW_API AOrbitalHUD : public ASanctumHUD
 
 protected:
 	virtual bool ShouldDrawLayerHUD(const AERLayerGameModeBase* GM) const override;
+	virtual float GetVisorStrength() const override { return 1.0f; }
+	virtual float GetChromeScale() const override;
+	virtual float GetInteractPromptY(float H, float S) const override;
+	virtual bool IsMonochromeHUD() const override;
 	virtual void DrawCrosshair(AERLayerGameModeBase* GM, float CX, float CY, float S) override;
 	virtual void DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H, float S) override;
 	virtual void DrawLayerMapOverlay(AERLayerGameModeBase* GM, float W, float H, float S) override;
@@ -34,4 +42,28 @@ private:
 		float RadiusPx,
 		float S,
 		bool bFullMap);
+
+	/** 面罩边框：柔和边缘暗角 + 曲面发丝 + 受光照薄膜彩虹干涉（不走曲面映射） */
+	void DrawVisorFrame(const AOrbitalStageActor* Stage, const AOrbitalCharacter* Hero, float W, float H, float S);
+
+	/** 受太阳光方向与遮挡驱动的透明薄膜彩虹（隐形女力场式极克制边缘色散） */
+	void DrawVisorIridescence(const AOrbitalStageActor* Stage, const AOrbitalCharacter* Hero, float W, float H, float S);
+
+	/** 6DOF 运动仪：底部三根平移刻度 + 三段转动弧 + 速度读数 + 燃料发丝线 */
+	void DrawSixDofCluster(const AOrbitalCharacter* Hero, const FVector& LocalVelocity, float W, float H, float S);
+
+	/** 准星外的速度球：机体系横向漂移方向与幅度 */
+	void DrawDriftBall(const FVector& LocalVelocity, float CX, float CY, float S);
+
+	/** 由相邻两帧视角四元数求机体系角速度（度/秒），带平滑 */
+	void UpdateAngularVelocity(const AOrbitalCharacter* Hero, float DeltaSeconds);
+
+	FQuat PrevViewQuat = FQuat::Identity;
+	bool bHasPrevView = false;
+	double PrevViewTime = 0.0;
+	FVector SmoothedAngVel = FVector::ZeroVector;
+
+	float SmoothedSunLit = 0.2f;
+	float CachedSunLit = 0.2f;
+	double NextSunTraceTime = 0.0;
 };

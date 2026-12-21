@@ -55,14 +55,26 @@ FVector2D AERLayerHUD::MeasureTextSize(const FString& Text, const FSlateFontInfo
 void AERLayerHUD::DrawResonantText(const FString& Text, float U, float V, float Size, float S, FLinearColor Color,
 	bool bCentered, bool bShadow)
 {
+	DrawResonantTextAligned(Text, U, V, Size, S, Color, bCentered ? EERVisorAlign::Center : EERVisorAlign::Left, bShadow);
+}
+
+void AERLayerHUD::DrawResonantTextAligned(const FString& Text, float U, float V, float Size, float S, FLinearColor Color,
+	EERVisorAlign Align, bool bShadow)
+{
 	if (Text.IsEmpty() || !Canvas)
 	{
 		return;
 	}
 	const FSlateFontInfo FontInfo = MakeScaledFont(Size, S);
-	if (bCentered)
+	if (IsVisorActive())
 	{
-		U -= MeasureTextSize(Text, FontInfo).X * 0.5f;
+		MakeVisorPainter().Text(Text, FVector2D(U, V), FontInfo, Color, Align, bShadow);
+		return;
+	}
+	if (Align != EERVisorAlign::Left)
+	{
+		const float W = MeasureTextSize(Text, FontInfo).X;
+		U -= (Align == EERVisorAlign::Center) ? (W * 0.5f) : W;
 	}
 	const FVector2D Pos(FMath::RoundToFloat(U), FMath::RoundToFloat(V));
 	FCanvasTextItem Item(Pos, FText::FromString(Text), FontInfo, Color);
@@ -76,62 +88,49 @@ void AERLayerHUD::DrawResonantText(const FString& Text, float U, float V, float 
 	Canvas->DrawItem(Item);
 }
 
+void AERLayerHUD::DrawVisorRect(FLinearColor Color, float RX, float RY, float RW, float RH, bool bShadow)
+{
+	if (!Canvas)
+	{
+		return;
+	}
+	MakeVisorPainter().Rect(FVector2D(RX, RY), FVector2D(RW, RH), Color, bShadow);
+}
+
 void AERLayerHUD::DrawShadowRect(float RX, float RY, float RW, float RH, float S, FLinearColor Color, bool bShadow)
 {
-	if (bShadow)
+	if (!Canvas)
 	{
-		DrawRect(ShadowOf(Color, 0.80f), RX + 1.5f * S, RY + 2.0f * S, RW, RH);
+		return;
 	}
-	DrawRect(Color, RX, RY, RW, RH);
+	MakeVisorPainter().Rect(FVector2D(RX, RY), FVector2D(RW, RH), Color, bShadow);
 }
 
 void AERLayerHUD::DrawShadowLine(float X1, float Y1, float X2, float Y2, float S, FLinearColor Color, float Thick, bool bShadow)
 {
-	if (bShadow)
+	if (!Canvas)
 	{
-		const float OX = 1.5f * S, OY = 2.0f * S;
-		DrawLine(X1 + OX, Y1 + OY, X2 + OX, Y2 + OY, ShadowOf(Color, 0.80f), Thick);
+		return;
 	}
-	DrawLine(X1, Y1, X2, Y2, Color, Thick);
+	MakeVisorPainter().Line(FVector2D(X1, Y1), FVector2D(X2, Y2), Color, Thick, bShadow);
 }
 
 void AERLayerHUD::DrawBoxOutline(float BX, float BY, float BW, float BH, float S, FLinearColor Color, float Thick, bool bShadow)
 {
-	DrawShadowLine(BX, BY, BX + BW, BY, S, Color, Thick, bShadow);
-	DrawShadowLine(BX + BW, BY, BX + BW, BY + BH, S, Color, Thick, bShadow);
-	DrawShadowLine(BX + BW, BY + BH, BX, BY + BH, S, Color, Thick, bShadow);
-	DrawShadowLine(BX, BY + BH, BX, BY, S, Color, Thick, bShadow);
+	if (!Canvas)
+	{
+		return;
+	}
+	MakeVisorPainter().BoxOutline(FVector2D(BX, BY), FVector2D(BW, BH), Color, Thick, bShadow);
 }
 
 void AERLayerHUD::DrawDiamond(float CX, float CY, float R, float S, FLinearColor Color, float Thick, bool bFilled, bool bShadow)
 {
-	if (bFilled)
+	if (!Canvas)
 	{
-		const float Step = FMath::Max(1.f, S);
-		if (bShadow)
-		{
-			const float OX = 1.5f * S, OY = 2.0f * S;
-			const FLinearColor Sh = ShadowOf(Color, 0.82f);
-			for (float Dy = -R; Dy <= R; Dy += Step)
-			{
-				const float Half = FMath::Max(0.5f, R - FMath::Abs(Dy));
-				DrawRect(Sh, CX + OX - Half, CY + OY + Dy, Half * 2.f, Step + 0.5f);
-			}
-		}
-		for (float Dy = -R; Dy <= R; Dy += Step)
-		{
-			const float Half = FMath::Max(0.5f, R - FMath::Abs(Dy));
-			DrawRect(Color, CX - Half, CY + Dy, Half * 2.f, Step + 0.5f);
-		}
 		return;
 	}
-	for (int32 DirX : {-1, 1})
-	{
-		for (int32 DirY : {-1, 1})
-		{
-			DrawShadowLine(CX + DirX * R, CY, CX, CY + DirY * R, S, Color, Thick, bShadow);
-		}
-	}
+	MakeVisorPainter().Diamond(FVector2D(CX, CY), R, Color, Thick, bFilled, bShadow);
 }
 
 void AERLayerHUD::DrawCrossIcon(float CX, float CY, float R, float S, FLinearColor Color, float Thick, bool bShadow)
@@ -168,10 +167,15 @@ void AERLayerHUD::DrawGateIcon(float CX, float CY, float R, float S, FLinearColo
 
 void AERLayerHUD::DrawKeycapPrompt(float CX, float CY, float S, const TCHAR* KeyLabel, float& OutSymbolX)
 {
-	const float KeySz = 32.f * S;
-	const float KeyLeft = CX - 30.f * S;
-	DrawBoxOutline(KeyLeft, CY - KeySz * 0.5f, KeySz, KeySz, S, HUDWhite, 1.7f * S);
-	DrawResonantText(KeyLabel, KeyLeft + KeySz * 0.5f, CY - 12.f * S, 18, S, HUDWhite, true);
+	const float KeySz = 30.f * S;
+	const float KeyLeft = CX - 29.f * S;
+	const float KeyTop = CY - KeySz * 0.5f;
+	FERVisorPainter P = MakeVisorPainter();
+	P.Rect(FVector2D(KeyLeft, KeyTop), FVector2D(KeySz, KeySz), FLinearColor(0.01f, 0.012f, 0.016f, 0.44f), false);
+	P.BoxOutline(FVector2D(KeyLeft, KeyTop), FVector2D(KeySz, KeySz), HUDWhite, 1.5f * S, true);
+	const FString LabelStr(KeyLabel);
+	const FVector2D LabelSz = MeasureTextSize(LabelStr, MakeScaledFont(16, S));
+	DrawResonantTextAligned(LabelStr, KeyLeft + KeySz * 0.5f, KeyTop + (KeySz - LabelSz.Y) * 0.5f - 1.f * S, 16, S, HUDWhite, EERVisorAlign::Center);
 	OutSymbolX = CX + 24.f * S;
 }
 
@@ -310,8 +314,10 @@ void AERLayerHUD::DrawEnemyHealthBar(const AERLayerGameModeBase* GM, const AActo
 
 void AERLayerHUD::DrawCrosshair(AERLayerGameModeBase* GM, float CX, float CY, float S)
 {
+	const bool bMono = IsMonochromeHUD();
 	const float CrossR = (GM->GetHitMarkerTime() > 0.f ? 14.f : (GM->GetHitFeedbackTime() > 0.f ? 13.f : 6.5f)) * S;
-	const FLinearColor CrossCol = (GM->GetHitMarkerTime() > 0.f) ? HUDGold : HUDWhite;
+	const FLinearColor AccentCol = bMono ? HUDWhite : HUDGold;
+	const FLinearColor CrossCol = (GM->GetHitMarkerTime() > 0.f) ? AccentCol : HUDWhite;
 	DrawDiamond(CX, CY, CrossR, S, CrossCol, 1.7f * S, false);
 	DrawShadowRect(CX - 1.2f * S, CY - 1.2f * S, 2.4f * S, 2.4f * S, S, CrossCol);
 	if (GM->GetHitMarkerTime() > 0.f)
@@ -321,7 +327,7 @@ void AERLayerHUD::DrawCrosshair(AERLayerGameModeBase* GM, float CX, float CY, fl
 		{
 			for (int32 SY : {-1, 1})
 			{
-				DrawShadowLine(CX + SX * TIn, CY + SY * TIn, CX + SX * TOut, CY + SY * TOut, S, HUDGold, 2.2f * S);
+				DrawShadowLine(CX + SX * TIn, CY + SY * TIn, CX + SX * TOut, CY + SY * TOut, S, AccentCol, 2.2f * S);
 			}
 		}
 	}
@@ -352,6 +358,10 @@ void AERLayerHUD::DrawHUD()
 	const float S = FMath::Min(W / 1520.f, H / 870.f);
 	const UERRunSubsystem* RunSub = UERRunSubsystem::Get(World);
 
+	// 面罩曲面映射：屏幕 chrome 走曲面，世界空间标记在各自作用域里 bypass
+	Visor.Setup(W, H, S, GetVisorStrength());
+	bVisorBypass = false;
+
 	const bool bWon = GM->IsLayerWon();
 	const bool bReward = GM->IsRewardOpen();
 	const bool bDead = GM->IsPlayerDead();
@@ -368,10 +378,12 @@ void AERLayerHUD::DrawHUD()
 	}
 	else if (bReward)
 	{
+		FVisorBypassScope Scope(this);
 		DrawRewardModal(GM, W, H, S);
 	}
 	else
 	{
+		FVisorBypassScope Scope(this);
 		DrawEndingOverlay(GM, W, H, S, bWon);
 	}
 }
@@ -407,33 +419,57 @@ void AERLayerHUD::DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubs
 		MaxHealth = FMath::Max(1, Hero->GetHealthComponent()->GetMaxHealth());
 	}
 
+	const bool bMono = IsMonochromeHUD();
+	const float CS = S * GetChromeScale();
 	const float Ratio = FMath::Clamp(float(Health) / float(MaxHealth), 0.f, 1.f);
-	const FLinearColor HPColor = (Ratio < 0.35f) ? HUDDanger : HUDWhite;
-	const float BaseX = 48.f * S;
-	const float BarY = H - 52.f * S;
-	const float BarW = 224.f * S;
+	const bool bLowHP = (Ratio < 0.35f);
+	const float LowPulse = bLowHP ? (0.58f + 0.42f * FMath::Sin(Time * 8.0f)) : 1.f;
+	const FLinearColor HPBase = bMono ? HUDWhite : HUDDanger;
+	const FLinearColor HPColor = bLowHP ? FLinearColor(HPBase.R, HPBase.G, HPBase.B, LowPulse) : HUDWhite;
+	const float BaseX = 58.f * S;
+	const float BarY = H - (GetChromeScale() > 1.01f ? 90.f : 64.f) * S;
+	const float BarW = 216.f * CS;
+	const float BarH = 5.f * CS;
 
 	const FString VigorStr = FString::Printf(TEXT("%d"), Health);
 	const FString CapStr = FString::Printf(TEXT("/ %d"), MaxHealth);
-	const FVector2D VigorSize = MeasureTextSize(VigorStr, MakeScaledFont(44, S));
-	const FVector2D CapSize = MeasureTextSize(CapStr, MakeScaledFont(16, S));
-	DrawResonantText(VigorStr, BaseX, BarY - VigorSize.Y - 2.f * S, 44, S, HPColor);
-	DrawResonantText(CapStr, BaseX + VigorSize.X + 10.f * S, BarY - CapSize.Y - 8.f * S, 16, S, HUDWhiteDim);
+	const FVector2D VigorSize = MeasureTextSize(VigorStr, MakeScaledFont(42, CS));
+	const FVector2D CapSize = MeasureTextSize(CapStr, MakeScaledFont(15, CS));
+	DrawResonantTextAligned(VigorStr, BaseX, BarY - VigorSize.Y - 4.f * CS, 42, CS, HPColor, EERVisorAlign::Left);
+	DrawResonantTextAligned(CapStr, BaseX + VigorSize.X + 8.f * CS, BarY - CapSize.Y - 9.f * CS, 15, CS, HUDWhiteDim, EERVisorAlign::Left);
 
-	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.58f), BaseX + 1.5f * S, BarY + 2.f * S, BarW, 4.f * S);
-	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), BaseX, BarY, BarW, 4.f * S);
-	DrawRect(HPColor, BaseX, BarY, BarW * Ratio, 4.f * S);
+	// 对标 Arc Raiders：半透明深轨 + 极细发丝描边 + 四等分刻度 + 锐利抗锯齿填充条
+	{
+		FERVisorPainter VP = MakeVisorPainter();
+		VP.Rect(FVector2D(BaseX, BarY), FVector2D(BarW, BarH), FLinearColor(0.01f, 0.012f, 0.016f, 0.56f), true);
+		if (Ratio > 0.002f)
+		{
+			const float FillW = BarW * Ratio;
+			VP.Rect(FVector2D(BaseX, BarY), FVector2D(FillW, BarH), HPColor, false);
+			if (Ratio < 0.995f)
+			{
+				VP.Rect(FVector2D(BaseX + FillW - 1.5f * CS, BarY - 2.f * CS), FVector2D(2.f * CS, BarH + 4.f * CS), HPColor, false);
+			}
+		}
+		for (int32 Seg = 1; Seg < 4; ++Seg)
+		{
+			const float TX = BaseX + BarW * (float(Seg) * 0.25f);
+			VP.Line(FVector2D(TX, BarY), FVector2D(TX, BarY + BarH), FLinearColor(0.f, 0.f, 0.f, 0.52f), 1.2f * CS, false);
+		}
+		VP.BoxOutline(FVector2D(BaseX, BarY), FVector2D(BarW, BarH), FLinearColor(0.95f, 0.95f, 0.93f, 0.24f), 1.0f * CS, false);
+	}
 
-	float RelicX = BaseX + 7.f * S;
-	const float RelicY = BarY + 17.f * S;
+	float RelicX = BaseX + 7.f * CS;
+	const float RelicY = BarY + 19.f * CS;
 	auto DrawRelicStat = [&](int32 Kind, int32 Count)
 	{
 		if (Count <= 0) return;
-		if (Kind == 0) DrawDiamond(RelicX, RelicY, 5.5f * S, S, HUDGold, 1.5f * S, false);
-		else if (Kind == 1) DrawBarsIcon(RelicX, RelicY, 5.5f * S, S, HUDGold, 2.0f * S);
-		else DrawCrossIcon(RelicX, RelicY, 5.5f * S, S, HUDWhite, 2.0f * S);
-		DrawResonantText(FString::Printf(TEXT("%d"), Count), RelicX + 11.f * S, RelicY - 8.f * S, 14, S, HUDWhiteDim);
-		RelicX += 38.f * S;
+		const FLinearColor AccentRelic = bMono ? HUDWhiteDim : HUDGold;
+		if (Kind == 0) DrawDiamond(RelicX, RelicY, 5.5f * CS, CS, AccentRelic, 1.5f * CS, false);
+		else if (Kind == 1) DrawBarsIcon(RelicX, RelicY, 5.5f * CS, CS, AccentRelic, 2.0f * CS);
+		else DrawCrossIcon(RelicX, RelicY, 5.5f * CS, CS, HUDWhite, 2.0f * CS);
+		DrawResonantText(FString::Printf(TEXT("%d"), Count), RelicX + 11.f * CS, RelicY - 8.f * CS, 14, CS, HUDWhiteDim);
+		RelicX += 38.f * CS;
 	};
 	DrawRelicStat(0, Power);
 	DrawRelicStat(1, Haste);
@@ -441,18 +477,21 @@ void AERLayerHUD::DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubs
 	const int32 ExtraRelics = TotalRelicStacks - (Power + Haste + Vitality);
 	if (ExtraRelics > 0)
 	{
-		DrawDiamond(RelicX, RelicY, 4.5f * S, S, HUDWhite, 1.4f * S, true);
-		DrawResonantText(FString::Printf(TEXT("+%d"), ExtraRelics), RelicX + 11.f * S, RelicY - 8.f * S, 14, S, HUDWhiteDim);
+		DrawDiamond(RelicX, RelicY, 4.5f * CS, CS, HUDWhite, 1.4f * CS, true);
+		DrawResonantText(FString::Printf(TEXT("+%d"), ExtraRelics), RelicX + 11.f * CS, RelicY - 8.f * CS, 14, CS, HUDWhiteDim);
 	}
 
-	// 2. 中心准星 + 受击全屏泛红
+	// 2. 中心准星 + 受击全屏泛红（单色面罩下改用柔和灰白冲击闪光）
 	DrawCrosshair(GM, X, Y, S);
 	if (GM->GetHurtTime() > 0.f)
 	{
-		DrawRect(FLinearColor(0.84f, 0.05f, 0.03f, GM->GetHurtTime() * 0.40f), 0.f, 0.f, W, H);
+		const FLinearColor HurtCol = bMono
+			? FLinearColor(0.86f, 0.86f, 0.86f, GM->GetHurtTime() * 0.18f)
+			: FLinearColor(0.84f, 0.05f, 0.03f, GM->GetHurtTime() * 0.40f);
+		DrawRect(HurtCol, 0.f, 0.f, W, H);
 	}
 
-	// 3. 右下角步枪弹匣 / 换弹状态（三层完全一致）
+	// 3. 右下角步枪弹匣 / 换弹状态（与左下角血条对称呼应）
 	if (Hero)
 	{
 		bool bReloading = false;
@@ -462,71 +501,103 @@ void AERLayerHUD::DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubs
 		if (Hero->GetWeaponHUDState(bReloading, ReloadProgress, Cur, Max))
 		{
 			Max = FMath::Max(1, Max);
-			const float RightX = W - 48.f * S;
-			const float AmmoBarY = H - 52.f * S;
+			const float RightX = W - 58.f * S;
+			const float AmmoBarY = BarY;
+			const float AmmoBarW = 168.f * CS;
+			const float AmmoBarH = 5.f * CS;
+			FERVisorPainter VP = MakeVisorPainter();
+			const FLinearColor ReloadCol = bMono ? HUDWhite : HUDGold;
+			const FLinearColor ReloadBorder = bMono ? FLinearColor(0.95f, 0.95f, 0.93f, 0.34f) : FLinearColor(0.96f, 0.56f, 0.04f, 0.36f);
+
 			if (bReloading)
 			{
-				const float ProgW = 140.f * S;
-				const float Pulse = 1.f + 0.18f * FMath::Sin(Time * 10.f);
-				DrawDiamond(RightX - 7.f * S, AmmoBarY - 16.f * S, 6.f * S * Pulse, S, HUDGold, 1.6f * S, true);
-				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.50f), RightX - ProgW, AmmoBarY, ProgW, 4.f * S);
-				DrawRect(HUDGold, RightX - ProgW, AmmoBarY, ProgW * ReloadProgress, 4.f * S);
+				const float Pulse = 1.f + 0.16f * FMath::Sin(Time * 10.f);
+				VP.Diamond(FVector2D(RightX - 7.f * CS, AmmoBarY - 18.f * CS), 6.f * CS * Pulse, ReloadCol, 1.5f * CS, true, true);
+				VP.Rect(FVector2D(RightX - AmmoBarW, AmmoBarY), FVector2D(AmmoBarW, AmmoBarH), FLinearColor(0.01f, 0.012f, 0.016f, 0.56f), true);
+				if (ReloadProgress > 0.002f)
+				{
+					VP.Rect(FVector2D(RightX - AmmoBarW, AmmoBarY), FVector2D(AmmoBarW * FMath::Clamp(ReloadProgress, 0.f, 1.f), AmmoBarH), ReloadCol, false);
+				}
+				VP.BoxOutline(FVector2D(RightX - AmmoBarW, AmmoBarY), FVector2D(AmmoBarW, AmmoBarH), ReloadBorder, 1.0f * CS, false);
 			}
 			else
 			{
-				const FLinearColor AmmoCol = (Cur <= 6) ? HUDDanger : HUDWhite;
+				const bool bLowAmmo = (Cur <= 6);
+				const float LowAmmoPulse = bLowAmmo && bMono ? (0.62f + 0.38f * FMath::Sin(Time * 8.0f)) : 1.f;
+				const FLinearColor AmmoCol = bLowAmmo
+					? (bMono ? FLinearColor(HUDWhite.R, HUDWhite.G, HUDWhite.B, LowAmmoPulse) : HUDDanger)
+					: HUDWhite;
+				const float AmmoRatio = FMath::Clamp(float(Cur) / float(Max), 0.f, 1.f);
 				const FString CurStr = FString::Printf(TEXT("%d"), Cur);
 				const FString MaxStr = FString::Printf(TEXT("/ %d"), Max);
-				const FVector2D CurSz = MeasureTextSize(CurStr, MakeScaledFont(44, S));
-				const FVector2D MaxSz = MeasureTextSize(MaxStr, MakeScaledFont(16, S));
-				const float TotalW = CurSz.X + 10.f * S + MaxSz.X;
-				DrawResonantText(CurStr, RightX - TotalW, AmmoBarY - CurSz.Y - 2.f * S, 44, S, AmmoCol);
-				DrawResonantText(MaxStr, RightX - MaxSz.X, AmmoBarY - MaxSz.Y - 8.f * S, 16, S, HUDWhiteDim);
-				if (Cur <= 6)
+				const FVector2D CurSz = MeasureTextSize(CurStr, MakeScaledFont(42, CS));
+				const FVector2D MaxSz = MeasureTextSize(MaxStr, MakeScaledFont(15, CS));
+				DrawResonantTextAligned(MaxStr, RightX, AmmoBarY - MaxSz.Y - 9.f * CS, 15, CS, HUDWhiteDim, EERVisorAlign::Right);
+				DrawResonantTextAligned(CurStr, RightX - MaxSz.X - 8.f * CS, AmmoBarY - CurSz.Y - 4.f * CS, 42, CS, AmmoCol, EERVisorAlign::Right);
+
+				// 对称弹匣比例条（右对齐向内消耗）
+				VP.Rect(FVector2D(RightX - AmmoBarW, AmmoBarY), FVector2D(AmmoBarW, AmmoBarH), FLinearColor(0.01f, 0.012f, 0.016f, 0.56f), true);
+				if (AmmoRatio > 0.002f)
 				{
-					const float KeySz = 24.f * S;
+					const float FillW = AmmoBarW * AmmoRatio;
+					VP.Rect(FVector2D(RightX - FillW, AmmoBarY), FVector2D(FillW, AmmoBarH), AmmoCol, false);
+					if (AmmoRatio < 0.995f)
+					{
+						VP.Rect(FVector2D(RightX - FillW - 0.5f * CS, AmmoBarY - 2.f * CS), FVector2D(2.f * CS, AmmoBarH + 4.f * CS), AmmoCol, false);
+					}
+				}
+				VP.BoxOutline(FVector2D(RightX - AmmoBarW, AmmoBarY), FVector2D(AmmoBarW, AmmoBarH), FLinearColor(0.95f, 0.95f, 0.93f, 0.24f), 1.0f * CS, false);
+
+				if (bLowAmmo)
+				{
+					const float KeySz = 22.f * CS;
 					const float KeyLeft = RightX - KeySz;
-					const float KeyTop = AmmoBarY + 8.f * S;
-					DrawBoxOutline(KeyLeft, KeyTop, KeySz, KeySz, S, HUDGold, 1.5f * S);
-					DrawResonantText(TEXT("R"), KeyLeft + KeySz * 0.5f, KeyTop + 3.f * S, 13, S, HUDGold, true);
+					const float KeyTop = AmmoBarY + AmmoBarH + 7.f * CS;
+					VP.Rect(FVector2D(KeyLeft, KeyTop), FVector2D(KeySz, KeySz), FLinearColor(0.01f, 0.012f, 0.016f, 0.46f), false);
+					VP.BoxOutline(FVector2D(KeyLeft, KeyTop), FVector2D(KeySz, KeySz), ReloadCol, 1.4f * CS, true);
+					const FVector2D RSz = MeasureTextSize(TEXT("R"), MakeScaledFont(12, CS));
+					DrawResonantTextAligned(TEXT("R"), KeyLeft + KeySz * 0.5f, KeyTop + (KeySz - RSz.Y) * 0.5f - 1.f * CS, 12, CS, ReloadCol, EERVisorAlign::Center);
 				}
 			}
 		}
 	}
 
 	// 4. 世界空间：敌人受击后短暂浮现的小号白色流动血条（黑框描边、被障碍物遮挡裁切）+ 藏品物理立方体脉冲标识
-	TArray<AActor*> CombatEnemies;
-	GM->GatherCombatEnemies(CombatEnemies);
-	for (AActor* EnemyActor : CombatEnemies)
 	{
-		if (IsValid(EnemyActor) && !EnemyActor->IsHidden())
+		FVisorBypassScope Scope(this);
+		TArray<AActor*> CombatEnemies;
+		GM->GatherCombatEnemies(CombatEnemies);
+		for (AActor* EnemyActor : CombatEnemies)
 		{
-			if (const IERCombatEnemy* Enemy = Cast<IERCombatEnemy>(EnemyActor))
+			if (IsValid(EnemyActor) && !EnemyActor->IsHidden())
 			{
-				DrawEnemyHealthBar(GM, EnemyActor, Enemy, W, H, S);
+				if (const IERCombatEnemy* Enemy = Cast<IERCombatEnemy>(EnemyActor))
+				{
+					DrawEnemyHealthBar(GM, EnemyActor, Enemy, W, H, S);
+				}
 			}
 		}
-	}
 
-	for (const TObjectPtr<ASanctumRelicDrop>& DropPtr : GM->GetRelicDrops())
-	{
-		const ASanctumRelicDrop* Drop = DropPtr.Get();
-		if (!GM->IsLocalDrop(Drop)) continue;
-		const FVector P = Project(Drop->GetActorLocation() + FVector(0.f, 0.f, 68.f));
-		if (P.Z <= 0.f || P.X < 28.f * S || P.X > W - 28.f * S || P.Y < 24.f * S || P.Y > H - 24.f * S) continue;
-		const float Pulse = 1.f + 0.14f * FMath::Sin(Time * 4.8f);
-		DrawDiamond(P.X, P.Y, 9.5f * S * Pulse, S, HUDWhite, 1.8f * S, false);
-		DrawDiamond(P.X, P.Y, 4.8f * S, S, HUDObsidian, 1.2f * S, true);
+		for (const TObjectPtr<ASanctumRelicDrop>& DropPtr : GM->GetRelicDrops())
+		{
+			const ASanctumRelicDrop* Drop = DropPtr.Get();
+			if (!GM->IsLocalDrop(Drop)) continue;
+			const FVector P = Project(Drop->GetActorLocation() + FVector(0.f, 0.f, 68.f));
+			if (P.Z <= 0.f || P.X < 28.f * S || P.X > W - 28.f * S || P.Y < 24.f * S || P.Y > H - 24.f * S) continue;
+			const float Pulse = 1.f + 0.14f * FMath::Sin(Time * 4.8f);
+			DrawDiamond(P.X, P.Y, 9.5f * S * Pulse, S, HUDWhite, 1.8f * S, false);
+			DrawDiamond(P.X, P.Y, 4.8f * S, S, HUDObsidian, 1.2f * S, true);
+		}
 	}
 
 	// 5. 统一 [ F ] 交互键帽（优先掉落藏品立方体，其次层专属交互）
 	if (GM->NearRelicDrop(Pawn))
 	{
 		float SymX = 0.f;
-		const float IconCenterY = H - 96.f * S;
-		DrawKeycapPrompt(X, IconCenterY, S, TEXT("F"), SymX);
-		DrawDiamond(SymX, IconCenterY, 9.5f * S, S, HUDWhite, 1.8f * S, false);
-		DrawDiamond(SymX, IconCenterY, 4.6f * S, S, HUDObsidian, 1.2f * S, true);
+		const float IconCenterY = GetInteractPromptY(H, S);
+		DrawKeycapPrompt(X, IconCenterY, CS, TEXT("F"), SymX);
+		DrawDiamond(SymX, IconCenterY, 9.5f * CS, CS, HUDWhite, 1.8f * CS, false);
+		DrawDiamond(SymX, IconCenterY, 4.6f * CS, CS, HUDObsidian, 1.2f * CS, true);
 	}
 	else
 	{

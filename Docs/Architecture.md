@@ -27,8 +27,8 @@
    - `UERSmokeDriverSubsystem`（`Campaign/Tests/ERSmokeDriverSubsystem`）隔离非 Shipping 烟测；轨道烟测按域拆分为 `OrbitalSmoke.cpp`（主运动/飞船/行星）、`OrbitalSmoke_Checks.cpp`（拓扑与材质校验）与 `OrbitalSmoke_Reliquary.cpp`（圣匣战斗与折返刷新）。  
    - [`ASanctumEncounter`](../Source/EbbingRainbow/Sanctum/SanctumEncounter.h) 持有单个箱庭的规划、守卫、试炼、门禁、掉落与全部圣殿视觉构件；`Lvl_Sanctum` 与第五轨道圣匣共用同一实现。
 
-6. **分层 HUD（`Campaign/ERLayerHUD`）**  
-   `AERLayerHUD` 通过 `AERFirstPersonCharacter::GetWeaponHUDState`、`IERCombatEnemy`、`FERRelicCatalog` 与 `UERRewardSubsystem::GetRewardCardRect` 绘制共享血条、藏品栏、弹匣/换弹、受击反馈、交互、三选一与结算，零 `Sanctum/` 反向依赖；`ASanctumHUD`、`ANatureHUD`、`AOrbitalHUD` 仅叠加本层 Overlay。
+6. **分层 HUD（`Campaign/ERLayerHUD` + `UI/Visor/ERVisor`）**  
+   `AERLayerHUD` 通过 `AERFirstPersonCharacter::GetWeaponHUDState`、`IERCombatEnemy`、`FERRelicCatalog` 与 `UERRewardSubsystem::GetRewardCardRect` 绘制共享血条、藏品栏、弹匣/换弹、受击反馈、交互、三选一与结算，并通过 `GetChromeScale()` / `GetInteractPromptY()` / `IsMonochromeHUD()` 钩子适配轨道层，零 `Sanctum/` 反向依赖；`ASanctumHUD`、`ANatureHUD`、`AOrbitalHUD` 仅叠加本层 Overlay，轨道面罩投影、高清抗锯齿矢量/2× 曲面文字与薄膜彩虹干涉见[凹面面罩式 HUD](Visor_HUD.md)。
 
 ## Source 目录布局
 
@@ -43,7 +43,7 @@
 | `Audio/` | 共用程序化 PCM 合成底座、`ERCombatAudio`（`USanctumAudioSubsystem`）与 `ERSacredMusicSubsystem` |
 | `Rendering/` | `PainterlyStyleSubsystem` |
 | `Environment/` | 动态气象与光影 `LegionWeather`（沿用的基础设施名称，不表示恢复军团玩法） |
-| `UI/` | 公共界面层 `Common/`（含 `ERMuralPool`）、`Primitives/`、`Motion/` |
+| `UI/` | 公共界面层 `Common/`（含 `ERMuralPool`）、`Primitives/`、`Motion/`、`Visor/`（凹面面罩投影与高清抗锯齿绘制器） |
 | `Legacy/` | 已归档原型代码（含迁回的 `Legacy/Hall/SanctumDispatch*` 与 `SanctumCharacterSelect*`）；活跃模块禁止 `#include "Legacy/..."`，详见[旧案索引](Deprecated/README.md) |
 
 关键入口：

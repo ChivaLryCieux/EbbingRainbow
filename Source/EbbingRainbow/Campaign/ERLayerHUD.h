@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/HUD.h"
+#include "UI/Visor/ERVisor.h"
 #include "ERLayerHUD.generated.h"
 
 class AERLayerGameModeBase;
@@ -41,6 +42,8 @@ protected:
 	FVector2D MeasureTextSize(const FString& Text, const FSlateFontInfo& FontInfo) const;
 	void DrawResonantText(const FString& Text, float U, float V, float Size, float S, FLinearColor Color,
 		bool bCentered = false, bool bShadow = true);
+	void DrawResonantTextAligned(const FString& Text, float U, float V, float Size, float S, FLinearColor Color,
+		EERVisorAlign Align, bool bShadow = true);
 	void DrawShadowRect(float RX, float RY, float RW, float RH, float S, FLinearColor Color, bool bShadow = true);
 	void DrawShadowLine(float X1, float Y1, float X2, float Y2, float S, FLinearColor Color, float Thick, bool bShadow = true);
 	void DrawBoxOutline(float BX, float BY, float BW, float BH, float S, FLinearColor Color, float Thick, bool bShadow = true);
@@ -49,6 +52,33 @@ protected:
 	void DrawBarsIcon(float CX, float CY, float R, float S, FLinearColor Color, float Thick, bool bShadow = true);
 	void DrawGateIcon(float CX, float CY, float R, float S, FLinearColor Color, bool bUnlocked, bool bShadow = true);
 	void DrawKeycapPrompt(float CX, float CY, float S, const TCHAR* KeyLabel, float& OutSymbolX);
+
+	// ---- 曲面面罩 (visor) ----
+	/** 面罩弯曲强度：0 = 平面 HUD（恒等），各层按需覆写 */
+	virtual float GetVisorStrength() const { return 0.f; }
+	/** 屏幕 HUD chrome 整体元素缩放倍率（各层按需覆写，默认 1.0） */
+	virtual float GetChromeScale() const { return 1.f; }
+	/** 底部 [F] 交互键帽中心 Y（轨道层会避开底部 6DOF 仪表盘） */
+	virtual float GetInteractPromptY(float H, float S) const { return H - 96.f * S; }
+	/** 是否使用纯白/灰单色 HUD（仅保留星系图主角等必要识别色） */
+	virtual bool IsMonochromeHUD() const { return false; }
+	/** 本帧面罩映射（DrawHUD 中按 GetVisorStrength 初始化） */
+	ERVisor::FView Visor;
+	/** 世界空间标记绘制期间置 true：跳过面罩映射，保持与真实世界位置对齐 */
+	bool bVisorBypass = false;
+	bool IsVisorActive() const { return Visor.IsActive() && !bVisorBypass; }
+	FERVisorPainter MakeVisorPainter() const { return FERVisorPainter(Canvas, Visor, !bVisorBypass); }
+	/** RAII：世界空间标记区间内关闭面罩映射 */
+	struct FVisorBypassScope
+	{
+		AERLayerHUD* HUD;
+		explicit FVisorBypassScope(AERLayerHUD* InHUD) : HUD(InHUD) { if (HUD) { HUD->bVisorBypass = true; } }
+		~FVisorBypassScope() { if (HUD) { HUD->bVisorBypass = false; } }
+		FVisorBypassScope(const FVisorBypassScope&) = delete;
+		FVisorBypassScope& operator=(const FVisorBypassScope&) = delete;
+	};
+	/** 屏幕 chrome 用的矩形：走面罩映射（世界标记请直接用 DrawRect） */
+	void DrawVisorRect(FLinearColor Color, float RX, float RY, float RW, float RH, bool bShadow = false);
 
 private:
 	void DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubsystem* RunSub, float W, float H, float S);

@@ -36,6 +36,7 @@
 | :--- | :--- |
 | [程序化神性配乐](Audio_SacredMusic.md) | 原创 DSP 合成、D Dorian 音轨、动态混音与调试命令 |
 | [Painterly 厚涂手绘风格](PainterlyStyle.md) | 屏幕空间后处理、参数、材质生成与量化验证 |
+| [凹面面罩式 HUD 与彩虹干涉](Visor_HUD.md) | C² 凹面投影、雷达正透视、解析抗锯齿与 2× 曲面文字、薄膜干涉特效与高清 HUD 工作流 |
 
 ## 历史资料
 
