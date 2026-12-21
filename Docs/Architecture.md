@@ -39,11 +39,12 @@
 | `Campaign/` | 跨关公共底座：`ERRunSubsystem`、`ERRelicCatalog`、`ERFirstPersonCharacter`、`ERHealthComponent`、`ERCombatInterfaces`、`ERProjectile`、`ERProjectilePoolSubsystem`、`ERRelicDrop`、`ERRewardSubsystem`、`ERWeaponCatalog`（武器注册表）、`ERWeaponSubsystem`（解锁/装备与装备库模态）、`ERWeaponStation`（装备库方块 Actor）、`ERLoadingScreen`、`ERLayerPlayerController`、`ERLayerGameModeBase`、`ERLayerHUD`、`Tests/ERSmokeDriverSubsystem` |
 | `Sanctum/` | 圣匣遭遇与共享圣殿内容：`SanctumPlan`、`Architecture/`、`SanctumCatalog`（房型/敌人表）、角色与步枪、无人机（`SanctumEnemy` / `Flight` / `Weapons` / `Wreck` / `Exhaust`）、`Lvl_Sanctum` 与 `Lvl_Woodland` 的 GameMode/HUD、`Tests/` |
 | `Orbital/` | 轨道关：`OrbitalSolarSystem`、`OrbitalDetailGrid`、`OrbitalLocalISM`、参考系/喷气/锁定三组件与 `OrbitalCharacter`、`OrbitalMovementComponent`、`OrbitalTargetCore`、`OrbitalSkyBuilder`、`OrbitalOasisSunlight`、`OrbitalSceneBuilder`、`OrbitalStation`、`OrbitalReliquary`、Oasis 与 `OrbitalMeadowStreamer`、音频、HUD、GameMode/Controller 和 `Tests/` |
+| `Arena/` | 独立 Boss 试验场：`ArenaGameMode` / `ArenaChamber` / `ArenaLayout`、`AQueenBoss`、`AArenaMissile` / 预警环 / 冲击波、测试无人机、`ArenaHUD`、编辑器预览容器与 `Tests/ArenaSmokeSubsystem`；单向依赖 `Campaign/` 与公共战斗底座，不反向被任何关卡引用 |
 | `Core/` | `ERLog`、`ERDebug`、`ERAssetCatalog`、`ERCollisionChannels` |
 | `Audio/` | 共用程序化 PCM 合成底座、`ERCombatAudio`（`USanctumAudioSubsystem`）与 `ERSacredMusicSubsystem` |
 | `Rendering/` | `PainterlyStyleSubsystem` |
 | `Environment/` | 动态气象与光影 `LegionWeather`（沿用的基础设施名称，不表示恢复军团玩法） |
-| `UI/` | 公共界面层 `Common/`（含 `ERMuralPool`）、`Primitives/`、`Motion/`、`Visor/`（凹面面罩投影与高清抗锯齿绘制器） |
+| `UI/` | 公共界面层 `Common/`（含 `ERMuralPool`）、`Primitives/`、`Motion/`、`Visor/`（凹面面罩投影与高清抗锯齿绘制器）、`FrontEnd/`（Hall 与 Cosmos 共用的标题/暂停前端 `ERHallHUD`、`ERHallButton`；动作由宿主通过回调注入，不依赖 Legacy） |
 | `Legacy/` | 已归档原型代码（含迁回的 `Legacy/Hall/SanctumDispatch*` 与 `SanctumCharacterSelect*`）；活跃模块禁止 `#include "Legacy/..."`，详见[旧案索引](Deprecated/README.md) |
 
 关键入口：

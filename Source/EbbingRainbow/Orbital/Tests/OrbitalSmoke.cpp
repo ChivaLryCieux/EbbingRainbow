@@ -42,6 +42,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Orbital/OrbitalMeadowStreamer.h"
 #include "Orbital/OrbitalMovementComponent.h"
+#include "Orbital/OrbitalPlayerController.h"
 #include "Orbital/OrbitalReferenceFrameComponent.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalSkiff.h"
@@ -49,6 +50,7 @@
 #include "Sanctum/SanctumEnemy.h"
 #include "Campaign/ERRelicDrop.h"
 #include "Sanctum/SanctumRifle.h"
+#include "UI/FrontEnd/ERHallHUD.h"
 
 #include "Orbital/Tests/OrbitalSmokeInternal.h"
 
@@ -59,6 +61,7 @@ namespace
 	TArray<FVector> GSmokeInitBodyPos;
 	FVector GSmokeInitHeroRelOasis = FVector::ZeroVector;
 	bool GHallStart = false;
+	FVector GFrontEndMoveStart = FVector::ZeroVector;
 	FVector GSmokeInitCamRelOasis = FVector::ZeroVector;
 	FVector GSmokeInitHeroRelCaldera = FVector::ZeroVector;
 	TWeakObjectPtr<UInstancedSkinnedMeshComponent> GSmokeMeadowTreeComponent;
@@ -1113,9 +1116,16 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 					return;
 				}
 				const FTransform HabT = Hab->GetActorTransform();
-				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis meadow radii fine=%.1f near=%.1f mid=%.1f..%.1f far=%.1f..%.1f m"),
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis meadow radii fine=%.1f near=%.1f mid=%.1f..%.1f farInner=%.1f wholeCells=%d desiredFar=%d"),
 					Streamer->FineGrassRadiusMeters, Streamer->NearRadiusMeters, Streamer->MidInnerRadiusMeters,
-					Streamer->MidOuterRadiusMeters, Streamer->FarInnerRadiusMeters, Streamer->FarOuterRadiusMeters);
+					Streamer->MidOuterRadiusMeters, Streamer->FarInnerRadiusMeters,
+					Streamer->GetWholeHabitatCellCount(), Streamer->GetFarDesiredCellCount());
+				if (!Streamer->IsViewerInsideHabitat() || Streamer->GetFarDesiredCellCount() != Streamer->GetWholeHabitatCellCount())
+				{
+					Fail(FString::Printf(TEXT("Oasis meadow is not whole-habitat from an inside viewpoint (inside=%d desiredFar=%d whole=%d)"),
+						Streamer->IsViewerInsideHabitat() ? 1 : 0, Streamer->GetFarDesiredCellCount(), Streamer->GetWholeHabitatCellCount()));
+					return;
+				}
 				TInlineComponentArray<UInstancedStaticMeshComponent*> StreamedComps(Hab);
 				for (const UInstancedStaticMeshComponent* Comp : StreamedComps)
 				{
@@ -1127,16 +1137,31 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 						continue;
 					}
 					const auto& Fade = Comp->GetCustomPrimitiveData().Data;
-					const float Radius = CName.StartsWith(TEXT("OasisFar_")) ? Streamer->FarOuterRadiusMeters :
-						CName.StartsWith(TEXT("OasisMid_")) ? Streamer->MidOuterRadiusMeters :
-						CName.StartsWith(TEXT("OasisFine_")) ? Streamer->FineGrassRadiusMeters : Streamer->NearRadiusMeters;
+					const bool bFar = CName.StartsWith(TEXT("OasisFar_"));
 					int32 StartCm, EndCm;
 					Comp->GetCullDistances(StartCm, EndCm);
-					if (Fade.Num() < 8 || Fade[7] != Radius || Fade[6] * 100.f > StartCm + 1 ||
-						EndCm <= Radius * 100.f || Fade[4] > Fade[5] || Fade[5] > Fade[6] || Fade[6] > Fade[7])
+					if (bFar)
 					{
-						Fail(FString::Printf(TEXT("Oasis fade/cull mismatch %s radius=%.1f end=%d"), *CName, Radius, EndCm));
-						return;
+						// Far grass/flowers cover the whole habitat: they fade in from Mid but never
+						// fade out at a radius, and their instance cull range exceeds the ~1.98 km interior.
+						if (Fade.Num() < 8 || Fade[4] <= 0.f || Fade[5] <= Fade[4] || Fade[6] != 0.f || Fade[7] != 0.f
+							|| StartCm < 200000 || EndCm <= StartCm)
+						{
+							Fail(FString::Printf(TEXT("Oasis whole-habitat far fade/cull mismatch %s start=%d end=%d"),
+								*CName, StartCm, EndCm));
+							return;
+						}
+					}
+					else
+					{
+						const float Radius = CName.StartsWith(TEXT("OasisMid_")) ? Streamer->MidOuterRadiusMeters :
+							CName.StartsWith(TEXT("OasisFine_")) ? Streamer->FineGrassRadiusMeters : Streamer->NearRadiusMeters;
+						if (Fade.Num() < 8 || Fade[7] != Radius || Fade[6] * 100.f > StartCm + 1 ||
+							EndCm <= Radius * 100.f || Fade[4] > Fade[5] || Fade[5] > Fade[6] || Fade[6] > Fade[7])
+						{
+							Fail(FString::Printf(TEXT("Oasis fade/cull mismatch %s radius=%.1f end=%d"), *CName, Radius, EndCm));
+							return;
+						}
 					}
 					if (Comp->CastShadow || Comp->CanEverAffectNavigation() || Comp->bAffectDistanceFieldLighting || Comp->bVisibleInRayTracing)
 					{
@@ -1369,6 +1394,22 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 	case 15: // In-place jump on the Oasis meadow must keep station-relative position.
 	{
 		if (SmokePhaseTime < 0.12f) break;
+		if (const AOrbitalHabitat* Habitat = Cast<AOrbitalHabitat>(StageActor->GetBody(1)->PrimaryActor.Get()))
+		{
+			if (const UOrbitalMeadowStreamer* Streamer = Habitat->MeadowStreamer)
+			{
+				const int32 Built = Streamer->GetFarBuiltCellCount();
+				const int32 Whole = Streamer->GetWholeHabitatCellCount();
+				if (!Streamer->IsViewerInsideHabitat() || Built != Whole || Built <= 0)
+				{
+					Fail(FString::Printf(TEXT("Oasis far meadow did not cover the whole habitat (built=%d whole=%d inside=%d)"),
+						Built, Whole, Streamer->IsViewerInsideHabitat() ? 1 : 0));
+					return;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis whole-habitat far meadow coverage PASS (cells=%d farGrass=%d farFlowers=%d)"),
+					Built, Streamer->GetActiveFarGrassCount(), Streamer->GetActiveFarFlowerCount());
+			}
+		}
 		const FOrbitalBodyRuntime* Oasis = StageActor->GetBody(1);
 		GJumpStartLocal = Oasis->CurrTransform.InverseTransformPosition(Hero->GetActorLocation());
 		GJumpStartCamLocal = Oasis->CurrTransform.InverseTransformPosition(Hero->GetFirstPersonCameraComponent()->GetComponentLocation());
@@ -1999,6 +2040,162 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 	}
 	default:
 		break;
+	}
+}
+
+void UERSmokeDriverSubsystem::TickOrbitalFrontEndSmoke(float DeltaSeconds)
+{
+	UWorld* World = GetWorld();
+	AOrbitalGameMode* GM = World ? World->GetAuthGameMode<AOrbitalGameMode>() : nullptr;
+	APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+	if (!World || !GM || !PC)
+	{
+		return;
+	}
+	OrbFrontEndTime += DeltaSeconds;
+	const auto FailFrontEnd = [&](const TCHAR* Reason)
+	{
+		UE_LOG(LogERWFC, Error, TEXT("[Orbital] Front-end smoke FAIL: %s"), Reason);
+		bOrbitalFrontEndSmokeActive = false;
+		UKismetSystemLibrary::QuitGame(World, PC, EQuitPreference::Quit, true);
+	};
+	if (OrbFrontEndTime > 15.f)
+	{
+		FailFrontEnd(TEXT("timed out waiting for the Cosmos start front-end"));
+		return;
+	}
+
+	UERHallHUD* Front = GM->GetFrontEndScreen();
+	if (OrbFrontEndStep == 0)
+	{
+		if (!GM->IsFrontEndOpen() || !Front)
+		{
+			if (OrbFrontEndTime > 1.f)
+			{
+				FailFrontEnd(TEXT("Cosmos did not show the Hall title front-end at startup"));
+			}
+			return;
+		}
+		if (GM->IsEntered() || GM->IsFrontEndPaused() || UGameplayStatics::IsGamePaused(World)
+			|| !Front->IsInViewport() || !Front->IsLayerFrontEndMode()
+			|| Front->GetVisibility() != ESlateVisibility::Visible || !PC->bShowMouseCursor)
+		{
+			FailFrontEnd(TEXT("Cosmos start front-end state is wrong"));
+			return;
+		}
+		Front->ClickContinueEntry();
+		if (!GM->IsEntered() || GM->IsFrontEndOpen() || UGameplayStatics::IsGamePaused(World)
+			|| Front->GetVisibility() != ESlateVisibility::Collapsed || PC->bShowMouseCursor)
+		{
+			FailFrontEnd(TEXT("Continue entry did not take over the player controller and enter the HUD"));
+			return;
+		}
+		APawn* Pawn = PC->GetPawn();
+		if (!Pawn)
+		{
+			FailFrontEnd(TEXT("No pawn after entering from the start front-end"));
+			return;
+		}
+		GFrontEndMoveStart = Pawn->GetActorLocation();
+		OrbFrontEndTime = 0.f;
+		OrbFrontEndStep = 1;
+		return;
+	}
+
+	if (OrbFrontEndStep == 1)
+	{
+		AOrbitalPlayerController* OrbPC = Cast<AOrbitalPlayerController>(PC);
+		if (!OrbPC)
+		{
+			FailFrontEnd(TEXT("Cosmos is not using AOrbitalPlayerController"));
+			return;
+		}
+		if (OrbPC->IsMoveInputIgnored() || OrbPC->IsLookInputIgnored() || !OrbPC->HasRegisteredCombatInputs())
+		{
+			FailFrontEnd(TEXT("Front-end exit left movement/look ignored or combat input mappings missing"));
+			return;
+		}
+		// 真正按 W：验证退出前端后玩家控制器已接管 WASD，而不是只看状态位。
+		PC->InputKey(FInputKeyEventArgs(nullptr, FInputDeviceId::CreateFromInternalId(0), EKeys::W, IE_Pressed, 1.f, false, FPlatformTime::Cycles64()));
+		OrbFrontEndTime = 0.f;
+		OrbFrontEndStep = 2;
+		return;
+	}
+
+	if (OrbFrontEndStep == 2)
+	{
+		if (OrbFrontEndTime < .45f) return;
+		PC->InputKey(FInputKeyEventArgs(nullptr, FInputDeviceId::CreateFromInternalId(0), EKeys::W, IE_Released, 0.f, false, FPlatformTime::Cycles64()));
+		APawn* Pawn = PC->GetPawn();
+		const double Moved = Pawn ? FVector::Dist(Pawn->GetActorLocation(), GFrontEndMoveStart) : 0.0;
+		if (Moved < 20.0)
+		{
+			FailFrontEnd(TEXT("WASD did not move the player after entering from the front-end"));
+			return;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Cosmos front-end gameplay input handover PASS (WASD moved %.1f cm)"), Moved);
+
+		AOrbitalPlayerController* OrbPC = Cast<AOrbitalPlayerController>(PC);
+		if (!OrbPC)
+		{
+			FailFrontEnd(TEXT("Cosmos is not using AOrbitalPlayerController"));
+			return;
+		}
+		if (Front->IsSettingsPanelOpen())
+		{
+			FailFrontEnd(TEXT("Settings panel unexpectedly open before clicking Settings"));
+			return;
+		}
+		GM->HandleEscapeRequest(OrbPC);
+		if (!GM->IsFrontEndOpen() || !GM->IsFrontEndPaused() || GM->IsEntered()
+			|| !UGameplayStatics::IsGamePaused(World) || Front->GetVisibility() != ESlateVisibility::Visible)
+		{
+			FailFrontEnd(TEXT("Esc did not open the Hall pause front-end"));
+			return;
+		}
+		Front->ClickSettingsEntry();
+		if (!Front->IsSettingsPanelOpen())
+		{
+			FailFrontEnd(TEXT("Settings button did not open the empty settings panel"));
+			return;
+		}
+		GM->HandleEscapeRequest(OrbPC);
+		if (!GM->IsFrontEndOpen() || !GM->IsFrontEndPaused() || Front->IsSettingsPanelOpen()
+			|| !UGameplayStatics::IsGamePaused(World))
+		{
+			FailFrontEnd(TEXT("Esc did not close the settings panel first while the pause front-end stayed open"));
+			return;
+		}
+		Front->ClickSettingsEntry();
+		if (!Front->IsSettingsPanelOpen())
+		{
+			FailFrontEnd(TEXT("Settings button did not reopen the settings panel"));
+			return;
+		}
+		Front->CloseSettingsPanel();
+		if (Front->IsSettingsPanelOpen() || !GM->IsFrontEndOpen() || !GM->IsFrontEndPaused())
+		{
+			FailFrontEnd(TEXT("Return did not close the settings panel back to the title menu"));
+			return;
+		}
+		Front->ClickNewGameEntry();
+		if (!GM->IsEntered() || GM->IsFrontEndOpen() || UGameplayStatics::IsGamePaused(World)
+			|| Front->GetVisibility() != ESlateVisibility::Collapsed)
+		{
+			FailFrontEnd(TEXT("New Game entry did not resume from the pause front-end"));
+			return;
+		}
+		GM->HandleEscapeRequest(OrbPC);
+		GM->HandleEscapeRequest(OrbPC);
+		if (!GM->IsEntered() || GM->IsFrontEndOpen() || UGameplayStatics::IsGamePaused(World))
+		{
+			FailFrontEnd(TEXT("Esc did not resume from the pause front-end"));
+			return;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Cosmos start + Esc pause Hall front-end PASS (no loading screen; Continue == New Game == enter HUD; Settings panel PASS)"));
+		bOrbitalFrontEndSmokeActive = false;
+		UKismetSystemLibrary::QuitGame(World, PC, EQuitPreference::Quit, false);
+		return;
 	}
 }
 #endif

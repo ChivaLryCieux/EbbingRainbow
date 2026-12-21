@@ -8,6 +8,7 @@ class AOrbitalStageActor;
 class AOrbitalTargetCore;
 class AOrbitalSkiff;
 class ASanctumDrone;
+class UERHallHUD;
 
 /**
  * 第三层（轨道失重区 /Game/Battle/Maps/Lvl_Cosmos）GameMode：
@@ -22,6 +23,7 @@ public:
 	AOrbitalGameMode();
 
 	virtual void StartPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	virtual ASanctumEncounter* GetSanctum() const override { return bInReliquary ? Interior.Get() : nullptr; }
 	virtual AActor* GetCombatFrame() const override;
@@ -63,8 +65,17 @@ public:
 	bool IsCampaign() const { return bCampaign; }
 	int32 GetOrbitalDroneKills() const { return DroneKills; }
 
+	/** Cosmos 标题前端 (复用的 Hall WBP_HallHUD) 是否正在显示 / 是否处于 Esc 暂停态。 */
+	bool IsFrontEndOpen() const { return bFrontEndOpen; }
+	bool IsFrontEndPaused() const { return bFrontEndPaused; }
+	UERHallHUD* GetFrontEndScreen() const { return FrontEndScreen; }
+	/** Esc 请求：标题界面按 Esc 恢复，游玩中按 Esc 打开复用的 Hall 标题/暂停界面。 */
+	void HandleEscapeRequest(class AOrbitalPlayerController* PC);
+
 protected:
 	friend class UERSmokeDriverSubsystem;
+	/** 由 Cosmos 前端接管入口，基类的加载屏 tick 不再推进进入状态。 */
+	virtual void TickEntryScreen(APlayerController* PC, float DeltaSeconds) override {}
 	virtual void TickAmbient(float Dt) override;
 	virtual void OnRewardModalOpened() override;
 	virtual void OnRelicChosen(int32 OptionIndex) override;
@@ -78,6 +89,8 @@ protected:
 
 private:
 	void SpawnOrbitalDrones(int32 Seed);
+	void ShowFrontEnd(APlayerController* PC, bool bFromPause);
+	void EnterOrbitalFromFrontEnd();
 
 	UPROPERTY()
 	TObjectPtr<AOrbitalStageActor> StageActor;
@@ -88,9 +101,14 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<ASanctumDrone>> Drones;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UERHallHUD> FrontEndScreen;
+
 	UPROPERTY() TObjectPtr<ASanctumEncounter> Interior;
 	bool bInReliquary = false;
 	bool bCampaign = false;
 	float ReturnDelay = 0.f;
 	int32 DroneKills = 0;
+	bool bFrontEndOpen = false;
+	bool bFrontEndPaused = false;
 };

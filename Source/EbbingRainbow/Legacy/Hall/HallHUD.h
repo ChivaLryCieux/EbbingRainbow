@@ -31,6 +31,7 @@ public:
 	AHallHUD();
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	/** 切换观景模式 */
 	void ToggleZenMode();
@@ -121,6 +122,11 @@ private:
 
 	/** 面板打开时强制释放光标; 关闭时恢复到打开前的输入状态 */
 	void ApplyPanelInputMode(bool bPanelOpen);
+
+	/** 把标题菜单的战役/存档动作注入通用前端控件（旧大厅流程）。 */
+	void BindHallWidgetFrontEnd(APlayerController* PC);
+	void HandleCampaignUpdated();
+	FDelegateHandle CampaignUpdatedHandle;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UERHallHUD> HallWidget;

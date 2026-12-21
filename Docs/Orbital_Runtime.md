@@ -68,7 +68,7 @@ $Place = Join-Path $Proj 'Scripts/Orbital/place_oasis_hall.py'
 
 选中生态筒下的 **Oasis | 林间空气透视**，展开 **Oasis → Atmosphere**。`Enabled` 单独开关空气透视。`Density` 默认为 1.45，想让 50 到 200 米范围的树林更朦胧就增加它。`Start Distance Meters` 默认为 14 米，控制近景清晰范围。`Max Opacity` 默认 0.42，限制对面筒壁雾量。`Mist Color` 控制雾色。保持 Actor 在筒心，摄像机与着色点都在筒内才生效。该效果和球形局部雾独立，两者都设为 0 可以检查无雾画面。
 
-在 Oasis 下选 MeadowStreamer 组件，可在开始游戏前调整草花半径。细草默认到 54 米，近景与中景在 68 到 96 米交接，中景与远景在 155 到 205 米交接。远景在 288 到 400 米淡出，地表材质保留连续花带。修改时让相邻层有重叠，避免花草之间露出空圈。
+在 Oasis 下选 MeadowStreamer 组件，可在开始游戏前调整草花半径。细草默认到 54 米，近景与中景在 68 到 96 米交接，中景与远景在 155 到 205 米交接。观察者在筒内（与 HUD 筒内判定相同的 `|LocalX| ≤ 1090 m` 且 `Radial ≤ 460 m`，包括零重力轴心）时，远景草花覆盖整个生态筒，不再在固定半径淡出：`OasisFar*` 的实例裁剪距离为 `10000–12000 m`，超过筒内约 `1.98 km` 的最远视线，因此从筒内任意一处看草花都不会被裁剪。离开筒体后所有草花实例清零，再入筒时重新铺设。修改时让相邻层有重叠，避免花草之间露出空圈。
 
 ## 第五轨道的圣匣
 
@@ -119,12 +119,13 @@ $Place = Join-Path $Proj 'Scripts/Orbital/place_oasis_hall.py'
 
 ```powershell
 & ./Scripts/Orbital/orbital_smoke.ps1
+& ./Scripts/Orbital/orbital_smoke.ps1 -FrontEndTest
 & ./Scripts/Orbital/orbital_smoke.ps1 -ScaleTest
 & ./Scripts/Orbital/orbital_smoke.ps1 -Fps 30 -Profile
 & ./Scripts/Orbital/orbital_smoke.ps1 -Fps 144 -Profile
 ```
 
-`-ScaleTest` 只对本次非 Shipping 进程放大五条轨道的半长轴和周期。它还在独立根节点上注册 10012 条放置，检查每步最多 5 次操作、边界保留、远距离变换、卸载中折返和全部回收。常规烟测检查解析点速度与中心差分的一致性，以及圣匣入口净空、走廊、双向步行和卸载。两种模式都会检查以下日志。
+`-FrontEndTest` 以正常开局（不跳过 Cosmos 标题前端）验证开局显示复用 Hall 的 `WBP_HallHUD`、不出现加载屏、`继续游戏` 与 `开始新游戏` 都进入玩家 HUD，退出前端后按键 W 能真实推动角色且移动/视角 ignore 计数为空，`设置` 打开空设置界面、`Esc` 先关设置再恢复，以及 `Esc` 暂停 / 恢复。常规烟测末尾同样检查 `Esc` 暂停前端与恢复。`-ScaleTest` 只对本次非 Shipping 进程放大五条轨道的半长轴和周期。它还在独立根节点上注册 10012 条放置，检查每步最多 5 次操作、边界保留、远距离变换、卸载中折返和全部回收。常规烟测检查解析点速度与中心差分的一致性，以及圣匣入口净空、走廊、双向步行和卸载。两种模式都会检查以下日志。
 
 - `Reliquary combat PASS` 覆盖守卫、钥匙、弹丸命中浮印、印记开门、三选一与局部胜利，同时检查太空无人机、压力、信标和弹丸隔离。
 - `Reliquary revisit PASS` 覆盖中途离开、掉落休眠与折返拾取，以及通关后更换种子时保留角色强化和信标进度。

@@ -53,13 +53,13 @@
 | 层级 | 覆盖距离 | 实现方式 | 性能策略与质感目标 |
 | :--- | :--- | :--- | :--- |
 | **层 1 · 近景满密度几何草花** | `0 – 96 m`（细草 `0 – 54 m`） | `UOrbitalMeadowStreamer` 以 `14 m` 确定性分块实时读取 `Lvl_Woodland` 的 `LGT_MWAM_Grass`（`SM_Grass_01..07` + `SM_Flower_01..03`）并叠加 `SM_MWAM_GrassA..D` | 恢复 `Lvl_Woodland` 100% 满密度；野花按多倍频噪声聚合成生态漂移与路边花带；无阴影/RT/DF/NavMesh；WPO 禁用距离 `26–36 m`；`Nanite` 设为 `PRESERVE_AREA` |
-| **层 2 · 中/远景簇状 LOD 代理** | 中 `68 – 205 m` / 远 `155 – 400 m` | `28 m` / `44 m` 分块生成 `1.35–2.20×` 与 `2.35–3.60×` 放大草簇及野花群落 | 完全关闭 WPO、阴影、RT/DF 与 NavMesh；`PRESERVE_AREA` 防止草叶随距离抽稀变秃，无缝衔接远景地表 |
+| **层 2 · 中/远景簇状 LOD 代理** | 中 `68 – 205 m` / 远 `155 m – 全筒`（观察者在筒内时） | `28 m` / `44 m` 分块生成 `1.35–2.20×` 与 `2.35–3.60×` 放大草簇及野花群落 | 远景层不按相机半径取块，筒内始终铺满三条陆带，只在 `155–205 m` 从层 1 淡入、不做外圈淡出；实例裁剪距离 `10–12 km`，出筒后才清零。完全关闭 WPO、阴影、RT/DF 与 NavMesh；`PRESERVE_AREA` 防止草叶随距离抽稀变秃，无缝衔接远景地表 |
 | **层 3 · 持久宏观林地与灌木（`PCG_Oasis`）** | 树木 `0 – 2,600 m` / 灌木 `0 – 750 m` | 全部 8 种冷杉 `SM_Fir_Tree_01..08`（`8,430` 株）+ 5 种 Megaplant 乔木 / 21 变体（`2,346` 株：雪松 533 / 扁柏 576 / 黑桤木 414 / 银杏 414 / 吉野樱 409）+ 4 种 `SM_Bush_01/03/06/08`（`2,057` 株）+ 开花虎杖 `Shrub_Japanese_Knotweed_01`（`531` 株） | 树木裁剪距离拉至 `2200–2600 m`，覆盖整筒 `1.98 km` 对角线；冷杉与灌木开启 **UE 5.9 Nanite `VOXELIZE`**（与 Megaplant 一致），彻底解决 900 m 对面筒壁冷杉抽稀“消失”的问题；保留出生点、飞船停机坪与登机通道净空 |
 | **层 4 · 远景草甸（`M_OasisMeadow`）** | `45 – 2,000 m`（全筒覆盖） | 保留 `5.2 m / 19 m / 83 m` 贴图、土径和动态粗糙度。在 `45–205 m` 淡入连续的冷暖草坡和白、金、粉紫花带。 | 三片陆地共用 UV，用筒体局部位置错开色带，路径仍按原 UV 采样。避免用 `floor` 或二值阈值画花簇，隔筒看会露出米级方格。 |
 
 ### 3.3 同源曲面采样与零漂移流式架构（`OrbitalMeadowStreamer`）
 1. **严格同源几何**：[`oasis_surface.py`](../Scripts/Orbital/oasis_surface.py) 与 [`OrbitalMeadowStreamer.cpp`](../Source/EbbingRainbow/Orbital/OrbitalMeadowStreamer.cpp) 共享完全一致的柱面参数（`R = 450 m`、`HalfLength = 880 m`、`Sector = π/3`、`NX = 176`、`NA = 80`）、FBX `Y` 轴镜像约定以及道路 SDF（`DistanceToPathMeters`）。运行时一次性预缓存 `3 × 177 × 81` 顶点数组，采样直接做同向三角面插值与内法线计算，零 `sin/cos` 查表开销。
-2. **挂根零漂移与分帧构建**：全部流式 `UInstancedStaticMeshComponent`（26 个常驻批次）直接挂载于 `AOrbitalHabitat` 根节点，使用 UE 5.9 原生 `AddInstancesById` / `RemoveInstancesById` 在站体局部空间做确定性哈希增删，随公转零漂移（`0.00 cm`）且不触发 `bRenderTransformTeleported`。首次进入、传送和移动时都按各层的每帧分块预算从近到远构建，高速飞行时减少近景工作量。细草独立维护覆盖范围，刚性实例按天体局部空间缓存包围盒。新增随站物件的接入方式见[大尺度运行与内容接入](Orbital_Runtime.md)。离开生态筒（`|LocalX| > 1060 m` 或 `Radial < 190 m` / `> 530 m`）后自动清零至 `0` 实例。
+2. **挂根零漂移与分帧构建**：全部流式 `UInstancedStaticMeshComponent`（26 个常驻批次）直接挂载于 `AOrbitalHabitat` 根节点，使用 UE 5.9 原生 `AddInstancesById` / `RemoveInstancesById` 在站体局部空间做确定性哈希增删，随公转零漂移（`0.00 cm`）且不触发 `bRenderTransformTeleported`。首次进入、传送和移动时都按各层的每帧分块预算从近到远构建，高速飞行时减少近景工作量。近景、细草和中景按相机半径取块；远景两层在筒内总是期望整个生态筒的 `44 m` 地表网格（`1440` 块），不再有 `400 m` 外圈。细草独立维护覆盖范围，刚性实例按天体局部空间缓存包围盒。新增随站物件的接入方式见[大尺度运行与内容接入](Orbital_Runtime.md)。观察者位于筒内（`|LocalX| ≤ 1090 m` 且 `Radial ≤ 460 m`，与 HUD 筒内判定一致，含零重力轴心）时远景保持全筒覆盖；离开该范围后自动清零至 `0` 实例。
 3. **打包依赖**：`Config/DefaultGame.ini` 已将 `/Game/Fishermans_Cabin/Meshes/Foliage`、`/Game/MWLandscapeAutoMaterial/Procedurals` 与 `/Game/MWLandscapeAutoMaterial/Meshes/Plants` 列入 `DirectoriesToAlwaysCook`，确保打包期可正常加载流式草花资源与 `LGT_MWAM_Grass`。
 
 ### 3.4 公转与自定义引力框架下的性能优化清单
@@ -82,7 +82,7 @@
 
 ### 3.6 历史性能与体量对比（260 m 版本）
 
-下表为旧版基准，不能用于推断 400 m 版本的帧率。当前版本把各层淡入和淡出距离写入组件自定义数据 4 到 7，材质在筒体局部位置上错开草叶的消隐。分块每移动四分之一块更新一次。`FlowerDriftWeight` 的花种相位与地表着色器一致，超过几何覆盖范围后仍保留花带。
+下表为旧版基准，不能用于推断当前全筒远景版本的帧率。当前版本把各层淡入和淡出距离写入组件自定义数据 4 到 7，材质在筒体局部位置上错开草叶的消隐；远景层把 `FadeEnd` 置 0，只保留从层 1 的淡入。分块每移动四分之一块更新一次。`FlowerDriftWeight` 的花种相位与地表着色器一致，超过几何覆盖范围后仍保留花带。
 
 | 指标 | 改造前（静态 5% 烘焙） | 改造后（四层流式 + `VOXELIZE`） | 变化 |
 | :--- | :--- | :--- | :--- |

@@ -24,6 +24,7 @@ public:
 
 	void RegisterCombatInputs();
 	void UnregisterCombatInputs();
+	bool HasRegisteredCombatInputs() const { return !RegisteredInputs.IsEmpty(); }
 
 	void SetGameplayInputMode();
 	void SetLoadingInputMode(UUserWidget* ScreenWidget);

@@ -1,16 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Legacy/UI/Hall/ERHallHUD.h"
-#include "Legacy/Campaign/GalacticCampaignSubsystem.h"
+#include "UI/FrontEnd/ERHallHUD.h"
 #include "Animation/WidgetAnimation.h"
 #include "Blueprint/WidgetTree.h"
 #include "Core/ERLog.h"
-#include "Legacy/Hall/HallHUD.h"
-#include "Legacy/Hall/HallPlayerController.h"
-#include "Legacy/DroneSystem/RecycleStashSubsystem.h"
-#include "Legacy/Stock/StockMarketSubsystem.h"
 #include "UI/Common/ERActionButton.h"
-#include "Legacy/UI/Hall/ERHallButton.h"
+#include "UI/FrontEnd/ERHallButton.h"
 #include "UI/Common/ERUIStatics.h"
 #include "UI/Primitives/ERTechPrimitives.h"
 
@@ -32,7 +27,6 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
-#include "Legacy/Run/RunSubsystem.h"
 
 TSharedRef<SWidget> UERHallHUD::RebuildWidget()
 {
@@ -69,10 +63,6 @@ void UERHallHUD::NativeConstruct()
 	}
 	Super::NativeConstruct();
 
-	if (UGalacticCampaignSubsystem* Campaign = UGalacticCampaignSubsystem::Get(this))
-	{
-		Campaign->OnCampaignUpdated.AddUObject(this, &UERHallHUD::RefreshCampaignSaveNotice);
-	}
 	RefreshCampaignSaveNotice();
 
 	// 标题主菜单 (按钮变量名保留旧蓝图兼容绑定; 文案/行为已是新游戏流程)
@@ -118,6 +108,10 @@ void UERHallHUD::NativeConstruct()
 		}
 	}
 
+	if (bLayerFrontEndMode)
+	{
+		ApplyLayerFrontEndMode();
+	}
 	RefreshTitleMenuState();
 
 	const FString SloganSub = TEXT("我们面向全银河提供军事指挥服务");
@@ -390,6 +384,47 @@ void UERHallHUD::BuildLayout()
 		LoadSlot->SetAutoSize(true);
 	}
 
+	// 空设置界面 (关卡前端): 居中黑曜石卡片 + 标题 + 空白内容区 + 返回。
+	if (!SettingsPanelBorder)
+	{
+		SettingsPanelBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("SettingsPanelBorder"));
+		SettingsPanelBorder->SetBrush(ERUI::RoundedBrush(0.0f, FLinearColor(0.006f, 0.007f, 0.010f, 0.94f), 1.0f, FLinearColor(0.92f, 0.92f, 0.90f, 0.28f)));
+		SettingsPanelBorder->SetPadding(FMargin(38.0f, 30.0f, 38.0f, 30.0f));
+		SettingsPanelBorder->SetVisibility(ESlateVisibility::Collapsed);
+
+		UVerticalBox* SettingsCol = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("SettingsCol"));
+		SettingsPanelBorder->SetContent(SettingsCol);
+
+		UTextBlock* SettingsTitle = ERUI::MakeText(this, INVTEXT("设置"), EERTypeScale::Title, T->Bone, false);
+		ERUI::ApplyResonantText(SettingsTitle, 34, true, 160, FLinearColor(0.99f, 0.99f, 0.98f, 1.0f), FVector2D(2.0f, 3.0f), 0.82f);
+		SettingsCol->AddChildToVerticalBox(SettingsTitle)->SetPadding(FMargin(4.0f, 0.0f, 0.0f, 12.0f));
+
+		UImage* SettingsRule = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("SettingsRule"));
+		SettingsRule->SetBrush(ERUI::WhiteBrush(FVector2D(1.0f, 1.0f)));
+		SettingsRule->SetColorAndOpacity(FLinearColor(0.92f, 0.92f, 0.90f, 0.22f));
+		SettingsCol->AddChildToVerticalBox(SettingsRule)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 18.0f));
+
+		// 空设置内容区：后续的选项直接加入 SettingsBodyBox。
+		SettingsBodyBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("SettingsBodyBox"));
+		UVerticalBoxSlot* SettingsBodySlot = SettingsCol->AddChildToVerticalBox(SettingsBodyBox);
+		SettingsBodySlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		SettingsBodySlot->SetPadding(FMargin(4.0f, 4.0f, 4.0f, 18.0f));
+
+		UERActionButton* SettingsBack = UERActionButton::Make(this, INVTEXT("返回"), 17, false);
+		SettingsBack->SetResonantHudStyle(true, true);
+		SettingsBack->SetMinSize(140.0f, 0.0f);
+		SettingsBack->SetNativeClick([this]() { CloseSettingsPanel(); });
+		SettingsCol->AddChildToVerticalBox(SettingsBack);
+
+		if (UCanvasPanelSlot* SettingsSlot = RootCanvas->AddChildToCanvas(SettingsPanelBorder))
+		{
+			SettingsSlot->SetAnchors(FAnchors(0.5f, 0.5f));
+			SettingsSlot->SetAlignment(FVector2D(0.5f, 0.5f));
+			SettingsSlot->SetPosition(FVector2D(0.0f, 0.0f));
+			SettingsSlot->SetSize(FVector2D(760.0f, 460.0f));
+		}
+	}
+
 	// 第一人称准星与交互提示均挂在 RootCanvas, 不受标题菜单 Dashboard 隐藏影响
 	if (!CrosshairDot)
 	{
@@ -626,6 +661,7 @@ void UERHallHUD::ShowTitleMenu()
 {
 	bFirstPersonMode = false;
 	HideLoadMenu();
+	if (SettingsPanelBorder) { SettingsPanelBorder->SetVisibility(ESlateVisibility::Collapsed); }
 	if (DashboardContainer)
 	{
 		DashboardContainer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
@@ -654,6 +690,7 @@ void UERHallHUD::EnterFirstPersonMode()
 {
 	bFirstPersonMode = true;
 	HideLoadMenu();
+	if (SettingsPanelBorder) { SettingsPanelBorder->SetVisibility(ESlateVisibility::Collapsed); }
 	if (DashboardContainer)
 	{
 		DashboardContainer->SetVisibility(ESlateVisibility::Hidden);
@@ -698,10 +735,69 @@ void UERHallHUD::SetMenuStatus(const FText& Message, bool bError)
 		: ERUI::Theme()->BoneSecondary));
 }
 
+void UERHallHUD::SetLayerFrontEndMode(bool bEnabled)
+{
+	bLayerFrontEndMode = bEnabled;
+	if (bLayerFrontEndMode)
+	{
+		ApplyLayerFrontEndMode();
+	}
+	RefreshTitleMenuState();
+}
+
+void UERHallHUD::ApplyLayerFrontEndMode()
+{
+	if (!bLayerFrontEndMode) { return; }
+	HideLoadMenu();
+	if (SituationButton) { SituationButton->SetVisibility(ESlateVisibility::Collapsed); }
+	if (SettingsButton) { SettingsButton->IndexCode = INVTEXT("03"); }
+	if (QuitButton)
+	{
+		QuitButton->IndexCode = INVTEXT("04");
+	}
+	SetMenuStatus(FText::GetEmpty());
+}
+
+void UERHallHUD::OpenSettingsPanel()
+{
+	if (bFirstPersonMode) { return; }
+	HideLoadMenu();
+	if (SettingsPanelBorder)
+	{
+		SettingsPanelBorder->SetVisibility(ESlateVisibility::Visible);
+	}
+	if (DashboardContainer)
+	{
+		DashboardContainer->SetVisibility(ESlateVisibility::Hidden);
+	}
+}
+
+void UERHallHUD::CloseSettingsPanel()
+{
+	if (SettingsPanelBorder)
+	{
+		SettingsPanelBorder->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (!bFirstPersonMode && DashboardContainer)
+	{
+		DashboardContainer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	}
+}
+
+bool UERHallHUD::IsSettingsPanelOpen() const
+{
+	return SettingsPanelBorder && SettingsPanelBorder->GetVisibility() == ESlateVisibility::Visible;
+}
+
+void UERHallHUD::RefreshFrontEndState()
+{
+	RefreshTitleMenuState();
+	RefreshCampaignSaveNotice();
+}
+
 void UERHallHUD::RefreshTitleMenuState()
 {
-	UGalacticCampaignSubsystem* Campaign = UGalacticCampaignSubsystem::Get(this);
-	const bool bCanContinue = Campaign && Campaign->CanContinueCampaign();
+	const bool bCanContinue = bLayerFrontEndMode || !CanContinueProvider || CanContinueProvider();
 	if (PersonnelButton)
 	{
 		PersonnelButton->SetIsEnabled(bCanContinue);
@@ -723,7 +819,7 @@ void UERHallHUD::RefreshTitleMenuState()
 
 void UERHallHUD::ShowLoadMenu()
 {
-	if (bFirstPersonMode) { return; }
+	if (bFirstPersonMode || bLayerFrontEndMode) { return; }
 	RebuildLoadSlotList();
 	if (LoadMenuBorder)
 	{
@@ -745,29 +841,19 @@ void UERHallHUD::RebuildLoadSlotList()
 	LoadSlotListBox->ClearChildren();
 	if (LoadMenuStatusText) { LoadMenuStatusText->SetText(FText::GetEmpty()); }
 
-	UGalacticCampaignSubsystem* Campaign = UGalacticCampaignSubsystem::Get(this);
-	TArray<FGalacticCampaignSaveSlotInfo> Infos = Campaign ? Campaign->GetSaveSlotInfos() : TArray<FGalacticCampaignSaveSlotInfo>();
-	Infos.Sort([](const FGalacticCampaignSaveSlotInfo& A, const FGalacticCampaignSaveSlotInfo& B)
+	TArray<FERFrontEndLoadSlot> Slots;
+	if (LoadSlotsProvider)
 	{
-		return A.Generation > B.Generation;
-	});
+		LoadSlotsProvider(Slots);
+	}
 
 	int32 ValidCount = 0;
-	for (const FGalacticCampaignSaveSlotInfo& Info : Infos)
+	for (const FERFrontEndLoadSlot& Entry : Slots)
 	{
-		if (!Info.bValid) { continue; }
+		if (Entry.SlotIndex == INDEX_NONE) { continue; }
 		++ValidCount;
-
-		FString TimeText = TEXT("时间未知");
-		if (Info.SavedAtUnixTime > 0)
-		{
-			TimeText = FDateTime::FromUnixTimestamp(Info.SavedAtUnixTime).ToString(TEXT("%Y-%m-%d %H:%M"));
-		}
-		const FString Label = FString::Printf(TEXT("检查点 %s · 第 %02d 周期 · %d 银河币 · 世代 %lld · %s"),
-			Info.SlotIndex == 0 ? TEXT("A") : TEXT("B"), Info.CycleIndex, Info.Credits, Info.Generation, *TimeText);
-
-		const int32 SlotIndex = Info.SlotIndex;
-		UERActionButton* SlotButton = UERActionButton::Make(this, FText::FromString(Label), 16, true);
+		const int32 SlotIndex = Entry.SlotIndex;
+		UERActionButton* SlotButton = UERActionButton::Make(this, FText::FromString(Entry.Label), 16, true);
 		SlotButton->SetResonantHudStyle(true, true);
 		SlotButton->SetMinSize(560.0f, 0.0f);
 		SlotButton->SetNativeClick([this, SlotIndex]() { HandleLoadSlotClicked(SlotIndex); });
@@ -782,13 +868,10 @@ void UERHallHUD::RebuildLoadSlotList()
 
 void UERHallHUD::HandleLoadSlotClicked(int32 SlotIndex)
 {
-	if (UGalacticCampaignSubsystem* Campaign = UGalacticCampaignSubsystem::Get(this))
+	if (LoadSlotAction && LoadSlotAction(SlotIndex))
 	{
-		if (Campaign->LoadCampaignFromSlot(SlotIndex))
-		{
-			EnterFirstPersonFromMenu();
-			return;
-		}
+		EnterFirstPersonFromMenu();
+		return;
 	}
 	SetMenuStatus(INVTEXT("读取该战役检查点失败"), true);
 	RebuildLoadSlotList();
@@ -796,30 +879,22 @@ void UERHallHUD::HandleLoadSlotClicked(int32 SlotIndex)
 
 void UERHallHUD::EnterFirstPersonFromMenu()
 {
-	if (APlayerController* PC = GetOwningPlayer())
+	if (OnEnterRequested.IsBound())
 	{
-		if (AHallPlayerController* HallPC = Cast<AHallPlayerController>(PC))
-		{
-			HallPC->EnterFirstPerson();
-			return;
-		}
+		OnEnterRequested.Broadcast();
+		return;
 	}
 	EnterFirstPersonMode();
 }
 
 void UERHallHUD::NativeDestruct()
 {
-	if (UGalacticCampaignSubsystem* Campaign = UGalacticCampaignSubsystem::Get(this))
-	{
-		Campaign->OnCampaignUpdated.RemoveAll(this);
-	}
 	Super::NativeDestruct();
 }
 
 void UERHallHUD::RefreshCampaignSaveNotice()
 {
-	UGalacticCampaignSubsystem* Campaign = UGalacticCampaignSubsystem::Get(this);
-	const FText Notice = Campaign ? Campaign->GetSaveNotice() : FText::GetEmpty();
+	const FText Notice = (!bLayerFrontEndMode && SaveNoticeProvider) ? SaveNoticeProvider() : FText::GetEmpty();
 	if (CampaignSaveNoticeText)
 	{
 		CampaignSaveNoticeText->SetText(Notice);
@@ -880,47 +955,34 @@ void UERHallHUD::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		MastheadMetaText->SetText(FText::FromString(Decoded));
 	}
 
-	if (bFirstPersonMode)
+	if (bFirstPersonMode && ResourceTextProvider)
 	{
-		if (URecycleStashSubsystem* Stash = URecycleStashSubsystem::Get(this))
+		FERFrontEndResourceReadout Readout;
+		ResourceTextProvider(Readout);
 		{
 			const UERUITheme* T = ERUI::Theme();
-			const float O2 = Stash->GetResourceDays(ERecycleResourceKind::Oxygen);
-			const float PW = Stash->GetResourceDays(ERecycleResourceKind::Power);
-			const FString OxygenText = FString::Printf(TEXT("氧气  %.1f 天"), O2);
-			const FString PowerText = FString::Printf(TEXT("电量  %.1f 天"), PW);
-
-			FString CoinsText = FString::Printf(TEXT("公账  %d"), Stash->GetCoins());
-			if (const UStockMarketSubsystem* Market = UStockMarketSubsystem::Get(this))
-			{
-				CoinsText += FString::Printf(TEXT(" · 私房钱 %d"), Market->GetPrivateFunds());
-				const FERStockPosition& Pos = Market->GetActivePosition();
-				if (Pos.Type == EERStockPositionType::Long) { CoinsText += TEXT(" [做多]"); }
-				else if (Pos.Type == EERStockPositionType::Short) { CoinsText += TEXT(" [做空]"); }
-			}
-
 			if (OxygenResourceText)
 			{
-				if (OxygenText != CachedOxygenResource)
+				if (Readout.OxygenText != CachedOxygenResource)
 				{
-					OxygenResourceText->SetText(FText::FromString(OxygenText));
-					CachedOxygenResource = OxygenText;
+					OxygenResourceText->SetText(FText::FromString(Readout.OxygenText));
+					CachedOxygenResource = Readout.OxygenText;
 				}
-				OxygenResourceText->SetColorAndOpacity(O2 < 1.0f ? T->DangerColor : FLinearColor(0.98f, 0.98f, 0.96f, 0.96f));
+				OxygenResourceText->SetColorAndOpacity(Readout.bOxygenLow ? T->DangerColor : FLinearColor(0.98f, 0.98f, 0.96f, 0.96f));
 			}
 			if (PowerResourceText)
 			{
-				if (PowerText != CachedPowerResource)
+				if (Readout.PowerText != CachedPowerResource)
 				{
-					PowerResourceText->SetText(FText::FromString(PowerText));
-					CachedPowerResource = PowerText;
+					PowerResourceText->SetText(FText::FromString(Readout.PowerText));
+					CachedPowerResource = Readout.PowerText;
 				}
-				PowerResourceText->SetColorAndOpacity(PW < 1.0f ? T->DangerColor : FLinearColor(0.98f, 0.98f, 0.96f, 0.96f));
+				PowerResourceText->SetColorAndOpacity(Readout.bPowerLow ? T->DangerColor : FLinearColor(0.98f, 0.98f, 0.96f, 0.96f));
 			}
-			if (CoinsResourceText && CoinsText != CachedCoinsResource)
+			if (CoinsResourceText && Readout.CoinsText != CachedCoinsResource)
 			{
-				CoinsResourceText->SetText(FText::FromString(CoinsText));
-				CachedCoinsResource = CoinsText;
+				CoinsResourceText->SetText(FText::FromString(Readout.CoinsText));
+				CachedCoinsResource = Readout.CoinsText;
 			}
 		}
 	}
@@ -996,26 +1058,12 @@ UWorld* UERHallHUD::ResolvePlayWorld() const
 
 void UERHallHUD::LaunchRouteMap()
 {
-	UWorld* World = ResolvePlayWorld();
-	if (!World)
+	if (!OnLaunchRouteRequested.IsBound())
 	{
-		UE_LOG(LogERHall, Error, TEXT("[Hall] LaunchRouteMap failed: could not resolve active UWorld!"));
+		UE_LOG(LogERHall, Warning, TEXT("[Hall] LaunchRouteMap requested but no host handler is bound."));
 		return;
 	}
-
-	if (UGameInstance* GameInstance = World->GetGameInstance())
-	{
-		if (URunSubsystem* Run = GameInstance->GetSubsystem<URunSubsystem>())
-		{
-			if (!Run->HasActiveRun())
-			{
-				Run->StartNewRandomRun();
-			}
-		}
-	}
-
-	UE_LOG(LogERHall, Log, TEXT("[Hall] Launching Route Map (%s)..."), *RouteLevelName.ToString());
-	UGameplayStatics::OpenLevel(World, RouteLevelName, true, RouteLevelOptions);
+	OnLaunchRouteRequested.Broadcast();
 }
 
 void UERHallHUD::HandlePersonnelClicked()
@@ -1023,13 +1071,16 @@ void UERHallHUD::HandlePersonnelClicked()
 	UE_LOG(LogERHall, Log, TEXT("[Hall] Continue Game clicked."));
 	BP_OnPersonnelClicked();
 
-	if (UGalacticCampaignSubsystem* Campaign = UGalacticCampaignSubsystem::Get(this))
+	if (bLayerFrontEndMode)
 	{
-		if (Campaign->ContinueLatestCampaign())
-		{
-			EnterFirstPersonFromMenu();
-			return;
-		}
+		// Cosmos 前端: 继续游戏与开始新游戏等价，都是接管玩家控制器并进入玩家 HUD。
+		EnterFirstPersonFromMenu();
+		return;
+	}
+	if (ContinueAction && ContinueAction())
+	{
+		EnterFirstPersonFromMenu();
+		return;
 	}
 	SetMenuStatus(INVTEXT("无法读取最新战役存档"), true);
 	RefreshTitleMenuState();
@@ -1040,13 +1091,15 @@ void UERHallHUD::HandleRoutesClicked()
 	UE_LOG(LogERHall, Log, TEXT("[Hall] Start New Game clicked."));
 	BP_OnRoutesClicked();
 
-	if (UGalacticCampaignSubsystem* Campaign = UGalacticCampaignSubsystem::Get(this))
+	if (bLayerFrontEndMode)
 	{
-		if (Campaign->StartNewCampaign(2026))
-		{
-			EnterFirstPersonFromMenu();
-			return;
-		}
+		EnterFirstPersonFromMenu();
+		return;
+	}
+	if (NewGameAction && NewGameAction())
+	{
+		EnterFirstPersonFromMenu();
+		return;
 	}
 	SetMenuStatus(INVTEXT("新战役初始化或存档写入失败"), true);
 }
@@ -1054,6 +1107,10 @@ void UERHallHUD::HandleRoutesClicked()
 void UERHallHUD::HandleSituationClicked()
 {
 	UE_LOG(LogERHall, Log, TEXT("[Hall] Load Game clicked."));
+	if (bLayerFrontEndMode)
+	{
+		return;
+	}
 	if (LoadMenuBorder && LoadMenuBorder->GetVisibility() == ESlateVisibility::Visible)
 	{
 		HideLoadMenu();
@@ -1067,14 +1124,12 @@ void UERHallHUD::HandleSituationClicked()
 void UERHallHUD::HandleSettingsClicked()
 {
 	UE_LOG(LogERHall, Log, TEXT("[Hall] Settings clicked -> Galactic Panel (Tab 3)."));
-
-	if (APlayerController* PC = GetOwningPlayer())
+	if (bLayerFrontEndMode)
 	{
-		if (AHallHUD* HallHUD = Cast<AHallHUD>(PC->GetHUD()))
-		{
-			HallHUD->OpenGalacticPanel(3, true);
-		}
+		OpenSettingsPanel();
+		return;
 	}
+	OnSettingsRequested.Broadcast();
 }
 
 void UERHallHUD::HandleQuitClicked()

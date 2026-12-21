@@ -273,7 +273,12 @@ void UOrbitalMeadowStreamer::ConfigureLayerComponent(
 		break;
 	case ELayerKind::FarGrass:
 	case ELayerKind::FarFlower:
-		SetRange(FarInnerRadiusMeters, MidOuterRadiusMeters, .72f * FarOuterRadiusMeters, FarOuterRadiusMeters);
+		// The far layers cover the entire habitat surface while the viewer is inside, so they
+		// only fade in from Mid (Enter..Full) and never fade out at a radius: FadeEnd = 0 tells
+		// the orbital mask to skip the outer fade. Culling is handled by UpdateStreaming, which
+		// clears every meadow layer as soon as the viewer leaves the hull.
+		Comp->SetCustomPrimitiveDataVector4f(4, FVector4f(FarInnerRadiusMeters, MidOuterRadiusMeters, 0.f, 0.f));
+		Comp->SetCullDistances(HabitatCullStartCm, HabitatCullEndCm);
 		// Far macro tufts blend straight into M_OasisMeadow's FH5-style shader with zero WPO overhead.
 		Comp->SetEvaluateWorldPositionOffset(false);
 		Comp->SetWorldPositionOffsetDisableDistance(0);
@@ -571,6 +576,35 @@ void UOrbitalMeadowStreamer::ComputeDesiredCells(
 	}
 }
 
+void UOrbitalMeadowStreamer::ComputeHabitatCells(float TileSizeM, TSet<FIntVector>& OutDesired) const
+{
+	// Every tile of the three land strips, independent of the camera position. The clamps mirror
+	// ComputeDesiredCells: a cell is kept when its centre can hold a plant inside the land limits.
+	OutDesired.Reset();
+	const double HalfWidthM = RadiusM * SectorRad * 0.5 - 0.6;
+	const int32 MinIX = FMath::FloorToInt((-HalfLengthM) / double(TileSizeM));
+	const int32 MaxIX = FMath::FloorToInt((HalfLengthM - 0.01) / double(TileSizeM));
+	const int32 MinIY = FMath::FloorToInt((-HalfWidthM) / double(TileSizeM));
+	const int32 MaxIY = FMath::FloorToInt((HalfWidthM - 0.01) / double(TileSizeM));
+	for (int32 Strip = 0; Strip < NumStrips; ++Strip)
+	{
+		for (int32 IX = MinIX; IX <= MaxIX; ++IX)
+		{
+			for (int32 IY = MinIY; IY <= MaxIY; ++IY)
+			{
+				OutDesired.Add(FIntVector(Strip, IX, IY));
+			}
+		}
+	}
+}
+
+int32 UOrbitalMeadowStreamer::GetWholeHabitatCellCount() const
+{
+	TSet<FIntVector> Cells;
+	ComputeHabitatCells(FarTileSizeMeters, Cells);
+	return Cells.Num();
+}
+
 void UOrbitalMeadowStreamer::GenerateCell(const FVarietyLayer& Layer, const FIntVector& CellKey,
 	float TileSizeM, TArray<FTransform>& Transforms) const
 {
@@ -698,7 +732,8 @@ void UOrbitalMeadowStreamer::UpdateTier(
 	float MaxRadiusM,
 	int32 MaxBuildsPerFrame,
 	bool bRefresh,
-	uint8 TierIndex)
+	uint8 TierIndex,
+	bool bWholeHabitat)
 {
 	auto MatchesTier = [TierIndex](ELayerKind Kind) -> bool
 	{
@@ -730,10 +765,19 @@ void UOrbitalMeadowStreamer::UpdateTier(
 	if (bReconcile)
 	{
 		State.LastCenterM = CenterM;
-		const double Altitude = RadiusM - FMath::Sqrt(CenterM.Y * CenterM.Y + CenterM.Z * CenterM.Z);
-		const double Inner = FMath::Sqrt(FMath::Max(0., FMath::Square(double(MinRadiusM)) - Altitude * Altitude));
-		const double Arc = 2. * RadiusM * FMath::Asin(MaxRadiusM / (2. * RadiusM));
-		ComputeDesiredCells(LocalCm, TileSizeM, FMath::Max(0., Inner - Margin), Arc + Margin, State.DesiredCells);
+		if (bWholeHabitat)
+		{
+			// The far layers are not camera-centred: every land tile of the habitat stays
+			// desired while the viewer is inside, so nothing fades out at a fixed radius.
+			ComputeHabitatCells(TileSizeM, State.DesiredCells);
+		}
+		else
+		{
+			const double Altitude = RadiusM - FMath::Sqrt(CenterM.Y * CenterM.Y + CenterM.Z * CenterM.Z);
+			const double Inner = FMath::Sqrt(FMath::Max(0., FMath::Square(double(MinRadiusM)) - Altitude * Altitude));
+			const double Arc = 2. * RadiusM * FMath::Asin(MaxRadiusM / (2. * RadiusM));
+			ComputeDesiredCells(LocalCm, TileSizeM, FMath::Max(0., Inner - Margin), Arc + Margin, State.DesiredCells);
+		}
 
 		TArray<FIntVector> ToRemove;
 		for (const FIntVector& Existing : State.BuiltCells)
@@ -882,11 +926,13 @@ void UOrbitalMeadowStreamer::UpdateStreaming(const FVector& CamWorld, float Delt
 	const FVector LocalCm = Habitat->GetStaticMeshComponent()->GetComponentTransform().InverseTransformPosition(CamWorld);
 	const double RadialM = FMath::Sqrt(LocalCm.Y * LocalCm.Y + LocalCm.Z * LocalCm.Z) * 0.01;
 	const double AbsXM = FMath::Abs(LocalCm.X) * 0.01;
-	const bool bInActivationBand = (AbsXM <= 960.0 && RadialM >= 230.0 && RadialM <= 500.0);
-	const bool bOutsideBand = (AbsXM > 1060.0 || RadialM < 190.0 || RadialM > 530.0);
+	// The meadow exists only for viewers inside the hull, including the zero-g axis. The bounds
+	// match the HUD's Oasis lighting mask; outside them every meadow layer is cleared.
+	const bool bInsideHabitat = (AbsXM <= ViewerInsideHalfLengthMeters) && (RadialM <= ViewerInsideRadiusMeters);
 
-	if (bOutsideBand || (!bStreamingActive && !bInActivationBand))
+	if (!bInsideHabitat)
 	{
+		bViewerInsideHabitat = false;
 		if (bStreamingActive)
 		{
 			ClearAllTiles();
@@ -895,6 +941,7 @@ void UOrbitalMeadowStreamer::UpdateStreaming(const FVector& CamWorld, float Delt
 		bHasLastCamera = true;
 		return;
 	}
+	bViewerInsideHabitat = true;
 
 	const double MoveDistCm = bHasLastCamera ? FVector::Dist(LocalCm, LastLocalCameraCm) : 1.0e9;
 	const double SpeedCmPerSec = (DeltaTime > 1e-4f && bHasLastCamera) ? (MoveDistCm / double(DeltaTime)) : 0.0;
@@ -906,11 +953,13 @@ void UOrbitalMeadowStreamer::UpdateStreaming(const FVector& CamWorld, float Delt
 	LastLocalCameraCm = LocalCm;
 	bHasLastCamera = true;
 
-	UpdateTier(NearState, LocalCm, NearTileSizeMeters, 0.f, NearRadiusMeters, NearBudget, bRefresh, 0);
+	UpdateTier(NearState, LocalCm, NearTileSizeMeters, 0.f, NearRadiusMeters, NearBudget, bRefresh, 0, false);
 	// Fine grass has a shorter lifetime than the near tile containing it.
-	UpdateTier(FineState, LocalCm, NearTileSizeMeters, 0.f, FineGrassRadiusMeters, NearBudget, bRefresh, 3);
-	UpdateTier(MidState, LocalCm, MidTileSizeMeters, MidInnerRadiusMeters, MidOuterRadiusMeters, MaxMidTilesPerFrame, bRefresh, 1);
-	UpdateTier(FarState, LocalCm, FarTileSizeMeters, FarInnerRadiusMeters, FarOuterRadiusMeters, MaxFarTilesPerFrame, bRefresh, 2);
+	UpdateTier(FineState, LocalCm, NearTileSizeMeters, 0.f, FineGrassRadiusMeters, NearBudget, bRefresh, 3, false);
+	UpdateTier(MidState, LocalCm, MidTileSizeMeters, MidInnerRadiusMeters, MidOuterRadiusMeters, MaxMidTilesPerFrame, bRefresh, 1, false);
+	// Far grass and flowers fill the entire habitat (not a camera-centered disc), so no
+	// viewpoint inside the cylinder has grass clipped at a radius.
+	UpdateTier(FarState, LocalCm, FarTileSizeMeters, FarInnerRadiusMeters, 0.f, MaxFarTilesPerFrame, bRefresh, 2, true);
 }
 
 void UOrbitalMeadowStreamer::EndPlay(const EEndPlayReason::Type EndPlayReason)

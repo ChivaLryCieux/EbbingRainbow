@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Legacy/UI/Hall/ERHallButton.h"
+#include "UI/FrontEnd/ERHallButton.h"
 #include "Animation/WidgetAnimation.h"
 #include "Blueprint/WidgetTree.h"
 #include "UI/Common/ERUIStatics.h"

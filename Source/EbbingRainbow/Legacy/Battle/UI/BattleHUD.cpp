@@ -8,7 +8,7 @@
 #include "Legacy/Battle/Core/BattleManager.h"
 #include "Legacy/Battle/Units/BattleUnit.h"
 #include "Legacy/Battle/Player/BattlePlayerController.h"
-#include "Legacy/UI/Hall/ERHallHUD.h"
+#include "UI/FrontEnd/ERHallHUD.h"
 #include "Engine/Canvas.h"
 
 ABattleHUD::ABattleHUD()

@@ -39,12 +39,14 @@
 #include "Kismet/GameplayStatics.h"
 #include "Orbital/OrbitalMeadowStreamer.h"
 #include "Orbital/OrbitalMovementComponent.h"
+#include "Orbital/OrbitalPlayerController.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalSkiff.h"
 #include "Orbital/OrbitalSolarSystem.h"
 #include "Sanctum/SanctumEnemy.h"
 #include "Campaign/ERRelicDrop.h"
 #include "Sanctum/SanctumRifle.h"
+#include "UI/FrontEnd/ERHallHUD.h"
 
 #include "Orbital/Tests/OrbitalSmokeInternal.h"
 
@@ -463,6 +465,54 @@ void UERSmokeDriverSubsystem::TickOrbitalReliquarySmoke(
 		{
 			Fail(TEXT("Orbital relic stat bonus not applied to UERRunSubsystem"));
 			return;
+		}
+
+		// Cosmos 核心关卡：Esc 复用 Hall 的标题/暂停前端；继续游戏与开始新游戏等价，都恢复玩家 HUD 输入。
+		if (AOrbitalPlayerController* OrbPC = Cast<AOrbitalPlayerController>(PC))
+		{
+			if (GM->IsFrontEndOpen() || GM->GetFrontEndScreen() || GM->IsFrontEndPaused() || UGameplayStatics::IsGamePaused(World))
+			{
+				Fail(TEXT("Cosmos front-end unexpectedly open before the Esc pause check"));
+				return;
+			}
+			GM->HandleEscapeRequest(OrbPC);
+			UERHallHUD* Front = GM->GetFrontEndScreen();
+			if (!GM->IsFrontEndOpen() || !GM->IsFrontEndPaused() || GM->IsEntered() || !Front || !Front->IsInViewport()
+				|| !Front->IsLayerFrontEndMode() || Front->GetVisibility() != ESlateVisibility::Visible
+				|| !UGameplayStatics::IsGamePaused(World) || !OrbPC->bShowMouseCursor)
+			{
+				Fail(TEXT("Esc did not open the Cosmos pause front-end"));
+				return;
+			}
+			Front->ClickContinueEntry();
+			if (GM->IsFrontEndOpen() || GM->IsFrontEndPaused() || !GM->IsEntered() || UGameplayStatics::IsGamePaused(World)
+				|| Front->GetVisibility() != ESlateVisibility::Collapsed || OrbPC->bShowMouseCursor
+				|| OrbPC->IsMoveInputIgnored() || OrbPC->IsLookInputIgnored())
+			{
+				Fail(TEXT("Continue entry did not resume Cosmos gameplay and HUD input"));
+				return;
+			}
+			GM->HandleEscapeRequest(OrbPC);
+			if (!GM->IsFrontEndOpen() || !GM->IsFrontEndPaused() || !UGameplayStatics::IsGamePaused(World))
+			{
+				Fail(TEXT("Second Esc did not reopen the Cosmos pause front-end"));
+				return;
+			}
+			GM->GetFrontEndScreen()->ClickNewGameEntry();
+			if (GM->IsFrontEndOpen() || !GM->IsEntered() || UGameplayStatics::IsGamePaused(World) || OrbPC->bShowMouseCursor
+				|| OrbPC->IsMoveInputIgnored() || OrbPC->IsLookInputIgnored())
+			{
+				Fail(TEXT("New Game entry did not resume Cosmos gameplay and HUD input"));
+				return;
+			}
+			GM->HandleEscapeRequest(OrbPC);
+			GM->HandleEscapeRequest(OrbPC);
+			if (GM->IsFrontEndOpen() || !GM->IsEntered() || UGameplayStatics::IsGamePaused(World))
+			{
+				Fail(TEXT("Esc inside the pause front-end did not resume Cosmos gameplay"));
+				return;
+			}
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Cosmos Hall front-end pause/resume PASS (Continue == New Game == enter HUD)"));
 		}
 
 		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Smoke PASS (Bodies=%d Zones=%d Shattered=%d Drones=%d Power=%d)"),

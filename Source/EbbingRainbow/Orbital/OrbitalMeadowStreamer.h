@@ -41,6 +41,22 @@ public:
 	float GetNearRadiusMeters() const { return NearRadiusMeters; }
 	bool IsStreamingActive() const { return bStreamingActive; }
 	bool HasLocalWindMaterials() const { return bHasLocalWindMaterials; }
+	bool IsViewerInsideHabitat() const { return bViewerInsideHabitat; }
+	/** Whole-habitat far tier coverage, used by the orbital smoke test. */
+	int32 GetFarBuiltCellCount() const { return FarState.BuiltCells.Num(); }
+	int32 GetFarDesiredCellCount() const { return FarState.DesiredCells.Num(); }
+	int32 GetWholeHabitatCellCount() const;
+
+	/** Same interior volume the HUD uses for its Oasis lighting mask. Every meadow layer stays
+	 *  alive while the viewer is in here; leaving it clears all meadow instances. */
+	static constexpr double ViewerInsideHalfLengthMeters = 1090.0;
+	static constexpr double ViewerInsideRadiusMeters = 460.0;
+
+	/** Instance cull range (cm) for the far layers that cover the whole habitat. The interior
+	 *  diagonal is ~1.98 km and the engine scales instance cull distances by r.ViewDistanceScale,
+	 *  so keep enough headroom for the lowest quality preset. Leaving the hull clears the layers. */
+	static constexpr int32 HabitatCullStartCm = 1000000;
+	static constexpr int32 HabitatCullEndCm = 1200000;
 
 	/** Exact cylinder-surface math matching Scripts/Orbital/oasis_surface.py (all inputs/outputs: meters unless noted). */
 	static double DistanceToPathMeters(double X, double Y);
@@ -66,9 +82,6 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Meadow|Streaming", meta=(ClampMin="90.0", ClampMax="240.0"))
 	float FarInnerRadiusMeters = 155.f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Meadow|Streaming", meta=(ClampMin="160.0", ClampMax="420.0"))
-	float FarOuterRadiusMeters = 400.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Meadow|Streaming", meta=(ClampMin="28.0", ClampMax="88.0"))
 	float FarTileSizeMeters = 44.f;
@@ -145,6 +158,7 @@ private:
 		float MinRadiusM,
 		float MaxRadiusM,
 		TSet<FIntVector>& OutDesired) const;
+	void ComputeHabitatCells(float TileSizeM, TSet<FIntVector>& OutDesired) const;
 	void GenerateCell(const FVarietyLayer& Layer, const FIntVector& CellKey, float TileSizeM, TArray<FTransform>& Transforms) const;
 	static void ClearLayer(FVarietyLayer& Layer);
 	void RemoveCell(FVarietyLayer& Layer, const FIntVector& CellKey);
@@ -157,7 +171,8 @@ private:
 		float MaxRadiusM,
 		int32 MaxBuildsPerFrame,
 		bool bRefresh,
-		uint8 TierIndex);
+		uint8 TierIndex,
+		bool bWholeHabitat);
 
 	static constexpr double RadiusM = 450.0;
 	static constexpr double HalfLengthM = 880.0;
@@ -186,5 +201,6 @@ private:
 	bool bHasLastCamera = false;
 	bool bInitialized = false;
 	bool bStreamingActive = false;
+	bool bViewerInsideHabitat = false;
 	bool bHasLocalWindMaterials = false;
 };

@@ -1,4 +1,5 @@
 #include "Legacy/Hall/HallPlayerController.h"
+#include "Components/InputComponent.h"
 
 #include "Camera/PlayerCameraManager.h"
 #include "Core/ERLog.h"
@@ -28,7 +29,7 @@
 #include "Campaign/ERRunSubsystem.h"
 #include "Components/BoxComponent.h"
 #include "Kismet/GameplayStatics.h"
-#include "Legacy/UI/Hall/ERHallHUD.h"
+#include "UI/FrontEnd/ERHallHUD.h"
 #include "Legacy/UI/Stock/ERStockMarketPanel.h"
 
 AHallPlayerController::AHallPlayerController()

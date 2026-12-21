@@ -5,8 +5,12 @@
 #include "EngineUtils.h"
 #include "Legacy/Hall/HallDiegeticScreenActor.h"
 #include "Legacy/Hall/HallPlayerController.h"
+#include "Legacy/Campaign/GalacticCampaignSubsystem.h"
+#include "Legacy/DroneSystem/RecycleStashSubsystem.h"
+#include "Legacy/Run/RunSubsystem.h"
+#include "Legacy/Stock/StockMarketSubsystem.h"
 #include "Legacy/UI/Campaign/ERGalaCommandPanel.h"
-#include "Legacy/UI/Hall/ERHallHUD.h"
+#include "UI/FrontEnd/ERHallHUD.h"
 #include "Legacy/UI/Hall/ERPersonnelPanel.h"
 #include "Legacy/UI/RelicDeck/ERRelicDeckPanel.h"
 #include "Legacy/UI/Stock/ERStockMarketPanel.h"
@@ -19,8 +23,11 @@
 #include "Legacy/Hall/SanctumDispatchActor.h"
 #include "Legacy/Hall/SanctumDispatchPanel.h"
 #include "Engine/Texture2D.h"
+#include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -51,6 +58,7 @@ void AHallHUD::BeginPlay()
 		HallWidget = CreateWidget<UERHallHUD>(PC, WidgetClass);
 		if (HallWidget)
 		{
+			BindHallWidgetFrontEnd(PC);
 			HallWidget->AddToViewport(10);
 			if (AHallPlayerController* HallPC = Cast<AHallPlayerController>(PC))
 			{
@@ -388,6 +396,163 @@ void AHallHUD::BeginPlay()
 		}
 	}
 #endif
+}
+
+void AHallHUD::BindHallWidgetFrontEnd(APlayerController* PC)
+{
+	if (!HallWidget || !PC)
+	{
+		return;
+	}
+	UGalacticCampaignSubsystem* Campaign = UGalacticCampaignSubsystem::Get(this);
+	TWeakObjectPtr<AHallHUD> WeakHud(this);
+	TWeakObjectPtr<APlayerController> WeakPC(PC);
+
+	HallWidget->CanContinueProvider = [Campaign]()
+	{
+		return Campaign && Campaign->CanContinueCampaign();
+	};
+	HallWidget->SaveNoticeProvider = [Campaign]()
+	{
+		return Campaign ? Campaign->GetSaveNotice() : FText::GetEmpty();
+	};
+	HallWidget->ContinueAction = [Campaign]()
+	{
+		return Campaign && Campaign->ContinueLatestCampaign();
+	};
+	HallWidget->NewGameAction = [Campaign]()
+	{
+		return Campaign && Campaign->StartNewCampaign(2026);
+	};
+	HallWidget->LoadSlotAction = [Campaign](int32 SlotIndex)
+	{
+		return Campaign && Campaign->LoadCampaignFromSlot(SlotIndex);
+	};
+	HallWidget->LoadSlotsProvider = [Campaign](TArray<UERHallHUD::FERFrontEndLoadSlot>& OutSlots)
+	{
+		if (!Campaign)
+		{
+			return;
+		}
+		TArray<FGalacticCampaignSaveSlotInfo> Infos = Campaign->GetSaveSlotInfos();
+		Infos.Sort([](const FGalacticCampaignSaveSlotInfo& A, const FGalacticCampaignSaveSlotInfo& B)
+		{
+			return A.Generation > B.Generation;
+		});
+		for (const FGalacticCampaignSaveSlotInfo& Info : Infos)
+		{
+			if (!Info.bValid)
+			{
+				continue;
+			}
+			FString TimeText = TEXT("时间未知");
+			if (Info.SavedAtUnixTime > 0)
+			{
+				TimeText = FDateTime::FromUnixTimestamp(Info.SavedAtUnixTime).ToString(TEXT("%Y-%m-%d %H:%M"));
+			}
+			UERHallHUD::FERFrontEndLoadSlot Slot;
+			Slot.SlotIndex = Info.SlotIndex;
+			Slot.Label = FString::Printf(TEXT("检查点 %s · 第 %02d 周期 · %d 银河币 · 世代 %lld · %s"),
+				Info.SlotIndex == 0 ? TEXT("A") : TEXT("B"), Info.CycleIndex, Info.Credits, Info.Generation, *TimeText);
+			OutSlots.Add(MoveTemp(Slot));
+		}
+	};
+	HallWidget->ResourceTextProvider = [WeakHud](UERHallHUD::FERFrontEndResourceReadout& Out)
+	{
+		AHallHUD* HUD = WeakHud.Get();
+		URecycleStashSubsystem* Stash = HUD ? URecycleStashSubsystem::Get(HUD) : nullptr;
+		if (!Stash)
+		{
+			return;
+		}
+		const float O2 = Stash->GetResourceDays(ERecycleResourceKind::Oxygen);
+		const float PW = Stash->GetResourceDays(ERecycleResourceKind::Power);
+		Out.OxygenText = FString::Printf(TEXT("氧气  %.1f 天"), O2);
+		Out.PowerText = FString::Printf(TEXT("电量  %.1f 天"), PW);
+		Out.CoinsText = FString::Printf(TEXT("公账  %d"), Stash->GetCoins());
+		if (const UStockMarketSubsystem* Market = UStockMarketSubsystem::Get(HUD))
+		{
+			Out.CoinsText += FString::Printf(TEXT(" · 私房钱 %d"), Market->GetPrivateFunds());
+			const FERStockPosition& Pos = Market->GetActivePosition();
+			if (Pos.Type == EERStockPositionType::Long) { Out.CoinsText += TEXT(" [做多]"); }
+			else if (Pos.Type == EERStockPositionType::Short) { Out.CoinsText += TEXT(" [做空]"); }
+		}
+		Out.bOxygenLow = O2 < 1.0f;
+		Out.bPowerLow = PW < 1.0f;
+	};
+	HallWidget->OnEnterRequested.AddLambda([WeakHud, WeakPC]()
+	{
+		APlayerController* Controller = WeakPC.Get();
+		AHallHUD* HUD = WeakHud.Get();
+		if (!HUD || !Controller)
+		{
+			return;
+		}
+		if (AHallPlayerController* HallPC = Cast<AHallPlayerController>(Controller))
+		{
+			HallPC->EnterFirstPerson();
+			return;
+		}
+		if (UERHallHUD* Widget = HUD->GetHallWidget())
+		{
+			Widget->EnterFirstPersonMode();
+		}
+	});
+	HallWidget->OnSettingsRequested.AddLambda([WeakHud]()
+	{
+		if (AHallHUD* HUD = WeakHud.Get())
+		{
+			HUD->OpenGalacticPanel(3, true);
+		}
+	});
+	HallWidget->OnLaunchRouteRequested.AddLambda([WeakHud]()
+	{
+		AHallHUD* HUD = WeakHud.Get();
+		UWorld* World = HUD ? HUD->GetWorld() : nullptr;
+		UERHallHUD* Widget = HUD ? HUD->GetHallWidget() : nullptr;
+		if (!World || !Widget)
+		{
+			return;
+		}
+		if (UGameInstance* GameInstance = World->GetGameInstance())
+		{
+			if (URunSubsystem* Run = GameInstance->GetSubsystem<URunSubsystem>())
+			{
+				if (!Run->HasActiveRun())
+				{
+					Run->StartNewRandomRun();
+				}
+			}
+		}
+		UE_LOG(LogERHall, Log, TEXT("[Hall] Launching Route Map (%s)..."), *Widget->RouteLevelName.ToString());
+		UGameplayStatics::OpenLevel(World, Widget->RouteLevelName, true, Widget->RouteLevelOptions);
+	});
+
+	if (Campaign && !CampaignUpdatedHandle.IsValid())
+	{
+		CampaignUpdatedHandle = Campaign->OnCampaignUpdated.AddUObject(this, &AHallHUD::HandleCampaignUpdated);
+	}
+}
+
+void AHallHUD::HandleCampaignUpdated()
+{
+	if (HallWidget)
+	{
+		HallWidget->RefreshFrontEndState();
+	}
+}
+
+void AHallHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (CampaignUpdatedHandle.IsValid())
+	{
+		if (UGalacticCampaignSubsystem* Campaign = UGalacticCampaignSubsystem::Get(this))
+		{
+			Campaign->OnCampaignUpdated.Remove(CampaignUpdatedHandle);
+		}
+		CampaignUpdatedHandle.Reset();
+	}
+	Super::EndPlay(EndPlayReason);
 }
 
 void AHallHUD::ToggleZenMode()

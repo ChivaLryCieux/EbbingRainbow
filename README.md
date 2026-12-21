@@ -14,9 +14,10 @@ git lfs pull
 powershell -ExecutionPolicy Bypass -File Scripts/Common/setup_machine.ps1 -Apply -InstallPythonClient
 ```
 
-- 用 UE 5.9 打开 `EbbingRainbow.uproject`，进入核心关卡 `/Game/Battle/Maps/Lvl_Cosmos`。Play 后默认从 [Oasis 大厅基地](Docs/Gameplay_Sanctum.md#轨道关) 出发，沿金边门廊下坡到达飞船，可前往第五轨道的[圣匣](#第五轨道的圣匣)。按 `B` 回到出生点，飞船归位到停机坪。
+- 用 UE 5.9 打开 `EbbingRainbow.uproject`，进入核心关卡 `/Game/Battle/Maps/Lvl_Cosmos`。Play 后先显示复用 Hall 的标题前端，点「继续游戏」或「开始新游戏」都直接接管玩家控制器进入 HUD；游玩中按 `Esc` 打开同一暂停界面。默认从 [Oasis 大厅基地](Docs/Gameplay_Sanctum.md#轨道关) 出发，沿金边门廊下坡到达飞船，可前往第五轨道的[圣匣](#第五轨道的圣匣)。按 `B` 回到出生点，飞船归位到停机坪。
 - `Lvl_Hall`、`Lvl_Woodland`、`Lvl_Sanctum` 是**场景测试关卡**，用于单独测试大厅、林地与圣匣场景，不属于当前核心关卡流程。其中 `Lvl_Sanctum` 可直接点击 Play，或用 `& ./Scripts/Sanctum/play_sanctum.ps1 -Seed 1`，在原点生成与轨道圣匣同一套代码、同一套房间陈设与交互构件的圣匣场景。试炼打完不会跳关或触发事件。
 - 固定种子 `10` 可在 `Lvl_Sanctum` 场景测试关卡体验双渠水钟厅、石碑档案馆与回声剧场：`/Game/Battle/Maps/Lvl_Sanctum?SanctumSeed=10`。
+- **Arena 试验场** `/Game/Battle/Maps/Lvl_Arena` 专门测试武器、可重复召唤的无人机与原创 Boss「女王」：在出生点终端按 `F` 召唤敌人或打开全部武器库，越过琥珀刻度线唤醒女王；详见 [Arena 与女王 Boss](Docs/Arena_Boss.md)。
 - 完整键位与规则见[试玩指南](Docs/Gameplay_Sanctum.md)；克隆依赖、可选插件与构建说明见[开发与自动化](Docs/Development.md)。
 
 ## 当前开发主线：太空关卡场景
@@ -86,6 +87,7 @@ python -m steeragents py (Resolve-Path Scripts/Audio/import_fifth_orbit.py).Path
 | `Campaign/` | 共享状态、公共第一人称角色与生命组件、弹丸池、GameMode / HUD 基类、独立烟测驱动 |
 | `Sanctum/` | 圣匣遭遇、共享圣殿玩法、数据总表、楼层规划与建筑生成、步枪、无人机、藏品、音效和 HUD |
 | `Orbital/` | 轨道关：轨道运动、局部内容流送、重力与 6DOF 移动、星球与站体、圣匣外壳/泊位、Oasis 植被、音效和 HUD |
+| `Arena/` | 独立 Boss 试验场：`AArenaGameMode`、运行时 `AArenaChamber`、蛛形机械「女王」`AQueenBoss`、对空导弹 / 地面预警环 / 激光扫射、无人机与 `AArenaHUD` |
 | `Core/`、`Audio/`、`Rendering/`、`Environment/`、`UI/` | 日志与碰撞等公共设施、程序化音频、后处理、动态气象、公共界面图元与动效 |
 
 `EbbingRainbow.Build.cs` 只挂模块根 `EbbingRainbow`，所有 `#include` 使用模块相对路径。`Sanctum/` 与 `Orbital/` 不依赖 `Legacy/`。六个公共子系统、完整源码地图与扩展约定见[架构与源码地图](Docs/Architecture.md)。
@@ -97,6 +99,7 @@ python -m steeragents py (Resolve-Path Scripts/Audio/import_fifth_orbit.py).Path
 | 查找全部现行文档 | **[文档中心](Docs/README.md)** |
 | 核心主旨与世界观设定 | [设定集](Docs/设定集.md) |
 | 试玩、规则与完整键位 | [圣匣试玩与场景测试关卡指南](Docs/Gameplay_Sanctum.md) |
+| Arena 试验场与女王 Boss | [玩法、模型、烟测与已知边界](Docs/Arena_Boss.md) |
 | 枪械参数化建模、动画、攻击配置与星系拾取 | [星系武器开发指南](Docs/Design_WeaponPipeline.md) |
 | 房型、藏品、敌人和 CSV 工作流 | [圣殿数据总表](Docs/Sanctum_Catalog.md) |
 | 架构、源码目录与模块边界 | [架构与源码地图](Docs/Architecture.md) |

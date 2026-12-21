@@ -14,6 +14,14 @@ class EBBINGRAINBOW_API AOrbitalPlayerController : public AERLayerPlayerControll
 	GENERATED_BODY()
 
 public:
+	AOrbitalPlayerController();
 	virtual void BeginPlay() override;
+	virtual void SetupInputComponent() override;
 	virtual void UpdateRotation(float DeltaTime) override;
+
+	/** Cosmos 标题/暂停前端输入：显示光标、允许点击 UI，同时保留 Esc 键的 GameAndUI 路由。 */
+	void SetFrontEndInputMode();
+
+private:
+	void OnEscapePressed();
 };

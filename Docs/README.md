@@ -19,6 +19,7 @@
 | 文档 | 范围 |
 | :--- | :--- |
 | [圣匣试玩与场景测试关卡指南](Gameplay_Sanctum.md) | 入口、完整键位、圣匣规则、`Lvl_Hall` / `Lvl_Woodland` / `Lvl_Sanctum` 场景测试关卡、无人机行为与验证 |
+| [Arena 试验场与女王 Boss](Arena_Boss.md) | 独立试验场 `Lvl_Arena`：武器 / 无人机 / Boss 测试、女王模型管线、三阶段与踩踏 / 对空导弹 / 激光机制、烟测节点 |
 | [圣匣封闭箱庭设计](Design_TempleInterior.md) | Blackshard 空间目标、分形粗野主义、箱庭尺度、生成算法与验收 |
 | [圣殿数据总表](Sanctum_Catalog.md) | 10 类房型、藏品、敌人 CSV 真相源与改表工作流 |
 | [圣殿美术与素材登记](Sanctum_Art.md) | 素材来源、构件生成、取景与资产复核 |

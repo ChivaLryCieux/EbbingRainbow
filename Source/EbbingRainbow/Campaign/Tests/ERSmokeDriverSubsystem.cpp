@@ -31,6 +31,7 @@ bool UERSmokeDriverSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 		FParse::Param(Cmd, TEXT("WeaponSmoke")) ||
 		FParse::Param(Cmd, TEXT("CampaignSmoke")) ||
 		FParse::Param(Cmd, TEXT("OrbitalSmoke")) ||
+		FParse::Param(Cmd, TEXT("OrbitalFrontEndSmoke")) ||
 		FParse::Param(Cmd, TEXT("ViewSmoke"));
 #endif
 }
@@ -105,6 +106,13 @@ void UERSmokeDriverSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 			bSmokeSawBrake = false;
 			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Smoke started"));
 		}
+		if (FParse::Param(Cmd, TEXT("OrbitalFrontEndSmoke")))
+		{
+			bOrbitalFrontEndSmokeActive = true;
+			OrbFrontEndStep = 0;
+			OrbFrontEndTime = 0.f;
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Front-end smoke started"));
+		}
 	}
 #endif
 }
@@ -113,6 +121,7 @@ void UERSmokeDriverSubsystem::Deinitialize()
 {
 #if !UE_BUILD_SHIPPING
 	bOrbitalSmokeActive = false;
+	bOrbitalFrontEndSmokeActive = false;
 #endif
 	Super::Deinitialize();
 }
@@ -123,6 +132,10 @@ void UERSmokeDriverSubsystem::Tick(float DeltaTime)
 	if (bOrbitalSmokeActive)
 	{
 		TickOrbitalSmoke(DeltaTime);
+	}
+	if (bOrbitalFrontEndSmokeActive)
+	{
+		TickOrbitalFrontEndSmoke(DeltaTime);
 	}
 #endif
 }

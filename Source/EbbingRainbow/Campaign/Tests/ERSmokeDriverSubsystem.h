@@ -48,6 +48,7 @@ private:
 	void TickWeaponSmoke(int32 Frame);
 	void StartOrbitalViewSmoke();
 	void TickOrbitalSmoke(float DeltaSeconds);
+	void TickOrbitalFrontEndSmoke(float DeltaSeconds);
 	void TickOrbitalReliquarySmoke(
 		UWorld* World,
 		class AOrbitalGameMode* GM,
@@ -58,6 +59,9 @@ private:
 		float DeltaSeconds);
 
 	bool bOrbitalSmokeActive = false;
+	bool bOrbitalFrontEndSmokeActive = false;
+	float OrbFrontEndTime = 0.f;
+	int32 OrbFrontEndStep = 0;
 	int32 SmokePhase = 0;
 	float SmokePhaseTime = 0.f;
 	int32 SmokeInitialAmmo = 30;

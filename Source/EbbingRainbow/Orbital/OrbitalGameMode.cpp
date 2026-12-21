@@ -15,6 +15,8 @@
 #include "Orbital/OrbitalSkiff.h"
 #include "Orbital/OrbitalSolarSystem.h"
 #include "Audio/ERCombatAudio.h"
+#include "UI/Common/ERUITheme.h"
+#include "UI/FrontEnd/ERHallHUD.h"
 #include "Sanctum/SanctumEncounter.h"
 #include "Sanctum/SanctumEnemy.h"
 #include "Campaign/ERRelicDrop.h"
@@ -144,7 +146,153 @@ void AOrbitalGameMode::StartPlay()
 		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Campaign power=%d haste=%d hp=%d"), Power, Haste, Health);
 	}
 
-	BeginLayerEntry(PC, false);
+	// 核心关卡 Cosmos 不使用加载屏：开局显示 Hall 的标题前端（继续 / 新游戏都直接进入本体）。
+	if (ShouldSkipLoadingScreen())
+	{
+		BeginLayerEntry(PC, false);
+	}
+	else
+	{
+		ShowFrontEnd(PC, false);
+	}
+}
+
+void AOrbitalGameMode::ShowFrontEnd(APlayerController* PC, bool bFromPause)
+{
+	if (!PC)
+	{
+		return;
+	}
+	if (!FrontEndScreen)
+	{
+		TSubclassOf<UUserWidget> WidgetClass = UERHallHUD::StaticClass();
+		if (const UERUISettings* UISettings = UERUISettings::Get())
+		{
+			if (!UISettings->HallHUDWidgetClass.IsNull())
+			{
+				if (UClass* Loaded = UISettings->HallHUDWidgetClass.LoadSynchronous())
+				{
+					WidgetClass = Loaded;
+				}
+			}
+		}
+		FrontEndScreen = CreateWidget<UERHallHUD>(PC, WidgetClass);
+		if (!FrontEndScreen)
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Failed to create Hall front-end widget; entering gameplay directly"));
+			bEntered = true;
+			PauseMovement(false);
+			if (AERLayerPlayerController* LayerPC = Cast<AERLayerPlayerController>(PC))
+			{
+				LayerPC->SetGameplayInputMode();
+			}
+			return;
+		}
+		FrontEndScreen->SetLayerFrontEndMode(true);
+		FrontEndScreen->OnEnterRequested.AddUObject(this, &AOrbitalGameMode::EnterOrbitalFromFrontEnd);
+		FrontEndScreen->AddToViewport(50);
+	}
+
+	bFrontEndOpen = true;
+	bFrontEndPaused = bFromPause;
+	bEntered = false;
+	FrontEndScreen->SetVisibility(ESlateVisibility::Visible);
+	FrontEndScreen->ShowTitleMenu();
+	if (AOrbitalPlayerController* OrbPC = Cast<AOrbitalPlayerController>(PC))
+	{
+		OrbPC->UnregisterCombatInputs();
+		// SetFrontEndInputMode 内部只调用一次 SetMovementPaused(true)：
+		// SetIgnoreMoveInput / SetIgnoreLookInput 是计数，重复调用会令进入后仍被忽略。
+		OrbPC->SetFrontEndInputMode();
+	}
+	else if (AERLayerPlayerController* LayerPC = Cast<AERLayerPlayerController>(PC))
+	{
+		LayerPC->UnregisterCombatInputs();
+		LayerPC->SetLoadingInputMode(FrontEndScreen);
+	}
+	else
+	{
+		PauseMovement(true);
+	}
+	// 开局标题不暂停世界，让生态筒流送与轨道在背景里继续预热；Esc 暂停菜单才真正冻结合成时间。
+	if (bFromPause)
+	{
+		UGameplayStatics::SetGamePaused(this, true);
+	}
+}
+
+void AOrbitalGameMode::EnterOrbitalFromFrontEnd()
+{
+	if (!bFrontEndOpen)
+	{
+		return;
+	}
+	bFrontEndOpen = false;
+	bFrontEndPaused = false;
+	if (UGameplayStatics::IsGamePaused(this))
+	{
+		UGameplayStatics::SetGamePaused(this, false);
+	}
+	if (FrontEndScreen)
+	{
+		FrontEndScreen->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	bEntered = true;
+	PauseMovement(false);
+	if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
+	{
+		if (AERLayerPlayerController* LayerPC = Cast<AERLayerPlayerController>(PC))
+		{
+			// 彻底清掉前端期间可能残留的 ignore 计数，确保 WASD 与视角立即生效。
+			LayerPC->ResetIgnoreMoveInput();
+			LayerPC->ResetIgnoreLookInput();
+			LayerPC->RegisterCombatInputs();
+			LayerPC->SetGameplayInputMode();
+		}
+	}
+}
+
+void AOrbitalGameMode::HandleEscapeRequest(AOrbitalPlayerController* PC)
+{
+	if (bFrontEndOpen)
+	{
+		if (FrontEndScreen && FrontEndScreen->IsSettingsPanelOpen())
+		{
+			// Esc 先关闭设置界面，再关闭暂停前端。
+			FrontEndScreen->CloseSettingsPanel();
+			return;
+		}
+		if (bFrontEndPaused)
+		{
+			// 暂停界面再按 Esc = 继续游戏。
+			EnterOrbitalFromFrontEnd();
+		}
+		return;
+	}
+	if (!bEntered || bLayerWon || IsPlayerDead() || IsRewardOpen() || IsWeaponStationOpen())
+	{
+		return;
+	}
+	ShowFrontEnd(PC, true);
+}
+
+void AOrbitalGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (FrontEndScreen)
+	{
+		FrontEndScreen->RemoveFromParent();
+		FrontEndScreen = nullptr;
+	}
+	bFrontEndOpen = false;
+	if (bFrontEndPaused)
+	{
+		bFrontEndPaused = false;
+		if (UWorld* World = GetWorld(); World && World->IsPaused())
+		{
+			UGameplayStatics::SetGamePaused(this, false);
+		}
+	}
+	Super::EndPlay(EndPlayReason);
 }
 
 void AOrbitalGameMode::SpawnOrbitalDrones(int32 Seed)
