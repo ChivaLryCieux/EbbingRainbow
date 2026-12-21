@@ -3,6 +3,8 @@
 #include "Campaign/ERProjectilePoolSubsystem.h"
 #include "Campaign/ERRunSubsystem.h"
 #include "Audio/ERCombatAudio.h"
+#include "Core/ERAssetCatalog.h"
+#include "Core/ERLog.h"
 #include "Sanctum/SanctumCharacter.h"
 #include "Sanctum/SanctumEnemy.h"
 #include "Animation/AnimInstance.h"
@@ -18,6 +20,27 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+FVector ApplyWeaponSpread(const FVector& Dir, float SpreadDeg)
+{
+	if (SpreadDeg <= 0.01f)
+	{
+		return Dir;
+	}
+	FVector Right = FVector::CrossProduct(Dir, FVector::UpVector);
+	if (!Right.Normalize())
+	{
+		Right = FVector::CrossProduct(Dir, FVector::ForwardVector).GetSafeNormal();
+	}
+	const FVector Up = FVector::CrossProduct(Right, Dir).GetSafeNormal();
+	const float Polar = FMath::DegreesToRadians(SpreadDeg) * FMath::Sqrt(FMath::FRand());
+	const float Azimuth = FMath::FRandRange(-PI, PI);
+	const FVector Tilt = Right * FMath::Cos(Azimuth) + Up * FMath::Sin(Azimuth);
+	return (Dir * FMath::Cos(Polar) + Tilt * FMath::Sin(Polar)).GetSafeNormal();
+}
+}
 
 ASanctumRifle::ASanctumRifle()
 {
@@ -152,6 +175,112 @@ void ASanctumRifle::InitWeapon(ASanctumCharacter* InOwner)
 	}
 }
 
+void ASanctumRifle::ApplyWeaponDefinition(FName WeaponId, const FERWeaponRow& Row)
+{
+	CurrentWeaponId = WeaponId;
+	CurrentWeaponRow = Row;
+
+	BaseMagazineSize = FMath::Max(1, Row.MagazineSize);
+	MagazineBonus = 0;
+	RefireRate = FMath::Max(0.02f, Row.RefireRate);
+	ReloadDuration = FMath::Max(0.1f, Row.ReloadDuration);
+	EffectiveReloadDuration = ReloadDuration;
+	DamagePerPellet = FMath::Max(0.f, Row.Damage);
+	PelletCount = FMath::Max(1, Row.PelletCount);
+	SpreadDeg = FMath::Max(0.f, Row.SpreadDeg);
+	bFullAuto = Row.bFullAuto;
+	ProjectileSpeed = FMath::Max(1.f, Row.ProjectileSpeed);
+	FiringRecoil = Row.ViewKickPitch;
+
+	bIsFiring = false;
+	bReloading = false;
+	ReloadElapsed = 0.f;
+	FireCooldown = 0.f;
+	KickOffset = 0.f;
+	KickPitch = 0.f;
+	ReloadMontageID = INDEX_NONE;
+
+	BaseRelLoc = Row.GetVisualLocation();
+	BaseRelRot = Row.GetVisualRotation();
+	if (MuzzlePoint)
+	{
+		MuzzlePoint->SetRelativeLocation(Row.GetMuzzleLocal());
+	}
+
+	for (const TObjectPtr<UStaticMeshComponent>& Part : ExtraFPParts)
+	{
+		if (Part)
+		{
+			Part->DestroyComponent();
+		}
+	}
+	ExtraFPParts.Reset();
+	for (const TObjectPtr<UStaticMeshComponent>& Part : ExtraTPParts)
+	{
+		if (Part)
+		{
+			Part->DestroyComponent();
+		}
+	}
+	ExtraTPParts.Reset();
+
+	const TArray<FString> Paths = Row.GetMeshPathList();
+	for (int32 Idx = 0; Idx < Paths.Num(); ++Idx)
+	{
+		UStaticMesh* Mesh = nullptr;
+		if (UERAssetCatalog* Cat = UERAssetCatalog::Get(this))
+		{
+			Mesh = Cat->LoadAsset<UStaticMesh>(*Paths[Idx]);
+		}
+		if (!Mesh)
+		{
+			Mesh = LoadObject<UStaticMesh>(nullptr, *Paths[Idx]);
+		}
+		if (!Mesh)
+		{
+			UE_LOG(LogERWFC, Warning, TEXT("[Weapon] Mesh '%s' for weapon '%s' failed to load"),
+				*Paths[Idx], *WeaponId.ToString());
+			continue;
+		}
+		if (Idx == 0)
+		{
+			RifleFirstPersonMesh->SetStaticMesh(Mesh);
+			RifleThirdPersonMesh->SetStaticMesh(Mesh);
+			RifleFirstPersonMesh->SetRelativeLocationAndRotation(BaseRelLoc, BaseRelRot);
+			RifleThirdPersonMesh->SetRelativeLocationAndRotation(BaseRelLoc, BaseRelRot);
+			continue;
+		}
+
+		UStaticMeshComponent* FPComp = NewObject<UStaticMeshComponent>(this,
+			*FString::Printf(TEXT("WeaponPartFP_%d"), Idx));
+		FPComp->SetupAttachment(FirstPersonPivot);
+		FPComp->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+		FPComp->SetCanEverAffectNavigation(false);
+		FPComp->SetCastShadow(false);
+		FPComp->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
+		FPComp->bOnlyOwnerSee = true;
+		FPComp->SetStaticMesh(Mesh);
+		FPComp->SetRelativeLocationAndRotation(BaseRelLoc, BaseRelRot);
+		FPComp->RegisterComponent();
+		ExtraFPParts.Add(FPComp);
+
+		UStaticMeshComponent* TPComp = NewObject<UStaticMeshComponent>(this,
+			*FString::Printf(TEXT("WeaponPartTP_%d"), Idx));
+		TPComp->SetupAttachment(ThirdPersonPivot);
+		TPComp->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+		TPComp->SetCanEverAffectNavigation(false);
+		TPComp->SetCastShadow(true);
+		TPComp->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::WorldSpaceRepresentation);
+		TPComp->bOwnerNoSee = true;
+		TPComp->SetStaticMesh(Mesh);
+		TPComp->SetRelativeLocationAndRotation(BaseRelLoc, BaseRelRot);
+		TPComp->RegisterComponent();
+		ExtraTPParts.Add(TPComp);
+	}
+
+	CurrentBullets = GetMagazineSize();
+}
+
 float ASanctumRifle::GetReloadProgress() const
 {
 	if (!bReloading || EffectiveReloadDuration <= 0.f)
@@ -271,13 +400,15 @@ void ASanctumRifle::FireShot()
 	}
 
 	float FireRateMult = 1.f;
-	float ShotDamage = 24.f;
+	// 注册表行伤害为每颗弹丸基础值；藏品棱镜的 +9 总加值以步枪基础 24 为原点均分到弹丸
+	float PerPelletDamage = DamagePerPellet;
 	if (const UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
 	{
 		const FERComputedStats& Stats = RunSub->GetStats();
 		FireRateMult = Stats.FireRateMult;
-		ShotDamage = Stats.WeaponDamage;
+		PerPelletDamage += (Stats.WeaponDamage - 24.f) / float(PelletCount);
 	}
+	PerPelletDamage = FMath::Max(0.f, PerPelletDamage);
 	FireCooldown = FMath::Max(0.055f, RefireRate / FMath::Max(0.25f, FireRateMult));
 
 	const FVector TargetLoc = Hero->GetWeaponTargetLocation();
@@ -294,31 +425,35 @@ void ASanctumRifle::FireShot()
 		}
 	}
 
-	ASanctumProjectile* Bolt = nullptr;
-	if (UERProjectilePoolSubsystem* Pool = UERProjectilePoolSubsystem::Get(World))
+	for (int32 Pellet = 0; Pellet < PelletCount; ++Pellet)
 	{
-		Bolt = Pool->AcquireProjectile(MuzzleLoc, AimDir.Rotation(), Hero);
-	}
-	if (!Bolt)
-	{
-		FActorSpawnParameters SpawnParams;
-		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		SpawnParams.Owner = Hero;
-		SpawnParams.Instigator = Hero;
-		Bolt = World->SpawnActor<ASanctumProjectile>(MuzzleLoc, AimDir.Rotation(), SpawnParams);
-	}
-	if (Bolt)
-	{
-		Bolt->InitProjectile(
-			Hero,
-			true,
-			AimDir * 6800.f + (GM && GM->GetCombatFrame() ? FVector::ZeroVector : Hero->GetProjectileInertialVelocity()),
-			ShotDamage,
-			10.f,
-			FLinearColor(1.f, 0.88f, 0.54f),
-			7.f,
-			FVector(0.48f, 0.08f, 0.08f),
-			3.5f);
+		const FVector PelletDir = ApplyWeaponSpread(AimDir, SpreadDeg);
+		ASanctumProjectile* Bolt = nullptr;
+		if (UERProjectilePoolSubsystem* Pool = UERProjectilePoolSubsystem::Get(World))
+		{
+			Bolt = Pool->AcquireProjectile(MuzzleLoc, PelletDir.Rotation(), Hero);
+		}
+		if (!Bolt)
+		{
+			FActorSpawnParameters SpawnParams;
+			SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			SpawnParams.Owner = Hero;
+			SpawnParams.Instigator = Hero;
+			Bolt = World->SpawnActor<ASanctumProjectile>(MuzzleLoc, PelletDir.Rotation(), SpawnParams);
+		}
+		if (Bolt)
+		{
+			Bolt->InitProjectile(
+				Hero,
+				true,
+				PelletDir * ProjectileSpeed + (GM && GM->GetCombatFrame() ? FVector::ZeroVector : Hero->GetProjectileInertialVelocity()),
+				PerPelletDamage,
+				10.f,
+				FLinearColor(1.f, 0.88f, 0.54f),
+				7.f,
+				FVector(0.48f, 0.08f, 0.08f),
+				3.5f);
+		}
 	}
 
 	Hero->PlayFiringMontage(FiringMontage);
@@ -389,4 +524,11 @@ void ASanctumRifle::Tick(float DeltaSeconds)
 	const FVector FinalLoc = BaseRelLoc + FVector(0.f, KickOffset, 0.f);
 	const FRotator FinalRot = BaseRelRot + FRotator(-KickPitch, 0.f, 0.f);
 	RifleFirstPersonMesh->SetRelativeLocationAndRotation(FinalLoc, FinalRot);
+	for (const TObjectPtr<UStaticMeshComponent>& Part : ExtraFPParts)
+	{
+		if (Part)
+		{
+			Part->SetRelativeLocationAndRotation(FinalLoc, FinalRot);
+		}
+	}
 }

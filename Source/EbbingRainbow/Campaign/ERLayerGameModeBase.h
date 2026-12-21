@@ -68,6 +68,7 @@ public:
 	void ShowNotice(const FString& Text, float Duration = 3.8f);
 	void PauseMovement(bool bPaused);
 	void SetRewardInput(APlayerController* PC, bool bActive);
+	void SetWeaponStationInput(APlayerController* PC, bool bActive);
 	void MountTransitScreen();
 	void ReturnToHall();
 	void RetryCurrentLayer(bool bNewSeed);
@@ -84,6 +85,12 @@ public:
 	bool NearRelicDrop(const APawn* Pawn) const;
 	bool TryOpenRelicDrop(APlayerController* PC);
 	void OpenRewardModal(APlayerController* PC);
+
+	// Weapon station convenience delegates into UERWeaponSubsystem
+	bool NearWeaponStation(const APawn* Pawn) const;
+	bool TryOpenWeaponStation(APlayerController* PC);
+	bool IsWeaponStationOpen() const;
+	int32 GetHoveredWeaponSlot() const;
 
 	const TArray<TObjectPtr<ASanctumRelicDrop>>& GetRelicDrops() const;
 	bool IsEntered() const { return bEntered; }

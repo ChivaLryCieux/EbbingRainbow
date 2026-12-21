@@ -2,13 +2,14 @@ param(
     [int]$Seed = 1,
     [ValidateRange(1,100)][int]$Samples = 1,
     [switch]$InputTest,
-    [switch]$DroneTest
+    [switch]$DroneTest,
+    [switch]$WeaponTest
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\Common\_paths.ps1"
 if ($Seed -eq 0) { throw 'Use a nonzero seed' }
-if ($InputTest -and $DroneTest) { throw 'Choose one test per run' }
-$mode = if ($DroneTest) { 'SanctumDroneSmoke' } elseif ($InputTest) { 'SanctumInputSmoke' } else { 'SanctumSmoke' }
+if ((@($InputTest.IsPresent, $DroneTest.IsPresent, $WeaponTest.IsPresent) -eq $true).Count -gt 1) { throw 'Choose one test per run' }
+$mode = if ($DroneTest) { 'SanctumDroneSmoke' } elseif ($InputTest) { 'SanctumInputSmoke' } elseif ($WeaponTest) { 'WeaponSmoke' } else { 'SanctumSmoke' }
 $log = Join-Path $LogDir "${mode}_$Seed.log"
 $procArgs = @(
     "`"$UProject`"", '"/Game/Battle/Maps/Lvl_Sanctum"', '-game', '-unattended',
@@ -27,6 +28,8 @@ $lines = Get-Content -Encoding UTF8 -LiteralPath $log
 $lines -match '\[Sanctum\]'
 $ok = if ($DroneTest) {
     $lines -match '\[Sanctum\] Drone PASS'
+} elseif ($WeaponTest) {
+    $lines -match '\[Weapon\] Smoke PASS'
 } elseif ($InputTest) {
     $lines -match '\[Sanctum\] Input PASS'
 } else {

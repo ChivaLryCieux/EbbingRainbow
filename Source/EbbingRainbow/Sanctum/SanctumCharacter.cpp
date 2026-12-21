@@ -2,6 +2,8 @@
 #include "Campaign/ERHealthComponent.h"
 #include "Campaign/ERLayerGameModeBase.h"
 #include "Campaign/ERRunSubsystem.h"
+#include "Campaign/ERWeaponCatalog.h"
+#include "Campaign/ERWeaponSubsystem.h"
 #include "Sanctum/SanctumRifle.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -41,11 +43,17 @@ void ASanctumCharacter::BeginPlay()
 		{
 			EquippedRifle = Rifle;
 			Rifle->InitWeapon(this);
+			ApplyCurrentWeaponDefinition();
 			if (const UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
 			{
 				Rifle->ApplyComputedStats(RunSub->GetStats());
 			}
 		}
+	}
+
+	if (UERWeaponSubsystem* WeaponSub = UERWeaponSubsystem::Get(this))
+	{
+		WeaponChangedHandle = WeaponSub->OnEquippedWeaponChanged.AddUObject(this, &ASanctumCharacter::HandleEquippedWeaponChanged);
 	}
 
 	if (UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
@@ -63,6 +71,14 @@ void ASanctumCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		{
 			RunSub->OnStatsRecalculated.Remove(StatsChangedHandle);
 			StatsChangedHandle.Reset();
+		}
+	}
+	if (UERWeaponSubsystem* WeaponSub = UERWeaponSubsystem::Get(this))
+	{
+		if (WeaponChangedHandle.IsValid())
+		{
+			WeaponSub->OnEquippedWeaponChanged.Remove(WeaponChangedHandle);
+			WeaponChangedHandle.Reset();
 		}
 	}
 	if (EquippedRifle)
@@ -112,6 +128,41 @@ void ASanctumCharacter::HandleStatsRecalculated(const FERComputedStats& Stats)
 	if (EquippedRifle)
 	{
 		EquippedRifle->ApplyComputedStats(Stats);
+	}
+}
+
+FName ASanctumCharacter::GetEquippedWeaponId() const
+{
+	return EquippedRifle ? EquippedRifle->GetWeaponId() : NAME_None;
+}
+
+void ASanctumCharacter::ApplyCurrentWeaponDefinition()
+{
+	if (!EquippedRifle)
+	{
+		return;
+	}
+	const UERWeaponSubsystem* WeaponSub = UERWeaponSubsystem::Get(this);
+	const FName WeaponId = WeaponSub ? WeaponSub->GetEquippedWeaponId() : TEXT("Rifle_1");
+	if (const FERWeaponRow* Row = ER::Campaign::FERWeaponCatalog::Get().FindWeapon(WeaponId))
+	{
+		EquippedRifle->ApplyWeaponDefinition(WeaponId, *Row);
+	}
+}
+
+void ASanctumCharacter::HandleEquippedWeaponChanged(FName WeaponId)
+{
+	if (!EquippedRifle)
+	{
+		return;
+	}
+	if (const FERWeaponRow* Row = ER::Campaign::FERWeaponCatalog::Get().FindWeapon(WeaponId))
+	{
+		EquippedRifle->ApplyWeaponDefinition(WeaponId, *Row);
+		if (const UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
+		{
+			EquippedRifle->ApplyComputedStats(RunSub->GetStats());
+		}
 	}
 }
 

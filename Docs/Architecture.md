@@ -36,7 +36,7 @@
 
 | 目录 | 职责 |
 | :--- | :--- |
-| `Campaign/` | 跨关公共底座：`ERRunSubsystem`、`ERRelicCatalog`、`ERFirstPersonCharacter`、`ERHealthComponent`、`ERCombatInterfaces`、`ERProjectile`、`ERProjectilePoolSubsystem`、`ERRelicDrop`、`ERRewardSubsystem`、`ERLoadingScreen`、`ERLayerPlayerController`、`ERLayerGameModeBase`、`ERLayerHUD`、`Tests/ERSmokeDriverSubsystem` |
+| `Campaign/` | 跨关公共底座：`ERRunSubsystem`、`ERRelicCatalog`、`ERFirstPersonCharacter`、`ERHealthComponent`、`ERCombatInterfaces`、`ERProjectile`、`ERProjectilePoolSubsystem`、`ERRelicDrop`、`ERRewardSubsystem`、`ERWeaponCatalog`（武器注册表）、`ERWeaponSubsystem`（解锁/装备与装备库模态）、`ERWeaponStation`（装备库方块 Actor）、`ERLoadingScreen`、`ERLayerPlayerController`、`ERLayerGameModeBase`、`ERLayerHUD`、`Tests/ERSmokeDriverSubsystem` |
 | `Sanctum/` | 圣匣遭遇与共享圣殿内容：`SanctumPlan`、`Architecture/`、`SanctumCatalog`（房型/敌人表）、角色与步枪、无人机（`SanctumEnemy` / `Flight` / `Weapons` / `Wreck` / `Exhaust`）、`Lvl_Sanctum` 与 `Lvl_Woodland` 的 GameMode/HUD、`Tests/` |
 | `Orbital/` | 轨道关：`OrbitalSolarSystem`、`OrbitalDetailGrid`、`OrbitalLocalISM`、参考系/喷气/锁定三组件与 `OrbitalCharacter`、`OrbitalMovementComponent`、`OrbitalTargetCore`、`OrbitalSkyBuilder`、`OrbitalOasisSunlight`、`OrbitalSceneBuilder`、`OrbitalStation`、`OrbitalReliquary`、Oasis 与 `OrbitalMeadowStreamer`、音频、HUD、GameMode/Controller 和 `Tests/` |
 | `Core/` | `ERLog`、`ERDebug`、`ERAssetCatalog`、`ERCollisionChannels` |

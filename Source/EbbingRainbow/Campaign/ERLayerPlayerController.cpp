@@ -3,6 +3,7 @@
 #include "Campaign/ERFirstPersonCharacter.h"
 #include "Campaign/ERLayerGameModeBase.h"
 #include "Campaign/ERRewardSubsystem.h"
+#include "Campaign/ERWeaponSubsystem.h"
 #include "Core/ERAssetCatalog.h"
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputSubsystems.h"
@@ -95,6 +96,11 @@ void AERLayerPlayerController::SetLoadingInputMode(UUserWidget* ScreenWidget)
 
 void AERLayerPlayerController::SetRewardInputMode(bool bActive)
 {
+	SetModalInputMode(bActive);
+}
+
+void AERLayerPlayerController::SetModalInputMode(bool bActive)
+{
 	if (bActive)
 	{
 		if (AERFirstPersonCharacter* Hero = Cast<AERFirstPersonCharacter>(GetPawn()))
@@ -153,7 +159,7 @@ bool AERLayerPlayerController::ProcessLayerInput(AERLayerGameModeBase& GM)
 		return true;
 	}
 
-	if (bMapOpen && !GM.IsRewardOpen() && WasInputKeyJustPressed(EKeys::H))
+	if (bMapOpen && !GM.IsRewardOpen() && !GM.IsWeaponStationOpen() && WasInputKeyJustPressed(EKeys::H))
 	{
 		GM.ReturnToHall();
 		return true;
@@ -203,6 +209,55 @@ bool AERLayerPlayerController::ProcessLayerInput(AERLayerGameModeBase& GM)
 		return true;
 	}
 
+	if (GM.IsWeaponStationOpen())
+	{
+		UERWeaponSubsystem* WeaponSub = UERWeaponSubsystem::Get(this);
+		if (!WeaponSub)
+		{
+			return true;
+		}
+		if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(AERLayerGameModeBase::InteractKey))
+		{
+			WeaponSub->CloseWeaponStation(GM, this);
+			return true;
+		}
+
+		int32 VW = 0, VH = 0;
+		float MX = 0.f, MY = 0.f;
+		GetViewportSize(VW, VH);
+		const bool bHasMouse = GetMousePosition(MX, MY);
+		const int32 Total = WeaponSub->GetUnlockedWeaponCount();
+		const int32 Hovered = bHasMouse ? UERWeaponSubsystem::HitTestWeaponCard(MX, MY, float(VW), float(VH), Total) : INDEX_NONE;
+		WeaponSub->SetHoveredWeaponSlot(Hovered);
+		CurrentMouseCursor = (Hovered != INDEX_NONE) ? EMouseCursor::Hand : EMouseCursor::Default;
+
+		int32 ChosenSlot = INDEX_NONE;
+		if (Hovered != INDEX_NONE && WasInputKeyJustPressed(EKeys::LeftMouseButton))
+		{
+			ChosenSlot = Hovered;
+		}
+		else
+		{
+			int32 Slot = 0;
+			for (const FKey& Key : {EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five,
+				EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine})
+			{
+				if (WasInputKeyJustPressed(Key))
+				{
+					ChosenSlot = Slot;
+					break;
+				}
+				++Slot;
+			}
+		}
+
+		if (ChosenSlot != INDEX_NONE)
+		{
+			WeaponSub->ApplyWeaponSelection(GM, this, ChosenSlot);
+		}
+		return true;
+	}
+
 	if (GM.IsCombatActive() && WasInputKeyJustPressed(EKeys::R))
 	{
 		if (AERFirstPersonCharacter* Hero = Cast<AERFirstPersonCharacter>(GetPawn()))
@@ -214,6 +269,10 @@ bool AERLayerPlayerController::ProcessLayerInput(AERLayerGameModeBase& GM)
 	if (GM.IsCombatActive() && WasInputKeyJustPressed(AERLayerGameModeBase::InteractKey))
 	{
 		if (GM.TryOpenRelicDrop(this))
+		{
+			return true;
+		}
+		if (GM.TryOpenWeaponStation(this))
 		{
 			return true;
 		}

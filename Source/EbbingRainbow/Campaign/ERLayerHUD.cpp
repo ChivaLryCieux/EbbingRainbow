@@ -7,6 +7,8 @@
 #include "Campaign/ERRelicDrop.h"
 #include "Campaign/ERRewardSubsystem.h"
 #include "Campaign/ERRunSubsystem.h"
+#include "Campaign/ERWeaponCatalog.h"
+#include "Campaign/ERWeaponSubsystem.h"
 #include "CanvasItem.h"
 #include "Core/ERCollisionChannels.h"
 #include "Engine/Canvas.h"
@@ -364,8 +366,9 @@ void AERLayerHUD::DrawHUD()
 
 	const bool bWon = GM->IsLayerWon();
 	const bool bReward = GM->IsRewardOpen();
+	const bool bStation = GM->IsWeaponStationOpen();
 	const bool bDead = GM->IsPlayerDead();
-	const bool bPlaying = !bWon && !bDead && !bReward;
+	const bool bPlaying = !bWon && !bDead && !bReward && !bStation;
 
 	if (bPlaying && !GM->IsMapOpen())
 	{
@@ -380,6 +383,11 @@ void AERLayerHUD::DrawHUD()
 	{
 		FVisorBypassScope Scope(this);
 		DrawRewardModal(GM, W, H, S);
+	}
+	else if (bStation)
+	{
+		FVisorBypassScope Scope(this);
+		DrawWeaponStationModal(GM, W, H, S);
 	}
 	else
 	{
@@ -500,6 +508,9 @@ void AERLayerHUD::DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubs
 		int32 Max = 1;
 		if (Hero->GetWeaponHUDState(bReloading, ReloadProgress, Cur, Max))
 		{
+			const UERWeaponSubsystem* WeaponSub = UERWeaponSubsystem::Get(this);
+			const FERWeaponRow* WeaponRow = WeaponSub ? WeaponSub->GetEquippedWeaponRow() : nullptr;
+			const FString WeaponName = WeaponRow ? WeaponRow->DisplayName : FString();
 			Max = FMath::Max(1, Max);
 			const float RightX = W - 58.f * S;
 			const float AmmoBarY = BarY;
@@ -511,6 +522,10 @@ void AERLayerHUD::DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubs
 
 			if (bReloading)
 			{
+				if (!WeaponName.IsEmpty())
+				{
+					DrawResonantTextAligned(WeaponName, RightX, AmmoBarY - 36.f * CS, 15, CS, HUDWhiteDim, EERVisorAlign::Right);
+				}
 				const float Pulse = 1.f + 0.16f * FMath::Sin(Time * 10.f);
 				VP.Diamond(FVector2D(RightX - 7.f * CS, AmmoBarY - 18.f * CS), 6.f * CS * Pulse, ReloadCol, 1.5f * CS, true, true);
 				VP.Rect(FVector2D(RightX - AmmoBarW, AmmoBarY), FVector2D(AmmoBarW, AmmoBarH), FLinearColor(0.01f, 0.012f, 0.016f, 0.56f), true);
@@ -534,6 +549,10 @@ void AERLayerHUD::DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubs
 				const FVector2D MaxSz = MeasureTextSize(MaxStr, MakeScaledFont(15, CS));
 				DrawResonantTextAligned(MaxStr, RightX, AmmoBarY - MaxSz.Y - 9.f * CS, 15, CS, HUDWhiteDim, EERVisorAlign::Right);
 				DrawResonantTextAligned(CurStr, RightX - MaxSz.X - 8.f * CS, AmmoBarY - CurSz.Y - 4.f * CS, 42, CS, AmmoCol, EERVisorAlign::Right);
+				if (!WeaponName.IsEmpty())
+				{
+					DrawResonantTextAligned(WeaponName, RightX, AmmoBarY - CurSz.Y - 32.f * CS, 15, CS, HUDWhiteDim, EERVisorAlign::Right);
+				}
 
 				// 对称弹匣比例条（右对齐向内消耗）
 				VP.Rect(FVector2D(RightX - AmmoBarW, AmmoBarY), FVector2D(AmmoBarW, AmmoBarH), FLinearColor(0.01f, 0.012f, 0.016f, 0.56f), true);
@@ -590,7 +609,7 @@ void AERLayerHUD::DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubs
 		}
 	}
 
-	// 5. 统一 [ F ] 交互键帽（优先掉落藏品立方体，其次层专属交互）
+	// 5. 统一 [ F ] 交互键帽（优先掉落藏品立方体，其次装备库方块，再层专属交互）
 	if (GM->NearRelicDrop(Pawn))
 	{
 		float SymX = 0.f;
@@ -598,6 +617,17 @@ void AERLayerHUD::DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubs
 		DrawKeycapPrompt(X, IconCenterY, CS, TEXT("F"), SymX);
 		DrawDiamond(SymX, IconCenterY, 9.5f * CS, CS, HUDWhite, 1.8f * CS, false);
 		DrawDiamond(SymX, IconCenterY, 4.6f * CS, CS, HUDObsidian, 1.2f * CS, true);
+	}
+	else if (GM->NearWeaponStation(Pawn))
+	{
+		float SymX = 0.f;
+		const float IconCenterY = GetInteractPromptY(H, S);
+		DrawKeycapPrompt(X, IconCenterY, CS, TEXT("F"), SymX);
+		const FLinearColor StationCol = bMono ? HUDWhite : HUDGold;
+		// 枪形几何图元：横杆枪身 + 下折握把，与藏品菱形标记区分
+		DrawShadowLine(SymX - 10.f * CS, IconCenterY - 3.f * CS, SymX + 11.f * CS, IconCenterY - 3.f * CS, CS, StationCol, 2.2f * CS);
+		DrawShadowLine(SymX - 4.f * CS, IconCenterY - 3.f * CS, SymX - 7.f * CS, IconCenterY + 8.f * CS, CS, StationCol, 2.2f * CS);
+		DrawShadowRect(SymX + 6.f * CS, IconCenterY - 6.5f * CS, 3.5f * CS, 3.5f * CS, CS, StationCol);
 	}
 	else
 	{
@@ -651,6 +681,84 @@ void AERLayerHUD::DrawRewardModal(AERLayerGameModeBase* GM, float W, float H, fl
 
 		DrawResonantText(Relic.DisplayName, U, CardT + 72.f * S, 24, S, Ink, true, !bHover);
 		DrawResonantText(Relic.ShortEffect, U, CardT + 114.f * S, 16, S, SubInk, true, false);
+	}
+}
+
+void AERLayerHUD::DrawWeaponStationModal(AERLayerGameModeBase* GM, float W, float H, float S)
+{
+	const float X = W * 0.5f;
+	const float Y = H * 0.5f;
+	DrawRect(FLinearColor(HUDPureInk.R, HUDPureInk.G, HUDPureInk.B, 0.88f), 0.f, 0.f, W, H);
+
+	const UERWeaponSubsystem* WeaponSub = UERWeaponSubsystem::Get(this);
+	if (!WeaponSub)
+	{
+		return;
+	}
+	const TArray<FName> Unlocked = WeaponSub->GetUnlockedWeaponIds();
+	const int32 Total = Unlocked.Num();
+	if (Total <= 0)
+	{
+		return;
+	}
+	const FERWeaponCardRect FirstCard = UERWeaponSubsystem::GetWeaponCardRect(0, Total, W, H);
+	DrawResonantText(TEXT("武器库"), X, FirstCard.Top - 52.f * S, 32, S, HUDWhite, true);
+
+	const ER::Campaign::FERWeaponCatalog& Catalog = ER::Campaign::FERWeaponCatalog::Get();
+	const FName EquippedId = WeaponSub->GetEquippedWeaponId();
+	for (int32 K = 0; K < Total; ++K)
+	{
+		const FName WeaponId = Unlocked[K];
+		const FERWeaponRow* Row = Catalog.FindWeapon(WeaponId);
+		if (!Row)
+		{
+			continue;
+		}
+		const FERWeaponCardRect Card = UERWeaponSubsystem::GetWeaponCardRect(K, Total, W, H);
+		const float U = Card.CenterX;
+		const float CardL = Card.Left, CardT = Card.Top, CardW = Card.Width, CardH = Card.Height;
+		const bool bHover = (K == GM->GetHoveredWeaponSlot());
+		const bool bEquipped = (WeaponId == EquippedId);
+		const FLinearColor Fill = bHover ? HUDWhite : HUDObsidian;
+		const FLinearColor Ink = bHover ? HUDPureInk : HUDWhite;
+		const FLinearColor SubInk = bHover ? FLinearColor(0.14f, 0.14f, 0.16f, 0.88f) : HUDWhiteDim;
+		const FLinearColor SymCol = bHover ? HUDPureInk : (bEquipped && !IsMonochromeHUD() ? HUDGold : HUDWhite);
+
+		DrawRect(Fill, CardL, CardT, CardW, CardH);
+		DrawBoxOutline(CardL, CardT, CardW, CardH, S, bHover ? HUDWhite : HUDWhiteGhost, 1.2f * S, false);
+		DrawRect(HUDGold, CardL, CardT, CardW, (bHover || bEquipped ? 4.f : 2.f) * S);
+
+		DrawResonantText(FString::Printf(TEXT("%d"), K + 1), CardL + 14.f * S, CardT + 12.f * S, 13, S, SubInk, false, false);
+		if (bEquipped)
+		{
+			DrawDiamond(CardL + CardW - 18.f * S, CardT + 18.f * S, 6.f * S, S, HUDGold, 1.5f * S, true, false);
+		}
+
+		const float SymY = CardT + 42.f * S;
+		switch (Row->Kind)
+		{
+		case EERWeaponKind::Pistol:
+			DrawDiamond(U, SymY, 10.f * S, S, SymCol, 1.8f * S, false, false);
+			DrawDiamond(U, SymY, 4.5f * S, S, SymCol, 1.2f * S, true, false);
+			break;
+		case EERWeaponKind::LongGun:
+			DrawGateIcon(U, SymY, 11.f * S, S, SymCol, true, false);
+			break;
+		case EERWeaponKind::Rifle:
+		default:
+			DrawBarsIcon(U, SymY, 11.f * S, S, SymCol, 3.0f * S, false);
+			break;
+		}
+
+		DrawResonantText(Row->DisplayName, U, CardT + 74.f * S, 24, S, bEquipped && !bHover && !IsMonochromeHUD() ? HUDGold : Ink, true, !bHover);
+		const FString KindText = Row->Kind == EERWeaponKind::Pistol ? TEXT("手枪")
+			: (Row->Kind == EERWeaponKind::LongGun ? TEXT("长枪") : TEXT("步枪"));
+		DrawResonantText(Row->Origin.IsEmpty() ? KindText : (KindText + TEXT(" · ") + Row->Origin),
+			U, CardT + 102.f * S, 13, S, SubInk, true, false);
+		DrawResonantText(Row->ShortDesc, U, CardT + 118.f * S, 15, S, Ink, true, false);
+		DrawResonantText(FString::Printf(TEXT("伤 %.0f×%d · 匣 %d · %.2fs"),
+				Row->Damage, FMath::Max(1, Row->PelletCount), FMath::Max(1, Row->MagazineSize), Row->RefireRate),
+			U, CardT + 138.f * S, 13, S, SubInk, true, false);
 	}
 }
 

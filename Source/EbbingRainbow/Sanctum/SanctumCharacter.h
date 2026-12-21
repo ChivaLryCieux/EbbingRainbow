@@ -42,6 +42,7 @@ public:
 	virtual void AddWeaponRecoil(float Recoil);
 
 	ASanctumRifle* GetSanctumRifle() const { return EquippedRifle; }
+	FName GetEquippedWeaponId() const;
 	virtual UERHealthComponent* GetHealthComponent() const override { return HealthComponent; }
 
 protected:
@@ -50,6 +51,8 @@ protected:
 
 private:
 	void HandleStatsRecalculated(const FERComputedStats& Stats);
+	void HandleEquippedWeaponChanged(FName WeaponId);
+	void ApplyCurrentWeaponDefinition();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UERHealthComponent> HealthComponent;
@@ -61,4 +64,5 @@ private:
 	TObjectPtr<ASanctumRifle> EquippedRifle;
 
 	FDelegateHandle StatsChangedHandle;
+	FDelegateHandle WeaponChangedHandle;
 };

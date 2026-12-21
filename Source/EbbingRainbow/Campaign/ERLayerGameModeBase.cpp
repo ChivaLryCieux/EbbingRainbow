@@ -6,6 +6,7 @@
 #include "Campaign/ERProjectilePoolSubsystem.h"
 #include "Campaign/ERRewardSubsystem.h"
 #include "Campaign/ERRunSubsystem.h"
+#include "Campaign/ERWeaponSubsystem.h"
 #include "Camera/CameraComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -75,6 +76,10 @@ void AERLayerGameModeBase::EndPlay(const EEndPlayReason::Type Reason)
 	}
 	DestroyAllEnemies();
 	DestroyAllRelicDrops();
+	if (UERWeaponSubsystem* WeaponSub = UERWeaponSubsystem::Get(this))
+	{
+		WeaponSub->ResetStationState();
+	}
 	if (UERProjectilePoolSubsystem* Pool = UERProjectilePoolSubsystem::Get(this))
 	{
 		Pool->DestroyAllProjectiles();
@@ -135,7 +140,7 @@ bool AERLayerGameModeBase::IsPlayerDead() const
 
 bool AERLayerGameModeBase::IsCombatActive() const
 {
-	return bEntered && !IsRewardOpen() && !bLayerWon && !IsPlayerDead() && !bMapOpen;
+	return bEntered && !IsRewardOpen() && !IsWeaponStationOpen() && !bLayerWon && !IsPlayerDead() && !bMapOpen;
 }
 
 bool AERLayerGameModeBase::IsAutomatedSmoke() const
@@ -143,6 +148,7 @@ bool AERLayerGameModeBase::IsAutomatedSmoke() const
 #if !UE_BUILD_SHIPPING
 	return FParse::Param(FCommandLine::Get(), TEXT("SanctumSmoke")) ||
 		FParse::Param(FCommandLine::Get(), TEXT("SanctumInputSmoke")) ||
+		FParse::Param(FCommandLine::Get(), TEXT("WeaponSmoke")) ||
 		FParse::Param(FCommandLine::Get(), TEXT("OrbitalSmoke")) ||
 		FParse::Param(FCommandLine::Get(), TEXT("ViewSmoke"));
 #else
@@ -342,6 +348,42 @@ void AERLayerGameModeBase::SetRewardInput(APlayerController* PC, bool bActive)
 	}
 }
 
+void AERLayerGameModeBase::SetWeaponStationInput(APlayerController* PC, bool bActive)
+{
+	if (!PC)
+	{
+		return;
+	}
+	if (AERLayerPlayerController* LayerPC = Cast<AERLayerPlayerController>(PC))
+	{
+		LayerPC->SetModalInputMode(bActive);
+		return;
+	}
+	if (bActive)
+	{
+		if (AERFirstPersonCharacter* Hero = Cast<AERFirstPersonCharacter>(PC->GetPawn()))
+		{
+			Hero->DoStopFiring();
+		}
+		PC->bShowMouseCursor = true;
+		PC->bEnableClickEvents = true;
+		PC->bEnableMouseOverEvents = true;
+		PC->CurrentMouseCursor = EMouseCursor::Default;
+		FInputModeGameAndUI Mode;
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		Mode.SetHideCursorDuringCapture(false);
+		PC->SetInputMode(Mode);
+	}
+	else
+	{
+		PC->bShowMouseCursor = false;
+		PC->bEnableClickEvents = false;
+		PC->bEnableMouseOverEvents = false;
+		PC->CurrentMouseCursor = EMouseCursor::Default;
+		PC->SetInputMode(FInputModeGameOnly());
+	}
+}
+
 void AERLayerGameModeBase::MountTransitScreen()
 {
 	if (ShouldSkipLoadingScreen())
@@ -484,6 +526,30 @@ int32 AERLayerGameModeBase::HitTestRewardCard(float MouseX, float MouseY, float 
 	return UERRewardSubsystem::HitTestRewardCard(MouseX, MouseY, ViewW, ViewH);
 }
 
+bool AERLayerGameModeBase::NearWeaponStation(const APawn* Pawn) const
+{
+	const UERWeaponSubsystem* WeaponSub = UERWeaponSubsystem::Get(this);
+	return WeaponSub && WeaponSub->NearWeaponStation(*this, Pawn);
+}
+
+bool AERLayerGameModeBase::TryOpenWeaponStation(APlayerController* PC)
+{
+	UERWeaponSubsystem* WeaponSub = UERWeaponSubsystem::Get(this);
+	return WeaponSub && WeaponSub->TryOpenWeaponStation(*this, PC);
+}
+
+bool AERLayerGameModeBase::IsWeaponStationOpen() const
+{
+	const UERWeaponSubsystem* WeaponSub = UERWeaponSubsystem::Get(this);
+	return WeaponSub && WeaponSub->IsWeaponStationOpen();
+}
+
+int32 AERLayerGameModeBase::GetHoveredWeaponSlot() const
+{
+	const UERWeaponSubsystem* WeaponSub = UERWeaponSubsystem::Get(this);
+	return WeaponSub ? WeaponSub->GetHoveredWeaponSlot() : INDEX_NONE;
+}
+
 void AERLayerGameModeBase::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -546,6 +612,10 @@ void AERLayerGameModeBase::Tick(float DeltaSeconds)
 		{
 			return;
 		}
+		if (IsWeaponStationOpen())
+		{
+			return;
+		}
 		if (IsCombatActive() && PC->WasInputKeyJustPressed(EKeys::R))
 		{
 			if (AERFirstPersonCharacter* Hero = Cast<AERFirstPersonCharacter>(PC->GetPawn()))
@@ -555,7 +625,7 @@ void AERLayerGameModeBase::Tick(float DeltaSeconds)
 		}
 		if (IsCombatActive() && PC->WasInputKeyJustPressed(InteractKey))
 		{
-			if (TryOpenRelicDrop(PC) || HandleLayerInteract(PC))
+			if (TryOpenRelicDrop(PC) || TryOpenWeaponStation(PC) || HandleLayerInteract(PC))
 			{
 				return;
 			}

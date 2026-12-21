@@ -6,12 +6,12 @@
 
 | 阶段 | 当前状态 | 下一项工作 |
 |---|---|---|
-| 01 · 步枪数据化 | [角色](../Source/EbbingRainbow/Sanctum/SanctumCharacter.cpp)直接生成 [ASanctumRifle](../Source/EbbingRainbow/Sanctum/SanctumRifle.h)，基础数值分布在步枪与本局属性中 | 用一条步枪记录替换固定参数，保留现有射击与换弹表现 |
-| 02 · 手枪与切换 | 工程已有手枪模型和动画，尚未接入主线 | 核实骨架和槽位，支持两把枪各自保留余弹与冷却 |
-| 03 · 原创样枪 | 飞船与环站已有建模、导入脚本，武器专用工具待开发 | 用「错层」验证可重复生成、分件动画、弹束与赤砾星拾取 |
-| 04 · 批量制作 | 待三把样枪通过验收 | 用相同工具制作第四把枪，记录仍需手动修复或改 C++ 的步骤 |
+| 01 · 步枪数据化 | 已落地：[武器注册表](../Source/EbbingRainbow/Campaign/ERWeaponCatalog.h)（`DT_Weapons.csv` + 内置默认）统一 Rifle_1 的模型/数值，[ASanctumRifle](../Source/EbbingRainbow/Sanctum/SanctumRifle.h) 按注册行装配，保留现有射击与换弹表现 | 每把枪的握姿 `PoseProfile` 与锻造数值复核 |
+| 02 · 手枪与切换 | 已落地基础版：注册表含 `SM_Pistol` 与 `Oasis_Sluice` 两把手枪，[装备库子系统](../Source/EbbingRainbow/Campaign/ERWeaponSubsystem.h) + [方块 Actor](../Source/EbbingRainbow/Campaign/ERWeaponStation.h) 经 F 交互切换模型与数值（半自动已生效） | 核实手枪骨架/动画槽、切枪保留余弹、发现点解锁与存档 |
+| 03 · 原创样枪 | 武器专用工具已落地（`Scripts/Weapons/`，见下「首批五把模型」）：以「错层」为首件验证可重复生成、分件导出与导入回读，模型已进 `/Game/Weapons/Generated/` | 接入持枪 Actor（`PoseProfile` + 活动件驱动），再做弹束与赤砾星拾取 |
+| 04 · 批量制作 | 进行中：首批 5 把已由同一工具生成（共用长枪/手枪模板，仅配方与签名件不同）；`DT_Weapons.csv` 注册表已落地（7 把：Rifle_1 + 维护手枪 + 5 把生成枪，基础版全部默认解锁） | 用第 6 把仅改配方验收「只改配方」门槛；`DT_WeaponAttacks`/`DT_WeaponSources` 与活动件驱动仍为提案 |
 
-下文的武器专用脚本、配方、数据表、发现点和保存规则均为设计提案。除现有步枪外，样枪名称与数值均为试验值。完成一阶段后，更新上表，补上实际文件、复现命令和验证记录。现有玩法与键位以[试玩指南](Gameplay_Sanctum.md)为准。
+武器专用脚本、配方与模型资产已落地（复现命令与验证记录见下）；已落地基础版武器系统（注册表 + 解锁/装备子系统 + 装备库方块 + 选择 HUD + 每把枪独立数值含弹丸数/散布/半自动，`sanctum_smoke.ps1 -WeaponTest` 覆盖），发现点解锁与保存规则仍为设计提案。除现有步枪外，样枪名称与数值均为试验值。现有玩法与键位以[试玩指南](Gameplay_Sanctum.md)为准。
 
 **按任务查阅**　[设计新枪](#单枪开发模板) · [首批数值](#首批三把与基准) · [制作资产](#从建模配方到-ue-资产) · [绑定动作](#动画声音与手感) · [配置攻击](#数值和攻击怎样接入) · [验证](#回归与验收)
 
@@ -94,6 +94,30 @@
 - 同一次生成输出 `anchors.json`，写入各件相对根的静止变换、运动轴与行程，以及 `Grip_R`、`Support_L`、`Muzzle`、`Sight`、`CellSeat`。枪口和护板从同一截面计算。导入器将锚点写入表现资产或网格 Socket，游戏不读 Blender 文件。
 - 导入到 `/Game/Weapons/Generated/<WeaponId>/`。按槽名绑定材质，校验尺寸、活动件名称、锚点朝向、UV、近端相机遮挡和完整行程的穿插。生成报告记录三角面数、材质槽、贴图与部件数。先量一把精修样枪，再确定批量预算。
 - 软引用目录纳入 [Cook 配置](../Config/DefaultGame.ini)，包含复用的手枪目录。共享材质若需局部化，在 `/Game/Orbital/` 生成副本并逐槽替换。导入第二次需保持路径和引用稳定。
+
+## 首批五把模型（已生成）
+
+工具链：共享调色板 [weapon_palette.json](../Art/Weapons/weapon_palette.json)（Blender 与 UE 导入共读，材质槽以此为准）· 每把枪一份配方 [Art/Weapons/Recipes/](../Art/Weapons/Recipes/) · 共用建模库 [weapon_lib.py](../Scripts/Weapons/weapon_lib.py)（从 Skiff/Meridian 抽出并按道具尺度重设：16 m→0.10 m UV 平铺、40° 锐边法线）· 生成器 [model_weapons.py](../Scripts/Weapons/model_weapons.py) · 一键入口 [build_weapons.ps1](../Scripts/Weapons/build_weapons.ps1)（自动定位 Blender：参数 / `BLENDER_EXE` / PATH / 注册表 / Steam 库）· UE 导入器 [import_weapons.py](../Scripts/Weapons/import_weapons.py)（按槽名绑定 `MI_Wep_*`，母材质 `M_Wep_PBR`/`M_Wep_Glass`）。可编辑源文件在 `Art/Weapons/Sources/<WeaponId>.blend`，生成物在 `Saved/Weapons/<WeaponId>/`（FBX + `anchors.json` + `report.json`）。
+
+| 武器 | 显示名 · 出产地 | 模板 / 签名件 | 活动件（独立导出） | 三角面 |
+|---|---|---|---|---:|
+| `Caldera_Fault` | 错层 · 赤砾星 | 长枪 / 双护板 + 分叉枪口 + 暗金弧轨 | `Plate_L`、`Plate_R`（绕 X 翻转）、`Cell` | 6308 |
+| `Oasis_Sluice` | 水门 · Oasis | 手枪 / 陶白枪身 + 水门光缝 | `Slide`（后坐）、`Cell`（握把内弹匣） | 1312 |
+| `Glacier_Lacuna` | 缺口 · 冰川星 | 长枪 / 三段半透冰片层 + 水位刻度 | `Bolt`（拉机）、`Cell`；冰片为静态件 | 5360 |
+| `Meridian_Spoke` | 辐条 · Meridian | 长枪 / 薄壁环 + 六辐 + 刻度 | `Cell`（鼓形）；环为静态件 | 6852 |
+| `Fifth_Echo` | 回声框 · 第五轨道圣匣 | 长枪 / 三重嵌套方框 + 虹彩缝 | `FrameOuter`（滑移）、`Cell`；内框为静态件 | 5724 |
+
+复现（工程根目录）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File Scripts/Weapons/build_weapons.ps1            # 全部 5 把
+powershell -ExecutionPolicy Bypass -File Scripts/Weapons/build_weapons.ps1 -Only Caldera_Fault -Render  # 单把 + 三视图预览
+powershell -ExecutionPolicy Bypass -File Scripts/Weapons/build_weapons.ps1 -ImportUE  # 生成 + 无头导入 UE（需关闭编辑器）
+```
+
+接口与验证记录（2026-12-21）：几何在武器空间以恒等变换导出（Skiff 模式），导入后 UE 局部 +X 向前、+Z 向上、右手握点为原点、单位厘米；`Saved/Weapons/<Id>/anchors.json` 给出 UE 坐标的 `Grip_R`/`Support_L`/`Muzzle`/`Sight`/`CellSeat` 与各活动件枢轴、轴向、行程（UE 侧用枢轴 SceneComponent + 网格反向偏移挂件）。生成器断言（流形、最小三角面、总长、三角面预算）与 UE 导入回读（槽名、X/Z 包围盒漂移 <2 cm）全部通过；轴向实测（不对称的护板/枪机位置）：Blender +Y → UE −Y，与 `anchors.json` 约定一致。预览图在 `Saved/Weapons/<Id>/preview/`（侧视/顶视/斜视），已逐把检查造型；`/Game/Weapons` 已加入 `DirectoriesToAlwaysCook`。
+
+已知边界：母材质为纯参数色，尚无纹理/噪声/磨损 pass（后续按局部坐标补表面细节）；法线走 40° 锐边 + EDGE 平滑导出（与 Skiff 同基础），枪管是否圆顺以编辑器目检为准；三角面总量偏低（1.3k–6.9k/把），第一人称近景若显粗再以配方增加细节件；动画、数值与拾取接入按后文推进。
 
 ## 动画、声音与手感
 
