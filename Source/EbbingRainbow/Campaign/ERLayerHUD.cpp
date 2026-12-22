@@ -7,6 +7,7 @@
 #include "Campaign/ERItemCatalog.h"
 #include "Campaign/ERItemPickup.h"
 #include "Campaign/ERLayerGameModeBase.h"
+#include "Campaign/ERModalInputSubsystem.h"
 #include "Campaign/ERNPCActor.h"
 #include "Campaign/ERRelicCatalog.h"
 #include "Campaign/ERRelicDrop.h"
@@ -14,12 +15,11 @@
 #include "Campaign/ERRunSubsystem.h"
 #include "Campaign/ERWeaponCatalog.h"
 #include "Campaign/ERWeaponSubsystem.h"
+#include "Campaign/ERWorldRegistrySubsystem.h"
 #include "CanvasItem.h"
 #include "Core/ERCollisionChannels.h"
 #include "Engine/Canvas.h"
-#include "Engine/Font.h"
 #include "Engine/World.h"
-#include "EngineUtils.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
@@ -333,33 +333,52 @@ void AERLayerHUD::DrawEnemyHealthBar(const AERLayerGameModeBase* GM, const AActo
 	const float FrameL = BarLeft - Border;
 	const float FrameT = BarTop - Border;
 
-	// 世界空间遮挡采样：每条竖列从相机向该列对应的世界点做 BattleLOS 射线，被墙体/掩体挡住则不绘制
+	// 世界空间遮挡采样：降采样为 5 列简化碰撞射线，并按 60ms 节流缓存每目标可见掩码（较原 10 列复杂射线降耗 >90%）
 	const float HFov = PlayerOwner->PlayerCameraManager ? PlayerOwner->PlayerCameraManager->GetFOVAngle() : 90.f;
 	const float WorldPerPx = 2.f * Depth * FMath::Tan(FMath::DegreesToRadians(HFov * 0.5f)) / FMath::Max(1.f, W);
-	constexpr int32 SampleCols = 10;
-	uint32 VisMask = 0;
-	FCollisionQueryParams LOSParams(SCENE_QUERY_STAT(EnemyHealthBarLOS), true, EnemyActor);
-	// 相机位于玩家胶囊内，而玩家胶囊对 BattleLOS 默认响应为 Block：
-	// 必须显式忽略玩家 Pawn，否则所有列都会在起点处命中自身被误判为遮挡。
-	if (const APawn* ViewPawn = PlayerOwner->GetPawn())
+	constexpr int32 SampleCols = 5;
+	const double NowSec = World->GetTimeSeconds();
+	FEnemyBarVisCache& VisEntry = EnemyBarVisCache.FindOrAdd(EnemyActor);
+	uint32 VisMask = VisEntry.VisMask;
+	if (NowSec >= VisEntry.NextTraceTime)
 	{
-		LOSParams.AddIgnoredActor(ViewPawn);
-	}
-	for (int32 I = 0; I < SampleCols; ++I)
-	{
-		const float U = (float(I) + 0.5f) / float(SampleCols);
-		const FVector Sample = WorldAnchor + CamRight * (((U - 0.5f) * TotalW) * WorldPerPx);
-		const FVector RayDir = (Sample - CamLoc).GetSafeNormal();
-		const FVector RayStart = CamLoc + RayDir * 18.f; // 离开第一人称视点近裁剪区，避免贴脸自碰撞
-		if (!World->LineTraceTestByChannel(RayStart, Sample, ER_TRACE_BATTLELOS, LOSParams))
+		VisMask = 0;
+		FCollisionQueryParams LOSParams(SCENE_QUERY_STAT(EnemyHealthBarLOS), false, EnemyActor);
+		// 相机位于玩家胶囊内，而玩家胶囊对 BattleLOS 默认响应为 Block：
+		// 必须显式忽略玩家 Pawn，否则所有列都会在起点处命中自身被误判为遮挡。
+		if (const APawn* ViewPawn = PlayerOwner->GetPawn())
 		{
-			VisMask |= (1u << I);
+			LOSParams.AddIgnoredActor(ViewPawn);
+		}
+		for (int32 I = 0; I < SampleCols; ++I)
+		{
+			const float U = (float(I) + 0.5f) / float(SampleCols);
+			const FVector Sample = WorldAnchor + CamRight * (((U - 0.5f) * TotalW) * WorldPerPx);
+			const FVector RayDir = (Sample - CamLoc).GetSafeNormal();
+			const FVector RayStart = CamLoc + RayDir * 18.f; // 离开第一人称视点近裁剪区，避免贴脸自碰撞
+			if (!World->LineTraceTestByChannel(RayStart, Sample, ER_TRACE_BATTLELOS, LOSParams))
+			{
+				VisMask |= (1u << I);
+			}
+		}
+		VisEntry.VisMask = VisMask;
+		VisEntry.NextTraceTime = NowSec + 0.06;
+		if (EnemyBarVisCache.Num() > 64)
+		{
+			for (auto It = EnemyBarVisCache.CreateIterator(); It; ++It)
+			{
+				if (!It.Key().IsValid())
+				{
+					It.RemoveCurrent();
+				}
+			}
 		}
 	}
 	if (VisMask == 0)
 	{
 		return;
 	}
+	FlushVisorBatch();
 
 	// 极简样式：纯白填充 + 纯黑描边，未填充部分透明透出场景；掉血时白条直接缩短
 	const FLinearColor BarInk(0.f, 0.f, 0.f, 0.94f * Alpha);
@@ -442,11 +461,6 @@ void AERLayerHUD::DrawHUD()
 	{
 		return;
 	}
-	if (!Typeface)
-	{
-		Typeface = LoadObject<UFont>(nullptr, TEXT("/Game/UI/Fonts/F_ERUI_Composite.F_ERUI_Composite"));
-	}
-
 	const float W = Canvas->SizeX;
 	const float H = Canvas->SizeY;
 	const float S = FMath::Min(W / 1520.f, H / 870.f);
@@ -454,50 +468,46 @@ void AERLayerHUD::DrawHUD()
 
 	// 面罩曲面映射：屏幕 chrome 走曲面，世界空间标记在各自作用域里 bypass
 	Visor.Setup(W, H, S, GetVisorStrength());
+	VisorBatch.ResetForFrame();
 	bVisorBypass = false;
 
-	const bool bWon = GM->IsLayerWon();
-	const bool bReward = GM->IsRewardOpen();
-	const bool bStation = GM->IsWeaponStationOpen();
-	const bool bInventory = GM->IsInventoryOpen();
-	const bool bDialogue = GM->IsDialogueOpen();
-	const bool bDead = GM->IsPlayerDead();
-	const bool bPlaying = !bWon && !bDead && !bReward && !bStation && !bInventory && !bDialogue;
-
-	if (bPlaying && !GM->IsMapOpen())
+	// 统一模态优先级（与 AERLayerPlayerController::ProcessLayerInput 共用 UERModalInputSubsystem::ResolveActiveModal）
+	const EERModalKind ActiveModal = UERModalInputSubsystem::ResolveActiveModal(*GM);
+	if (ActiveModal == EERModalKind::None && !GM->IsMapOpen())
 	{
 		DrawLayerPlayingHUD(GM, W, H, S);
 		DrawCommonCombatHUD(GM, RunSub, W, H, S);
 	}
-	else if (bPlaying)
+	else if (ActiveModal == EERModalKind::None)
 	{
 		DrawLayerMapOverlay(GM, W, H, S);
 	}
-	else if (bReward)
-	{
-		FVisorBypassScope Scope(this);
-		DrawRewardModal(GM, W, H, S);
-	}
-	else if (bStation)
-	{
-		FVisorBypassScope Scope(this);
-		DrawWeaponStationModal(GM, W, H, S);
-	}
-	else if (bInventory)
-	{
-		FVisorBypassScope Scope(this);
-		DrawInventoryModal(GM, W, H, S);
-	}
-	else if (bDialogue)
+	else if (ActiveModal == EERModalKind::Dialogue)
 	{
 		FVisorBypassScope Scope(this);
 		DrawDialogueModal(GM, W, H, S);
 	}
+	else if (ActiveModal == EERModalKind::Reward)
+	{
+		FVisorBypassScope Scope(this);
+		DrawRewardModal(GM, W, H, S);
+	}
+	else if (ActiveModal == EERModalKind::WeaponStation)
+	{
+		FVisorBypassScope Scope(this);
+		DrawWeaponStationModal(GM, W, H, S);
+	}
+	else if (ActiveModal == EERModalKind::Inventory)
+	{
+		FVisorBypassScope Scope(this);
+		DrawInventoryModal(GM, W, H, S);
+	}
 	else
 	{
 		FVisorBypassScope Scope(this);
-		DrawEndingOverlay(GM, W, H, S, bWon);
+		DrawEndingOverlay(GM, W, H, S, ActiveModal == EERModalKind::VictoryOverlay);
 	}
+	FlushVisorBatch();
 }
 
 void AERLayerHUD::DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubsystem* RunSub, float W, float H, float S)
@@ -746,72 +756,75 @@ void AERLayerHUD::DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubs
 			DrawDiamond(P.X, P.Y, 4.8f * S, S, HUDObsidian, 1.2f * S, true);
 		}
 
-		// 近距可拾取背包物品的世界空间微标（菱形点 + 数量角标，无长句）
+		// 近距可拾取背包物品与 NPC 世界空间微标（通过 O(1) 注册表遍历，零每帧全图 TActorIterator）
 		if (UWorld* CurWorld = GetWorld())
 		{
-			const ER::Campaign::FERItemCatalog& ItemCat = ER::Campaign::FERItemCatalog::Get();
-			const FVector PawnLoc = Pawn->GetActorLocation();
-			for (TActorIterator<AERItemPickup> It(CurWorld); It; ++It)
+			if (const UERWorldRegistrySubsystem* Registry = UERWorldRegistrySubsystem::Get(CurWorld))
 			{
-				const AERItemPickup* Pickup = *It;
-				if (!IsValid(Pickup) || Pickup->IsHidden())
+				const ER::Campaign::FERItemCatalog& ItemCat = ER::Campaign::FERItemCatalog::Get();
+				const FVector PawnLoc = Pawn->GetActorLocation();
+				for (const TWeakObjectPtr<AERItemPickup>& PickupPtr : Registry->GetPickups())
 				{
-					continue;
+					const AERItemPickup* Pickup = PickupPtr.Get();
+					if (!IsValid(Pickup) || Pickup->IsHidden())
+					{
+						continue;
+					}
+					const float DistSq = FVector::DistSquared(PawnLoc, Pickup->GetActorLocation());
+					if (DistSq > FMath::Square(1800.f))
+					{
+						continue;
+					}
+					const FVector P = Project(Pickup->GetActorLocation() + FVector(0.f, 0.f, 44.f));
+					if (P.Z <= 0.f || P.X < 24.f * S || P.X > W - 24.f * S || P.Y < 20.f * S || P.Y > H - 20.f * S)
+					{
+						continue;
+					}
+					const FERItemRow* Row = ItemCat.FindItem(Pickup->GetItemId());
+					const FLinearColor Tint = Row ? Row->GetTintColor() : HUDWhite;
+					const float Pulse = 1.f + 0.12f * FMath::Sin(Time * 5.2f);
+					DrawDiamond(P.X, P.Y, 6.2f * S * Pulse, S, Tint, 1.4f * S, false);
+					DrawDiamond(P.X, P.Y, 2.8f * S, S, Tint, 1.0f * S, true);
+					if (Pickup->GetCount() > 1)
+					{
+						DrawResonantTextAligned(FString::Printf(TEXT("%d"), Pickup->GetCount()),
+							P.X + 9.f * S, P.Y - 7.f * S, 11, S, HUDWhiteDim, EERVisorAlign::Left);
+					}
 				}
-				const float DistSq = FVector::DistSquared(PawnLoc, Pickup->GetActorLocation());
-				if (DistSq > FMath::Square(1800.f))
-				{
-					continue;
-				}
-				const FVector P = Project(Pickup->GetActorLocation() + FVector(0.f, 0.f, 44.f));
-				if (P.Z <= 0.f || P.X < 24.f * S || P.X > W - 24.f * S || P.Y < 20.f * S || P.Y > H - 20.f * S)
-				{
-					continue;
-				}
-				const FERItemRow* Row = ItemCat.FindItem(Pickup->GetItemId());
-				const FLinearColor Tint = Row ? Row->GetTintColor() : HUDWhite;
-				const float Pulse = 1.f + 0.12f * FMath::Sin(Time * 5.2f);
-				DrawDiamond(P.X, P.Y, 6.2f * S * Pulse, S, Tint, 1.4f * S, false);
-				DrawDiamond(P.X, P.Y, 2.8f * S, S, Tint, 1.0f * S, true);
-				if (Pickup->GetCount() > 1)
-				{
-					DrawResonantTextAligned(FString::Printf(TEXT("%d"), Pickup->GetCount()),
-						P.X + 9.f * S, P.Y - 7.f * S, 11, S, HUDWhiteDim, EERVisorAlign::Left);
-				}
-			}
 
-			// 近距可交互 NPC 头顶几何微标（尊重遮挡，无长句）
-			FVector CamLoc = FVector::ZeroVector;
-			FRotator CamRot = FRotator::ZeroRotator;
-			PlayerOwner->GetPlayerViewPoint(CamLoc, CamRot);
-			for (TActorIterator<AERNPCActor> It(CurWorld); It; ++It)
-			{
-				const AERNPCActor* NPC = *It;
-				if (!IsValid(NPC) || NPC->IsHidden() || !NPC->IsInteractable())
+				// 近距可交互 NPC 头顶几何微标（尊重遮挡，无长句）
+				FVector CamLoc = FVector::ZeroVector;
+				FRotator CamRot = FRotator::ZeroRotator;
+				PlayerOwner->GetPlayerViewPoint(CamLoc, CamRot);
+				for (const TWeakObjectPtr<AERNPCActor>& NPCPtr : Registry->GetNPCs())
 				{
-					continue;
+					const AERNPCActor* NPC = NPCPtr.Get();
+					if (!IsValid(NPC) || NPC->IsHidden() || !NPC->IsInteractable())
+					{
+						continue;
+					}
+					const float DistSq = FVector::DistSquared(PawnLoc, NPC->GetActorLocation());
+					if (DistSq > FMath::Square(950.f))
+					{
+						continue;
+					}
+					FCollisionQueryParams LOSParams(SCENE_QUERY_STAT(ERNPCMarkerLOS), false, Pawn);
+					LOSParams.AddIgnoredActor(NPC);
+					const FVector Focal = NPC->GetFocalWorldLocation();
+					if (CurWorld->LineTraceTestByChannel(CamLoc, Focal, ECC_Visibility, LOSParams))
+					{
+						continue;
+					}
+					const FVector P = Project(NPC->GetMarkerWorldLocation());
+					if (P.Z <= 0.f || P.X < 28.f * S || P.X > W - 28.f * S || P.Y < 24.f * S || P.Y > H - 24.f * S)
+					{
+						continue;
+					}
+					const float Pulse = 1.f + 0.10f * FMath::Sin(Time * 3.8f);
+					const FLinearColor MarkCol = bMono ? HUDWhite : HUDGold;
+					DrawDiamond(P.X, P.Y, 6.5f * S * Pulse, S, MarkCol, 1.5f * S, false);
+					DrawShadowRect(P.X - 1.6f * S, P.Y - 1.6f * S, 3.2f * S, 3.2f * S, S, HUDWhite, false);
 				}
-				const float DistSq = FVector::DistSquared(PawnLoc, NPC->GetActorLocation());
-				if (DistSq > FMath::Square(950.f))
-				{
-					continue;
-				}
-				FCollisionQueryParams LOSParams(SCENE_QUERY_STAT(ERNPCMarkerLOS), false, Pawn);
-				LOSParams.AddIgnoredActor(NPC);
-				const FVector Focal = NPC->GetFocalWorldLocation();
-				if (CurWorld->LineTraceTestByChannel(CamLoc, Focal, ECC_Visibility, LOSParams))
-				{
-					continue;
-				}
-				const FVector P = Project(NPC->GetMarkerWorldLocation());
-				if (P.Z <= 0.f || P.X < 28.f * S || P.X > W - 28.f * S || P.Y < 24.f * S || P.Y > H - 24.f * S)
-				{
-					continue;
-				}
-				const float Pulse = 1.f + 0.10f * FMath::Sin(Time * 3.8f);
-				const FLinearColor MarkCol = bMono ? HUDWhite : HUDGold;
-				DrawDiamond(P.X, P.Y, 6.5f * S * Pulse, S, MarkCol, 1.5f * S, false);
-				DrawShadowRect(P.X - 1.6f * S, P.Y - 1.6f * S, 3.2f * S, 3.2f * S, S, HUDWhite, false);
 			}
 		}
 	}
@@ -952,7 +965,7 @@ void AERLayerHUD::DrawWeaponStationModal(AERLayerGameModeBase* GM, float W, floa
 		DrawBoxOutline(CardL, CardT, CardW, CardH, S, bHover ? HUDWhite : HUDWhiteGhost, 1.2f * S, false);
 		DrawRect(HUDGold, CardL, CardT, CardW, (bHover || bEquipped ? 4.f : 2.f) * S);
 
-		DrawResonantText(FString::Printf(TEXT("%d"), K + 1), CardL + 14.f * S, CardT + 12.f * S, 13, S, SubInk, false, false);
+		DrawResonantText(FString::Printf(TEXT("%d"), K == 9 ? 0 : K + 1), CardL + 14.f * S, CardT + 12.f * S, 13, S, SubInk, false, false);
 		if (bEquipped)
 		{
 			DrawDiamond(CardL + CardW - 18.f * S, CardT + 18.f * S, 6.f * S, S, HUDGold, 1.5f * S, true, false);
@@ -1214,45 +1227,56 @@ void AERLayerHUD::DrawDialogueModal(AERLayerGameModeBase* GM, float W, float H, 
 	const float DivY = Panel.Top + 48.f * S;
 	DrawRect(FLinearColor(HUDWhiteGhost.R, HUDWhiteGhost.G, HUDWhiteGhost.B, 0.22f), Panel.Left + PadX, DivY, Panel.Width - PadX * 2.f, 1.f * S);
 
-	// 自动按字符宽度换行，兼容中文长句。
+	// 自动按字符宽度换行，兼容中文长句；结果按节点/正文/宽度缓存，避免每帧 O(N^2) 测量与字符串堆分配。
 	const float BodyTopY = DivY + 16.f * S;
 	const float BodyMaxW = Panel.Width - PadX * 2.f;
-	const FSlateFontInfo BodyFont = MakeScaledFont(22.f, S);
-	TArray<FString> Lines;
-	FString CurrentLine;
-	for (int32 I = 0; I < Node.LineText.Len(); ++I)
+	if (CachedDialogueNodeId != Node.NodeId
+		|| CachedDialogueText != Node.LineText
+		|| !FMath::IsNearlyEqual(CachedDialogueWrapW, BodyMaxW, 0.5f)
+		|| !FMath::IsNearlyEqual(CachedDialogueFontS, S, 0.002f))
 	{
-		const TCHAR Ch = Node.LineText[I];
-		if (Ch == TEXT('\r'))
+		CachedDialogueNodeId = Node.NodeId;
+		CachedDialogueText = Node.LineText;
+		CachedDialogueWrapW = BodyMaxW;
+		CachedDialogueFontS = S;
+		CachedDialogueLines.Reset();
+
+		const FSlateFontInfo BodyFont = MakeScaledFont(22.f, S);
+		FString CurrentLine;
+		for (int32 I = 0; I < Node.LineText.Len(); ++I)
 		{
-			continue;
+			const TCHAR Ch = Node.LineText[I];
+			if (Ch == TEXT('\r'))
+			{
+				continue;
+			}
+			if (Ch == TEXT('\n'))
+			{
+				CachedDialogueLines.Add(CurrentLine);
+				CurrentLine.Reset();
+				continue;
+			}
+			const FString Candidate = CurrentLine + FString::Chr(Ch);
+			if (!CurrentLine.IsEmpty() && MeasureTextSize(Candidate, BodyFont).X > BodyMaxW)
+			{
+				CachedDialogueLines.Add(CurrentLine);
+				CurrentLine = FString::Chr(Ch);
+			}
+			else
+			{
+				CurrentLine = Candidate;
+			}
 		}
-		if (Ch == TEXT('\n'))
+		if (!CurrentLine.IsEmpty())
 		{
-			Lines.Add(CurrentLine);
-			CurrentLine.Reset();
-			continue;
+			CachedDialogueLines.Add(CurrentLine);
 		}
-		const FString Candidate = CurrentLine + FString::Chr(Ch);
-		if (!CurrentLine.IsEmpty() && MeasureTextSize(Candidate, BodyFont).X > BodyMaxW)
-		{
-			Lines.Add(CurrentLine);
-			CurrentLine = FString::Chr(Ch);
-		}
-		else
-		{
-			CurrentLine = Candidate;
-		}
-	}
-	if (!CurrentLine.IsEmpty())
-	{
-		Lines.Add(CurrentLine);
 	}
 	const float LineStepY = 28.f * S;
-	const int32 MaxLines = FMath::Min(Lines.Num(), 3);
+	const int32 MaxLines = FMath::Min(CachedDialogueLines.Num(), 3);
 	for (int32 L = 0; L < MaxLines; ++L)
 	{
-		DrawResonantTextAligned(Lines[L], Panel.Left + PadX, BodyTopY + float(L) * LineStepY, 22.f, S, HUDWhite, EERVisorAlign::Left, false);
+		DrawResonantTextAligned(CachedDialogueLines[L], Panel.Left + PadX, BodyTopY + float(L) * LineStepY, 22.f, S, HUDWhite, EERVisorAlign::Left, false);
 	}
 
 	// 选项按钮（鼠标点击或数字键 1..N）

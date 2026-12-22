@@ -52,7 +52,7 @@ enum class EQueenAction : uint8
  * cyclops eye is a real 2x weak point on the collision sphere.
  */
 UCLASS()
-class EBBINGRAINBOW_API AQueenBoss : public AActor, public IERCombatEnemy
+class EBBINGRAINBOW_API AQueenBoss : public AActor, public IERCombatEnemy, public IERBossHUDProvider
 {
 	GENERATED_BODY()
 
@@ -74,6 +74,17 @@ public:
 	virtual float GetEnemyHP() const override { return HP; }
 	virtual float GetEnemyMaxHP() const override { return MaxHP; }
 	virtual float GetEnemyBodyRadius() const override { return 330.f; }
+
+	//~ IERBossHUDProvider
+	virtual FString GetBossDisplayName() const override { return TEXT("QUEEN // 蛛形女王"); }
+	virtual bool IsBossBarVisible() const override { return State != EQueenState::Dormant && State != EQueenState::Dead; }
+	virtual float GetBossHP() const override { return HP; }
+	virtual float GetBossMaxHP() const override { return MaxHP; }
+	virtual int32 GetBossPhase() const override { return Phase; }
+	virtual void GetBossPhaseThresholds(TArray<float>& OutFractions) const override
+	{
+		OutFractions = { 0.65f, 0.32f };
+	}
 
 	float GetHP() const { return HP; }
 	float GetMaxHP() const { return MaxHP; }

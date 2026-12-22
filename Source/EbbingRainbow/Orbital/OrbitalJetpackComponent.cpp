@@ -137,19 +137,19 @@ void UOrbitalJetpackComponent::UpdateThrustersAndFuel(
 		{
 			Move.ClearAtmosphereForce();
 			float CruiseCap = bDeepSpace ? 36000.f : 13000.f;
-			if (!bDeepSpace && Owner.GetReferenceBodyIndex() == 2)
+			if (!bDeepSpace)
 			{
-				if (const AOrbitalStageActor* Stage = Owner.GetStageActor(); Stage && Stage->GetGlacierAtmosphere())
+				const AOrbitalStageActor* Stage = Owner.GetStageActor();
+				const AOrbitalGlacierAtmosphere* GlacierAtmo = Stage ? Stage->GetGlacierAtmosphere() : nullptr;
+				const FOrbitalBodyRuntime* Glacier = (Stage && GlacierAtmo) ? Stage->FindBodyForActor(GlacierAtmo) : nullptr;
+				if (Glacier && Glacier->BodyIndex == Owner.GetReferenceBodyIndex())
 				{
-					const auto Sample = Stage->GetGlacierAtmosphere()->SampleAtWorld(Owner.GetActorLocation(), Stage->GetSolarSimTime());
+					const auto Sample = GlacierAtmo->SampleAtWorld(Owner.GetActorLocation(), Stage->GetSolarSimTime());
 					if (Sample.bInAtmosphere)
 					{
 						const float AtmoCap = bBoostActive ? 6000.f : 3500.f;
 						CruiseCap = FMath::Lerp(13000.f, AtmoCap, Sample.DensityAlpha);
-						const FOrbitalBodyRuntime* Glacier = Stage->GetBody(2);
-						const FVector WindWorld = Glacier
-							? Glacier->CurrTransform.TransformVectorNoScale(Sample.WindVelocityLocalCm)
-							: Sample.WindVelocityLocalCm;
+						const FVector WindWorld = Glacier->CurrTransform.TransformVectorNoScale(Sample.WindVelocityLocalCm);
 						Move.SetAtmosphereForce(Sample.DragRate, WindWorld);
 					}
 				}

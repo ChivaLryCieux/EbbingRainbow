@@ -176,6 +176,26 @@ void FERDialogueCatalog::Load()
 		}
 		return A.NodeId.LexicalLess(B.NodeId);
 	});
+
+	EntryIndexByDialogue.Reset();
+	NodeIndexByKey.Reset();
+	NodeIndexByKey.Reserve(Nodes.Num());
+	for (int32 I = 0; I < Nodes.Num(); ++I)
+	{
+		const FERDialogueNodeRow& Row = Nodes[I];
+		NodeIndexByKey.Add(TPair<FName, FName>(Row.DialogueId, Row.NodeId), I);
+		if (Row.bIsEntryNode || !EntryIndexByDialogue.Contains(Row.DialogueId))
+		{
+			if (Row.bIsEntryNode)
+			{
+				EntryIndexByDialogue.Add(Row.DialogueId, I);
+			}
+			else
+			{
+				EntryIndexByDialogue.FindOrAdd(Row.DialogueId, I);
+			}
+		}
+	}
 }
 
 const FERDialogueNodeRow* FERDialogueCatalog::FindEntryNode(FName DialogueId) const
@@ -184,23 +204,11 @@ const FERDialogueNodeRow* FERDialogueCatalog::FindEntryNode(FName DialogueId) co
 	{
 		return nullptr;
 	}
-	const FERDialogueNodeRow* FirstMatch = nullptr;
-	for (const FERDialogueNodeRow& Row : Nodes)
+	if (const int32* Idx = EntryIndexByDialogue.Find(DialogueId))
 	{
-		if (Row.DialogueId != DialogueId)
-		{
-			continue;
-		}
-		if (Row.bIsEntryNode)
-		{
-			return &Row;
-		}
-		if (!FirstMatch)
-		{
-			FirstMatch = &Row;
-		}
+		return Nodes.IsValidIndex(*Idx) ? &Nodes[*Idx] : nullptr;
 	}
-	return FirstMatch;
+	return nullptr;
 }
 
 const FERDialogueNodeRow* FERDialogueCatalog::FindNode(FName DialogueId, FName NodeId) const
@@ -209,12 +217,9 @@ const FERDialogueNodeRow* FERDialogueCatalog::FindNode(FName DialogueId, FName N
 	{
 		return nullptr;
 	}
-	for (const FERDialogueNodeRow& Row : Nodes)
+	if (const int32* Idx = NodeIndexByKey.Find(TPair<FName, FName>(DialogueId, NodeId)))
 	{
-		if (Row.DialogueId == DialogueId && Row.NodeId == NodeId)
-		{
-			return &Row;
-		}
+		return Nodes.IsValidIndex(*Idx) ? &Nodes[*Idx] : nullptr;
 	}
 	return nullptr;
 }

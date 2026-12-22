@@ -25,6 +25,7 @@ namespace ER::Debug
 
 		FCmdlineFlags()
 		{
+#if !UE_BUILD_SHIPPING
 			const TCHAR* Cmd = FCommandLine::Get();
 			if (!Cmd)
 			{
@@ -43,6 +44,7 @@ namespace ER::Debug
 			bNatureFlat    = FParse::Param(Cmd, TEXT("NatureFlat"));
 			bHallShowcase  = FParse::Param(Cmd, TEXT("HallShowcase"));
 			bArchDump      = FParse::Param(Cmd, TEXT("ArchDump"));
+#endif
 		}
 	};
 

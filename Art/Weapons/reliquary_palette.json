@@ -1,0 +1,15 @@
+{
+  "materials": {
+    "Seal":     {"color":[0.012,0.015,0.021], "metallic":0.46, "roughness":0.42, "alpha":1, "emission":[0,0,0], "emission_strength":0},
+    "Rubber":   {"color":[0.024,0.027,0.031], "metallic":0.04, "roughness":0.68, "alpha":1, "emission":[0,0,0], "emission_strength":0},
+    "Graphite": {"color":[0.066,0.075,0.093], "metallic":0.68, "roughness":0.34, "alpha":1, "emission":[0,0,0], "emission_strength":0},
+    "Ash":      {"color":[0.24,0.216,0.194], "metallic":0.47, "roughness":0.45, "alpha":1, "emission":[0,0,0], "emission_strength":0},
+    "Ivory":    {"color":[0.63,0.61,0.55], "metallic":0.27, "roughness":0.34, "alpha":1, "emission":[0,0,0], "emission_strength":0},
+    "Nickel":   {"color":[0.37,0.395,0.428], "metallic":0.88, "roughness":0.26, "alpha":1, "emission":[0,0,0], "emission_strength":0},
+    "Bronze":   {"color":[0.48,0.21,0.065], "metallic":0.83, "roughness":0.32, "alpha":1, "emission":[0,0,0], "emission_strength":0},
+    "Prism":    {"color":[0.12,0.28,0.38], "metallic":0.18, "roughness":0.09, "alpha":0.22, "emission":[0.036,0.087,0.115], "emission_strength":0.38},
+    "Violet":   {"color":[0.38,0.15,0.92], "metallic":0.1, "roughness":0.23, "alpha":1, "emission":[0.38,0.116,1.0], "emission_strength":6.5},
+    "Ion":      {"color":[0.04,0.71,0.95], "metallic":0.1, "roughness":0.23, "alpha":1, "emission":[0.025,0.78,1], "emission_strength":5.2},
+    "Ember":    {"color":[0.93,0.26,0.04], "metallic":0.1, "roughness":0.23, "alpha":1, "emission":[1,0.225,0.024], "emission_strength":6.2}
+  }
+}

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/EngineTypes.h"
 #include "Fonts/SlateFontInfo.h"
 
 class UCanvas;
@@ -77,6 +78,49 @@ namespace ERVisor
 			return T * T * (1.35f + 2.20f * T);
 		}
 	};
+
+	/**
+	 * 帧级矢量合批与复用 Scratch 缓冲：
+	 * 挂在 AERLayerHUD 上跨帧复用容量，将单帧 80-130 次独立 GWhiteTexture Canvas->DrawItem
+	 * 与 300-600 次临时 TArray 堆分配收敛为极少数合批提交与近零每帧分配。
+	 */
+	struct EBBINGRAINBOW_API FBatch
+	{
+		struct FStationScratch
+		{
+			FVector2D Pos;
+			FVector2D MiterN;
+			float MiterScale = 1.f;
+			float CoreHalf = 0.f;
+			float OuterHalf = 1.f;
+			FLinearColor Col;
+			FLinearColor EdgeCol;
+		};
+
+		struct FColPtsScratch
+		{
+			FVector2D TopOut, TopIn, BotIn, BotOut;
+		};
+
+		TArray<FCanvasUVTri> PendingTris;
+		TArray<FVector2D> Mapped;
+		TArray<FVector2D> Flat;
+		TArray<FLinearColor> Cols;
+		TArray<FVector2D> SegDirs;
+		TArray<FStationScratch> Stations;
+		TArray<FColPtsScratch> ColPts;
+		TArray<FVector2D> Inner;
+		TArray<FVector2D> Outer;
+		TArray<FVector2D> TempPts;
+		TArray<FLinearColor> TempCols;
+
+		void ResetForFrame()
+		{
+			PendingTris.Reset();
+		}
+
+		void Flush(UCanvas* Canvas);
+	};
 }
 
 enum class EERVisorAlign : uint8
@@ -93,9 +137,10 @@ enum class EERVisorAlign : uint8
 class FERVisorPainter
 {
 public:
-	FERVisorPainter(UCanvas* InCanvas, const ERVisor::FView& InView, bool bInAllowWarp = true);
+	FERVisorPainter(UCanvas* InCanvas, const ERVisor::FView& InView, bool bInAllowWarp = true, ERVisor::FBatch* InBatch = nullptr);
 
 	bool IsValid() const { return Canvas != nullptr; }
+	void FlushBatch() const { if (Batch) { Batch->Flush(Canvas); } }
 	bool IsWarpEnabled() const { return bHasLocalDisc || (bAllowWarp && View.IsActive()); }
 
 	/**
@@ -161,6 +206,7 @@ private:
 	UCanvas* Canvas = nullptr;
 	ERVisor::FView View;
 	bool bAllowWarp = true;
+	ERVisor::FBatch* Batch = nullptr;
 
 	bool bHasLocalDisc = false;
 	FVector2D LocalDiscCenter = FVector2D::ZeroVector;

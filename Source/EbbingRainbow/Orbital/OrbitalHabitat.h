@@ -81,6 +81,11 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<ULocalFogVolumeComponent>> HazeVolumes;
 
+	TArray<float> CachedHazeDays;
+	float CachedHazeIntensity = -1.f;
+	float CachedHazeStrip = -1.f;
+	bool bCachedHazeActive = false;
+
 	FVector LocalSunMeters = FVector::ZeroVector;
 
 	UPROPERTY(Transient)

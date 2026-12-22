@@ -2,6 +2,7 @@
 #include "Audio/ERCombatAudio.h"
 #include "Campaign/ERLayerGameModeBase.h"
 #include "Campaign/ERNPCActor.h"
+#include "Campaign/ERWorldRegistrySubsystem.h"
 #include "Core/ERLog.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -135,9 +136,14 @@ AERNPCActor* UERDialogueSubsystem::FindNearestInteractableNPC(const AERLayerGame
 	double BestDistSq = TNumericLimits<double>::Max();
 	AERNPCActor* BestNPC = nullptr;
 
-	for (TActorIterator<AERNPCActor> It(World); It; ++It)
+	const UERWorldRegistrySubsystem* Registry = UERWorldRegistrySubsystem::Get(World);
+	if (!Registry)
 	{
-		AERNPCActor* NPC = *It;
+		return nullptr;
+	}
+	for (const TWeakObjectPtr<AERNPCActor>& NPCPtr : Registry->GetNPCs())
+	{
+		AERNPCActor* NPC = NPCPtr.Get();
 		if (!IsValid(NPC) || NPC->IsHidden() || !NPC->IsInteractable())
 		{
 			continue;
@@ -313,9 +319,14 @@ void UERDialogueSubsystem::TickPassiveTriggers(AERLayerGameModeBase& GM, APlayer
 	const FVector PawnEye = Pawn->GetPawnViewLocation();
 	const FVector PawnWorldLoc = Pawn->GetActorLocation();
 
-	for (TActorIterator<AERNPCActor> It(World); It; ++It)
+	const UERWorldRegistrySubsystem* Registry = UERWorldRegistrySubsystem::Get(World);
+	if (!Registry)
 	{
-		AERNPCActor* NPC = *It;
+		return;
+	}
+	for (const TWeakObjectPtr<AERNPCActor>& NPCPtr : Registry->GetNPCs())
+	{
+		AERNPCActor* NPC = NPCPtr.Get();
 		if (!IsValid(NPC) || NPC->IsHidden() || !NPC->IsPassiveTriggerEnabled())
 		{
 			continue;

@@ -169,6 +169,12 @@ namespace ER::Campaign
 		}
 		ItemIds = MoveTemp(SortedIds);
 		Items = MoveTemp(SortedRows);
+		ItemIndexById.Reset();
+		ItemIndexById.Reserve(ItemIds.Num());
+		for (int32 I = 0; I < ItemIds.Num(); ++I)
+		{
+			ItemIndexById.Add(ItemIds[I], I);
+		}
 	}
 
 	const FERItemRow* FERItemCatalog::FindItem(FName ItemId) const
@@ -177,12 +183,9 @@ namespace ER::Campaign
 		{
 			return nullptr;
 		}
-		for (int32 I = 0; I < ItemIds.Num(); ++I)
+		if (const int32* Idx = ItemIndexById.Find(ItemId))
 		{
-			if (ItemIds[I] == ItemId)
-			{
-				return &Items[I];
-			}
+			return Items.IsValidIndex(*Idx) ? &Items[*Idx] : nullptr;
 		}
 		return nullptr;
 	}

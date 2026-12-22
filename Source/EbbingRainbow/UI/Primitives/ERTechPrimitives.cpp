@@ -29,9 +29,16 @@ namespace
 
 		if (UTexture2D* WhiteTex = ERUI::GetWhiteTexture())
 		{
+			// 保持弱引用与 GC 根保护，防止切图或跨 PIE 周期时静态 FSlateBrush 悬空崩溃。
+			static TWeakObjectPtr<UTexture2D> CachedTex;
 			static FSlateBrush ProjectWhiteBrush;
-			if (ProjectWhiteBrush.GetResourceObject() != WhiteTex)
+			if (CachedTex.Get() != WhiteTex)
 			{
+				if (!WhiteTex->IsRooted())
+				{
+					WhiteTex->AddToRoot();
+				}
+				CachedTex = WhiteTex;
 				ProjectWhiteBrush.SetResourceObject(WhiteTex);
 				ProjectWhiteBrush.DrawAs = ESlateBrushDrawType::Image;
 				ProjectWhiteBrush.ImageSize = FVector2D(4.0f, 4.0f);
@@ -551,7 +558,7 @@ public:
 	SLATE_BEGIN_ARGS(SERPrismBarLeaf) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments&) { ForceVolatile(true); }
+	void Construct(const FArguments&) { ForceVolatile(false); }
 
 	bool bVertical = true;
 	FVector2D BarSize = FVector2D(3.0f, 44.0f);
@@ -605,12 +612,19 @@ void UERPrismBar::SynchronizeProperties()
 	MyLeaf->BarSize = BarSize;
 	MyLeaf->bAnimate = bAnimateShimmer;
 	MyLeaf->RevealAlpha = RevealAlpha;
+	MyLeaf->ForceVolatile(bAnimateShimmer && RevealAlpha > 0.005f);
+	MyLeaf->Invalidate(EInvalidateWidgetReason::Paint);
 }
 
 void UERPrismBar::SetRevealAlpha(float InAlpha)
 {
 	RevealAlpha = InAlpha;
-	if (MyLeaf.IsValid()) { MyLeaf->RevealAlpha = RevealAlpha; }
+	if (MyLeaf.IsValid())
+	{
+		MyLeaf->RevealAlpha = RevealAlpha;
+		MyLeaf->ForceVolatile(MyLeaf->bAnimate && RevealAlpha > 0.005f);
+		MyLeaf->Invalidate(EInvalidateWidgetReason::Paint);
+	}
 }
 
 void UERPrismBar::ReleaseSlateResources(bool bReleaseChildren)

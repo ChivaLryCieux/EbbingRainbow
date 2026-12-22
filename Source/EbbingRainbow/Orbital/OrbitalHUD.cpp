@@ -148,26 +148,6 @@ namespace
 		ECVF_Cheat);
 #endif
 
-	struct FVisorAdaptState
-	{
-		float ExposureSec = 0.f;
-		float SmoothedMul = 1.f;
-		FVector PrevLightWorldDir = FVector::ForwardVector;
-		bool bHasPrevLightDir = false;
-	};
-
-	FVisorAdaptState& GetVisorAdaptState(const AOrbitalHUD* OwnerHUD)
-	{
-		static TWeakObjectPtr<const AOrbitalHUD> CachedOwner;
-		static FVisorAdaptState State;
-		if (CachedOwner.Get() != OwnerHUD)
-		{
-			CachedOwner = OwnerHUD;
-			State = FVisorAdaptState();
-		}
-		return State;
-	}
-
 	float Fbm2(float X, float Y)
 	{
 		const float A = ValueNoise(X, Y);
@@ -302,22 +282,53 @@ bool AOrbitalHUD::ShouldDrawLayerHUD(const AERLayerGameModeBase* GM) const
 	return OrbGM != nullptr && OrbGM->IsEntered() && Cast<AOrbitalCharacter>(PlayerOwner ? PlayerOwner->GetPawn() : nullptr) != nullptr;
 }
 
+bool AOrbitalHUD::IsInSanctumCached() const
+{
+	if (CachedSanctumFrame != GFrameCounter)
+	{
+		CachedSanctumFrame = GFrameCounter;
+		const AERLayerGameModeBase* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AERLayerGameModeBase>() : nullptr;
+		bCachedInSanctum = (GM && GM->GetSanctum() != nullptr);
+	}
+	return bCachedInSanctum;
+}
+
 float AOrbitalHUD::GetChromeScale() const
 {
-	const AERLayerGameModeBase* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AERLayerGameModeBase>() : nullptr;
-	return (GM && GM->GetSanctum()) ? 1.0f : 1.5f;
+	return IsInSanctumCached() ? 1.0f : 1.5f;
 }
 
 float AOrbitalHUD::GetInteractPromptY(float H, float S) const
 {
-	const AERLayerGameModeBase* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AERLayerGameModeBase>() : nullptr;
-	return (GM && GM->GetSanctum()) ? (H - 96.f * S) : (H - 188.f * S);
+	return IsInSanctumCached() ? (H - 96.f * S) : (H - 188.f * S);
 }
 
 bool AOrbitalHUD::IsMonochromeHUD() const
 {
-	const AERLayerGameModeBase* GM = GetWorld() ? GetWorld()->GetAuthGameMode<AERLayerGameModeBase>() : nullptr;
-	return !(GM && GM->GetSanctum());
+	return !IsInSanctumCached();
+}
+
+void AOrbitalHUD::EnsureOrbitSamplesCached(const AOrbitalStageActor* Stage, const FVector& SunLoc)
+{
+	if (!Stage)
+	{
+		return;
+	}
+	const TArray<FOrbitalBodyRuntime>& Bodies = Stage->GetBodies();
+	if (CachedOrbitStage.Get() == Stage
+		&& CachedOrbitPaths.Num() == Bodies.Num()
+		&& CachedOrbitSunLoc.Equals(SunLoc, 1.0))
+	{
+		return;
+	}
+	CachedOrbitStage = Stage;
+	CachedOrbitSunLoc = SunLoc;
+	CachedOrbitPaths.SetNum(Bodies.Num());
+	for (int32 I = 0; I < Bodies.Num(); ++I)
+	{
+		Bodies[I].Orbit.SampleOrbitPath(SunLoc, 88, CachedOrbitPaths[I].MiniPoints);
+		Bodies[I].Orbit.SampleOrbitPath(SunLoc, 128, CachedOrbitPaths[I].FullPoints);
+	}
 }
 
 void AOrbitalHUD::DrawCrosshair(AERLayerGameModeBase* GM, float CX, float CY, float S)
@@ -426,16 +437,15 @@ void AOrbitalHUD::DrawSolarOrrery(
 		}
 	}
 
-	// 1. 高清连续闭合轨道曲线：斜接抗锯齿丝带，彻底消除分段折角与半透明接头重叠。
-	TArray<FVector> PathPts;
+	// 1. 高清连续闭合轨道曲线：复用建图期缓存的静态开普勒采样点（零每帧三角函数/四元数开销）。
+	EnsureOrbitSamplesCached(Stage, SunLoc);
 	TArray<FVector2D> OrbitLoop;
-	const int32 PathSteps = bFullMap ? 128 : 88;
 	const float PathAlpha = bFullMap ? 0.56f : 0.44f;
 	const FLinearColor PathCol(OrbWhite.R, OrbWhite.G, OrbWhite.B, PathAlpha);
 	const float PathThick = bFullMap ? 1.4f * S : 1.0f * S;
-	for (const FOrbitalBodyRuntime& Body : Bodies)
+	for (int32 I = 0; I < Bodies.Num(); ++I)
 	{
-		Body.Orbit.SampleOrbitPath(SunLoc, PathSteps, PathPts);
+		const TArray<FVector>& PathPts = bFullMap ? CachedOrbitPaths[I].FullPoints : CachedOrbitPaths[I].MiniPoints;
 		OrbitLoop.Reset(PathPts.Num());
 		for (const FVector& WP : PathPts)
 		{
@@ -725,17 +735,23 @@ void AOrbitalHUD::DrawVisorIridescence(const AOrbitalStageActor* Stage, const AO
 
 		if (BestAxialCandidate > BestEnergy && BestAxialCandidate > 0.01f)
 		{
-			FCollisionQueryParams Params(SCENE_QUERY_STAT(VisorAxialLOS), false);
-			if (Hero)
+			// 与太阳遮挡射线一致：80ms 节流缓存轴灯 LOS，避免在生态筒内每帧 DrawHUD 触发同步射线。
+			if (Now >= NextAxialTraceTime)
 			{
-				Params.AddIgnoredActor(Hero);
-				if (const AOrbitalSkiff* Ship = Hero->GetPilotedSkiff())
+				NextAxialTraceTime = Now + 0.08;
+				FCollisionQueryParams Params(SCENE_QUERY_STAT(VisorAxialLOS), false);
+				if (Hero)
 				{
-					Params.AddIgnoredActor(Ship);
+					Params.AddIgnoredActor(Hero);
+					if (const AOrbitalSkiff* Ship = Hero->GetPilotedSkiff())
+					{
+						Params.AddIgnoredActor(Ship);
+					}
 				}
+				Params.AddIgnoredActor(Oasis);
+				bCachedAxialClear = !World->LineTraceTestByChannel(CamLoc + BestAxialDir * 40.f, BestAxialPos, ECC_Visibility, Params);
 			}
-			Params.AddIgnoredActor(Oasis);
-			if (!World->LineTraceTestByChannel(CamLoc + BestAxialDir * 40.f, BestAxialPos, ECC_Visibility, Params))
+			if (bCachedAxialClear)
 			{
 				BestEnergy = BestAxialCandidate;
 				BestLightProj = FVector2D(float(FVector::DotProduct(BestAxialDir, CamRight)), -float(FVector::DotProduct(BestAxialDir, CamUp)));
@@ -745,7 +761,7 @@ void AOrbitalHUD::DrawVisorIridescence(const AOrbitalStageActor* Stage, const AO
 	}
 
 	// 3. 长时间注视强光的视觉/面罩自适应变淡：初见强光清晰绽放，持续盯着看后平滑淡化至仅剩一点点余色，移开视线或换看新光源后恢复
-	FVisorAdaptState& Adapt = GetVisorAdaptState(this);
+	FVisorAdaptState& Adapt = VisorAdaptState;
 	if (BestEnergy > 0.08f && Adapt.bHasPrevLightDir)
 	{
 		const float DirAlign = float(FVector::DotProduct(Adapt.PrevLightWorldDir, BestLightWorldDir));
@@ -858,6 +874,22 @@ void AOrbitalHUD::DrawVisorIridescence(const AOrbitalStageActor* Stage, const AO
 		OutCol = FLinearColor(Weight, Weight, Weight, 1.f);
 	};
 
+	// 预计算 (GridU+1)x(GridV+1) = 209 个共享网格顶点，替代原先 4x18x10 = 720 次重复求值（3.44x 提速）
+	constexpr int32 VertW = GridU + 1;
+	constexpr int32 VertH = GridV + 1;
+	FVector2D GridPos[VertW * VertH];
+	FLinearColor GridCol[VertW * VertH];
+	for (int32 IV = 0; IV < VertH; ++IV)
+	{
+		const float V01 = float(IV) / float(GridV);
+		for (int32 IU = 0; IU < VertW; ++IU)
+		{
+			const float U01 = float(IU) / float(GridU);
+			const int32 Idx = IV * VertW + IU;
+			SampleVert(U01, V01, GridPos[Idx], GridCol[Idx]);
+		}
+	}
+
 	for (int32 IV = 0; IV < GridV; ++IV)
 	{
 		const float V0 = float(IV) / float(GridV);
@@ -866,26 +898,25 @@ void AOrbitalHUD::DrawVisorIridescence(const AOrbitalStageActor* Stage, const AO
 		{
 			const float U0 = float(IU) / float(GridU);
 			const float U1 = float(IU + 1) / float(GridU);
-			FVector2D P00, P10, P11, P01;
-			FLinearColor C00, C10, C11, C01;
-			SampleVert(U0, V0, P00, C00);
-			SampleVert(U1, V0, P10, C10);
-			SampleVert(U1, V1, P11, C11);
-			SampleVert(U0, V1, P01, C01);
+			const int32 I00 = IV * VertW + IU;
+			const int32 I10 = I00 + 1;
+			const int32 I01 = (IV + 1) * VertW + IU;
+			const int32 I11 = I01 + 1;
 
 			FCanvasUVTri T0;
-			T0.V0_Pos = P00; T0.V0_UV = FVector2D(U0, V0); T0.V0_Color = C00;
-			T0.V1_Pos = P10; T0.V1_UV = FVector2D(U1, V0); T0.V1_Color = C10;
-			T0.V2_Pos = P11; T0.V2_UV = FVector2D(U1, V1); T0.V2_Color = C11;
+			T0.V0_Pos = GridPos[I00]; T0.V0_UV = FVector2D(U0, V0); T0.V0_Color = GridCol[I00];
+			T0.V1_Pos = GridPos[I10]; T0.V1_UV = FVector2D(U1, V0); T0.V1_Color = GridCol[I10];
+			T0.V2_Pos = GridPos[I11]; T0.V2_UV = FVector2D(U1, V1); T0.V2_Color = GridCol[I11];
 			FCanvasUVTri T1;
-			T1.V0_Pos = P00; T1.V0_UV = FVector2D(U0, V0); T1.V0_Color = C00;
-			T1.V1_Pos = P11; T1.V1_UV = FVector2D(U1, V1); T1.V1_Color = C11;
-			T1.V2_Pos = P01; T1.V2_UV = FVector2D(U0, V1); T1.V2_Color = C01;
+			T1.V0_Pos = GridPos[I00]; T1.V0_UV = FVector2D(U0, V0); T1.V0_Color = GridCol[I00];
+			T1.V1_Pos = GridPos[I11]; T1.V1_UV = FVector2D(U1, V1); T1.V1_Color = GridCol[I11];
+			T1.V2_Pos = GridPos[I01]; T1.V2_UV = FVector2D(U0, V1); T1.V2_Color = GridCol[I01];
 			Tris.Add(T0);
 			Tris.Add(T1);
 		}
 	}
 
+	FlushVisorBatch();
 	FCanvasTriangleItem Item(Tris, FilmTex->GetResource());
 	Item.BlendMode = SE_BLEND_Additive;
 	Canvas->DrawItem(Item);
@@ -893,6 +924,7 @@ void AOrbitalHUD::DrawVisorIridescence(const AOrbitalStageActor* Stage, const AO
 
 void AOrbitalHUD::DrawVisorFrame(const AOrbitalStageActor* Stage, const AOrbitalCharacter* Hero, float W, float H, float S)
 {
+	FlushVisorBatch();
 	// 柔和三次缓出面罩边缘暗角（无生硬竖带接缝，不走曲面映射）
 	DrawSoftVisorVignette(Canvas, W, H, S);
 

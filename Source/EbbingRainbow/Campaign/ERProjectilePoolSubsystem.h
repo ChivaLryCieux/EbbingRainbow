@@ -6,6 +6,7 @@
 
 class ASanctumProjectile;
 class UMaterialInstanceDynamic;
+class UMaterialInterface;
 
 /**
  * 关卡共通弹丸复用池与发光材质缓存：三层战斗共享零 GC 弹丸管线。
@@ -27,6 +28,7 @@ public:
 	void DestroyAllProjectiles();
 
 	UMaterialInstanceDynamic* GetSharedGlowMaterial(const FLinearColor& Color, float EmissiveStrength);
+	UMaterialInterface* GetDronePulseMaterial();
 
 private:
 	static constexpr int32 MaxPooledProjectiles = 192;
@@ -34,9 +36,15 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ASanctumProjectile>> AllProjectiles;
 
+	UPROPERTY(Transient)
 	TArray<TObjectPtr<ASanctumProjectile>> FreeProjectiles;
-	TArray<TWeakObjectPtr<ASanctumProjectile>> ActiveProjectiles;
+
+	TSet<TObjectPtr<ASanctumProjectile>> PooledSet;
+	TSet<TWeakObjectPtr<ASanctumProjectile>> ActiveSet;
 
 	UPROPERTY(Transient)
 	TMap<uint32, TObjectPtr<UMaterialInstanceDynamic>> SharedGlowMaterials;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> CachedDronePulseMaterial;
 };

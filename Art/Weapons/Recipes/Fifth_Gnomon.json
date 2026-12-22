@@ -1,0 +1,5 @@
+{
+  "id": "Fifth_Gnomon", "display": "晷针", "template": "reliquary",
+  "form": "lance", "seed": 12171, "length_m": 1.066, "muzzle_mm": [706, 0, 106],
+  "palette": {"body": "Ivory", "glow": "Ion", "grip": "Rubber", "trim": "Nickel"}
+}

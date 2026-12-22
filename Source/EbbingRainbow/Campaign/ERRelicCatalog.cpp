@@ -133,6 +133,18 @@ void FERRelicCatalog::Load()
 			Relics = MoveTemp(ParsedRows);
 		}
 	}
+	RelicIndexById.Reset();
+	RelicIndexByOption.Reset();
+	RelicIndexById.Reserve(Relics.Num());
+	RelicIndexByOption.Reserve(Relics.Num());
+	for (int32 I = 0; I < Relics.Num(); ++I)
+	{
+		if (RelicIds.IsValidIndex(I))
+		{
+			RelicIndexById.Add(RelicIds[I], I);
+		}
+		RelicIndexByOption.Add(Relics[I].OptionIndex, I);
+	}
 }
 
 const FSanctumRelicRow& FERRelicCatalog::GetRelic(int32 OptionIndex) const
@@ -152,18 +164,18 @@ const FSanctumRelicRow& FERRelicCatalog::GetRelic(int32 OptionIndex) const
 
 const FSanctumRelicRow* FERRelicCatalog::FindRelic(FName RelicId) const
 {
-	for (int32 I = 0; I < RelicIds.Num(); ++I)
+	if (const int32* Idx = RelicIndexById.Find(RelicId))
 	{
-		if (RelicIds[I] == RelicId) return &Relics[I];
+		return Relics.IsValidIndex(*Idx) ? &Relics[*Idx] : nullptr;
 	}
 	return nullptr;
 }
 
 const FSanctumRelicRow* FERRelicCatalog::FindRelicByOption(int32 OptionIndex) const
 {
-	for (const FSanctumRelicRow& R : Relics)
+	if (const int32* Idx = RelicIndexByOption.Find(OptionIndex))
 	{
-		if (R.OptionIndex == OptionIndex) return &R;
+		return Relics.IsValidIndex(*Idx) ? &Relics[*Idx] : nullptr;
 	}
 	return nullptr;
 }

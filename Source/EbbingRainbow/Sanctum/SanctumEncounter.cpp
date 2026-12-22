@@ -404,6 +404,7 @@ void ASanctumEncounter::UpdateTrial(APlayerController* PC, float Dt)
 	const float Previous = RingTime;
 	RingTime -= Dt;
 	const float Tell = FMath::Max(1.12f, 1.75f - .075f * Run.Pressure);
+	const double Radius = 375 + Run.Pressure * 17;
 	if (Previous > 0 && RingTime <= 0)
 	{
 		Impact = ToLocal(Here);
@@ -414,8 +415,23 @@ void ASanctumEncounter::UpdateTrial(APlayerController* PC, float Dt)
 				Audio->PlaySFXAtLocation(ESanctumSFX::RingWarn, ToWorld(Impact), 0.82f);
 			}
 		}
+		// Impact 锁定时一次性完成 32 点贴地射线采样并缓存在本地坐标系，消除预告期内每帧 32 次冗余地面射线。
+		const int32 MarkCount = Warning.Num();
+		CachedWarningLocalLocs.SetNum(MarkCount);
+		CachedWarningVisible.SetNumZeroed(MarkCount);
+		const FVector ImpactWorld = ToWorld(Impact);
+		for (int32 J = 0; J < MarkCount; ++J)
+		{
+			const double Angle = J * 2 * PI / MarkCount;
+			const FVector P = ImpactWorld + FVector(Radius * FMath::Cos(Angle), Radius * FMath::Sin(Angle), 0);
+			FHitResult Hit;
+			if (GetWorld()->LineTraceSingleByChannel(Hit, P + FVector(0, 0, 140), P - FVector(0, 0, 900), ECC_Visibility, Params))
+			{
+				CachedWarningLocalLocs[J] = ToLocal(Hit.ImpactPoint + FVector(0, 0, 6));
+				CachedWarningVisible[J] = 1;
+			}
+		}
 	}
-	const double Radius = 375 + Run.Pressure * 17;
 	if (RingTime <= -Tell)
 	{
 		if (!Host->IsAutomatedSmoke())
@@ -432,18 +448,19 @@ void ASanctumEncounter::UpdateTrial(APlayerController* PC, float Dt)
 		}
 		RingTime = FMath::Max(.45f, 1.13f - .09f * Run.Pressure);
 	}
+	const bool bShowRing = (RingTime <= 0);
+	const double ScaleX = bShowRing ? (.1 - .2 * RingTime / Tell) : .1;
 	for (int32 J = 0; J < Warning.Num(); ++J)
 	{
 		auto* Mark = Warning[J].Get();
-		Mark->SetVisibility(RingTime <= 0);
-		if (RingTime > 0) continue;
-		const double Angle = J * 2 * PI / Warning.Num();
-		const FVector P = ToWorld(Impact) + FVector(Radius * FMath::Cos(Angle), Radius * FMath::Sin(Angle), 0);
-		FHitResult Hit;
-		if (GetWorld()->LineTraceSingleByChannel(Hit, P + FVector(0, 0, 140), P - FVector(0, 0, 900), ECC_Visibility, Params))
-			Mark->SetWorldTransform(FTransform(FRotator(0, FMath::RadiansToDegrees(Angle), 0), Hit.ImpactPoint + FVector(0, 0, 6),
-				FVector(.1 - .2 * RingTime / Tell, .73, .1)));
-		else Mark->SetVisibility(false);
+		const bool bMarkVis = bShowRing && CachedWarningVisible.IsValidIndex(J) && CachedWarningVisible[J] != 0;
+		if (Mark->IsVisible() != bMarkVis)
+		{
+			Mark->SetVisibility(bMarkVis);
+		}
+		if (!bMarkVis) continue;
+		const double AngleDeg = FMath::RadiansToDegrees(J * 2 * PI / Warning.Num());
+		Mark->SetRelativeTransform(FTransform(FRotator(0, AngleDeg, 0), CachedWarningLocalLocs[J], FVector(ScaleX, .73, .1)));
 	}
 }
 

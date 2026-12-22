@@ -3,6 +3,7 @@
 #include "Campaign/ERLayerGameModeBase.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/ERAssetCatalog.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -10,7 +11,6 @@
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
-#include "UObject/ConstructorHelpers.h"
 
 namespace ArenaFX
 {
@@ -28,8 +28,23 @@ namespace ArenaFX
 
 	UMaterialInstanceDynamic* MakeAdditiveMID(UObject* Outer)
 	{
-		UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr,
-			TEXT("/Game/Arena/Materials/M_Arena_Additive.M_Arena_Additive"));
+		UMaterialInterface* Base = nullptr;
+		if (Outer)
+		{
+			if (UArenaEffectsPoolSubsystem* Pool = UArenaEffectsPoolSubsystem::Get(Outer))
+			{
+				Base = Pool->GetAdditiveBaseMaterial();
+			}
+			else if (UERAssetCatalog* Cat = UERAssetCatalog::Get(Outer))
+			{
+				Base = Cat->LoadAsset<UMaterialInterface>(TEXT("/Game/Arena/Materials/M_Arena_Additive.M_Arena_Additive"));
+			}
+		}
+		if (!Base)
+		{
+			Base = LoadObject<UMaterialInterface>(nullptr,
+				TEXT("/Game/Arena/Materials/M_Arena_Additive.M_Arena_Additive"));
+		}
 		return Base && Outer ? UMaterialInstanceDynamic::Create(Base, Outer) : nullptr;
 	}
 
@@ -44,6 +59,10 @@ namespace ArenaFX
 		MID->SetScalarParameterValue(TEXT("Opacity"), Opacity);
 	}
 }
+
+// ============================================================================
+// AArenaMarkerRing
+// ============================================================================
 
 AArenaMarkerRing::AArenaMarkerRing()
 {
@@ -61,32 +80,72 @@ AArenaMarkerRing::AArenaMarkerRing()
 	RingMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	RingMesh->SetCanEverAffectNavigation(false);
 	RingMesh->SetCastShadow(false);
-	if (UStaticMesh* Mesh = ArenaFX::LoadQueenMesh(TEXT("MarkerRing")))
+}
+
+void AArenaMarkerRing::EnsureVisualResources()
+{
+	if (RingMesh && !RingMesh->GetStaticMesh())
 	{
-		RingMesh->SetStaticMesh(Mesh);
+		UStaticMesh* Mesh = nullptr;
+		if (UArenaEffectsPoolSubsystem* Pool = UArenaEffectsPoolSubsystem::Get(this))
+		{
+			Mesh = Pool->GetMarkerRingMesh();
+		}
+		if (!Mesh)
+		{
+			Mesh = ArenaFX::LoadQueenMesh(TEXT("MarkerRing"));
+		}
+		if (Mesh)
+		{
+			RingMesh->SetStaticMesh(Mesh);
+		}
+	}
+	if (!RingMID)
+	{
+		RingMID = ArenaFX::MakeAdditiveMID(this);
+		if (RingMID && RingMesh)
+		{
+			const int32 Slots = RingMesh->GetNumMaterials();
+			for (int32 Slot = 0; Slot < Slots; ++Slot)
+			{
+				RingMesh->SetMaterial(Slot, RingMID);
+			}
+		}
 	}
 }
 
 void AArenaMarkerRing::InitMarker(float InRadius, const FLinearColor& InColor, float InDuration)
 {
+	EnsureVisualResources();
 	Radius = FMath::Max(40.f, InRadius);
 	Color = InColor;
 	Duration = FMath::Max(0.2f, InDuration);
 	Elapsed = 0.f;
 	bMarkerActive = true;
+	SetActorHiddenInGame(false);
 	SetActorScale3D(FVector(Radius / 100.f));
-	RingMID = ArenaFX::MakeAdditiveMID(this);
-	if (RingMID && RingMesh)
-	{
-		const int32 Slots = RingMesh->GetNumMaterials();
-		for (int32 Slot = 0; Slot < Slots; ++Slot)
-		{
-			RingMesh->SetMaterial(Slot, RingMID);
-		}
-	}
 	ArenaFX::ApplyAdditive(RingMID, Color, 3.4f, 0.85f);
-	SetLifeSpan(Duration + 0.35f);
+	SetLifeSpan(0.f);
 	SetActorTickEnabled(true);
+}
+
+void AArenaMarkerRing::DeactivateToPool()
+{
+	if (!bMarkerActive && IsHidden())
+	{
+		return;
+	}
+	bMarkerActive = false;
+	SetActorHiddenInGame(true);
+	SetActorTickEnabled(false);
+	if (UArenaEffectsPoolSubsystem* Pool = UArenaEffectsPoolSubsystem::Get(this))
+	{
+		Pool->ReleaseMarkerRing(this);
+	}
+	else
+	{
+		Destroy();
+	}
 }
 
 void AArenaMarkerRing::Tick(float DeltaSeconds)
@@ -97,6 +156,11 @@ void AArenaMarkerRing::Tick(float DeltaSeconds)
 		return;
 	}
 	Elapsed += DeltaSeconds;
+	if (Elapsed >= Duration + 0.35f)
+	{
+		DeactivateToPool();
+		return;
+	}
 	const float T = FMath::Clamp(Elapsed / Duration, 0.f, 1.f);
 	const float Pulse = 0.5f + 0.5f * FMath::Sin(Elapsed * (7.f + 9.f * T));
 	const float Urgency = FMath::Lerp(0.62f, 1.f, T);
@@ -107,6 +171,10 @@ void AArenaMarkerRing::Tick(float DeltaSeconds)
 	}
 	SetActorScale3D(FVector((Radius / 100.f) * (1.f + 0.018f * Pulse)));
 }
+
+// ============================================================================
+// AArenaShockRing
+// ============================================================================
 
 AArenaShockRing::AArenaShockRing()
 {
@@ -124,32 +192,68 @@ AArenaShockRing::AArenaShockRing()
 	RingMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	RingMesh->SetCanEverAffectNavigation(false);
 	RingMesh->SetCastShadow(false);
-	if (UStaticMesh* Mesh = ArenaFX::LoadQueenMesh(TEXT("MarkerRing")))
+}
+
+void AArenaShockRing::EnsureVisualResources()
+{
+	if (RingMesh && !RingMesh->GetStaticMesh())
 	{
-		RingMesh->SetStaticMesh(Mesh);
+		UStaticMesh* Mesh = nullptr;
+		if (UArenaEffectsPoolSubsystem* Pool = UArenaEffectsPoolSubsystem::Get(this))
+		{
+			Mesh = Pool->GetMarkerRingMesh();
+		}
+		if (!Mesh)
+		{
+			Mesh = ArenaFX::LoadQueenMesh(TEXT("MarkerRing"));
+		}
+		if (Mesh)
+		{
+			RingMesh->SetStaticMesh(Mesh);
+		}
+	}
+	if (!RingMID)
+	{
+		RingMID = ArenaFX::MakeAdditiveMID(this);
+		if (RingMID && RingMesh)
+		{
+			const int32 Slots = RingMesh->GetNumMaterials();
+			for (int32 Slot = 0; Slot < Slots; ++Slot)
+			{
+				RingMesh->SetMaterial(Slot, RingMID);
+			}
+		}
 	}
 }
 
 void AArenaShockRing::InitShock(float InStartRadius, float InEndRadius, float InDuration, const FLinearColor& InColor)
 {
+	EnsureVisualResources();
 	StartRadius = FMath::Max(30.f, InStartRadius);
 	EndRadius = FMath::Max(StartRadius + 30.f, InEndRadius);
 	Duration = FMath::Max(0.15f, InDuration);
 	Color = InColor;
 	Elapsed = 0.f;
 	bShockActive = true;
+	SetActorHiddenInGame(false);
 	SetActorScale3D(FVector(StartRadius / 100.f));
-	RingMID = ArenaFX::MakeAdditiveMID(this);
-	if (RingMID && RingMesh)
-	{
-		const int32 Slots = RingMesh->GetNumMaterials();
-		for (int32 Slot = 0; Slot < Slots; ++Slot)
-		{
-			RingMesh->SetMaterial(Slot, RingMID);
-		}
-	}
 	ArenaFX::ApplyAdditive(RingMID, Color, 4.f, 0.9f);
 	SetActorTickEnabled(true);
+}
+
+void AArenaShockRing::DeactivateToPool()
+{
+	bShockActive = false;
+	SetActorHiddenInGame(true);
+	SetActorTickEnabled(false);
+	if (UArenaEffectsPoolSubsystem* Pool = UArenaEffectsPoolSubsystem::Get(this))
+	{
+		Pool->ReleaseShockRing(this);
+	}
+	else
+	{
+		Destroy();
+	}
 }
 
 void AArenaShockRing::Tick(float DeltaSeconds)
@@ -170,10 +274,13 @@ void AArenaShockRing::Tick(float DeltaSeconds)
 	}
 	if (T >= 1.f)
 	{
-		bShockActive = false;
-		Destroy();
+		DeactivateToPool();
 	}
 }
+
+// ============================================================================
+// AArenaMissile
+// ============================================================================
 
 AArenaMissile::AArenaMissile()
 {
@@ -192,10 +299,6 @@ AArenaMissile::AArenaMissile()
 	MissileMesh->SetCanEverAffectNavigation(false);
 	MissileMesh->SetCastShadow(false);
 	MissileMesh->SetRelativeScale3D(FVector(1.25f));
-	if (UStaticMesh* Mesh = ArenaFX::LoadQueenMesh(TEXT("Missile")))
-	{
-		MissileMesh->SetStaticMesh(Mesh);
-	}
 
 	FlameLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("FlameLight"));
 	FlameLight->SetupAttachment(Root);
@@ -208,8 +311,29 @@ AArenaMissile::AArenaMissile()
 	FlameLight->SetAttenuationRadius(620.f);
 }
 
+void AArenaMissile::EnsureVisualResources()
+{
+	if (MissileMesh && !MissileMesh->GetStaticMesh())
+	{
+		UStaticMesh* Mesh = nullptr;
+		if (UArenaEffectsPoolSubsystem* Pool = UArenaEffectsPoolSubsystem::Get(this))
+		{
+			Mesh = Pool->GetMissileMesh();
+		}
+		if (!Mesh)
+		{
+			Mesh = ArenaFX::LoadQueenMesh(TEXT("Missile"));
+		}
+		if (Mesh)
+		{
+			MissileMesh->SetStaticMesh(Mesh);
+		}
+	}
+}
+
 void AArenaMissile::Launch(const FVector& InStart, const FVector& InGroundTarget, float InFlightTime, float InDamage, float InBlastRadius)
 {
+	EnsureVisualResources();
 	StartLoc = InStart;
 	TargetLoc = InGroundTarget;
 	FlightTime = FMath::Max(0.8f, InFlightTime);
@@ -220,7 +344,8 @@ void AArenaMissile::Launch(const FVector& InStart, const FVector& InGroundTarget
 	bDangerous = true;
 	InitialVelocity = (TargetLoc - StartLoc) / FlightTime + FVector(0.f, 0.f, 0.5f * Gravity * FlightTime);
 
-	SetActorLocationAndRotation(StartLoc, InitialVelocity.Rotation());
+	SetActorHiddenInGame(false);
+	SetActorLocationAndRotation(StartLoc, InitialVelocity.Rotation(), false, nullptr, ETeleportType::TeleportPhysics);
 	if (MissileMesh)
 	{
 		MissileMesh->SetVisibility(true);
@@ -231,7 +356,15 @@ void AArenaMissile::Launch(const FVector& InStart, const FVector& InGroundTarget
 		FlameLight->SetIntensity(14.f);
 	}
 
-	if (UWorld* World = GetWorld())
+	if (UArenaEffectsPoolSubsystem* Pool = UArenaEffectsPoolSubsystem::Get(this))
+	{
+		if (AArenaMarkerRing* NewMarker = Pool->AcquireMarkerRing(TargetLoc))
+		{
+			NewMarker->InitMarker(BlastRadius, FLinearColor(1.f, 0.10f, 0.025f, 1.f), FlightTime);
+			Marker = NewMarker;
+		}
+	}
+	else if (UWorld* World = GetWorld())
 	{
 		if (AArenaMarkerRing* NewMarker = World->SpawnActor<AArenaMarkerRing>(TargetLoc, FRotator::ZeroRotator))
 		{
@@ -239,8 +372,33 @@ void AArenaMissile::Launch(const FVector& InStart, const FVector& InGroundTarget
 			Marker = NewMarker;
 		}
 	}
-	SetLifeSpan(FlightTime + 2.f);
+	SetLifeSpan(0.f);
 	SetActorTickEnabled(true);
+}
+
+void AArenaMissile::DeactivateToPool()
+{
+	bDangerous = false;
+	bExploded = true;
+	if (Marker)
+	{
+		Marker->DeactivateToPool();
+		Marker = nullptr;
+	}
+	if (FlameLight)
+	{
+		FlameLight->SetVisibility(false);
+	}
+	SetActorHiddenInGame(true);
+	SetActorTickEnabled(false);
+	if (UArenaEffectsPoolSubsystem* Pool = UArenaEffectsPoolSubsystem::Get(this))
+	{
+		Pool->ReleaseMissile(this);
+	}
+	else
+	{
+		Destroy();
+	}
 }
 
 void AArenaMissile::Tick(float DeltaSeconds)
@@ -278,16 +436,19 @@ void AArenaMissile::Explode()
 	UWorld* World = GetWorld();
 	if (Marker)
 	{
-		Marker->Destroy();
+		Marker->DeactivateToPool();
 		Marker = nullptr;
 	}
 	if (World)
 	{
-		if (AArenaShockRing* Ring = World->SpawnActor<AArenaShockRing>(TargetLoc, FRotator::ZeroRotator))
+		UArenaEffectsPoolSubsystem* Pool = UArenaEffectsPoolSubsystem::Get(this);
+		AArenaShockRing* Ring = Pool ? Pool->AcquireShockRing(TargetLoc) : World->SpawnActor<AArenaShockRing>(TargetLoc, FRotator::ZeroRotator);
+		if (Ring)
 		{
 			Ring->InitShock(BlastRadius * 0.24f, BlastRadius * 1.28f, 0.46f, FLinearColor(1.f, 0.18f, 0.03f, 1.f));
 		}
-		if (AArenaShockRing* CoreRing = World->SpawnActor<AArenaShockRing>(TargetLoc, FRotator::ZeroRotator))
+		AArenaShockRing* CoreRing = Pool ? Pool->AcquireShockRing(TargetLoc) : World->SpawnActor<AArenaShockRing>(TargetLoc, FRotator::ZeroRotator);
+		if (CoreRing)
 		{
 			CoreRing->InitShock(BlastRadius * 0.10f, BlastRadius * 0.74f, 0.28f, FLinearColor(1.f, 0.72f, 0.34f, 1.f));
 		}
@@ -321,5 +482,233 @@ void AArenaMissile::Explode()
 			}
 		}
 	}
-	Destroy();
+	DeactivateToPool();
+}
+
+// ============================================================================
+// UArenaEffectsPoolSubsystem
+// ============================================================================
+
+UArenaEffectsPoolSubsystem* UArenaEffectsPoolSubsystem::Get(const UObject* WorldContextObject)
+{
+	const UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	return World ? World->GetSubsystem<UArenaEffectsPoolSubsystem>() : nullptr;
+}
+
+bool UArenaEffectsPoolSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+	if (!Super::ShouldCreateSubsystem(Outer))
+	{
+		return false;
+	}
+	const UWorld* World = Cast<UWorld>(Outer);
+	return World && World->IsGameWorld();
+}
+
+void UArenaEffectsPoolSubsystem::Deinitialize()
+{
+	for (const TObjectPtr<AArenaMarkerRing>& Ptr : AllMarkers)
+	{
+		if (IsValid(Ptr)) Ptr->Destroy();
+	}
+	for (const TObjectPtr<AArenaShockRing>& Ptr : AllShocks)
+	{
+		if (IsValid(Ptr)) Ptr->Destroy();
+	}
+	for (const TObjectPtr<AArenaMissile>& Ptr : AllMissiles)
+	{
+		if (IsValid(Ptr)) Ptr->Destroy();
+	}
+	AllMarkers.Reset();
+	FreeMarkers.Reset();
+	AllShocks.Reset();
+	FreeShocks.Reset();
+	AllMissiles.Reset();
+	FreeMissiles.Reset();
+	ActiveMissiles.Reset();
+	CachedMarkerRingMesh = nullptr;
+	CachedMissileMesh = nullptr;
+	CachedAdditiveBaseMat = nullptr;
+	Super::Deinitialize();
+}
+
+UStaticMesh* UArenaEffectsPoolSubsystem::GetMarkerRingMesh()
+{
+	if (!CachedMarkerRingMesh)
+	{
+		constexpr TCHAR Path[] = TEXT("/Game/Arena/Queen/SM_Queen_MarkerRing.SM_Queen_MarkerRing");
+		if (UERAssetCatalog* Cat = UERAssetCatalog::Get(this))
+		{
+			CachedMarkerRingMesh = Cat->LoadAsset<UStaticMesh>(Path);
+		}
+		if (!CachedMarkerRingMesh)
+		{
+			CachedMarkerRingMesh = LoadObject<UStaticMesh>(nullptr, Path);
+		}
+	}
+	return CachedMarkerRingMesh;
+}
+
+UStaticMesh* UArenaEffectsPoolSubsystem::GetMissileMesh()
+{
+	if (!CachedMissileMesh)
+	{
+		constexpr TCHAR Path[] = TEXT("/Game/Arena/Queen/SM_Queen_Missile.SM_Queen_Missile");
+		if (UERAssetCatalog* Cat = UERAssetCatalog::Get(this))
+		{
+			CachedMissileMesh = Cat->LoadAsset<UStaticMesh>(Path);
+		}
+		if (!CachedMissileMesh)
+		{
+			CachedMissileMesh = LoadObject<UStaticMesh>(nullptr, Path);
+		}
+	}
+	return CachedMissileMesh;
+}
+
+UMaterialInterface* UArenaEffectsPoolSubsystem::GetAdditiveBaseMaterial()
+{
+	if (!CachedAdditiveBaseMat)
+	{
+		constexpr TCHAR Path[] = TEXT("/Game/Arena/Materials/M_Arena_Additive.M_Arena_Additive");
+		if (UERAssetCatalog* Cat = UERAssetCatalog::Get(this))
+		{
+			CachedAdditiveBaseMat = Cat->LoadAsset<UMaterialInterface>(Path);
+		}
+		if (!CachedAdditiveBaseMat)
+		{
+			CachedAdditiveBaseMat = LoadObject<UMaterialInterface>(nullptr, Path);
+		}
+	}
+	return CachedAdditiveBaseMat;
+}
+
+AArenaMarkerRing* UArenaEffectsPoolSubsystem::AcquireMarkerRing(const FVector& Location)
+{
+	while (!FreeMarkers.IsEmpty())
+	{
+		AArenaMarkerRing* Recycled = FreeMarkers.Pop(EAllowShrinking::No).Get();
+		if (IsValid(Recycled))
+		{
+			Recycled->SetActorLocationAndRotation(Location, FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+			return Recycled;
+		}
+	}
+	UWorld* World = GetWorld();
+	if (!World) return nullptr;
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AArenaMarkerRing* Spawned = World->SpawnActor<AArenaMarkerRing>(Location, FRotator::ZeroRotator, Params);
+	if (Spawned && AllMarkers.Num() < MaxPooledMarkers)
+	{
+		AllMarkers.Add(Spawned);
+	}
+	return Spawned;
+}
+
+void UArenaEffectsPoolSubsystem::ReleaseMarkerRing(AArenaMarkerRing* Ring)
+{
+	if (!IsValid(Ring)) return;
+	if (AllMarkers.Contains(Ring))
+	{
+		FreeMarkers.AddUnique(Ring);
+	}
+	else
+	{
+		Ring->Destroy();
+	}
+}
+
+AArenaShockRing* UArenaEffectsPoolSubsystem::AcquireShockRing(const FVector& Location)
+{
+	while (!FreeShocks.IsEmpty())
+	{
+		AArenaShockRing* Recycled = FreeShocks.Pop(EAllowShrinking::No).Get();
+		if (IsValid(Recycled))
+		{
+			Recycled->SetActorLocationAndRotation(Location, FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+			return Recycled;
+		}
+	}
+	UWorld* World = GetWorld();
+	if (!World) return nullptr;
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AArenaShockRing* Spawned = World->SpawnActor<AArenaShockRing>(Location, FRotator::ZeroRotator, Params);
+	if (Spawned && AllShocks.Num() < MaxPooledShocks)
+	{
+		AllShocks.Add(Spawned);
+	}
+	return Spawned;
+}
+
+void UArenaEffectsPoolSubsystem::ReleaseShockRing(AArenaShockRing* Ring)
+{
+	if (!IsValid(Ring)) return;
+	if (AllShocks.Contains(Ring))
+	{
+		FreeShocks.AddUnique(Ring);
+	}
+	else
+	{
+		Ring->Destroy();
+	}
+}
+
+AArenaMissile* UArenaEffectsPoolSubsystem::AcquireMissile(const FVector& Location)
+{
+	while (!FreeMissiles.IsEmpty())
+	{
+		AArenaMissile* Recycled = FreeMissiles.Pop(EAllowShrinking::No).Get();
+		if (IsValid(Recycled))
+		{
+			Recycled->SetActorLocationAndRotation(Location, FRotator::ZeroRotator, false, nullptr, ETeleportType::TeleportPhysics);
+			ActiveMissiles.AddUnique(Recycled);
+			return Recycled;
+		}
+	}
+	UWorld* World = GetWorld();
+	if (!World) return nullptr;
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AArenaMissile* Spawned = World->SpawnActor<AArenaMissile>(Location, FRotator::ZeroRotator, Params);
+	if (Spawned)
+	{
+		if (AllMissiles.Num() < MaxPooledMissiles)
+		{
+			AllMissiles.Add(Spawned);
+		}
+		ActiveMissiles.AddUnique(Spawned);
+	}
+	return Spawned;
+}
+
+void UArenaEffectsPoolSubsystem::ReleaseMissile(AArenaMissile* Missile)
+{
+	if (!IsValid(Missile)) return;
+	ActiveMissiles.RemoveAllSwap([Missile](const TWeakObjectPtr<AArenaMissile>& Ptr)
+	{
+		return !Ptr.IsValid() || Ptr.Get() == Missile;
+	});
+	if (AllMissiles.Contains(Missile))
+	{
+		FreeMissiles.AddUnique(Missile);
+	}
+	else
+	{
+		Missile->Destroy();
+	}
+}
+
+int32 UArenaEffectsPoolSubsystem::GetActiveMissileCount() const
+{
+	int32 Count = 0;
+	for (const TWeakObjectPtr<AArenaMissile>& Ptr : ActiveMissiles)
+	{
+		if (const AArenaMissile* M = Ptr.Get(); IsValid(M) && M->IsDangerous())
+		{
+			++Count;
+		}
+	}
+	return Count;
 }

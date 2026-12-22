@@ -1,0 +1,5 @@
+{
+  "id": "Fifth_Censer", "display": "香炉", "template": "reliquary",
+  "form": "drum", "seed": 3411, "length_m": 0.306, "muzzle_mm": [234, 0, 61],
+  "palette": {"body": "Graphite", "glow": "Ember", "grip": "Rubber", "trim": "Bronze"}
+}

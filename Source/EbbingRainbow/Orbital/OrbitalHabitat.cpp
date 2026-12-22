@@ -159,11 +159,42 @@ void AOrbitalHabitat::Tick(float DeltaSeconds)
 void AOrbitalHabitat::UpdateInteriorHaze()
 {
 	const bool bActive = bAxialLightsActive && InteriorHaze > 0.f;
-	for (ULocalFogVolumeComponent* Fog : HazeVolumes)
+	const bool bGlobalChanged = (bActive != bCachedHazeActive)
+		|| !FMath::IsNearlyEqual(InteriorHaze, CachedHazeIntensity, 1e-3f)
+		|| !FMath::IsNearlyEqual(AxialStripBrightness, CachedHazeStrip, 1e-3f)
+		|| CachedHazeDays.Num() != HazeVolumes.Num();
+
+	if (!bActive)
 	{
+		if (bGlobalChanged)
+		{
+			for (ULocalFogVolumeComponent* Fog : HazeVolumes)
+			{
+				if (IsValid(Fog))
+				{
+					Fog->SetVisibility(false);
+				}
+			}
+			bCachedHazeActive = false;
+			CachedHazeIntensity = InteriorHaze;
+			CachedHazeStrip = AxialStripBrightness;
+		}
+		return;
+	}
+
+	if (CachedHazeDays.Num() != HazeVolumes.Num())
+	{
+		CachedHazeDays.Init(-1.f, HazeVolumes.Num());
+	}
+
+	for (int32 I = 0; I < HazeVolumes.Num(); ++I)
+	{
+		ULocalFogVolumeComponent* Fog = HazeVolumes[I];
 		if (!IsValid(Fog)) continue;
-		Fog->SetVisibility(bActive);
-		if (!bActive) continue;
+		if (!Fog->IsVisible())
+		{
+			Fog->SetVisibility(true);
+		}
 
 		// Analytic local fog does not scatter the stellar point light. Sample
 		// window visibility at the volume centre, softened over its footprint.
@@ -179,12 +210,20 @@ void AOrbitalHabitat::UpdateInteriorHaze()
 		// Quantize to avoid recreating render proxies for imperceptible changes.
 		const float Day = LocalSunMeters.IsNearlyZero() ? 0.f :
 			FMath::RoundToFloat(64.f * FMath::Clamp(float(Pane) * WindowTransmission * SunlitGain, 0.f, 1.f)) / 64.f;
+		if (!bGlobalChanged && FMath::IsNearlyEqual(Day, CachedHazeDays[I], 1e-4f))
+		{
+			continue;
+		}
+		CachedHazeDays[I] = Day;
 		const float Density = FMath::Sqrt(InteriorHaze * (.23f + .77f * Day));
 		Fog->SetRadialFogExtinction(.016f * Density);
 		Fog->SetHeightFogExtinction(.008f * Density);
 		const float Strip = .003f * AxialStripBrightness;
 		Fog->SetFogEmissive(FLinearColor(.76f*Strip + .33f*Day, .9f*Strip + .30f*Day, Strip + .23f*Day));
 	}
+	bCachedHazeActive = true;
+	CachedHazeIntensity = InteriorHaze;
+	CachedHazeStrip = AxialStripBrightness;
 }
 
 void AOrbitalHabitat::UpdateInteriorLightSignificance()
@@ -295,6 +334,9 @@ void AOrbitalHabitat::EnsureMovableHierarchy()
 
 		Foliage->SetComponentTickEnabled(false);
 		Foliage->bNeverDistanceCull = false;
+		// Critical for orbiting PCG foliage: enable conservative bounds so revolution transforms
+		// the component box once instead of walking all PerInstanceSMData on the GameThread every frame.
+		Foliage->SetUseConservativeBounds(true);
 
 		if (bIsGroundCover)
 		{

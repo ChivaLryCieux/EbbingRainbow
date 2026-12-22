@@ -192,11 +192,30 @@ void AOrbitalGlacierAtmosphere::Update(double SimTimeSeconds, const FVector& Sun
 	const FVector SunDirWorld = (SunWorldLocation - Centre).GetSafeNormal(1e-4f, FVector::UpVector);
 	const double ViewerDistCm = FVector::Dist(ViewerWorldLocation, Centre);
 
+	// 远距显著性门禁：离开冰川星大气影响区（> 12 km）后仅保持宏观云壳可见，跳过逐帧高频 MID 参数与细节流线更新。
+	const bool bNearAtmosphere = ViewerDistCm <= FMath::Max(double(OuterRadiusCm) * 3.5, 1200000.0);
+
 	if (CloudShellMesh)
 	{
 		// Opaque single-sided shell: solid from space/orbit, automatically backface-culled from inside.
-		CloudShellMesh->SetRelativeScale3D(FVector(CurrentCloudSeaRadiusCm / 50.f));
-		CloudShellMesh->SetVisibility(true);
+		const float TargetScale = CurrentCloudSeaRadiusCm / 50.f;
+		if (!FMath::IsNearlyEqual(float(CloudShellMesh->GetRelativeScale3D().X), TargetScale, 0.05f))
+		{
+			CloudShellMesh->SetRelativeScale3D(FVector(TargetScale));
+		}
+		if (!CloudShellMesh->IsVisible())
+		{
+			CloudShellMesh->SetVisibility(true);
+		}
+	}
+
+	if (!bNearAtmosphere)
+	{
+		if (StormArcs && StormArcs->IsVisible())
+		{
+			StormArcs->SetVisibility(false);
+		}
+		return;
 	}
 
 	if (CloudSeaMesh)

@@ -99,9 +99,12 @@ void UERSmokeDriverSubsystem::TickWeaponSmoke(int32 Frame)
 				}
 			}
 		}
-		if (!WeaponSub || WeaponSub->GetUnlockedWeaponCount() != Catalog.GetWeaponCount() ||
-			WeaponSub->GetEquippedWeaponId() != TEXT("Rifle_1") || !Hero || !Rifle ||
-			Rifle->GetWeaponId() != TEXT("Rifle_1") || Rifle->GetMagazineSize() != 30)
+		const FName DefaultId = UERWeaponSubsystem::GetDefaultWeaponId();
+		const FERWeaponRow* DefaultRow = Catalog.FindWeapon(DefaultId);
+		if (DefaultId != TEXT("Fifth_Vesper") || !DefaultRow || !WeaponSub ||
+			WeaponSub->GetUnlockedWeaponCount() != Catalog.GetWeaponCount() ||
+			WeaponSub->GetEquippedWeaponId() != DefaultId || !Hero || !Rifle ||
+			Rifle->GetWeaponId() != DefaultId || Rifle->GetMagazineSize() != DefaultRow->MagazineSize)
 		{
 			WeaponSmokeFail(TEXT("initial equip/unlock state wrong"));
 			return;

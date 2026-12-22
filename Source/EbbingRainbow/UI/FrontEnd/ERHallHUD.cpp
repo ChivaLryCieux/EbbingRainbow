@@ -968,7 +968,12 @@ void UERHallHUD::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 					OxygenResourceText->SetText(FText::FromString(Readout.OxygenText));
 					CachedOxygenResource = Readout.OxygenText;
 				}
-				OxygenResourceText->SetColorAndOpacity(Readout.bOxygenLow ? T->DangerColor : FLinearColor(0.98f, 0.98f, 0.96f, 0.96f));
+				const int32 WantLow = Readout.bOxygenLow ? 1 : 0;
+				if (WantLow != CachedOxygenLowState)
+				{
+					CachedOxygenLowState = WantLow;
+					OxygenResourceText->SetColorAndOpacity(Readout.bOxygenLow ? T->DangerColor : FLinearColor(0.98f, 0.98f, 0.96f, 0.96f));
+				}
 			}
 			if (PowerResourceText)
 			{
@@ -977,7 +982,12 @@ void UERHallHUD::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 					PowerResourceText->SetText(FText::FromString(Readout.PowerText));
 					CachedPowerResource = Readout.PowerText;
 				}
-				PowerResourceText->SetColorAndOpacity(Readout.bPowerLow ? T->DangerColor : FLinearColor(0.98f, 0.98f, 0.96f, 0.96f));
+				const int32 WantLow = Readout.bPowerLow ? 1 : 0;
+				if (WantLow != CachedPowerLowState)
+				{
+					CachedPowerLowState = WantLow;
+					PowerResourceText->SetColorAndOpacity(Readout.bPowerLow ? T->DangerColor : FLinearColor(0.98f, 0.98f, 0.96f, 0.96f));
+				}
 			}
 			if (CoinsResourceText && Readout.CoinsText != CachedCoinsResource)
 			{

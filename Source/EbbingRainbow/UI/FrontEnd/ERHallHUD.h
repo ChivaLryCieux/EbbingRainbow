@@ -251,4 +251,6 @@ private:
 	FString CachedOxygenResource;
 	FString CachedPowerResource;
 	FString CachedCoinsResource;
+	int32 CachedOxygenLowState = -1;
+	int32 CachedPowerLowState = -1;
 };

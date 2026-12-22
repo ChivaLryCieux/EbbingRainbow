@@ -12,6 +12,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -35,9 +36,10 @@ ASanctumProjectile::ASanctumProjectile()
 	Visual->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 	Visual->SetCanEverAffectNavigation(false);
 	Visual->SetCastShadow(false);
-	if (UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, GProjectileSphereMeshPath))
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereFinder(GProjectileSphereMeshPath);
+	if (SphereFinder.Succeeded())
 	{
-		Visual->SetStaticMesh(Sphere);
+		Visual->SetStaticMesh(SphereFinder.Object);
 	}
 }
 
@@ -84,7 +86,16 @@ void ASanctumProjectile::InitProjectile(
 	}
 	if (Round == ESanctumRound::Pulse)
 	{
-		Visual->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Sanctum/Art/M_DronePulse.M_DronePulse")));
+		UMaterialInterface* PulseMat = nullptr;
+		if (UERProjectilePoolSubsystem* Pool = UERProjectilePoolSubsystem::Get(World))
+		{
+			PulseMat = Pool->GetDronePulseMaterial();
+		}
+		if (!PulseMat)
+		{
+			PulseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Sanctum/Art/M_DronePulse.M_DronePulse"));
+		}
+		Visual->SetMaterial(0, PulseMat);
 	}
 	else if (UERProjectilePoolSubsystem* Pool = UERProjectilePoolSubsystem::Get(World))
 	{

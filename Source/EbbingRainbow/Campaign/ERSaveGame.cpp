@@ -1,0 +1,169 @@
+#include "Campaign/ERSaveGame.h"
+#include "Campaign/ERDialogueCatalog.h"
+#include "Campaign/ERDialogueSubsystem.h"
+#include "Campaign/ERInventorySubsystem.h"
+#include "Campaign/ERItemCatalog.h"
+#include "Campaign/ERRelicCatalog.h"
+#include "Campaign/ERRunSubsystem.h"
+#include "Campaign/ERWeaponCatalog.h"
+#include "Campaign/ERWeaponSubsystem.h"
+#include "Core/ERLog.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+#include "Kismet/GameplayStatics.h"
+
+#if !UE_BUILD_SHIPPING
+static FAutoConsoleCommand CmdReloadAllCatalogs(
+	TEXT("ER.ReloadCatalogs"),
+	TEXT("Hot-reload all Campaign CSV/DataTable catalogs (Items, Weapons, Relics, Dialogue)."),
+	FConsoleCommandDelegate::CreateLambda([]()
+	{
+		ER::Campaign::FERItemCatalog::Reload();
+		ER::Campaign::FERWeaponCatalog::Reload();
+		ER::Campaign::FERRelicCatalog::Reload();
+		ER::Campaign::FERDialogueCatalog::Reload();
+		UE_LOG(LogEbbingRainbow, Log, TEXT("[Catalog] Reloaded Items(%d), Weapons(%d), Relics(%d), Dialogue(%d)"),
+			ER::Campaign::FERItemCatalog::Get().GetItemCount(),
+			ER::Campaign::FERWeaponCatalog::Get().GetWeaponCount(),
+			ER::Campaign::FERRelicCatalog::Get().GetRelicCount(),
+			ER::Campaign::FERDialogueCatalog::Get().GetNodeCount());
+	}),
+	ECVF_Cheat);
+#endif
+
+UERSaveSubsystem* UERSaveSubsystem::Get(const UObject* WorldContextObject)
+{
+	const UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
+	if (!World || !World->GetGameInstance())
+	{
+		return nullptr;
+	}
+	return World->GetGameInstance()->GetSubsystem<UERSaveSubsystem>();
+}
+
+bool UERSaveSubsystem::SaveCharacterAndWorld(const FString& SlotPrefix, int32 UserIndex)
+{
+	const FString SafePrefix = SlotPrefix.IsEmpty() ? TEXT("ER_Default") : SlotPrefix;
+	UERCharacterSaveGame* CharSave = Cast<UERCharacterSaveGame>(
+		UGameplayStatics::CreateSaveGameObject(UERCharacterSaveGame::StaticClass()));
+	UERWorldSaveGame* WorldSave = Cast<UERWorldSaveGame>(
+		UGameplayStatics::CreateSaveGameObject(UERWorldSaveGame::StaticClass()));
+	if (!CharSave || !WorldSave)
+	{
+		return false;
+	}
+
+	if (const UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
+	{
+		CharSave->Health = RunSub->GetHealth();
+		CharSave->MaxHealth = RunSub->GetMaxHealth();
+		CharSave->Power = RunSub->GetPower();
+		CharSave->Haste = RunSub->GetHaste();
+		CharSave->Vitality = RunSub->GetVitality();
+		CharSave->RelicStacks = RunSub->GetRelicStacks();
+		WorldSave->WorldSeed = RunSub->GetCampaignSeed();
+	}
+	if (const UERInventorySubsystem* InvSub = UERInventorySubsystem::Get(this))
+	{
+		CharSave->InventorySlots = InvSub->GetSlots();
+	}
+	if (const UERWeaponSubsystem* WepSub = UERWeaponSubsystem::Get(this))
+	{
+		CharSave->UnlockedWeaponIds = WepSub->GetUnlockedWeaponIds();
+		CharSave->EquippedWeaponId = WepSub->GetEquippedWeaponId();
+	}
+	WorldSave->WorldStage = WorldStage;
+	WorldSave->DefeatedBossIds = DefeatedBossIds.Array();
+
+	const bool bSavedChar = UGameplayStatics::SaveGameToSlot(CharSave, SafePrefix + TEXT("_Char"), UserIndex);
+	const bool bSavedWorld = UGameplayStatics::SaveGameToSlot(WorldSave, SafePrefix + TEXT("_World"), UserIndex);
+	return bSavedChar && bSavedWorld;
+}
+
+bool UERSaveSubsystem::LoadCharacterAndWorld(const FString& SlotPrefix, int32 UserIndex)
+{
+	const FString SafePrefix = SlotPrefix.IsEmpty() ? TEXT("ER_Default") : SlotPrefix;
+	const UERCharacterSaveGame* CharSave = Cast<UERCharacterSaveGame>(
+		UGameplayStatics::LoadGameFromSlot(SafePrefix + TEXT("_Char"), UserIndex));
+	const UERWorldSaveGame* WorldSave = Cast<UERWorldSaveGame>(
+		UGameplayStatics::LoadGameFromSlot(SafePrefix + TEXT("_World"), UserIndex));
+	if (!CharSave || !WorldSave)
+	{
+		return false;
+	}
+
+	if (UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
+	{
+		RunSub->BeginNewCampaign(WorldSave->WorldSeed);
+		RunSub->SetLegacyBuildCounters(CharSave->Power, CharSave->Haste, CharSave->Vitality);
+		RunSub->SetHealthAndMax(CharSave->Health, CharSave->MaxHealth);
+		for (const TPair<FName, int32>& Pair : CharSave->RelicStacks)
+		{
+			for (int32 K = 0; K < Pair.Value; ++K)
+			{
+				RunSub->ApplyRelicById(Pair.Key);
+			}
+		}
+		RunSub->SetHealthAndMax(CharSave->Health, CharSave->MaxHealth);
+	}
+	if (UERInventorySubsystem* InvSub = UERInventorySubsystem::Get(this))
+	{
+		InvSub->ClearInventory();
+		for (const FERInventorySlot& Slot : CharSave->InventorySlots)
+		{
+			if (!Slot.IsEmpty())
+			{
+				int32 Rem = 0;
+				InvSub->AddItem(Slot.ItemId, Slot.Count, Rem);
+			}
+		}
+	}
+	if (UERWeaponSubsystem* WepSub = UERWeaponSubsystem::Get(this))
+	{
+		for (const FName& Id : CharSave->UnlockedWeaponIds)
+		{
+			WepSub->UnlockWeapon(Id);
+		}
+		if (!CharSave->EquippedWeaponId.IsNone())
+		{
+			WepSub->EquipWeapon(CharSave->EquippedWeaponId);
+		}
+	}
+	WorldStage = FMath::Max(0, WorldSave->WorldStage);
+	DefeatedBossIds.Reset();
+	for (const FName& Id : WorldSave->DefeatedBossIds)
+	{
+		if (!Id.IsNone())
+		{
+			DefeatedBossIds.Add(Id);
+		}
+	}
+	return true;
+}
+
+void UERSaveSubsystem::ResetAllForNewCampaign(int32 NewSeed)
+{
+	if (UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
+	{
+		RunSub->BeginNewCampaign(NewSeed);
+	}
+	if (UERInventorySubsystem* InvSub = UERInventorySubsystem::Get(this))
+	{
+		InvSub->ClearInventory();
+	}
+	if (UERDialogueSubsystem* DlgSub = UERDialogueSubsystem::Get(this))
+	{
+		DlgSub->ResetPassiveTriggers();
+	}
+	WorldStage = 0;
+	DefeatedBossIds.Reset();
+}
+
+void UERSaveSubsystem::MarkBossDefeated(FName BossId)
+{
+	if (!BossId.IsNone())
+	{
+		DefeatedBossIds.Add(BossId);
+	}
+}

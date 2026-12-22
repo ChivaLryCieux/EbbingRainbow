@@ -404,8 +404,9 @@ void AQueenBoss::BeginAction(EQueenAction Action)
 		const float Windup = 1.20f * GetWindupScale();
 		if (UWorld* W = GetWorld())
 		{
-			if (AArenaMarkerRing* Marker = W->SpawnActor<AArenaMarkerRing>(
-				FVector(StompCenter.X, StompCenter.Y, FloorZ + 4.f), FRotator::ZeroRotator))
+			const FVector MarkerLoc(StompCenter.X, StompCenter.Y, FloorZ + 4.f);
+			UArenaEffectsPoolSubsystem* Pool = UArenaEffectsPoolSubsystem::Get(this);
+			if (AArenaMarkerRing* Marker = Pool ? Pool->AcquireMarkerRing(MarkerLoc) : W->SpawnActor<AArenaMarkerRing>(MarkerLoc, FRotator::ZeroRotator))
 			{
 				Marker->InitMarker(GetStompRadius(), FLinearColor(1.f, 0.30f, 0.045f, 1.f), Windup);
 				StompMarker = Marker;
@@ -440,7 +441,7 @@ void AQueenBoss::CleanupAction()
 {
 	if (StompMarker)
 	{
-		StompMarker->Destroy();
+		StompMarker->DeactivateToPool();
 		StompMarker = nullptr;
 	}
 	HideLaser();
@@ -504,8 +505,9 @@ void AQueenBoss::EnterDead()
 	PlayBoss2D(this, ESanctumSFX::DroneStall, 0.95f, 0.36f);
 	if (UWorld* W = GetWorld())
 	{
-		if (AArenaShockRing* Ring = W->SpawnActor<AArenaShockRing>(
-			FVector(GetActorLocation().X, GetActorLocation().Y, FloorZ + 4.f), FRotator::ZeroRotator))
+		const FVector RingLoc(GetActorLocation().X, GetActorLocation().Y, FloorZ + 4.f);
+		UArenaEffectsPoolSubsystem* Pool = UArenaEffectsPoolSubsystem::Get(this);
+		if (AArenaShockRing* Ring = Pool ? Pool->AcquireShockRing(RingLoc) : W->SpawnActor<AArenaShockRing>(RingLoc, FRotator::ZeroRotator))
 		{
 			Ring->InitShock(240.f, 2250.f, 0.8f, FLinearColor(1.f, 0.23f, 0.04f, 1.f));
 		}
@@ -573,8 +575,9 @@ void AQueenBoss::Tick(float DeltaSeconds)
 		if (!bDeathBurstDone && StateTime >= 0.95f)
 		{
 			bDeathBurstDone = true;
-			if (AArenaShockRing* Ring = World->SpawnActor<AArenaShockRing>(
-				FVector(GetActorLocation().X, GetActorLocation().Y, FloorZ + 4.f), FRotator::ZeroRotator))
+			const FVector RingLoc(GetActorLocation().X, GetActorLocation().Y, FloorZ + 4.f);
+			UArenaEffectsPoolSubsystem* Pool = UArenaEffectsPoolSubsystem::Get(this);
+			if (AArenaShockRing* Ring = Pool ? Pool->AcquireShockRing(RingLoc) : World->SpawnActor<AArenaShockRing>(RingLoc, FRotator::ZeroRotator))
 			{
 				Ring->InitShock(160.f, 1650.f, 0.66f, FLinearColor(1.f, 0.66f, 0.30f, 1.f));
 			}
@@ -789,11 +792,12 @@ void AQueenBoss::ApplyStompImpact(APawn* Player)
 	const FVector ImpactLoc(StompCenter.X, StompCenter.Y, FloorZ + 4.f);
 	if (World)
 	{
-		if (AArenaShockRing* Outer = World->SpawnActor<AArenaShockRing>(ImpactLoc, FRotator::ZeroRotator))
+		UArenaEffectsPoolSubsystem* Pool = UArenaEffectsPoolSubsystem::Get(this);
+		if (AArenaShockRing* Outer = Pool ? Pool->AcquireShockRing(ImpactLoc) : World->SpawnActor<AArenaShockRing>(ImpactLoc, FRotator::ZeroRotator))
 		{
 			Outer->InitShock(170.f, GetStompRadius() * 1.22f, 0.52f, FLinearColor(1.f, 0.28f, 0.04f, 1.f));
 		}
-		if (AArenaShockRing* Inner = World->SpawnActor<AArenaShockRing>(ImpactLoc, FRotator::ZeroRotator))
+		if (AArenaShockRing* Inner = Pool ? Pool->AcquireShockRing(ImpactLoc) : World->SpawnActor<AArenaShockRing>(ImpactLoc, FRotator::ZeroRotator))
 		{
 			Inner->InitShock(60.f, GetStompRadius() * 0.62f, 0.30f, FLinearColor(1.f, 0.76f, 0.38f, 1.f));
 		}
@@ -868,7 +872,8 @@ void AQueenBoss::LaunchMissilePair(APawn* Player, float Distance)
 		const FVector LocalStart(SiloX[SiloIdx], SiloY[I], 476.f);
 		const FVector Start = GetActorLocation() + GetActorQuat().RotateVector(LocalStart);
 		const float Damage = 22.f + 3.f * float(Phase - 1);
-		if (AArenaMissile* Missile = World->SpawnActor<AArenaMissile>(Start, FRotator::ZeroRotator))
+		UArenaEffectsPoolSubsystem* Pool = UArenaEffectsPoolSubsystem::Get(this);
+		if (AArenaMissile* Missile = Pool ? Pool->AcquireMissile(Start) : World->SpawnActor<AArenaMissile>(Start, FRotator::ZeroRotator))
 		{
 			Missile->Launch(Start, Target, Flight, Damage, 350.f);
 			++LaunchedMissileCount;

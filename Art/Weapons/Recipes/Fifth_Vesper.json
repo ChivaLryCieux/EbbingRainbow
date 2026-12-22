@@ -1,0 +1,5 @@
+{
+  "id": "Fifth_Vesper", "display": "夕祷", "template": "reliquary",
+  "form": "split", "seed": 5091, "length_m": 0.914, "muzzle_mm": [554, 0, 103],
+  "palette": {"body": "Ash", "glow": "Violet", "grip": "Rubber", "trim": "Nickel"}
+}

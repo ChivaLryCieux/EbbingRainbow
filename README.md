@@ -90,17 +90,47 @@ python -m steeragents py (Resolve-Path Scripts/Audio/import_fifth_orbit.py).Path
 - **视听**：原创程序化 DSP 配乐与声景以 D Dorian 统一调性驱动分层混音，见[神性配乐系统](Docs/Audio_SacredMusic.md)；可选的厚涂手绘后处理见[Painterly 风格](Docs/PainterlyStyle.md)。
 - **UI/UX 与面罩式 HUD**：坚持「自解释的 UI/UX，使用图形而非文字」。实时 HUD 不写长句教学或播报，以几何图元、键帽、数字刻度、进度条与世界标记表达状态；轨道关采用 **C² 连续凹面视角面罩式 HUD**（白/灰单色规范、解析抗锯齿丝带、2× 超采样逐字形曲面文字、右上角正透视星图雷达）及受恒星（阑宿五）光照方向与遮挡驱动的**薄膜彩虹玻璃干涉特效**，原理与高清 HUD 制作工作流见[凹面面罩式 HUD 与彩虹干涉](Docs/Visor_HUD.md)。
 
+## 核心玩法与顶层架构
+
+随着背包、NPC 对话、多武器库、圣匣箱庭、地表/轨道双 Boss 与大尺度星系公转的陆续接入，工程按**单向分层、领域与世界代理分离、热点零每帧扫描/零高频 GC** 的原则收敛为六大核心架构支柱（完整源码地图与扩展约定见 [架构与源码地图](Docs/Architecture.md)）：
+
+```mermaid
+flowchart TB
+    Data["1. O(1) 数据目录与持久化底座\nER*Catalog (TMap + ER.ReloadCatalogs) · UERSaveSubsystem"]
+    Domain["2. 跨关领域子系统 (GameInstance)\nERRun · ERInventory(50格) · ERWeapon · ERDialogue"]
+    Runtime["3. 世界运行时底座 (World)\nERModalInput(统一模态/Esc/Token锁) · ERWorldRegistry(O(1)自注册)\nERProjectilePool · UArenaEffectsPool · IERCombatEnemy / IERBossHUDProvider"]
+    Host["4. 无缝星系与遭遇宿主\nLvl_Cosmos(天体局部坐标系/公转显著性/Meadow流送) · ASanctumEncounter · Boss 遭遇"]
+    Present["5. 视听表现层\nERVisor::FBatch(凹面矢量帧合批) · 进程级 PCM 音频池 · ERSacredMusic"]
+
+    Present --> Runtime
+    Present --> Domain
+    Host --> Runtime
+    Host --> Domain
+    Runtime --> Domain
+    Runtime --> Data
+    Domain --> Data
+```
+
+| 架构支柱 | 核心模块 / 入口 | 解决的关键问题与设计约定 |
+| :--- | :--- | :--- |
+| **1. 数据驱动与持久化底座** | `ERItemCatalog` · `ERWeaponCatalog` · `ERRelicCatalog` · `ERDialogueCatalog` · `UERSaveSubsystem` | 4 张业务表统一三级加载（CSV → DataTable → C++ 兜底）+ `TMap` O(1) 查找 + 开发期 `ER.ReloadCatalogs` 统一热重载；`UERCharacterSaveGame` / `UERWorldSaveGame` 统一协调角色与世界存档及新局重置，承接 M1 永久成长世界演进。 |
+| **2. 统一模态栈与输入锁** | `UERModalInputSubsystem` · `AERLayerPlayerController` · `AERLayerHUD` | 背包（50 格 + 右键菜单）、NPC 对话、武器库、藏品三选一与结算共享同一 `ResolveActiveModal` 优先级与 `HandleEscape` 链路；移动/视角锁定改为具名 Token 边沿计数，杜绝嵌套暂停泄漏与 Esc 竞态。 |
+| **3. O(1) 实体注册与对象池战斗** | `UERWorldRegistrySubsystem` · `UERProjectilePoolSubsystem` · `UArenaEffectsPoolSubsystem` | 拾取物、NPC、武器站自注册并按 `ItemId` 共享材质（零每帧全图 `TActorIterator`）；弹丸、Boss 导弹、地面预警环与冲击波全池化复用，消除战斗期高频 `SpawnActor` / 同步 `LoadObject` / MID GC 抖动。 |
+| **4. 通用 Boss 与多舞台战斗** | `IERCombatEnemy` · `IERBossHUDProvider` · `AQueenBoss` · `AOrbitalSpiderBoss` · `ASanctumEncounter` | 统一地表 FPS Boss、轨道巨构 Boss 与未来 Skiff 太空巨型 Boss 的血条/阶段刻度/音乐威胁度协议；轨道静系弱点命中强制执行 `ER_TRACE_BATTLELOS` 遮挡校验；圣殿守卫采用分帧交错避障与锁定一次性贴地预警环。 |
+| **5. 大尺度公转与显著性流送** | `AOrbitalStageActor` · `UOrbitalLocalISM` · `UOrbitalMeadowStreamer` · `FOrbitalReliquary` · `UOrbitalDetailGrid` | 天体局部坐标系 + 局部材质采样铁律；PCG 植被启用保守包围盒免逐帧遍历实例数组；Oasis 草花流送带滞回与整筒完成态锁存；远距天体大气/岩板/圣匣/信标按距离显著性与脏标记门禁更新。 |
+| **6. 批处理凹面 HUD 与零 GC 程序化音频** | `ERVisor::FBatch` · `AOrbitalHUD` · `UERProceduralAudioSubsystemBase` · `UERSacredMusicSubsystem` | 凹面面罩矢量图元帧级合批提交并复用 Scratch 缓冲，缓存静态开普勒轨道与对话折行、节流血条与光源 LOS；程序化 DSP 音效进程级缓存 PCM 波形并池化 `USoundWaveProcedural`，兼顾零外部采样与稳定帧时间。 |
+
 ## 工程结构速览
 
 | 模块 | 职责 |
 | :--- | :--- |
-| `Campaign/` | 共享状态、公共第一人称角色与生命组件、弹丸池、GameMode / HUD 基类、独立烟测驱动 |
-| `Sanctum/` | 圣匣遭遇、共享圣殿玩法、数据总表、楼层规划与建筑生成、步枪、无人机、藏品、音效和 HUD |
-| `Orbital/` | 轨道关：轨道运动、局部内容流送、重力与 6DOF 移动、星球与站体、圣匣外壳/泊位、Oasis 植被、音效和 HUD |
-| `Arena/` | 独立 Boss 试验场：`AArenaGameMode`、运行时 `AArenaChamber`、蛛形机械「女王」`AQueenBoss`、对空导弹 / 地面预警环 / 激光扫射、无人机与 `AArenaHUD` |
-| `Core/`、`Audio/`、`Rendering/`、`Environment/`、`UI/` | 日志与碰撞等公共设施、程序化音频、后处理、动态气象、公共界面图元与动效 |
+| `Campaign/` | 跨关底座：状态与存档（`ERRunSubsystem`、`UERSaveSubsystem`）、O(1) 四大目录、背包/NPC/武器/奖励子系统、`UERModalInputSubsystem`、`UERWorldRegistrySubsystem`、弹丸池、通用角色/生命/战斗与 Boss 接口、GameMode / PlayerController / HUD 基类、独立烟测驱动 |
+| `Sanctum/` | 圣匣遭遇与共享圣殿玩法：`ASanctumEncounter`、楼层规划与建筑生成、步枪、无人机、藏品、场景测试关卡 GameMode / HUD |
+| `Orbital/` | 核心太空关卡 `Lvl_Cosmos`：轨道运动、局部内容与草花流送、重力与 6DOF 移动、星球与 Oasis 生态筒、圣匣外壳/泊位与蜘蛛 Boss、Skiff 飞船、音频、凹面面罩 HUD |
+| `Arena/` | 独立 Boss 试验场：`AArenaGameMode`、运行时 `AArenaChamber`、蛛形机械「女王」`AQueenBoss`、`UArenaEffectsPoolSubsystem`（池化导弹/预警环/冲击波）、无人机与 `AArenaHUD` |
+| `Core/`、`Audio/`、`Rendering/`、`Environment/`、`UI/` | 日志/碰撞/资源目录、进程级程序化音频池与神性配乐、事件驱动后处理、动态气象、帧合批面罩绘制器（`ERVisor::FBatch`）与公共界面图元 |
 
-`EbbingRainbow.Build.cs` 只挂模块根 `EbbingRainbow`，所有 `#include` 使用模块相对路径。`Sanctum/` 与 `Orbital/` 不依赖 `Legacy/`。六个公共子系统、完整源码地图与扩展约定见[架构与源码地图](Docs/Architecture.md)。
+`EbbingRainbow.Build.cs` 只挂模块根 `EbbingRainbow`，所有 `#include` 使用模块相对路径。`Sanctum/` 与 `Orbital/` 不依赖 `Legacy/`。完整源码地图与扩展约定见[架构与源码地图](Docs/Architecture.md)。
 
 ## 文档导航
 

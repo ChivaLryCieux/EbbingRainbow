@@ -168,11 +168,16 @@ void AArenaHUD::DrawMissileReticles(const AArenaGameMode* Arena, float W, float 
 	{
 		return;
 	}
+	const UArenaEffectsPoolSubsystem* Pool = UArenaEffectsPoolSubsystem::Get(Arena);
+	if (!Pool)
+	{
+		return;
+	}
 	const float Time = Arena->GetWorld()->GetTimeSeconds();
 	FVisorBypassScope Scope(this);
-	for (TActorIterator<AArenaMissile> It(Arena->GetWorld()); It; ++It)
+	for (const TWeakObjectPtr<AArenaMissile>& MissilePtr : Pool->GetActiveMissiles())
 	{
-		const AArenaMissile* Missile = *It;
+		const AArenaMissile* Missile = MissilePtr.Get();
 		if (!IsValid(Missile) || !Missile->IsDangerous())
 		{
 			continue;

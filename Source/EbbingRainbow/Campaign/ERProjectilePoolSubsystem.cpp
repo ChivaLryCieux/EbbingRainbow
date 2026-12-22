@@ -26,6 +26,7 @@ void UERProjectilePoolSubsystem::Deinitialize()
 {
 	DestroyAllProjectiles();
 	SharedGlowMaterials.Reset();
+	CachedDronePulseMaterial = nullptr;
 	Super::Deinitialize();
 }
 
@@ -40,11 +41,11 @@ ASanctumProjectile* UERProjectilePoolSubsystem::AcquireProjectile(
 
 	while (!FreeProjectiles.IsEmpty())
 	{
-		ASanctumProjectile* Recycled = FreeProjectiles.Pop().Get();
+		ASanctumProjectile* Recycled = FreeProjectiles.Pop(EAllowShrinking::No).Get();
 		if (IsValid(Recycled))
 		{
 			Recycled->SetActorLocationAndRotation(Location, Rotation, false, nullptr, ETeleportType::TeleportPhysics);
-			ActiveProjectiles.AddUnique(Recycled);
+			ActiveSet.Add(Recycled);
 			return Recycled;
 		}
 	}
@@ -58,8 +59,9 @@ ASanctumProjectile* UERProjectilePoolSubsystem::AcquireProjectile(
 		if (AllProjectiles.Num() < MaxPooledProjectiles)
 		{
 			AllProjectiles.Add(Spawned);
+			PooledSet.Add(Spawned);
 		}
-		ActiveProjectiles.AddUnique(Spawned);
+		ActiveSet.Add(Spawned);
 	}
 	return Spawned;
 }
@@ -70,16 +72,10 @@ void UERProjectilePoolSubsystem::ReleaseProjectile(ASanctumProjectile* Projectil
 	{
 		return;
 	}
-	ActiveProjectiles.RemoveAllSwap([Projectile](const TWeakObjectPtr<ASanctumProjectile>& Ptr)
+	ActiveSet.Remove(Projectile);
+	if (PooledSet.Contains(Projectile))
 	{
-		return !Ptr.IsValid() || Ptr.Get() == Projectile;
-	});
-	if (AllProjectiles.Contains(Projectile))
-	{
-		if (!FreeProjectiles.Contains(Projectile))
-		{
-			FreeProjectiles.Add(Projectile);
-		}
+		FreeProjectiles.Add(Projectile);
 	}
 	else
 	{
@@ -89,8 +85,8 @@ void UERProjectilePoolSubsystem::ReleaseProjectile(ASanctumProjectile* Projectil
 
 void UERProjectilePoolSubsystem::DeactivateInFrame(const AActor* Frame)
 {
-	// Snapshot active projectiles (including overflow shots) so Deactivate() can mutate ActiveProjectiles safely.
-	TArray<TWeakObjectPtr<ASanctumProjectile>> Snapshot = ActiveProjectiles;
+	// Snapshot active projectiles (including overflow shots) so Deactivate() can mutate ActiveSet safely.
+	TArray<TWeakObjectPtr<ASanctumProjectile>> Snapshot = ActiveSet.Array();
 	for (const TWeakObjectPtr<ASanctumProjectile>& Ptr : Snapshot)
 	{
 		ASanctumProjectile* Proj = Ptr.Get();
@@ -98,11 +94,11 @@ void UERProjectilePoolSubsystem::DeactivateInFrame(const AActor* Frame)
 		{
 			Proj->Deactivate();
 		}
+		else if (!IsValid(Proj))
+		{
+			ActiveSet.Remove(Ptr);
+		}
 	}
-	ActiveProjectiles.RemoveAllSwap([](const TWeakObjectPtr<ASanctumProjectile>& Ptr)
-	{
-		return !Ptr.IsValid();
-	});
 }
 
 void UERProjectilePoolSubsystem::DestroyAllProjectiles()
@@ -116,7 +112,7 @@ void UERProjectilePoolSubsystem::DestroyAllProjectiles()
 			Proj->Destroy();
 		}
 	}
-	for (const TWeakObjectPtr<ASanctumProjectile>& ProjPtr : ActiveProjectiles)
+	for (const TWeakObjectPtr<ASanctumProjectile>& ProjPtr : ActiveSet)
 	{
 		if (ASanctumProjectile* Proj = ProjPtr.Get())
 		{
@@ -128,7 +124,8 @@ void UERProjectilePoolSubsystem::DestroyAllProjectiles()
 	}
 	AllProjectiles.Reset();
 	FreeProjectiles.Reset();
-	ActiveProjectiles.Reset();
+	PooledSet.Reset();
+	ActiveSet.Reset();
 
 	if (UWorld* World = GetWorld())
 	{
@@ -137,6 +134,24 @@ void UERProjectilePoolSubsystem::DestroyAllProjectiles()
 			It->Destroy();
 		}
 	}
+}
+
+UMaterialInterface* UERProjectilePoolSubsystem::GetDronePulseMaterial()
+{
+	if (CachedDronePulseMaterial)
+	{
+		return CachedDronePulseMaterial;
+	}
+	constexpr TCHAR PulseMatPath[] = TEXT("/Game/Sanctum/Art/M_DronePulse.M_DronePulse");
+	if (UERAssetCatalog* Cat = UERAssetCatalog::Get(this))
+	{
+		CachedDronePulseMaterial = Cat->LoadAsset<UMaterialInterface>(PulseMatPath);
+	}
+	if (!CachedDronePulseMaterial)
+	{
+		CachedDronePulseMaterial = LoadObject<UMaterialInterface>(nullptr, PulseMatPath);
+	}
+	return CachedDronePulseMaterial;
 }
 
 UMaterialInstanceDynamic* UERProjectilePoolSubsystem::GetSharedGlowMaterial(

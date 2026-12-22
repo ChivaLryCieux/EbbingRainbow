@@ -100,6 +100,8 @@ private:
 	int32 Current = INDEX_NONE, Active = INDEX_NONE, Focus = INDEX_NONE;
 	float Clock = 0.f, RingTime = 0.f, AmbientClock = 0.f;
 	FVector Impact = FVector::ZeroVector;
+	TArray<FVector> CachedWarningLocalLocs;
+	TArray<uint8> CachedWarningVisible;
 	TArray<int32> Integrity;
 
 	void Build(const TArray<ER::Sanctum::FMonolithSpawn>* EmbeddedMonolithSpawns);

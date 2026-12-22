@@ -28,6 +28,7 @@ public:
 	virtual void PostRegisterAllComponents() override;
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaSeconds) override;
 
 	/** 由代码动态生成后调用：刷新模型、记录父级局部初始姿态并重置游走状态。 */
@@ -221,6 +222,7 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMesh> LoadedBodyMesh;
+	FString LoadedBodyMeshPath;
 
 	FVector HomeLocalLocation = FVector::ZeroVector;
 	FRotator HomeLocalRotation = FRotator::ZeroRotator;

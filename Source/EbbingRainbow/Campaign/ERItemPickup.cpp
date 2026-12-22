@@ -3,6 +3,7 @@
 #include "Campaign/ERInventorySubsystem.h"
 #include "Campaign/ERItemCatalog.h"
 #include "Campaign/ERLayerGameModeBase.h"
+#include "Campaign/ERWorldRegistrySubsystem.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/ERAssetCatalog.h"
@@ -76,10 +77,23 @@ void AERItemPickup::BeginPlay()
 {
 	Super::BeginPlay();
 
+	if (UERWorldRegistrySubsystem* Registry = UERWorldRegistrySubsystem::Get(this))
+	{
+		Registry->RegisterPickup(this);
+	}
 	if (!bInitialized)
 	{
 		InitPickup(ItemId, Count, GetActorLocation(), PickupDelay, FVector::ZeroVector);
 	}
+}
+
+void AERItemPickup::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UERWorldRegistrySubsystem* Registry = UERWorldRegistrySubsystem::Get(this))
+	{
+		Registry->UnregisterPickup(this);
+	}
+	Super::EndPlay(EndPlayReason);
 }
 
 void AERItemPickup::RefreshVisuals()
@@ -107,6 +121,14 @@ void AERItemPickup::RefreshVisuals()
 	}
 	PickupMesh->SetRelativeScale3D(Scale);
 
+	if (UERWorldRegistrySubsystem* Registry = UERWorldRegistrySubsystem::Get(this))
+	{
+		if (UMaterialInstanceDynamic* SharedMID = Registry->GetOrCreatePickupMaterial(ItemId, Tint))
+		{
+			PickupMID = SharedMID;
+			PickupMesh->SetMaterial(0, SharedMID);
+		}
+	}
 	if (!PickupMID)
 	{
 		UMaterialInterface* GlowBase = nullptr;
@@ -121,18 +143,15 @@ void AERItemPickup::RefreshVisuals()
 		if (GlowBase)
 		{
 			PickupMID = UMaterialInstanceDynamic::Create(GlowBase, this);
+			const FLinearColor DarkBase(Tint.R * 0.08f, Tint.G * 0.08f, Tint.B * 0.08f, 1.f);
+			PickupMID->SetVectorParameterValue(TEXT("ColorA"), DarkBase);
+			PickupMID->SetVectorParameterValue(TEXT("ColorB"), Tint);
+			PickupMID->SetVectorParameterValue(TEXT("GradientDir"), FLinearColor(0.45f, 0.35f, 0.85f, 0.f));
+			PickupMID->SetScalarParameterValue(TEXT("GradientScale"), 120.f);
+			PickupMID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.22f);
+			PickupMID->SetScalarParameterValue(TEXT("EmissiveStrength"), 1.65f);
+			PickupMesh->SetMaterial(0, PickupMID);
 		}
-	}
-	if (PickupMID)
-	{
-		const FLinearColor DarkBase(Tint.R * 0.08f, Tint.G * 0.08f, Tint.B * 0.08f, 1.f);
-		PickupMID->SetVectorParameterValue(TEXT("ColorA"), DarkBase);
-		PickupMID->SetVectorParameterValue(TEXT("ColorB"), Tint);
-		PickupMID->SetVectorParameterValue(TEXT("GradientDir"), FLinearColor(0.45f, 0.35f, 0.85f, 0.f));
-		PickupMID->SetScalarParameterValue(TEXT("GradientScale"), 120.f);
-		PickupMID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.22f);
-		PickupMID->SetScalarParameterValue(TEXT("EmissiveStrength"), 1.65f);
-		PickupMesh->SetMaterial(0, PickupMID);
 	}
 	if (GlowLight)
 	{
@@ -295,56 +314,61 @@ void AERItemPickup::Tick(float DeltaSeconds)
 	APawn* Pawn = PC ? PC->GetPawn() : nullptr;
 	UERInventorySubsystem* InvSub = UERInventorySubsystem::Get(this);
 
-	// 自动吸附与拾取判定（背包打开、死亡或未进入游玩态时不吸附，避免光标整理期间格位跳动）
+	// 自动吸附与拾取判定（背包/对话/奖励/武器库打开或死亡时不吸附；先做平方距离早退，避免全图每帧扫背包）
 	const bool bCanCheckPickup =
 		Pawn && InvSub && RemainingPickupDelay <= 0.f &&
-		(!GM || (GM->IsEntered() && !GM->IsPlayerDead() && !GM->IsInventoryOpen() && !GM->IsRewardOpen() && !GM->IsWeaponStationOpen()));
+		(!GM || (GM->IsEntered() && !GM->IsPlayerDead() && !GM->IsInventoryOpen() && !GM->IsRewardOpen() && !GM->IsWeaponStationOpen() && !GM->IsDialogueOpen()));
 
 	if (bCanCheckPickup)
 	{
 		const FVector TargetLoc = Pawn->GetActorLocation();
-		const float Dist = FVector::Dist(GetActorLocation(), TargetLoc);
-		const bool bCanFit = InvSub->CanAcceptAny(ItemId, Count);
-
-		if (bCanFit && Dist <= CollectRadius)
+		const float DistSq = FVector::DistSquared(GetActorLocation(), TargetLoc);
+		const float MaxCheckRadius = FMath::Max(MagnetRadius, CollectRadius);
+		if (DistSq <= FMath::Square(MaxCheckRadius))
 		{
-			int32 Remaining = 0;
-			const int32 Added = InvSub->AddItem(ItemId, Count, Remaining);
-			if (Added > 0)
+			const float Dist = FMath::Sqrt(DistSq);
+			const bool bCanFit = InvSub->CanAcceptAny(ItemId, Count);
+
+			if (bCanFit && Dist <= CollectRadius)
 			{
-				if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
+				int32 Remaining = 0;
+				const int32 Added = InvSub->AddItem(ItemId, Count, Remaining);
+				if (Added > 0)
 				{
-					Audio->PlaySFX2D(ESanctumSFX::RelicPickup, 0.56f, 1.38f);
+					if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
+					{
+						Audio->PlaySFX2D(ESanctumSFX::RelicPickup, 0.56f, 1.38f);
+					}
 				}
-			}
-			if (Remaining <= 0)
-			{
-				Destroy();
+				if (Remaining <= 0)
+				{
+					Destroy();
+					return;
+				}
+				// 仅吸收了部分数量：保留余量并略微弹出，防止原地无限吸回
+				Count = Remaining;
+				RemainingPickupDelay = 0.7f;
+				RestorePhysicsState();
+				const FVector Away = (GetActorLocation() - TargetLoc).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+				PickupMesh->SetPhysicsLinearVelocity(Away * 180.f + FVector(0.f, 0.f, 120.f));
 				return;
 			}
-			// 仅吸收了部分数量：保留余量并略微弹出，防止原地无限吸回
-			Count = Remaining;
-			RemainingPickupDelay = 0.7f;
-			RestorePhysicsState();
-			const FVector Away = (GetActorLocation() - TargetLoc).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
-			PickupMesh->SetPhysicsLinearVelocity(Away * 180.f + FVector(0.f, 0.f, 120.f));
-			return;
-		}
 
-		if (bCanFit && Dist <= MagnetRadius)
-		{
-			if (!bMagnetizing)
+			if (bCanFit && Dist <= MagnetRadius)
 			{
-				bMagnetizing = true;
-				PickupMesh->SetSimulatePhysics(false);
-				PickupMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				if (!bMagnetizing)
+				{
+					bMagnetizing = true;
+					PickupMesh->SetSimulatePhysics(false);
+					PickupMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				}
+				const float Alpha = 1.f - FMath::Clamp(Dist / FMath::Max(1.f, MagnetRadius), 0.f, 1.f);
+				const float StepSpeed = MagnetSpeed * (0.55f + 1.15f * Alpha);
+				const FVector NewLoc = FMath::VInterpConstantTo(GetActorLocation(), TargetLoc, DeltaSeconds, StepSpeed);
+				SetActorLocation(NewLoc, false, nullptr, ETeleportType::TeleportPhysics);
+				SetActorRotation(FRotator(35.f, VisualSpin * 2.2f, 45.f));
+				return;
 			}
-			const float Alpha = 1.f - FMath::Clamp(Dist / FMath::Max(1.f, MagnetRadius), 0.f, 1.f);
-			const float StepSpeed = MagnetSpeed * (0.55f + 1.15f * Alpha);
-			const FVector NewLoc = FMath::VInterpConstantTo(GetActorLocation(), TargetLoc, DeltaSeconds, StepSpeed);
-			SetActorLocation(NewLoc, false, nullptr, ETeleportType::TeleportPhysics);
-			SetActorRotation(FRotator(35.f, VisualSpin * 2.2f, 45.f));
-			return;
 		}
 	}
 

@@ -143,7 +143,7 @@ void ASanctumCharacter::ApplyCurrentWeaponDefinition()
 		return;
 	}
 	const UERWeaponSubsystem* WeaponSub = UERWeaponSubsystem::Get(this);
-	const FName WeaponId = WeaponSub ? WeaponSub->GetEquippedWeaponId() : TEXT("Rifle_1");
+	const FName WeaponId = WeaponSub ? WeaponSub->GetEquippedWeaponId() : UERWeaponSubsystem::GetDefaultWeaponId();
 	if (const FERWeaponRow* Row = ER::Campaign::FERWeaponCatalog::Get().FindWeapon(WeaponId))
 	{
 		EquippedRifle->ApplyWeaponDefinition(WeaponId, *Row);

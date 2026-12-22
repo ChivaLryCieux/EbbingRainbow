@@ -556,7 +556,11 @@ void UERSacredMusicSubsystem::UpdateLayerComponent(
 			{
 				Comp->Play();
 			}
-			Comp->SetVolumeMultiplier(FMath::Max(CurrentVolume, 0.001f));
+			const float TargetMul = FMath::Max(CurrentVolume, 0.001f);
+			if (!FMath::IsNearlyEqual(Comp->VolumeMultiplier, TargetMul, 0.001f))
+			{
+				Comp->SetVolumeMultiplier(TargetMul);
+			}
 		}
 	}
 }

@@ -6,6 +6,7 @@
 
 class UAudioComponent;
 class USoundAttenuation;
+class USoundWaveProcedural;
 
 /**
  * 程序化 PCM DSP 音效子系统共通底座：
@@ -49,11 +50,27 @@ protected:
 	TArray<TArray<int16>> Waveforms;
 
 private:
+	struct FActiveVoice
+	{
+		TWeakObjectPtr<UAudioComponent> Comp;
+		TObjectPtr<USoundWaveProcedural> Wave = nullptr;
+	};
+
 	void PlayInternal(int32 Index, bool bSpatial, const FVector& Location, float Volume, float Pitch, float MinIntervalSec);
+	void ReclaimFinishedVoices();
+	USoundWaveProcedural* AcquirePooledWave();
 
 	TArray<double> LastPlayTime;
-	TArray<TWeakObjectPtr<UAudioComponent>> ActiveComponents;
+	TArray<FActiveVoice> ActiveVoices;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<USoundWaveProcedural>> FreeWavePool;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<USoundWaveProcedural>> OwnedWaves;
 
 	UPROPERTY(Transient)
 	TObjectPtr<USoundAttenuation> SpatialAttenuation = nullptr;
+
+	static constexpr int32 MaxPooledWaves = 28;
 };

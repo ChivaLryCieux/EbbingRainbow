@@ -58,10 +58,36 @@ void UPainterlyStyleSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	Super::OnWorldBeginPlay(InWorld);
 
 	ApplyStyle();
+
+	TWeakObjectPtr<UPainterlyStyleSubsystem> WeakSelf(this);
+	StyleCVarHandle = CVarPainterlyStyle.AsVariable()->OnChangedDelegate().AddLambda([WeakSelf](IConsoleVariable*)
+	{
+		if (UPainterlyStyleSubsystem* Self = WeakSelf.Get())
+		{
+			Self->SyncFromCVars();
+		}
+	});
+	DebugCVarHandle = CVarPainterlyDebug.AsVariable()->OnChangedDelegate().AddLambda([WeakSelf](IConsoleVariable*)
+	{
+		if (UPainterlyStyleSubsystem* Self = WeakSelf.Get())
+		{
+			Self->SyncFromCVars();
+		}
+	});
 }
 
 void UPainterlyStyleSubsystem::Deinitialize()
 {
+	if (StyleCVarHandle.IsValid())
+	{
+		CVarPainterlyStyle.AsVariable()->OnChangedDelegate().Remove(StyleCVarHandle);
+		StyleCVarHandle.Reset();
+	}
+	if (DebugCVarHandle.IsValid())
+	{
+		CVarPainterlyDebug.AsVariable()->OnChangedDelegate().Remove(DebugCVarHandle);
+		DebugCVarHandle.Reset();
+	}
 	if (GPainterlySubsystem.Get() == this)
 	{
 		GPainterlySubsystem.Reset();
@@ -73,20 +99,13 @@ void UPainterlyStyleSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
-TStatId UPainterlyStyleSubsystem::GetStatId() const
+void UPainterlyStyleSubsystem::SyncFromCVars()
 {
-	RETURN_QUICK_DECLARE_CYCLE_STAT(UPainterlyStyleSubsystem, STATGROUP_Tickables);
-}
-
-void UPainterlyStyleSubsystem::Tick(float DeltaTime)
-{
-	// Poll the cvars so the look can be toggled and inspected live while playing.
 	const float Wanted = (CVarPainterlyStyle.GetValueOnGameThread() != 0) ? 1.0f : 0.0f;
 	if (!FMath::IsNearlyEqual(Wanted, StyleWeight))
 	{
 		if (Wanted > 0.0f)
 		{
-			// Re-apply: the volume is created lazily so Paint.Style 0 at startup costs nothing.
 			ApplyStyle();
 		}
 		else

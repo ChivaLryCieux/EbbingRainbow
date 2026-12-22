@@ -29,7 +29,7 @@ class UMaterialInstanceDynamic;
  *     Paint.Shot my_shot
  */
 UCLASS()
-class UPainterlyStyleSubsystem : public UTickableWorldSubsystem
+class UPainterlyStyleSubsystem : public UWorldSubsystem
 {
 	GENERATED_BODY()
 
@@ -39,11 +39,6 @@ public:
 	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
 	virtual void Deinitialize() override;
 	//~ End UWorldSubsystem
-
-	//~ Begin FTickableGameObject
-	virtual void Tick(float DeltaTime) override;
-	virtual TStatId GetStatId() const override;
-	//~ End FTickableGameObject
 
 	/** Loads the style material from config and (re)creates the volume. */
 	void ApplyStyle();
@@ -59,6 +54,8 @@ public:
 	/** Sets any P_* scalar parameter at runtime (returns false if the name is unknown). */
 	bool SetScalarParameter(const FName& ParameterName, float Value);
 
+	void SyncFromCVars();
+
 private:
 	APostProcessVolume* EnsureVolume(UWorld* World);
 	UMaterialInterface* GetStyleMaterial();
@@ -73,6 +70,8 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> StyleMID = nullptr;
 
+	FDelegateHandle StyleCVarHandle;
+	FDelegateHandle DebugCVarHandle;
 	float StyleWeight = 1.0f;
 	bool bMaterialResolved = false;
 	int32 AppliedDebugMode = -1;

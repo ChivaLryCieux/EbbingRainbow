@@ -1,5 +1,6 @@
 #include "Campaign/ERNPCActor.h"
 #include "Campaign/ERDialogueSubsystem.h"
+#include "Campaign/ERWorldRegistrySubsystem.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/ERAssetCatalog.h"
@@ -46,7 +47,20 @@ void AERNPCActor::OnConstruction(const FTransform& Transform)
 void AERNPCActor::BeginPlay()
 {
 	Super::BeginPlay();
+	if (UERWorldRegistrySubsystem* Registry = UERWorldRegistrySubsystem::Get(this))
+	{
+		Registry->RegisterNPC(this);
+	}
 	InitializeNPC();
+}
+
+void AERNPCActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UERWorldRegistrySubsystem* Registry = UERWorldRegistrySubsystem::Get(this))
+	{
+		Registry->UnregisterNPC(this);
+	}
+	Super::EndPlay(EndPlayReason);
 }
 
 void AERNPCActor::InitializeNPC()
@@ -75,6 +89,10 @@ void AERNPCActor::ApplyVisuals()
 	BodyMesh->SetRelativeRotation(FRotator(0.f, MeshYawOffset, 0.f));
 
 	const FString PathToLoad = BodyMeshPath.IsEmpty() ? FString(DefaultDeliveryBotMeshPath) : BodyMeshPath;
+	if (LoadedBodyMesh && LoadedBodyMeshPath == PathToLoad && BodyMesh->GetStaticMesh() == LoadedBodyMesh)
+	{
+		return;
+	}
 	UStaticMesh* Mesh = nullptr;
 	if (UERAssetCatalog* AssetCat = UERAssetCatalog::Get(this))
 	{
@@ -87,6 +105,7 @@ void AERNPCActor::ApplyVisuals()
 	if (Mesh)
 	{
 		LoadedBodyMesh = Mesh;
+		LoadedBodyMeshPath = PathToLoad;
 		BodyMesh->SetStaticMesh(Mesh);
 	}
 	else

@@ -1,5 +1,6 @@
 #include "Orbital/OrbitalGameMode.h"
-#include "Campaign/ERDialogueSubsystem.h"
+#include "Campaign/ERLayerGameModeBase.h"
+#include "Campaign/ERModalInputSubsystem.h"
 #include "Campaign/ERHealthComponent.h"
 #include "Campaign/ERInventorySubsystem.h"
 #include "Campaign/ERNPCActor.h"
@@ -335,31 +336,14 @@ void AOrbitalGameMode::HandleEscapeRequest(AOrbitalPlayerController* PC)
 		}
 		return;
 	}
-	if (UERDialogueSubsystem* DialogueSub = UERDialogueSubsystem::Get(this))
+	if (UERModalInputSubsystem* ModalSub = UERModalInputSubsystem::Get(this))
 	{
-		if (DialogueSub->IsDialogueOpen())
-		{
-			DialogueSub->CloseDialogue(*this, PC);
-			return;
-		}
-		if (DialogueSub->WasClosedThisFrame())
+		if (ModalSub->HandleEscape(*this, PC) || ModalSub->WasEscapeConsumedThisFrame(this))
 		{
 			return;
 		}
 	}
-	if (UERInventorySubsystem* InvSub = UERInventorySubsystem::Get(this))
-	{
-		if (InvSub->IsInventoryOpen())
-		{
-			InvSub->CloseInventory(*this, PC);
-			return;
-		}
-		if (InvSub->WasClosedThisFrame())
-		{
-			return;
-		}
-	}
-	if (!bEntered || bLayerWon || IsPlayerDead() || IsRewardOpen() || IsWeaponStationOpen() || IsInventoryOpen())
+	if (!bEntered || bLayerWon || IsPlayerDead() || IsRewardOpen() || IsWeaponStationOpen() || IsInventoryOpen() || IsDialogueOpen())
 	{
 		return;
 	}
@@ -542,6 +526,22 @@ bool AOrbitalGameMode::IsCombatActive() const
 	return Super::IsCombatActive() && StageActor != nullptr;
 }
 
+bool AOrbitalGameMode::HasEngagedEnemy() const
+{
+	if (HasEngagedDrone())
+	{
+		return true;
+	}
+	if (StageActor)
+	{
+		if (const AOrbitalSpiderBoss* Boss = StageActor->GetReliquary().GetSpiderBoss(); IsValid(Boss) && Boss->IsEnemyEngaged())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 float AOrbitalGameMode::GetMusicThreatIntensity() const
 {
 	if (const auto* Room = GetSanctum())
@@ -551,6 +551,13 @@ float AOrbitalGameMode::GetMusicThreatIntensity() const
 		for (auto& Drone : Room->GetRoomDrones())
 			if (IsValid(Drone) && !Drone->IsHidden() && !Drone->IsDead() && Drone->IsEngaged()) return .38f;
 		return 0.f;
+	}
+	if (StageActor)
+	{
+		if (const AOrbitalSpiderBoss* Boss = StageActor->GetReliquary().GetSpiderBoss(); IsValid(Boss) && Boss->IsEnemyEngaged())
+		{
+			return 0.95f;
+		}
 	}
 	if (HasEngagedDrone())
 	{

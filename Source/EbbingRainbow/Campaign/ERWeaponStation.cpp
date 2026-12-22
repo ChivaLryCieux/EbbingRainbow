@@ -1,4 +1,5 @@
 #include "Campaign/ERWeaponStation.h"
+#include "Campaign/ERWorldRegistrySubsystem.h"
 #include "Core/ERAssetCatalog.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -47,6 +48,10 @@ AERWeaponStation::AERWeaponStation()
 void AERWeaponStation::BeginPlay()
 {
 	Super::BeginPlay();
+	if (UERWorldRegistrySubsystem* Registry = UERWorldRegistrySubsystem::Get(this))
+	{
+		Registry->RegisterWeaponStation(this);
+	}
 
 	// 公转随动交给挂接层级（Pivot → Oasis → WeaponStation），
 	// 这里只记录相对父级的初始姿态；Tick 不再写世界变换。
@@ -83,7 +88,15 @@ void AERWeaponStation::BeginPlay()
 		GradientMID->SetScalarParameterValue(TEXT("EmissiveStrength"), 1.5f);
 		CubeMesh->SetMaterial(0, GradientMID);
 	}
+}
 
+void AERWeaponStation::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UERWorldRegistrySubsystem* Registry = UERWorldRegistrySubsystem::Get(this))
+	{
+		Registry->UnregisterWeaponStation(this);
+	}
+	Super::EndPlay(EndPlayReason);
 }
 
 void AERWeaponStation::Tick(float DeltaSeconds)

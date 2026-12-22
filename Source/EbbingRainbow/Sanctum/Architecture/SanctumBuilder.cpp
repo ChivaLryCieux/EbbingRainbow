@@ -248,9 +248,10 @@ void FSanctumBuilder::Light(FVector P, FLinearColor Color, float Power, float Ra
 	if (MovingBatch)
 	{
 		L->SetLightingChannels(true, true, false);
-		L->MaxDrawDistance = bKey ? 13500.f : 9400.f;
-		L->MaxDistanceFadeRange = 1800.f;
 	}
+	// 独立 Lvl_Sanctum 与轨道圣匣统一启用最大绘制距离与淡出，避免 60-100+ Movable 灯光全图常驻着色。
+	L->MaxDrawDistance = bKey ? 13500.f : 9400.f;
+	L->MaxDistanceFadeRange = 1800.f;
 	L->SetVolumetricScatteringIntensity(bKey ? 1.45f : .065f);
 	L->SetUseInverseSquaredFalloff(false);
 	L->SetLightFalloffExponent(2);

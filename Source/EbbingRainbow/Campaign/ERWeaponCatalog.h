@@ -159,6 +159,7 @@ namespace ER::Campaign
 
 		TArray<FName> WeaponIds;
 		TArray<FERWeaponRow> Weapons;
+		TMap<FName, int32> WeaponIndexById;
 		FString WeaponSource;
 	};
 }

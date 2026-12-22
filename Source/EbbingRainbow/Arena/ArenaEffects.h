@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Subsystems/WorldSubsystem.h"
 #include "ArenaEffects.generated.h"
 
 class UMaterialInstanceDynamic;
@@ -28,12 +29,15 @@ public:
 	AArenaMarkerRing();
 
 	void InitMarker(float InRadius, const FLinearColor& InColor, float InDuration);
+	void DeactivateToPool();
 	virtual void Tick(float DeltaSeconds) override;
 
 	float GetMarkerRadius() const { return Radius; }
 	bool IsMarkerActive() const { return bMarkerActive; }
 
 private:
+	void EnsureVisualResources();
+
 	UPROPERTY()
 	TObjectPtr<USceneComponent> Root;
 
@@ -60,9 +64,12 @@ public:
 	AArenaShockRing();
 
 	void InitShock(float InStartRadius, float InEndRadius, float InDuration, const FLinearColor& InColor);
+	void DeactivateToPool();
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
+	void EnsureVisualResources();
+
 	UPROPERTY()
 	TObjectPtr<USceneComponent> Root;
 
@@ -93,6 +100,7 @@ public:
 	AArenaMissile();
 
 	void Launch(const FVector& InStart, const FVector& InGroundTarget, float InFlightTime, float InDamage, float InBlastRadius);
+	void DeactivateToPool();
 	virtual void Tick(float DeltaSeconds) override;
 
 	bool IsDangerous() const { return bDangerous; }
@@ -103,6 +111,7 @@ public:
 	static constexpr float Gravity = 1900.f;
 
 private:
+	void EnsureVisualResources();
 	void Explode();
 
 	UPROPERTY()
@@ -126,4 +135,68 @@ private:
 	float BlastRadius = 360.f;
 	bool bDangerous = false;
 	bool bExploded = false;
+};
+
+/**
+ * Boss 战斗特效与导弹复用池（UWorldSubsystem）：
+ * 消除女王导弹齐射期每轮 48 次 SpawnActor/Destroy、84 次同步 LoadObject 与 36 个瞬态 MID 分配，
+ * 并维护 ActiveMissiles 数组取代每帧 TActorIterator<AArenaMissile>。
+ */
+UCLASS()
+class EBBINGRAINBOW_API UArenaEffectsPoolSubsystem : public UWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	static UArenaEffectsPoolSubsystem* Get(const UObject* WorldContextObject);
+
+	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	virtual void Deinitialize() override;
+
+	UStaticMesh* GetMarkerRingMesh();
+	UStaticMesh* GetMissileMesh();
+	UMaterialInterface* GetAdditiveBaseMaterial();
+
+	AArenaMarkerRing* AcquireMarkerRing(const FVector& Location);
+	void ReleaseMarkerRing(AArenaMarkerRing* Ring);
+
+	AArenaShockRing* AcquireShockRing(const FVector& Location);
+	void ReleaseShockRing(AArenaShockRing* Ring);
+
+	AArenaMissile* AcquireMissile(const FVector& Location);
+	void ReleaseMissile(AArenaMissile* Missile);
+
+	const TArray<TWeakObjectPtr<AArenaMissile>>& GetActiveMissiles() const { return ActiveMissiles; }
+	int32 GetActiveMissileCount() const;
+
+private:
+	static constexpr int32 MaxPooledMarkers = 24;
+	static constexpr int32 MaxPooledShocks = 32;
+	static constexpr int32 MaxPooledMissiles = 24;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMesh> CachedMarkerRingMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMesh> CachedMissileMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> CachedAdditiveBaseMat;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AArenaMarkerRing>> AllMarkers;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AArenaMarkerRing>> FreeMarkers;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AArenaShockRing>> AllShocks;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AArenaShockRing>> FreeShocks;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AArenaMissile>> AllMissiles;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AArenaMissile>> FreeMissiles;
+
+	TArray<TWeakObjectPtr<AArenaMissile>> ActiveMissiles;
 };

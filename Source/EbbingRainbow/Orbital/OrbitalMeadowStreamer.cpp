@@ -757,11 +757,19 @@ void UOrbitalMeadowStreamer::UpdateTier(
 		FMath::FloorToInt(X / double(TileSizeM)),
 		FMath::FloorToInt(Y / double(TileSizeM)));
 
+	if (bWholeHabitat && State.bWholeHabitatCompleted && !bRefresh)
+	{
+		return;
+	}
+
 	// Recenter before crossing the fade margin. Include an extra margin for
 	// arc vs chord length and reduce the annulus hole when the viewer flies up.
 	const FVector CenterM = LocalCm * .01;
 	const double Margin = .25 * TileSizeM;
-	const bool bReconcile = bRefresh || FVector::DistSquared(CenterM, State.LastCenterM) >= Margin * Margin;
+	const bool bReconcile = bRefresh
+		|| State.DesiredCells.IsEmpty()
+		|| (!bWholeHabitat && FVector::DistSquared(CenterM, State.LastCenterM) >= Margin * Margin);
+	bool bRemovedAny = false;
 	if (bReconcile)
 	{
 		State.LastCenterM = CenterM;
@@ -787,6 +795,7 @@ void UOrbitalMeadowStreamer::UpdateTier(
 				ToRemove.Add(Existing);
 			}
 		}
+		bRemovedAny = !ToRemove.IsEmpty();
 		if (!ToRemove.IsEmpty() && ToRemove.Num() == State.BuiltCells.Num())
 		{
 			// Completely disjoint views (teleports between strips) can discard entire batches.
@@ -827,7 +836,11 @@ void UOrbitalMeadowStreamer::UpdateTier(
 
 	// A teleport invalidates the queue, but never bypasses the per-frame build budget.
 	const int32 Budget = FMath::Min(MaxBuildsPerFrame, State.PendingBuild.Num());
-	if (!bReconcile && Budget == 0) return;
+	if (bWholeHabitat && State.PendingBuild.IsEmpty() && State.BuiltCells.Num() == State.DesiredCells.Num() && !State.DesiredCells.IsEmpty())
+	{
+		State.bWholeHabitatCompleted = true;
+	}
+	if (!bRemovedAny && Budget == 0) return;
 
 	TArray<FIntVector, TInlineAllocator<32>> Keys;
 	for (int32 K = 0; K < Budget; ++K)
@@ -871,6 +884,10 @@ void UOrbitalMeadowStreamer::UpdateTier(
 				Offset += Counts[K];
 			}
 		}
+	}
+	if (bWholeHabitat && State.PendingBuild.IsEmpty() && State.BuiltCells.Num() == State.DesiredCells.Num() && !State.DesiredCells.IsEmpty())
+	{
+		State.bWholeHabitatCompleted = true;
 	}
 }
 
@@ -926,9 +943,11 @@ void UOrbitalMeadowStreamer::UpdateStreaming(const FVector& CamWorld, float Delt
 	const FVector LocalCm = Habitat->GetStaticMeshComponent()->GetComponentTransform().InverseTransformPosition(CamWorld);
 	const double RadialM = FMath::Sqrt(LocalCm.Y * LocalCm.Y + LocalCm.Z * LocalCm.Z) * 0.01;
 	const double AbsXM = FMath::Abs(LocalCm.X) * 0.01;
-	// The meadow exists only for viewers inside the hull, including the zero-g axis. The bounds
-	// match the HUD's Oasis lighting mask; outside them every meadow layer is cleared.
-	const bool bInsideHabitat = (AbsXM <= ViewerInsideHalfLengthMeters) && (RadialM <= ViewerInsideRadiusMeters);
+	// Enter requires strict interior bounds; exit adds hysteresis so skiff flights grazing
+	// the cylinder boundary never wipe and rebuild all 450k+ meadow instances.
+	const double HalfLenLimit = bViewerInsideHabitat ? ViewerExitHalfLengthMeters : ViewerInsideHalfLengthMeters;
+	const double RadialLimit = bViewerInsideHabitat ? ViewerExitRadiusMeters : ViewerInsideRadiusMeters;
+	const bool bInsideHabitat = (AbsXM <= HalfLenLimit) && (RadialM <= RadialLimit);
 
 	if (!bInsideHabitat)
 	{

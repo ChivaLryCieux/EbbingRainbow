@@ -101,6 +101,8 @@ namespace ER::Campaign
 
 		TArray<FName> RelicIds;
 		TArray<FSanctumRelicRow> Relics;
+		TMap<FName, int32> RelicIndexById;
+		TMap<int32, int32> RelicIndexByOption;
 		FString RelicSource;
 	};
 }

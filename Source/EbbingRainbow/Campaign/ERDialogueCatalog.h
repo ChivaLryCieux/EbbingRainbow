@@ -88,6 +88,8 @@ namespace ER::Campaign
 		void InitDefaults();
 
 		TArray<FERDialogueNodeRow> Nodes;
+		TMap<FName, int32> EntryIndexByDialogue;
+		TMap<TPair<FName, FName>, int32> NodeIndexByKey;
 		FString DialogueSource;
 	};
 }

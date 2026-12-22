@@ -58,6 +58,22 @@ private:
 	/** 由相邻两帧视角四元数求机体系角速度（度/秒），带平滑 */
 	void UpdateAngularVelocity(const AOrbitalCharacter* Hero, float DeltaSeconds);
 
+	struct FVisorAdaptState
+	{
+		float ExposureSec = 0.f;
+		float SmoothedMul = 1.f;
+		FVector PrevLightWorldDir = FVector::ForwardVector;
+		bool bHasPrevLightDir = false;
+	};
+
+	struct FCachedOrbitSamples
+	{
+		TArray<FVector> MiniPoints;
+		TArray<FVector> FullPoints;
+	};
+
+	void EnsureOrbitSamplesCached(const AOrbitalStageActor* Stage, const FVector& SunLoc);
+
 	FQuat PrevViewQuat = FQuat::Identity;
 	bool bHasPrevView = false;
 	double PrevViewTime = 0.0;
@@ -66,6 +82,16 @@ private:
 	float SmoothedSunLit = 0.f;
 	float CachedSunLit = 0.f;
 	double NextSunTraceTime = 0.0;
+	double NextAxialTraceTime = 0.0;
+	bool bCachedAxialClear = false;
 	float SmoothedIridescence = 0.f;
 	FVector2D SmoothedIridescenceDir = FVector2D(-0.78f, -0.62f);
+	FVisorAdaptState VisorAdaptState;
+
+	TWeakObjectPtr<const AOrbitalStageActor> CachedOrbitStage;
+	FVector CachedOrbitSunLoc = FVector::ZeroVector;
+	TArray<FCachedOrbitSamples> CachedOrbitPaths;
+	mutable bool bCachedInSanctum = false;
+	mutable uint64 CachedSanctumFrame = MAX_uint64;
+	bool IsInSanctumCached() const;
 };

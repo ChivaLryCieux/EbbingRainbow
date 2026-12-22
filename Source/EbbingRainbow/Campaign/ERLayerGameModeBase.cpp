@@ -646,59 +646,6 @@ void AERLayerGameModeBase::Tick(float DeltaSeconds)
 			return;
 		}
 	}
-	else
-	{
-		bMapOpen = ShouldToggleMapWithTab() && PC->IsInputKeyDown(EKeys::Tab);
-		if (IsPlayerDead())
-		{
-			if (PC->WasInputKeyJustPressed(EKeys::H) || PC->WasInputKeyJustPressed(EKeys::Escape))
-			{
-				ReturnToHall();
-				return;
-			}
-			const bool bNew = PC->WasInputKeyJustPressed(EKeys::N);
-			if (bNew || PC->WasInputKeyJustPressed(EKeys::R))
-			{
-				OnLayerRetryRequested(bNew);
-			}
-			return;
-		}
-		if (bMapOpen && !IsRewardOpen() && PC->WasInputKeyJustPressed(EKeys::H))
-		{
-			ReturnToHall();
-			return;
-		}
-		if (IsRewardOpen())
-		{
-			return;
-		}
-		if (IsWeaponStationOpen())
-		{
-			return;
-		}
-		if (IsInventoryOpen())
-		{
-			return;
-		}
-		if (IsDialogueOpen())
-		{
-			return;
-		}
-		if (IsCombatActive() && PC->WasInputKeyJustPressed(EKeys::R))
-		{
-			if (AERFirstPersonCharacter* Hero = Cast<AERFirstPersonCharacter>(PC->GetPawn()))
-			{
-				Hero->DoReload();
-			}
-		}
-		if (IsCombatActive() && PC->WasInputKeyJustPressed(InteractKey))
-		{
-			if (TryOpenRelicDrop(PC) || TryOpenWeaponStation(PC) || TryStartDialogue(PC) || HandleLayerInteract(PC))
-			{
-				return;
-			}
-		}
-	}
 
 	if (IsCombatActive())
 	{

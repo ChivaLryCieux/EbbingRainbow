@@ -5,6 +5,7 @@
 #include "Components/PointLightComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/ERCollisionChannels.h"
 #include "Core/ERLog.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/DamageEvents.h"
@@ -48,6 +49,7 @@ namespace
 AOrbitalSpiderBoss::AOrbitalSpiderBoss()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 	PrimaryActorTick.TickGroup = TG_PrePhysics;
 
 	BodyRoot = CreateDefaultSubobject<USceneComponent>(TEXT("BodyRoot"));
@@ -241,6 +243,7 @@ bool AOrbitalSpiderBoss::WakeUp()
 	State = EOrbitalSpiderState::Waking;
 	StateTimer = 1.6f;
 	AttackCooldown = 2.0f;
+	SetActorTickEnabled(true);
 	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
 	{
 		Audio->PlaySFXAtLocation(ESanctumSFX::CubeCharge, GetOpticWorldLocation(), 1.f, 0.72f);
@@ -648,6 +651,17 @@ void AOrbitalSpiderBoss::UpdateEmissives(float DeltaSeconds)
 		CoreCol = FMath::Lerp(CoreCol, FLinearColor::White, FlashAlpha);
 		CoreStrength += 10.f * FlashAlpha;
 	}
+	const bool bChanged = !CoreCol.Equals(CachedCoreCol, 1e-3f)
+		|| !FMath::IsNearlyEqual(CoreStrength, CachedCoreStrength, 1e-2f)
+		|| !FMath::IsNearlyEqual(LightIntensity, CachedLightIntensity, 1e-2f);
+	if (!bChanged)
+	{
+		return;
+	}
+	CachedCoreCol = CoreCol;
+	CachedCoreStrength = CoreStrength;
+	CachedLightIntensity = LightIntensity;
+
 	if (CoreGlowMID)
 	{
 		CoreGlowMID->SetVectorParameterValue(TEXT("ColorA"), CoreCol);
@@ -674,6 +688,7 @@ void AOrbitalSpiderBoss::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (State == EOrbitalSpiderState::Dormant)
 	{
+		SetActorTickEnabled(false);
 		return;
 	}
 	if (State == EOrbitalSpiderState::Dead)
@@ -686,6 +701,10 @@ void AOrbitalSpiderBoss::Tick(float DeltaSeconds)
 			UpdateLegs(DeltaSeconds, false);
 		}
 		UpdateEmissives(DeltaSeconds);
+		if (CollapseAlpha >= 1.f && HitFlashTimer <= 0.f)
+		{
+			SetActorTickEnabled(false);
+		}
 		return;
 	}
 
@@ -711,14 +730,17 @@ void AOrbitalSpiderBoss::Tick(float DeltaSeconds)
 
 	UpdateMovement(DeltaSeconds, PlayerLocal);
 	UpdateLegs(DeltaSeconds, false);
-	const FVector OpticPos = GetOpticWorldLocation();
-	const float Dist = FVector::Dist(PlayerWorld, OpticPos);
 	bool bHasLOS = false;
-	if (Dist < 65000.f)
+	// 仅在攻击冷却接近结束时执行 650m 视线射线，避免冷却期每帧空跑长距离射线。
+	if (State == EOrbitalSpiderState::Active && AttackCooldown <= DeltaSeconds + 0.1f)
 	{
-		FCollisionQueryParams LOSParams(SCENE_QUERY_STAT(SpiderLOS), false, this);
-		LOSParams.AddIgnoredActor(Player);
-		bHasLOS = !GetWorld()->LineTraceTestByChannel(OpticPos, PlayerWorld + FVector(0., 0., 45.), ECC_Visibility, LOSParams);
+		const FVector OpticPos = GetOpticWorldLocation();
+		if (FVector::DistSquared(PlayerWorld, OpticPos) < FMath::Square(65000.f))
+		{
+			FCollisionQueryParams LOSParams(SCENE_QUERY_STAT(SpiderLOS), false, this);
+			LOSParams.AddIgnoredActor(Player);
+			bHasLOS = !GetWorld()->LineTraceTestByChannel(OpticPos, PlayerWorld + FVector(0., 0., 45.), ECC_Visibility, LOSParams);
+		}
 	}
 	UpdateAttacks(DeltaSeconds, PlayerWorld + FVector(0., 0., 45.), bHasLOS);
 	UpdateEmissives(DeltaSeconds);
@@ -821,6 +843,17 @@ bool AOrbitalSpiderBoss::TryHitInRestFrame(
 		}
 	}
 	if (!bHitAny) return false;
+	// 墙体遮挡校验：防止在圣匣背面或隔着玄武岩外壳穿墙命中静系弱点。
+	if (UWorld* World = GetWorld())
+	{
+		FCollisionQueryParams OcclParams(SCENE_QUERY_STAT(SpiderRestHitLOS), false, this);
+		if (ShooterActor) OcclParams.AddIgnoredActor(ShooterActor);
+		if (ProjectileActor) OcclParams.AddIgnoredActor(ProjectileActor);
+		if (World->LineTraceTestByChannel(RelStart, BestPt, ER_TRACE_BATTLELOS, OcclParams))
+		{
+			return false;
+		}
+	}
 	ApplyDamageInternal(Damage, bCrit, BestPt);
 	return true;
 }

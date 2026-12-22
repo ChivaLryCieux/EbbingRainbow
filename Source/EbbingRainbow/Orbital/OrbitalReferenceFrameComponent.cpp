@@ -157,11 +157,11 @@ void UOrbitalReferenceFrameComponent::UpdateReferenceFrame(
 	}
 
 	// Single-application moving-slab carry and jump velocity inheritance (Caldera A3).
-	if (!Owner.IsPiloting() && ReferenceBodyIndex == 0 && DeltaSeconds > 1e-4f)
+	if (!Owner.IsPiloting() && ReferenceBodyIndex != INDEX_NONE && DeltaSeconds > 1e-4f)
 	{
 		const UOrbitalCalderaShiftComponent* Shifter = Stage->GetCalderaShifter();
-		const FOrbitalBodyRuntime* Body = Stage->GetBody(0);
-		const bool bOnSlab = Shifter && Body && Move.IsMovingOnGround()
+		const FOrbitalBodyRuntime* Body = Shifter ? Stage->FindBodyForActor(Shifter->GetOwner()) : nullptr;
+		const bool bOnSlab = Shifter && Body && Body->BodyIndex == ReferenceBodyIndex && Move.IsMovingOnGround()
 			&& Shifter->IsMovingSlabComponent(Move.CurrentFloor.HitResult.GetComponent());
 		if (bOnSlab)
 		{

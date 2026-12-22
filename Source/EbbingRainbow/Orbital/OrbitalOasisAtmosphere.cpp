@@ -51,6 +51,20 @@ void AOrbitalOasisAtmosphere::OnConstruction(const FTransform& Transform)
 void AOrbitalOasisAtmosphere::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	// 仅当玩家在生态筒周边（< 2.5 km）时更新局部空气透视 MID，避免在其它星球时每帧脏写材质参数。
+	if (const UWorld* World = GetWorld(); World && World->IsGameWorld())
+	{
+		const APlayerController* PC = World->GetFirstPlayerController();
+		const APawn* Viewer = PC ? PC->GetPawn() : nullptr;
+		if (Viewer && FVector::DistSquared(Viewer->GetActorLocation(), GetActorLocation()) > FMath::Square(250000.0))
+		{
+			if (Volume && Volume->bEnabled)
+			{
+				Volume->bEnabled = false;
+			}
+			return;
+		}
+	}
 	UpdateMist();
 }
 

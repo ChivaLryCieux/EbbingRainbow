@@ -186,20 +186,21 @@ void UOrbitalSkiffPhysicsComponent::TickComponent(
 	}
 
 	// Apply Glacier atmospheric drag and wind while drifting unpiloted.
-	if (RefBodyIndex == 2 && Stage && Stage->GetGlacierAtmosphere())
+	if (Stage && Stage->GetGlacierAtmosphere())
 	{
-		const auto AtmoSample = Stage->GetGlacierAtmosphere()->SampleAtWorld(Ship->GetActorLocation(), Stage->GetSolarSimTime());
-		if (AtmoSample.bInAtmosphere && AtmoSample.DragRate > 0.f)
+		const FOrbitalBodyRuntime* Glacier = Stage->FindBodyForActor(Stage->GetGlacierAtmosphere());
+		if (Glacier && Glacier->BodyIndex == RefBodyIndex)
 		{
-			const FOrbitalBodyRuntime* Glacier = Stage->GetBody(2);
-			const FVector WindWorld = Glacier
-				? Glacier->CurrTransform.TransformVectorNoScale(AtmoSample.WindVelocityLocalCm)
-				: AtmoSample.WindVelocityLocalCm;
-			const FVector RelAir = Velocity - WindWorld;
-			const float AirSpeed = RelAir.Size();
-			const float HighSpeedBoost = 1.f + FMath::Max(0.f, AirSpeed - 4000.f) / 4000.f;
-			const float Factor = FMath::Clamp(AtmoSample.DragRate * HighSpeedBoost * DeltaTime, 0.f, 0.85f);
-			Velocity -= RelAir * Factor;
+			const auto AtmoSample = Stage->GetGlacierAtmosphere()->SampleAtWorld(Ship->GetActorLocation(), Stage->GetSolarSimTime());
+			if (AtmoSample.bInAtmosphere && AtmoSample.DragRate > 0.f)
+			{
+				const FVector WindWorld = Glacier->CurrTransform.TransformVectorNoScale(AtmoSample.WindVelocityLocalCm);
+				const FVector RelAir = Velocity - WindWorld;
+				const float AirSpeed = RelAir.Size();
+				const float HighSpeedBoost = 1.f + FMath::Max(0.f, AirSpeed - 4000.f) / 4000.f;
+				const float Factor = FMath::Clamp(AtmoSample.DragRate * HighSpeedBoost * DeltaTime, 0.f, 0.85f);
+				Velocity -= RelAir * Factor;
+			}
 		}
 	}
 
@@ -534,9 +535,13 @@ void AOrbitalSkiff::ResolveFlightTravel(
 	}
 	if (bIgnorePawns)
 	{
-		for (TActorIterator<APawn> It(World); It; ++It)
+		// 仅忽略当前玩家 Pawn（零每帧全图 TActorIterator<APawn>）
+		if (const APlayerController* PC = World->GetFirstPlayerController())
 		{
-			Params.AddIgnoredActor(*It);
+			if (const APawn* PlayerPawn = PC->GetPawn())
+			{
+				Params.AddIgnoredActor(PlayerPawn);
+			}
 		}
 	}
 
@@ -683,9 +688,12 @@ bool AOrbitalSkiff::IsNearWalkableSurface(const FVector& GravityDir, float MaxDi
 		return false;
 	}
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(SkiffWalkableProbe), false, this);
-	for (TActorIterator<APawn> It(World); It; ++It)
+	if (const APlayerController* PC = World->GetFirstPlayerController())
 	{
-		Params.AddIgnoredActor(*It);
+		if (const APawn* PlayerPawn = PC->GetPawn())
+		{
+			Params.AddIgnoredActor(PlayerPawn);
+		}
 	}
 	const FVector Dir = GravityDir.GetSafeNormal() * MaxDistCm;
 	const FTransform ActorT = GetActorTransform();

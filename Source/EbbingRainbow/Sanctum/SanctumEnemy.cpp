@@ -726,33 +726,42 @@ void ASanctumDrone::Tick(float Dt)
 	auto* GM = World->GetAuthGameMode<AERLayerGameModeBase>();
 	auto* SanctumGM = Cast<ASanctumEncounter>(GetOwner());
 
+	AvoidCooldown = FMath::Max(0.f, AvoidCooldown - Dt);
 	if (bRoomFlight)
 	{
 		SetFlightActive(GM && GM->IsCombatActive());
 		UpdateExhaust(Dt);
 		if (!GM || !GM->IsCombatActive()) return;
 		RecoveryTime = FMath::Max(0.f, RecoveryTime - Dt);
-		AvoidCooldown = FMath::Max(0.f, AvoidCooldown - Dt);
 	}
 
-	// Light flash & telegraph intensity feedback
+	// Light flash & telegraph intensity feedback (dirty-checked to avoid per-frame Movable PointLight proxy rebuilds)
 	if (HitFlashTimer > 0.f)
 	{
 		HitFlashTimer = FMath::Max(0.f, HitFlashTimer - Dt);
-		GlowLight->SetLightColor(FLinearColor::White);
+		if (CachedGlowMode != 2)
+		{
+			GlowLight->SetLightColor(FLinearColor::White);
+			CachedGlowMode = 2;
+		}
 		// A sharp attack and short tail keep individual hits distinct under automatic fire.
 		const float Pulse = FMath::Square(HitFlashTimer / .14f);
 		GlowLight->SetIntensity(BaseLightIntensity * (bRoomFlight ? 1.f + 9.f * Pulse : 4.5f));
 	}
 	else if (bTelegraphing)
 	{
-		GlowLight->SetLightColor(FLinearColor(1.f, 0.15f, 0.05f));
-		GlowLight->SetIntensity(BaseLightIntensity * 3.4f);
+		if (CachedGlowMode != 1)
+		{
+			GlowLight->SetLightColor(FLinearColor(1.f, 0.15f, 0.05f));
+			GlowLight->SetIntensity(BaseLightIntensity * 3.4f);
+			CachedGlowMode = 1;
+		}
 	}
-	else
+	else if (CachedGlowMode != 0)
 	{
 		GlowLight->SetLightColor(BaseGlowColor);
 		GlowLight->SetIntensity(BaseLightIntensity);
+		CachedGlowMode = 0;
 	}
 
 	if (!GM || !GM->IsCombatActive())
@@ -982,29 +991,36 @@ void ASanctumDrone::Tick(float Dt)
 			{
 				if (!bEngaged) PickRoamTarget();
 				else StrafeSign = -StrafeSign;
-				if (bRoomFlight) AvoidCooldown = .65f;
+				AvoidCooldown = .65f;
 			}
 		}
 	}
 
+	// 6 轴避障扫掠交错分帧（每帧探查一对正反轴 = 2 次扫掠，3 帧覆盖全 6 轴，降耗 66%）
 	static const FVector CushionDirs[6] = {
 		FVector(1.f, 0.f, 0.f), FVector(-1.f, 0.f, 0.f),
 		FVector(0.f, 1.f, 0.f), FVector(0.f, -1.f, 0.f),
 		FVector(0.f, 0.f, 1.f), FVector(0.f, 0.f, -1.f)
 	};
-	for (const FVector& CDir : CushionDirs)
+	const int32 PairBase = (CushionAxisCursor % 3) * 2;
+	CushionAxisCursor = (CushionAxisCursor + 1) % 3;
+	FVector PairPush = FVector::ZeroVector;
+	for (int32 K = 0; K < 2; ++K)
 	{
+		const FVector& CDir = CushionDirs[PairBase + K];
 		FHitResult CushionHit;
 		if (World->SweepSingleByObjectType(
 				CushionHit, Pos, Pos + CDir * 55.f, FQuat::Identity, SolidObjParams,
 				FCollisionShape::MakeSphere(BodyRadius), SweepParams))
 		{
 			const float Strength = 220.f * (1.f - FMath::Clamp(CushionHit.Time, 0.f, 1.f));
-			DesiredVel += CushionHit.ImpactNormal * FMath::Max(60.f, Strength);
+			PairPush += CushionHit.ImpactNormal * FMath::Max(60.f, Strength);
 		}
 	}
+	CachedCushionPush = CachedCushionPush * 0.65f + PairPush;
+	DesiredVel += CachedCushionPush;
 
-	// Monolith repulsion & sibling drone separation
+	// Monolith repulsion & sibling drone separation (reuses scratch buffer + SizeSquared early-out)
 	if (SanctumGM)
 	{
 		for (const TObjectPtr<UStaticMeshComponent>& MonoPtr : SanctumGM->GetMonoliths())
@@ -1013,9 +1029,10 @@ void ASanctumDrone::Tick(float Dt)
 			{
 				const FVector Away = Pos - Mono->GetComponentLocation();
 				const float SafeDist = Mono->Bounds.SphereRadius + BodyRadius + 120.f;
-				const float Dist = Away.Size();
-				if (Dist < SafeDist)
+				const float DistSq = Away.SizeSquared();
+				if (DistSq < SafeDist * SafeDist)
 				{
+					const float Dist = FMath::Sqrt(DistSq);
 					const FVector PushDir = (Dist > 1.f) ? (Away / Dist) : FVector::UpVector;
 					DesiredVel += PushDir * FMath::Clamp((SafeDist - Dist) * 3.5f, 120.f, 480.f);
 				}
@@ -1023,9 +1040,11 @@ void ASanctumDrone::Tick(float Dt)
 		}
 	}
 
-	TArray<AActor*> SiblingActors;
-	GM->GatherCombatEnemies(SiblingActors);
-	for (AActor* SiblingActor : SiblingActors)
+	ScratchSiblingActors.Reset();
+	GM->GatherCombatEnemies(ScratchSiblingActors);
+	const float SibSafeDist = BodyRadius * 2.f + 120.f;
+	const float SibSafeDistSq = SibSafeDist * SibSafeDist;
+	for (AActor* SiblingActor : ScratchSiblingActors)
 	{
 		const ASanctumDrone* Other = Cast<ASanctumDrone>(SiblingActor);
 		if (!IsValid(Other) || Other == this || Other->IsHidden() || Other->IsDead())
@@ -1033,12 +1052,12 @@ void ASanctumDrone::Tick(float Dt)
 			continue;
 		}
 		const FVector Away = Pos - Other->GetActorLocation();
-		const float SafeDist = BodyRadius * 2.f + 120.f;
-		const float Dist = Away.Size();
-		if (Dist < SafeDist)
+		const float DistSq = Away.SizeSquared();
+		if (DistSq < SibSafeDistSq)
 		{
+			const float Dist = FMath::Sqrt(DistSq);
 			const FVector PushDir = (Dist > 1.f) ? (Away / Dist) : FVector::RightVector;
-			DesiredVel += PushDir * FMath::Clamp((SafeDist - Dist) * 2.8f, 90.f, 340.f);
+			DesiredVel += PushDir * FMath::Clamp((SibSafeDist - Dist) * 2.8f, 90.f, 340.f);
 		}
 	}
 

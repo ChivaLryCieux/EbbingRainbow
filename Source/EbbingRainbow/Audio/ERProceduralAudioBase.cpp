@@ -8,6 +8,16 @@
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundWaveProcedural.h"
 
+namespace
+{
+	/** 进程级 PCM 波形缓存：避免每次切图/PIE 重载在主线程重复合成数十万采样点。 */
+	TMap<FName, TArray<TArray<int16>>>& GetSharedWaveformCache()
+	{
+		static TMap<FName, TArray<TArray<int16>>> Cache;
+		return Cache;
+	}
+}
+
 bool UERProceduralAudioSubsystemBase::ShouldCreateSubsystem(UObject* Outer) const
 {
 	if (!Super::ShouldCreateSubsystem(Outer))
@@ -48,26 +58,89 @@ void UERProceduralAudioSubsystemBase::OnWorldBeginPlay(UWorld& InWorld)
 		SpatialAttenuation->Attenuation.FalloffDistance = 5400.0f;
 	}
 
-	Waveforms.SetNum(Count);
-	SynthesizeAll();
+	const FName ClassKey = GetClass()->GetFName();
+	TMap<FName, TArray<TArray<int16>>>& Cache = GetSharedWaveformCache();
+	if (const TArray<TArray<int16>>* Cached = Cache.Find(ClassKey); Cached && Cached->Num() == Count)
+	{
+		Waveforms = *Cached;
+	}
+	else
+	{
+		Waveforms.SetNum(Count);
+		SynthesizeAll();
+		Cache.Add(ClassKey, Waveforms);
+	}
 }
 
 void UERProceduralAudioSubsystemBase::Deinitialize()
 {
-	for (const TWeakObjectPtr<UAudioComponent>& CompPtr : ActiveComponents)
+	for (FActiveVoice& Voice : ActiveVoices)
 	{
-		if (UAudioComponent* Comp = CompPtr.Get())
+		if (UAudioComponent* Comp = Voice.Comp.Get())
 		{
 			Comp->Stop();
 		}
+		if (USoundWaveProcedural* Wave = Voice.Wave.Get())
+		{
+			Wave->ResetAudio();
+		}
 	}
-	ActiveComponents.Reset();
+	ActiveVoices.Reset();
+	FreeWavePool.Reset();
+	OwnedWaves.Reset();
 	Waveforms.Reset();
 	LastPlayTime.Reset();
 	SpatialAttenuation = nullptr;
 	bAudioReady = false;
 
 	Super::Deinitialize();
+}
+
+void UERProceduralAudioSubsystemBase::ReclaimFinishedVoices()
+{
+	for (int32 I = ActiveVoices.Num() - 1; I >= 0; --I)
+	{
+		UAudioComponent* Comp = ActiveVoices[I].Comp.Get();
+		if (!Comp || !Comp->IsPlaying())
+		{
+			if (USoundWaveProcedural* Wave = ActiveVoices[I].Wave.Get())
+			{
+				Wave->ResetAudio();
+				if (OwnedWaves.Contains(Wave))
+				{
+					FreeWavePool.Add(Wave);
+				}
+			}
+			ActiveVoices.RemoveAtSwap(I, EAllowShrinking::No);
+		}
+	}
+}
+
+USoundWaveProcedural* UERProceduralAudioSubsystemBase::AcquirePooledWave()
+{
+	while (!FreeWavePool.IsEmpty())
+	{
+		USoundWaveProcedural* Recycled = FreeWavePool.Pop(EAllowShrinking::No).Get();
+		if (IsValid(Recycled))
+		{
+			Recycled->ResetAudio();
+			return Recycled;
+		}
+	}
+
+	USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>(this);
+	if (Wave)
+	{
+		Wave->SetSampleRate(SampleRate);
+		Wave->NumChannels = 1;
+		Wave->bLooping = false;
+		Wave->SoundGroup = SOUNDGROUP_Effects;
+		if (OwnedWaves.Num() < MaxPooledWaves)
+		{
+			OwnedWaves.Add(Wave);
+		}
+	}
+	return Wave;
 }
 
 void UERProceduralAudioSubsystemBase::PlayPCM2D(int32 Index, float Volume, float Pitch, float MinIntervalSec)
@@ -110,23 +183,15 @@ void UERProceduralAudioSubsystemBase::PlayInternal(
 		LastPlayTime[Index] = Now;
 	}
 
-	ActiveComponents.RemoveAll([](const TWeakObjectPtr<UAudioComponent>& Ptr)
-	{
-		UAudioComponent* Comp = Ptr.Get();
-		return !Comp || !Comp->IsPlaying();
-	});
+	ReclaimFinishedVoices();
 
-	USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>(World);
+	USoundWaveProcedural* Wave = AcquirePooledWave();
 	if (!Wave)
 	{
 		return;
 	}
 
 	const TArray<int16>& PCM = Waveforms[Index];
-	Wave->SetSampleRate(SampleRate);
-	Wave->NumChannels = 1;
-	Wave->bLooping = false;
-	Wave->SoundGroup = SOUNDGROUP_Effects;
 	Wave->Duration = float(PCM.Num()) / float(SampleRate);
 	Wave->QueueAudio(reinterpret_cast<const uint8*>(PCM.GetData()), PCM.Num() * sizeof(int16));
 
@@ -167,7 +232,12 @@ void UERProceduralAudioSubsystemBase::PlayInternal(
 
 	if (Comp)
 	{
-		ActiveComponents.Add(Comp);
+		ActiveVoices.Add({ Comp, Wave });
+	}
+	else if (OwnedWaves.Contains(Wave))
+	{
+		Wave->ResetAudio();
+		FreeWavePool.Add(Wave);
 	}
 }
 

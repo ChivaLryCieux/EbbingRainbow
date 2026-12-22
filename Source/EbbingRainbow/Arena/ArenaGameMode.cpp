@@ -256,18 +256,11 @@ double AArenaGameMode::GetFightDurationSeconds() const
 
 int32 AArenaGameMode::GetActiveMissileCount() const
 {
-	int32 Count = 0;
-	if (const UWorld* World = GetWorld())
+	if (const UArenaEffectsPoolSubsystem* Pool = UArenaEffectsPoolSubsystem::Get(this))
 	{
-		for (TActorIterator<AArenaMissile> It(World); It; ++It)
-		{
-			if (IsValid(*It) && It->IsDangerous())
-			{
-				++Count;
-			}
-		}
+		return Pool->GetActiveMissileCount();
 	}
-	return Count;
+	return 0;
 }
 
 void AArenaGameMode::RetryArena()

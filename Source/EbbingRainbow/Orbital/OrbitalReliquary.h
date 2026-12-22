@@ -117,4 +117,6 @@ private:
 	bool bLoading = false;
 	bool bOpen = false;
 	bool bExitOpen = false;
+	int32 CachedDoorClosed = -1;
+	int32 CachedWakeVisualMode = -1;
 };

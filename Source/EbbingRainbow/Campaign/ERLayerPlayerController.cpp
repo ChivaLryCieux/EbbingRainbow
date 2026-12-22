@@ -4,6 +4,7 @@
 #include "Campaign/ERFirstPersonCharacter.h"
 #include "Campaign/ERInventorySubsystem.h"
 #include "Campaign/ERLayerGameModeBase.h"
+#include "Campaign/ERModalInputSubsystem.h"
 #include "Campaign/ERRewardSubsystem.h"
 #include "Campaign/ERWeaponSubsystem.h"
 #include "Core/ERAssetCatalog.h"
@@ -126,6 +127,11 @@ void AERLayerPlayerController::SetModalInputMode(bool bActive)
 
 void AERLayerPlayerController::SetMovementPaused(bool bPaused)
 {
+	if (UERModalInputSubsystem* ModalSub = UERModalInputSubsystem::Get(this))
+	{
+		ModalSub->SetInputLockToken(this, TEXT("LayerPause"), bPaused);
+		return;
+	}
 	if (bPaused)
 	{
 		if (AERFirstPersonCharacter* Hero = Cast<AERFirstPersonCharacter>(GetPawn()))
@@ -143,10 +149,11 @@ void AERLayerPlayerController::SetMovementPaused(bool bPaused)
 
 bool AERLayerPlayerController::ProcessLayerInput(AERLayerGameModeBase& GM)
 {
-	const bool bMapOpen = GM.ShouldToggleMapWithTab() && !GM.IsInventoryOpen() && !GM.IsDialogueOpen() && IsInputKeyDown(EKeys::Tab);
+	const EERModalKind ActiveModal = UERModalInputSubsystem::ResolveActiveModal(GM);
+	const bool bMapOpen = GM.ShouldToggleMapWithTab() && ActiveModal == EERModalKind::None && IsInputKeyDown(EKeys::Tab);
 	GM.SetMapOpen(bMapOpen);
 
-	if (GM.IsPlayerDead())
+	if (ActiveModal == EERModalKind::DeathOverlay)
 	{
 		if (WasInputKeyJustPressed(EKeys::H) || WasInputKeyJustPressed(EKeys::Escape))
 		{
@@ -161,19 +168,26 @@ bool AERLayerPlayerController::ProcessLayerInput(AERLayerGameModeBase& GM)
 		return true;
 	}
 
-	if (bMapOpen && !GM.IsRewardOpen() && !GM.IsWeaponStationOpen() && !GM.IsInventoryOpen() && !GM.IsDialogueOpen() && WasInputKeyJustPressed(EKeys::H))
+	if (bMapOpen && WasInputKeyJustPressed(EKeys::H))
 	{
 		GM.ReturnToHall();
 		return true;
 	}
 
-	if (UERDialogueSubsystem* DialogueSub = UERDialogueSubsystem::Get(this))
+	if (ActiveModal == EERModalKind::Dialogue)
 	{
-		if (DialogueSub->IsDialogueOpen())
+		if (UERDialogueSubsystem* DialogueSub = UERDialogueSubsystem::Get(this))
 		{
 			if (WasInputKeyJustPressed(EKeys::Escape))
 			{
-				DialogueSub->CloseDialogue(GM, this);
+				if (UERModalInputSubsystem* ModalSub = UERModalInputSubsystem::Get(this))
+				{
+					ModalSub->HandleEscape(GM, this);
+				}
+				else
+				{
+					DialogueSub->CloseDialogue(GM, this);
+				}
 				return true;
 			}
 
@@ -225,7 +239,7 @@ bool AERLayerPlayerController::ProcessLayerInput(AERLayerGameModeBase& GM)
 		}
 	}
 
-	if (GM.IsRewardOpen())
+	if (ActiveModal == EERModalKind::Reward)
 	{
 		int32 VW = 0, VH = 0;
 		float MX = 0.f, MY = 0.f;
@@ -269,14 +283,26 @@ bool AERLayerPlayerController::ProcessLayerInput(AERLayerGameModeBase& GM)
 		return true;
 	}
 
-	if (GM.IsWeaponStationOpen())
+	if (ActiveModal == EERModalKind::WeaponStation)
 	{
 		UERWeaponSubsystem* WeaponSub = UERWeaponSubsystem::Get(this);
 		if (!WeaponSub)
 		{
 			return true;
 		}
-		if (WasInputKeyJustPressed(EKeys::Escape) || WasInputKeyJustPressed(AERLayerGameModeBase::InteractKey))
+		if (WasInputKeyJustPressed(EKeys::Escape))
+		{
+			if (UERModalInputSubsystem* ModalSub = UERModalInputSubsystem::Get(this))
+			{
+				ModalSub->HandleEscape(GM, this);
+			}
+			else
+			{
+				WeaponSub->CloseWeaponStation(GM, this);
+			}
+			return true;
+		}
+		if (WasInputKeyJustPressed(AERLayerGameModeBase::InteractKey))
 		{
 			WeaponSub->CloseWeaponStation(GM, this);
 			return true;
@@ -320,7 +346,7 @@ bool AERLayerPlayerController::ProcessLayerInput(AERLayerGameModeBase& GM)
 
 	if (UERInventorySubsystem* InvSub = UERInventorySubsystem::Get(this))
 	{
-		if (InvSub->IsInventoryOpen())
+		if (ActiveModal == EERModalKind::Inventory)
 		{
 			if (WasInputKeyJustPressed(EKeys::B))
 			{
@@ -329,7 +355,11 @@ bool AERLayerPlayerController::ProcessLayerInput(AERLayerGameModeBase& GM)
 			}
 			if (WasInputKeyJustPressed(EKeys::Escape))
 			{
-				if (InvSub->IsContextMenuOpen())
+				if (UERModalInputSubsystem* ModalSub = UERModalInputSubsystem::Get(this))
+				{
+					ModalSub->HandleEscape(GM, this);
+				}
+				else if (InvSub->IsContextMenuOpen())
 				{
 					InvSub->CloseContextMenu();
 				}

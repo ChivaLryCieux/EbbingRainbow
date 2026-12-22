@@ -298,11 +298,26 @@ void UOrbitalCalderaShiftComponent::ApplyVisuals(const FShiftState& State)
 void UOrbitalCalderaShiftComponent::Update(double SimTimeSeconds)
 {
 	if (!SlabRoot) return;
+	const FShiftState NextState = EvaluateState(SimTimeSeconds);
+	const FTransform NextLocal = EvaluateSlabLocal(SimTimeSeconds, RadiusCm);
 	PrevLocalTransform = CurrLocalTransform;
-	CurrLocalTransform = EvaluateSlabLocal(SimTimeSeconds, RadiusCm);
-	LastState = EvaluateState(SimTimeSeconds);
-	SlabRoot->SetRelativeTransform(CurrLocalTransform, false, nullptr, ETeleportType::None);
-	ApplyVisuals(LastState);
+
+	const bool bTransformChanged = !CurrLocalTransform.Equals(NextLocal, 1e-3f);
+	const bool bVisualsChanged =
+		!FMath::IsNearlyEqual(LastState.DockAlignAlpha, NextState.DockAlignAlpha, 1e-3f)
+		|| !FMath::IsNearlyEqual(LastState.WarningProgress, NextState.WarningProgress, 1e-3f)
+		|| !FMath::IsNearlyEqual(LastState.DustAlpha, NextState.DustAlpha, 1e-3f);
+
+	CurrLocalTransform = NextLocal;
+	LastState = NextState;
+	if (bTransformChanged)
+	{
+		SlabRoot->SetRelativeTransform(CurrLocalTransform, false, nullptr, ETeleportType::None);
+	}
+	if (bVisualsChanged)
+	{
+		ApplyVisuals(LastState);
+	}
 }
 
 void UOrbitalCalderaShiftComponent::SnapToTime(double SimTimeSeconds)

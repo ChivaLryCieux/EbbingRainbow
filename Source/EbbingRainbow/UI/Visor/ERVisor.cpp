@@ -88,7 +88,8 @@ namespace
 	int32 MeasureTextPixels(FCharacterList& CharList, const FString& Str, EFontFallback Fallback, float Scale)
 	{
 		float Width = 0.f;
-		TCHAR PrevChar = 0;
+		FCharacterEntry PrevEntry;
+		bool bHasPrev = false;
 		for (int32 I = 0; I < Str.Len(); ++I)
 		{
 			const TCHAR Ch = Str[I];
@@ -98,16 +99,26 @@ namespace
 			}
 			const FCharacterEntry Entry = CharList.GetCharacter(Ch, Fallback);
 			const bool bSpace = !Entry.Valid || FChar::IsWhitespace(Ch);
-			if (!bSpace && I > 0)
+			if (!bSpace && bHasPrev)
 			{
-				const FCharacterEntry PrevEntry = CharList.GetCharacter(PrevChar, Fallback);
 				Width += float(CharList.GetKerning(PrevEntry, Entry));
 			}
 			Width += Entry.Valid ? float(Entry.XAdvance) : 0.f;
-			PrevChar = Ch;
+			PrevEntry = Entry;
+			bHasPrev = Entry.Valid;
 		}
 		return FMath::RoundToInt(Width * Scale);
 	}
+}
+
+void ERVisor::FBatch::Flush(UCanvas* Canvas)
+{
+	if (!Canvas || PendingTris.IsEmpty())
+	{
+		return;
+	}
+	FlushTris(Canvas, PendingTris);
+	PendingTris.Reset();
 }
 
 void ERVisor::FView::Setup(float W, float H, float S, float Strength)
@@ -184,10 +195,11 @@ bool ERVisor::FView::IsFlatBox(const FVector2D& A, const FVector2D& B) const
 	return (CurveY * Weight(MaxNX) < 1e-4f) && (CurveX * Weight(MaxNY) < 1e-4f);
 }
 
-FERVisorPainter::FERVisorPainter(UCanvas* InCanvas, const ERVisor::FView& InView, bool bInAllowWarp)
+FERVisorPainter::FERVisorPainter(UCanvas* InCanvas, const ERVisor::FView& InView, bool bInAllowWarp, ERVisor::FBatch* InBatch)
 	: Canvas(InCanvas)
 	, View(InView)
 	, bAllowWarp(bInAllowWarp)
+	, Batch(InBatch)
 {
 }
 
@@ -329,8 +341,11 @@ void FERVisorPainter::EmitRibbon(const TArray<FVector2D>& InFlatPts, const TArra
 		return;
 	}
 
-	TArray<FVector2D> Mapped, Flat;
-	TArray<FLinearColor> Cols;
+	TArray<FVector2D> LocalMapped, LocalFlat;
+	TArray<FLinearColor> LocalCols;
+	TArray<FVector2D>& Mapped = Batch ? Batch->Mapped : LocalMapped;
+	TArray<FVector2D>& Flat = Batch ? Batch->Flat : LocalFlat;
+	TArray<FLinearColor>& Cols = Batch ? Batch->Cols : LocalCols;
 	SubdividePath(InFlatPts, InCols, bClosed, Offset, Mapped, Flat, Cols);
 	const int32 N = Mapped.Num();
 	if (N < (bClosed ? 3 : 2))
@@ -340,7 +355,9 @@ void FERVisorPainter::EmitRibbon(const TArray<FVector2D>& InFlatPts, const TArra
 
 	// 计算每段单位切线
 	const int32 NumSegs = bClosed ? N : (N - 1);
-	TArray<FVector2D> SegDirs;
+	TArray<FVector2D> LocalSegDirs;
+	TArray<FVector2D>& SegDirs = Batch ? Batch->SegDirs : LocalSegDirs;
+	SegDirs.Reset();
 	SegDirs.Reserve(NumSegs);
 	for (int32 I = 0; I < NumSegs; ++I)
 	{
@@ -349,18 +366,10 @@ void FERVisorPainter::EmitRibbon(const TArray<FVector2D>& InFlatPts, const TArra
 	}
 
 	// 每顶点法线、斜接倍率、局部线宽与色彩
-	struct FStation
-	{
-		FVector2D Pos;
-		FVector2D MiterN;
-		float MiterScale = 1.f;
-		float CoreHalf = 0.f;
-		float OuterHalf = 1.f;
-		FLinearColor Col;
-		FLinearColor EdgeCol;
-	};
-	TArray<FStation> St;
-	St.SetNum(N);
+	using FStation = ERVisor::FBatch::FStationScratch;
+	TArray<FStation> LocalSt;
+	TArray<FStation>& St = Batch ? Batch->Stations : LocalSt;
+	St.SetNum(N, EAllowShrinking::No);
 
 	const float AA = VisorAAWidth;
 	bool bAnyCore = false;
@@ -423,8 +432,9 @@ void FERVisorPainter::EmitRibbon(const TArray<FVector2D>& InFlatPts, const TArra
 		St[I].EdgeCol = TransparentOf(BaseCol);
 	}
 
-	TArray<FCanvasUVTri> Tris;
-	Tris.Reserve(NumSegs * 6 + 8);
+	TArray<FCanvasUVTri> LocalTris;
+	TArray<FCanvasUVTri>& Tris = Batch ? Batch->PendingTris : LocalTris;
+	Tris.Reserve(Tris.Num() + NumSegs * 6 + 8);
 
 	for (int32 I = 0; I < NumSegs; ++I)
 	{
@@ -486,7 +496,10 @@ void FERVisorPainter::EmitRibbon(const TArray<FVector2D>& InFlatPts, const TArra
 		EmitCap(St[N - 1], SegDirs[NumSegs - 1]);
 	}
 
-	FlushTris(Canvas, Tris);
+	if (!Batch)
+	{
+		FlushTris(Canvas, Tris);
+	}
 }
 
 void FERVisorPainter::EmitRectAA(const FVector2D& Pos, const FVector2D& Size, const FLinearColor& Color, const FVector2D& Offset)
@@ -512,12 +525,10 @@ void FERVisorPainter::EmitRectAA(const FVector2D& Pos, const FVector2D& Size, co
 	const float X1 = X0 + W;
 	const float Y1 = Y0 + H;
 
-	struct FColPts
-	{
-		FVector2D TopOut, TopIn, BotIn, BotOut;
-	};
-	TArray<FColPts> Cols;
-	Cols.SetNum(NX + 1);
+	using FColPts = ERVisor::FBatch::FColPtsScratch;
+	TArray<FColPts> LocalCols;
+	TArray<FColPts>& Cols = Batch ? Batch->ColPts : LocalCols;
+	Cols.SetNum(NX + 1, EAllowShrinking::No);
 	for (int32 I = 0; I <= NX; ++I)
 	{
 		const float T = float(I) / float(NX);
@@ -529,8 +540,9 @@ void FERVisorPainter::EmitRectAA(const FVector2D& Pos, const FVector2D& Size, co
 		Cols[I].BotOut = MapPoint(FVector2D(X, Y1 + OutY));
 	}
 
-	TArray<FCanvasUVTri> Tris;
-	Tris.Reserve(NX * 6 + 12);
+	TArray<FCanvasUVTri> LocalTris;
+	TArray<FCanvasUVTri>& Tris = Batch ? Batch->PendingTris : LocalTris;
+	Tris.Reserve(Tris.Num() + NX * 6 + 12);
 
 	for (int32 I = 0; I < NX; ++I)
 	{
@@ -555,7 +567,10 @@ void FERVisorPainter::EmitRectAA(const FVector2D& Pos, const FVector2D& Size, co
 	AddQuad(Tris, Cols[NX].TopIn, Color, RTopOut, EdgeCol, RBotOut, EdgeCol, Cols[NX].BotIn, Color);
 	AddQuad(Tris, Cols[NX].BotIn, Color, RBotOut, EdgeCol, Cols[NX].BotOut, EdgeCol, Cols[NX].BotIn, Color);
 
-	FlushTris(Canvas, Tris);
+	if (!Batch)
+	{
+		FlushTris(Canvas, Tris);
+	}
 }
 
 void FERVisorPainter::EmitConvexPolyAA(const TArray<FVector2D>& FlatVerts, const FLinearColor& Color, const FVector2D& Offset)
@@ -565,8 +580,11 @@ void FERVisorPainter::EmitConvexPolyAA(const TArray<FVector2D>& FlatVerts, const
 		return;
 	}
 
-	TArray<FVector2D> Mapped, Flat;
-	TArray<FLinearColor> DummyCols;
+	TArray<FVector2D> LocalMapped, LocalFlat;
+	TArray<FLinearColor> LocalDummyCols;
+	TArray<FVector2D>& Mapped = Batch ? Batch->Mapped : LocalMapped;
+	TArray<FVector2D>& Flat = Batch ? Batch->Flat : LocalFlat;
+	TArray<FLinearColor>& DummyCols = Batch ? Batch->Cols : LocalDummyCols;
 	SubdividePath(FlatVerts, nullptr, true, Offset, Mapped, Flat, DummyCols);
 	const int32 N = Mapped.Num();
 	if (N < 3)
@@ -597,9 +615,11 @@ void FERVisorPainter::EmitConvexPolyAA(const TArray<FVector2D>& FlatVerts, const
 	const float InAmt = FMath::Min(AA * 0.40f, MinDistToCenter * 0.45f);
 	const float OutAmt = AA * 0.60f;
 
-	TArray<FVector2D> Inner, Outer;
-	Inner.SetNum(N);
-	Outer.SetNum(N);
+	TArray<FVector2D> LocalInner, LocalOuter;
+	TArray<FVector2D>& Inner = Batch ? Batch->Inner : LocalInner;
+	TArray<FVector2D>& Outer = Batch ? Batch->Outer : LocalOuter;
+	Inner.SetNum(N, EAllowShrinking::No);
+	Outer.SetNum(N, EAllowShrinking::No);
 	for (int32 I = 0; I < N; ++I)
 	{
 		const FVector2D& Prev = Mapped[(I - 1 + N) % N];
@@ -626,15 +646,19 @@ void FERVisorPainter::EmitConvexPolyAA(const TArray<FVector2D>& FlatVerts, const
 	}
 
 	const FLinearColor EdgeCol = TransparentOf(Color);
-	TArray<FCanvasUVTri> Tris;
-	Tris.Reserve(N * 3);
+	TArray<FCanvasUVTri> LocalTris;
+	TArray<FCanvasUVTri>& Tris = Batch ? Batch->PendingTris : LocalTris;
+	Tris.Reserve(Tris.Num() + N * 3);
 	for (int32 I = 0; I < N; ++I)
 	{
 		const int32 J = (I + 1) % N;
 		AddTri(Tris, Center, Color, Inner[I], Color, Inner[J], Color);
 		AddQuad(Tris, Inner[I], Color, Outer[I], EdgeCol, Outer[J], EdgeCol, Inner[J], Color);
 	}
-	FlushTris(Canvas, Tris);
+	if (!Batch)
+	{
+		FlushTris(Canvas, Tris);
+	}
 }
 
 void FERVisorPainter::Line(const FVector2D& A, const FVector2D& B, const FLinearColor& Color, float Thickness, bool bShadow)
@@ -643,7 +667,11 @@ void FERVisorPainter::Line(const FVector2D& A, const FVector2D& B, const FLinear
 	{
 		return;
 	}
-	const TArray<FVector2D> Pts = { A, B };
+	TArray<FVector2D> LocalPts;
+	TArray<FVector2D>& Pts = Batch ? Batch->TempPts : LocalPts;
+	Pts.Reset();
+	Pts.Add(A);
+	Pts.Add(B);
 	if (bShadow)
 	{
 		EmitRibbon(Pts, nullptr, Color, Thickness, false, ShadowOffset(), true);
@@ -658,8 +686,16 @@ void FERVisorPainter::LineGradient(const FVector2D& A, const FVector2D& B, const
 	{
 		return;
 	}
-	const TArray<FVector2D> Pts = { A, B };
-	const TArray<FLinearColor> Cols = { ColorA, ColorB };
+	TArray<FVector2D> LocalPts;
+	TArray<FLinearColor> LocalCols;
+	TArray<FVector2D>& Pts = Batch ? Batch->TempPts : LocalPts;
+	TArray<FLinearColor>& Cols = Batch ? Batch->TempCols : LocalCols;
+	Pts.Reset();
+	Pts.Add(A);
+	Pts.Add(B);
+	Cols.Reset();
+	Cols.Add(ColorA);
+	Cols.Add(ColorB);
 	if (bShadow)
 	{
 		EmitRibbon(Pts, &Cols, FLinearColor::White, Thickness, false, ShadowOffset(), true);
@@ -700,12 +736,13 @@ void FERVisorPainter::BoxOutline(const FVector2D& Pos, const FVector2D& Size, co
 	{
 		return;
 	}
-	const TArray<FVector2D> Loop = {
-		Pos,
-		FVector2D(Pos.X + Size.X, Pos.Y),
-		FVector2D(Pos.X + Size.X, Pos.Y + Size.Y),
-		FVector2D(Pos.X, Pos.Y + Size.Y)
-	};
+	TArray<FVector2D> LocalLoop;
+	TArray<FVector2D>& Loop = Batch ? Batch->TempPts : LocalLoop;
+	Loop.Reset();
+	Loop.Add(Pos);
+	Loop.Add(FVector2D(Pos.X + Size.X, Pos.Y));
+	Loop.Add(FVector2D(Pos.X + Size.X, Pos.Y + Size.Y));
+	Loop.Add(FVector2D(Pos.X, Pos.Y + Size.Y));
 	Polyline(Loop, Color, Thickness, true, bShadow);
 }
 
@@ -724,7 +761,12 @@ void FERVisorPainter::Rect(const FVector2D& Pos, const FVector2D& Size, const FL
 
 void FERVisorPainter::Triangle(const FVector2D& A, const FVector2D& B, const FVector2D& C, const FLinearColor& Color, bool bShadow)
 {
-	const TArray<FVector2D> Verts = { A, B, C };
+	TArray<FVector2D> LocalVerts;
+	TArray<FVector2D>& Verts = Batch ? Batch->TempPts : LocalVerts;
+	Verts.Reset();
+	Verts.Add(A);
+	Verts.Add(B);
+	Verts.Add(C);
 	ConvexPolygon(Verts, Color, bShadow);
 }
 
@@ -734,12 +776,13 @@ void FERVisorPainter::Diamond(const FVector2D& Center, float Radius, const FLine
 	{
 		return;
 	}
-	const TArray<FVector2D> Loop = {
-		FVector2D(Center.X, Center.Y - Radius),
-		FVector2D(Center.X + Radius, Center.Y),
-		FVector2D(Center.X, Center.Y + Radius),
-		FVector2D(Center.X - Radius, Center.Y)
-	};
+	TArray<FVector2D> LocalLoop;
+	TArray<FVector2D>& Loop = Batch ? Batch->TempPts : LocalLoop;
+	Loop.Reset();
+	Loop.Add(FVector2D(Center.X, Center.Y - Radius));
+	Loop.Add(FVector2D(Center.X + Radius, Center.Y));
+	Loop.Add(FVector2D(Center.X, Center.Y + Radius));
+	Loop.Add(FVector2D(Center.X - Radius, Center.Y));
 	if (bFilled)
 	{
 		ConvexPolygon(Loop, Color, bShadow);
@@ -780,7 +823,9 @@ void FERVisorPainter::Arc(const FVector2D& Center, float Radius, float StartDeg,
 	const int32 Segs = Segments > 0 ? FMath::Max(Segments, AutoSegs) : AutoSegs;
 
 	const int32 PtCount = bClosed ? Segs : (Segs + 1);
-	TArray<FVector2D> Pts;
+	TArray<FVector2D> LocalPts;
+	TArray<FVector2D>& Pts = Batch ? Batch->TempPts : LocalPts;
+	Pts.Reset();
 	Pts.Reserve(PtCount);
 	for (int32 I = 0; I < PtCount; ++I)
 	{
@@ -807,8 +852,12 @@ void FERVisorPainter::ArcGradient(const FVector2D& Center, float Radius, float S
 	const int32 AutoSegs = FMath::Clamp(FMath::CeilToInt(Sweep / 3.0f), 8, 128);
 	const int32 Segs = Segments > 0 ? FMath::Max(Segments, AutoSegs) : AutoSegs;
 
-	TArray<FVector2D> Pts;
-	TArray<FLinearColor> Cols;
+	TArray<FVector2D> LocalPts;
+	TArray<FLinearColor> LocalCols;
+	TArray<FVector2D>& Pts = Batch ? Batch->TempPts : LocalPts;
+	TArray<FLinearColor>& Cols = Batch ? Batch->TempCols : LocalCols;
+	Pts.Reset();
+	Cols.Reset();
 	Pts.Reserve(Segs + 1);
 	Cols.Reserve(Segs + 1);
 	for (int32 I = 0; I <= Segs; ++I)
@@ -874,7 +923,8 @@ bool FERVisorPainter::EmitCurvedText(const FString& Str, const FVector2D& Anchor
 	Quads.Reserve(Str.Len());
 
 	float LineX = 0.f;
-	TCHAR PrevChar = 0;
+	FCharacterEntry PrevEntry;
+	bool bHasPrev = false;
 	for (int32 I = 0; I < Str.Len(); ++I)
 	{
 		const TCHAR Ch = Str[I];
@@ -884,9 +934,8 @@ bool FERVisorPainter::EmitCurvedText(const FString& Str, const FVector2D& Anchor
 		}
 		const FCharacterEntry Entry = CharList.GetCharacter(Ch, HiFont.FontFallback);
 		const bool bSpace = !Entry.Valid || FChar::IsWhitespace(Ch);
-		if (!bSpace && I > 0)
+		if (!bSpace && bHasPrev)
 		{
-			const FCharacterEntry PrevEntry = CharList.GetCharacter(PrevChar, HiFont.FontFallback);
 			LineX += float(CharList.GetKerning(PrevEntry, Entry));
 		}
 
@@ -928,7 +977,8 @@ bool FERVisorPainter::EmitCurvedText(const FString& Str, const FVector2D& Anchor
 		{
 			LineX += float(Entry.XAdvance);
 		}
-		PrevChar = Ch;
+		PrevEntry = Entry;
+		bHasPrev = Entry.Valid;
 	}
 
 	if (Quads.Num() == 0)
@@ -993,6 +1043,8 @@ void FERVisorPainter::Text(const FString& Str, const FVector2D& Anchor, const FS
 	{
 		return;
 	}
+	// 先刷出已合批的白色矢量图元，确保文字始终按调用顺序叠加在面板/底框之上。
+	FlushBatch();
 
 	if (IsWarpEnabled() && EmitCurvedText(Str, Anchor, Font, Color, Align, bShadow))
 	{

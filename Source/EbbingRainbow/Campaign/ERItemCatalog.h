@@ -101,6 +101,7 @@ namespace ER::Campaign
 
 		TArray<FName> ItemIds;
 		TArray<FERItemRow> Items;
+		TMap<FName, int32> ItemIndexById;
 		FString ItemSource;
 	};
 }

@@ -46,7 +46,7 @@ public:
 		float MaxFraction) override;
 
 	virtual void DestroyAllEnemies() override { DestroyAllDrones(); }
-	virtual bool HasEngagedEnemy() const override { return HasEngagedDrone(); }
+	virtual bool HasEngagedEnemy() const override;
 	virtual void GatherCombatEnemies(TArray<AActor*>& OutEnemies) const override;
 	virtual bool HasCustomGravityEnvironment() const override;
 	virtual bool SampleCustomGravityAt(const FVector& WorldPoint, FVector& OutGravityDir, float& OutGravityScale, AActor*& OutAttachHost) const override;

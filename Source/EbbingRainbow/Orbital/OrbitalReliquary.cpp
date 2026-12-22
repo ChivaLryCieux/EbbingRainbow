@@ -868,13 +868,24 @@ bool FOrbitalReliquary::TryWakeBoss(const FVector& LocalViewer)
 void FOrbitalReliquary::SyncEntranceDoor()
 {
 	// Both floor geometry AND the guardian Spider Boss must be cleared to enter the sanctum.
-	SetShutterState(Shutter.Get(), !(bOpen && IsBossDefeated()));
+	const int32 WantClosed = !(bOpen && IsBossDefeated()) ? 1 : 0;
+	if (WantClosed != CachedDoorClosed)
+	{
+		CachedDoorClosed = WantClosed;
+		SetShutterState(Shutter.Get(), WantClosed != 0);
+	}
 }
 
 void FOrbitalReliquary::SyncWakeCubeVisual()
 {
 	const bool bDormant = SpiderBoss.IsValid() && SpiderBoss->IsDormant();
 	const bool bDefeated = IsBossDefeated();
+	const int32 Mode = bDefeated ? 2 : (bDormant ? 0 : 1);
+	if (Mode == CachedWakeVisualMode)
+	{
+		return;
+	}
+	CachedWakeVisualMode = Mode;
 	const FLinearColor Hue = bDefeated
 		? FLinearColor(.19f, .96f, .67f)
 		: (bDormant ? FLinearColor(1.f, .52f, .10f) : FLinearColor(1.f, .22f, .16f));
@@ -905,19 +916,23 @@ void FOrbitalReliquary::Update(const FVector& LocalViewer)
 {
 	AOrbitalOrbitPivot* Host = Pivot.Get();
 	if (!Host) return;
-	if (UStaticMeshComponent* Cube = WakeCubeMesh.Get())
-	{
-		const float Time = Host->GetWorld() ? float(Host->GetWorld()->GetTimeSeconds()) : 0.f;
-		const bool bDefeated = IsBossDefeated();
-		const float Bob = bDefeated ? -28.f : (FMath::Sin(Time * 2.1f) * 14.f);
-		Cube->SetRelativeLocationAndRotation(
-			WakeCubePos() + FVector(0., 0., Bob),
-			bDefeated ? FRotator(0., 45., 0.) : FRotator(22.f * FMath::Sin(Time * 0.9f), Time * 36.f, 35.f));
-	}
-	SyncEntranceDoor();
-	SyncWakeCubeVisual();
 	// Hysteresis and a single section per tick also cover reversals mid-load.
 	const double RangeSq = LocalViewer.SizeSquared();
+	const bool bNearReliquary = RangeSq <= FMath::Square(350000.0);
+	if (bNearReliquary)
+	{
+		if (UStaticMeshComponent* Cube = WakeCubeMesh.Get())
+		{
+			const float Time = Host->GetWorld() ? float(Host->GetWorld()->GetTimeSeconds()) : 0.f;
+			const bool bDefeated = IsBossDefeated();
+			const float Bob = bDefeated ? -28.f : (FMath::Sin(Time * 2.1f) * 14.f);
+			Cube->SetRelativeLocationAndRotation(
+				WakeCubePos() + FVector(0., 0., Bob),
+				bDefeated ? FRotator(0., 45., 0.) : FRotator(22.f * FMath::Sin(Time * 0.9f), Time * 36.f, 35.f));
+		}
+		SyncEntranceDoor();
+		SyncWakeCubeVisual();
+	}
 	if (RangeSq < FMath::Square(250000.)) bLoading = true;
 	if (RangeSq > FMath::Square(310000.)) bLoading = false;
 	if (!bLoading || PendingLayout.IsSet())

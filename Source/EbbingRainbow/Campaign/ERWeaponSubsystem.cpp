@@ -3,6 +3,7 @@
 #include "Campaign/ERLayerGameModeBase.h"
 #include "Campaign/ERWeaponCatalog.h"
 #include "Campaign/ERWeaponStation.h"
+#include "Campaign/ERWorldRegistrySubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -19,6 +20,11 @@ UERWeaponSubsystem* UERWeaponSubsystem::Get(const UObject* WorldContextObject)
 	return World->GetGameInstance() ? World->GetGameInstance()->GetSubsystem<UERWeaponSubsystem>() : nullptr;
 }
 
+FName UERWeaponSubsystem::GetDefaultWeaponId()
+{
+	return FName(TEXT("Fifth_Vesper"));
+}
+
 void UERWeaponSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
@@ -32,7 +38,24 @@ void UERWeaponSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 			UnlockedWeaponIds.Add(Catalog.GetWeaponIds()[I]);
 		}
 	}
-	EquippedWeaponId = Catalog.GetWeaponIds().IsEmpty() ? NAME_None : Catalog.GetWeaponIds()[0];
+	EquippedWeaponId = NAME_None;
+	const FName DefaultId = GetDefaultWeaponId();
+	if (Catalog.FindWeapon(DefaultId) && UnlockedWeaponIds.Contains(DefaultId))
+	{
+		EquippedWeaponId = DefaultId;
+	}
+	else
+	{
+		const TArray<FName> Unlocked = GetUnlockedWeaponIds();
+		if (!Unlocked.IsEmpty())
+		{
+			EquippedWeaponId = Unlocked[0];
+		}
+		else if (!Catalog.GetWeaponIds().IsEmpty())
+		{
+			EquippedWeaponId = Catalog.GetWeaponIds()[0];
+		}
+	}
 }
 
 bool UERWeaponSubsystem::IsWeaponKnown(FName WeaponId) const
@@ -178,9 +201,14 @@ AERWeaponStation* UERWeaponSubsystem::FindNearestWeaponStation(const AERLayerGam
 	double BestDistSq = TNumericLimits<double>::Max();
 	AERWeaponStation* BestStation = nullptr;
 
-	for (TActorIterator<AERWeaponStation> It(World); It; ++It)
+	const UERWorldRegistrySubsystem* Registry = UERWorldRegistrySubsystem::Get(World);
+	if (!Registry)
 	{
-		AERWeaponStation* Station = *It;
+		return nullptr;
+	}
+	for (const TWeakObjectPtr<AERWeaponStation>& StationPtr : Registry->GetWeaponStations())
+	{
+		AERWeaponStation* Station = StationPtr.Get();
 		if (!IsValid(Station) || Station->IsHidden())
 		{
 			continue;

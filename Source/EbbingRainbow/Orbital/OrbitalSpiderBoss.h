@@ -32,7 +32,7 @@ enum class EOrbitalSpiderState : uint8
  * fires telegraphed orb barrages until defeated, unlocking the sanctum entrance.
  */
 UCLASS()
-class EBBINGRAINBOW_API AOrbitalSpiderBoss : public AActor, public IERCombatEnemy
+class EBBINGRAINBOW_API AOrbitalSpiderBoss : public AActor, public IERCombatEnemy, public IERBossHUDProvider
 {
 	GENERATED_BODY()
 
@@ -81,6 +81,17 @@ public:
 	virtual float GetEnemyHP() const override { return HP; }
 	virtual float GetEnemyMaxHP() const override { return MaxHP; }
 	virtual float GetEnemyBodyRadius() const override { return 1450.f; }
+
+	//~ IERBossHUDProvider
+	virtual FString GetBossDisplayName() const override { return TEXT("RELIQUARY WARDEN // 圣匣守卫"); }
+	virtual bool IsBossBarVisible() const override { return IsEnemyEngaged(); }
+	virtual float GetBossHP() const override { return HP; }
+	virtual float GetBossMaxHP() const override { return MaxHP; }
+	virtual int32 GetBossPhase() const override { return Phase; }
+	virtual void GetBossPhaseThresholds(TArray<float>& OutFractions) const override
+	{
+		OutFractions = { 0.55f };
+	}
 
 	EOrbitalSpiderState GetSpiderState() const { return State; }
 	bool IsDormant() const { return State == EOrbitalSpiderState::Dormant; }
@@ -158,4 +169,9 @@ private:
 	FVector LocalPos = FVector(-41050., 0., 13200.);
 	FVector FaceNormal = FVector(-1., 0., 0.);
 	FQuat BodyLocalQuat = FQuat::Identity;
+
+	// 发光脏检查缓存，静态阶段零 MID/Light 重复脏写
+	FLinearColor CachedCoreCol = FLinearColor(-1.f, -1.f, -1.f, -1.f);
+	float CachedCoreStrength = -1.f;
+	float CachedLightIntensity = -1.f;
 };

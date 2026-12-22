@@ -69,7 +69,8 @@ protected:
 	/** 世界空间标记绘制期间置 true：跳过面罩映射，保持与真实世界位置对齐 */
 	bool bVisorBypass = false;
 	bool IsVisorActive() const { return Visor.IsActive() && !bVisorBypass; }
-	FERVisorPainter MakeVisorPainter() const { return FERVisorPainter(Canvas, Visor, !bVisorBypass); }
+	FERVisorPainter MakeVisorPainter() const { return FERVisorPainter(Canvas, Visor, !bVisorBypass, &VisorBatch); }
+	void FlushVisorBatch() const { VisorBatch.Flush(Canvas); }
 	/** RAII：世界空间标记区间内关闭面罩映射 */
 	struct FVisorBypassScope
 	{
@@ -81,8 +82,16 @@ protected:
 	};
 	/** 屏幕 chrome 用的矩形：走面罩映射（世界标记请直接用 DrawRect） */
 	void DrawVisorRect(FLinearColor Color, float RX, float RY, float RW, float RH, bool bShadow = false);
+	/** 帧级合批器（可被 const 辅助函数追加并在切纹理/文本前刷新） */
+	mutable ERVisor::FBatch VisorBatch;
 
 private:
+	struct FEnemyBarVisCache
+	{
+		uint32 VisMask = 0;
+		double NextTraceTime = 0.0;
+	};
+
 	void DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubsystem* RunSub, float W, float H, float S);
 	/** 世界空间敌人血条：受击显隐 + 纯白填充/黑框 + 逐列地形遮挡裁切。 */
 	void DrawEnemyHealthBar(const AERLayerGameModeBase* GM, const AActor* EnemyActor, const class IERCombatEnemy* Enemy, float W, float H, float S);
@@ -92,6 +101,10 @@ private:
 	void DrawDialogueModal(AERLayerGameModeBase* GM, float W, float H, float S);
 	void DrawEndingOverlay(AERLayerGameModeBase* GM, float W, float H, float S, bool bWon);
 
-	UPROPERTY()
-	TObjectPtr<UFont> Typeface;
+	TMap<TWeakObjectPtr<const AActor>, FEnemyBarVisCache> EnemyBarVisCache;
+	FName CachedDialogueNodeId = NAME_None;
+	FString CachedDialogueText;
+	float CachedDialogueWrapW = -1.f;
+	float CachedDialogueFontS = -1.f;
+	TArray<FString> CachedDialogueLines;
 };

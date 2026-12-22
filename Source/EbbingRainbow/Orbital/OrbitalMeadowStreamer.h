@@ -47,10 +47,12 @@ public:
 	int32 GetFarDesiredCellCount() const { return FarState.DesiredCells.Num(); }
 	int32 GetWholeHabitatCellCount() const;
 
-	/** Same interior volume the HUD uses for its Oasis lighting mask. Every meadow layer stays
-	 *  alive while the viewer is in here; leaving it clears all meadow instances. */
+	/** Same interior volume the HUD uses for its Oasis lighting mask. Enter uses strict interior bounds,
+	 *  exit adds hysteresis so skiff flights grazing the hull never wipe & rebuild all meadow instances. */
 	static constexpr double ViewerInsideHalfLengthMeters = 1090.0;
 	static constexpr double ViewerInsideRadiusMeters = 460.0;
+	static constexpr double ViewerExitHalfLengthMeters = 1170.0;
+	static constexpr double ViewerExitRadiusMeters = 520.0;
 
 	/** Instance cull range (cm) for the far layers that cover the whole habitat. The interior
 	 *  diagonal is ~1.98 km and the engine scales instance cull distances by r.ViewDistanceScale,
@@ -145,6 +147,7 @@ private:
 		TArray<FIntVector> PendingBuild;
 		TSet<FIntVector> DesiredCells;
 		FVector LastCenterM = FVector::ZeroVector;
+		bool bWholeHabitatCompleted = false;
 	};
 
 	void BuildSurfaceCache();

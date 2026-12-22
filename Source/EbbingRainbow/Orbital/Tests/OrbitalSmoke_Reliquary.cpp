@@ -233,7 +233,7 @@ void UERSmokeDriverSubsystem::TickOrbitalReliquarySmoke(
 		const auto& Cube = *StageActor->GetBody(4);
 		const auto& Interior = StageActor->GetReliquary();
 		const int32 Expected = SmokePhase == 35 ? 10 : 3;
-		if (!Interior.IsReady()) break;
+		if (!Interior.IsReady() || (!Move->IsMovingOnGround() && SmokePhaseTime < 0.8f)) break;
 		if (!(Interior.GetLayout() == ER::Sanctum::Generate(Expected)) ||
 			Interior.ResidentSections() != Interior.GetLayout().Rooms.Num() + 1 ||
 			Hero->GetActiveZone() != Cube.PrimaryZone.Get() || !Move->IsMovingOnGround() ||

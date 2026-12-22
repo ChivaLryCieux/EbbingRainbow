@@ -38,6 +38,8 @@ class EBBINGRAINBOW_API UERWeaponSubsystem : public UGameInstanceSubsystem
 
 public:
 	static UERWeaponSubsystem* Get(const UObject* WorldContextObject);
+	/** 新局默认装备的武器 ID；若该武器缺失或未解锁，则回落到第一把已解锁武器。 */
+	static FName GetDefaultWeaponId();
 	static FERWeaponCardRect GetWeaponCardRect(int32 SlotIndex, int32 TotalCount, float ViewW, float ViewH);
 	static int32 HitTestWeaponCard(float MouseX, float MouseY, float ViewW, float ViewH, int32 TotalCount);
 

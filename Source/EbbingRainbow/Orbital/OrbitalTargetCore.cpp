@@ -94,15 +94,6 @@ void AOrbitalTargetCore::Tick(float DeltaSeconds)
 		return;
 	}
 
-	SpinPhase += DeltaSeconds;
-	if (CoreMesh)
-	{
-		CoreMesh->SetRelativeRotation(FRotator(SpinPhase * 34.f, SpinPhase * 52.f, 0.f));
-	}
-	if (FrameMesh)
-	{
-		FrameMesh->SetRelativeRotation(FRotator(SpinPhase * 24.f, -SpinPhase * 68.f, 45.f));
-	}
 	if (FlashTimer > 0.f)
 	{
 		FlashTimer = FMath::Max(0.f, FlashTimer - DeltaSeconds);
@@ -112,6 +103,27 @@ void AOrbitalTargetCore::Tick(float DeltaSeconds)
 			CoreMID->SetVectorParameterValue(TEXT("ColorA"), FMath::Lerp(BaseColor, FLinearColor::White, T));
 			CoreMID->SetScalarParameterValue(TEXT("EmissiveStrength"), FMath::Lerp(5.5f, 16.f, T));
 		}
+	}
+
+	// 远距目标核心跳过逐帧纯装饰旋转（> 8 km 肉眼不可辨别旋转姿态）
+	if (const UWorld* World = GetWorld())
+	{
+		const APlayerController* PC = World->GetFirstPlayerController();
+		const APawn* Viewer = PC ? PC->GetPawn() : nullptr;
+		if (Viewer && FVector::DistSquared(Viewer->GetActorLocation(), GetActorLocation()) > FMath::Square(800000.0))
+		{
+			return;
+		}
+	}
+
+	SpinPhase += DeltaSeconds;
+	if (CoreMesh)
+	{
+		CoreMesh->SetRelativeRotation(FRotator(SpinPhase * 34.f, SpinPhase * 52.f, 0.f));
+	}
+	if (FrameMesh)
+	{
+		FrameMesh->SetRelativeRotation(FRotator(SpinPhase * 24.f, -SpinPhase * 68.f, 45.f));
 	}
 }
 

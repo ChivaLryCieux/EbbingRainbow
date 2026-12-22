@@ -130,11 +130,21 @@ void ASanctumGameMode::TickLayer(APlayerController* PC, float Dt)
 
 void ASanctumGameMode::DestroyAllDrones()
 {
+	if (Stage)
+	{
+		for (const TObjectPtr<ASanctumDrone>& DronePtr : Stage->GetRoomDrones())
+		{
+			if (ASanctumDrone* Drone = DronePtr.Get())
+			{
+				Drone->Destroy();
+			}
+		}
+	}
 	for (const TObjectPtr<ASanctumDrone>& DronePtr : Drones)
 	{
-		if (ASanctumDrone* Drone = DronePtr.Get())
+		if (IsValid(DronePtr))
 		{
-			Drone->Destroy();
+			DronePtr->Destroy();
 		}
 	}
 	Drones.Reset();
@@ -142,7 +152,8 @@ void ASanctumGameMode::DestroyAllDrones()
 
 bool ASanctumGameMode::HasEngagedDrone() const
 {
-	for (const TObjectPtr<ASanctumDrone>& DronePtr : Drones)
+	const auto& List = Stage ? Stage->GetRoomDrones() : Drones;
+	for (const TObjectPtr<ASanctumDrone>& DronePtr : List)
 	{
 		if (const ASanctumDrone* Drone = DronePtr.Get())
 		{

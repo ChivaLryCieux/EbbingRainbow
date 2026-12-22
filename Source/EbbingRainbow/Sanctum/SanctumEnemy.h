@@ -207,4 +207,10 @@ private:
 	bool bRagdollDetached = false;
 	float DeathTimer = 0.f;
 	FVector RagdollInitialScale = FVector::OneVector;
+
+	// 性能与脏检查缓存（零每帧重复脏写灯光与同辈数组堆分配）
+	int32 CachedGlowMode = -1; // 0=base, 1=telegraph, 2=flash
+	uint8 CushionAxisCursor = 0;
+	FVector CachedCushionPush = FVector::ZeroVector;
+	TArray<AActor*> ScratchSiblingActors;
 };

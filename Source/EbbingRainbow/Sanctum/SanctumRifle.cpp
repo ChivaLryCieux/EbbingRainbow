@@ -544,13 +544,18 @@ void ASanctumRifle::Tick(float DeltaSeconds)
 		FireShot();
 	}
 
-	KickOffset = FMath::FInterpTo(KickOffset, 0.f, DeltaSeconds, 18.f);
-	KickPitch = FMath::FInterpTo(KickPitch, 0.f, DeltaSeconds, 18.f);
+	if (!FMath::IsNearlyZero(KickOffset, 1e-4f) || !FMath::IsNearlyZero(KickPitch, 1e-4f))
+	{
+		KickOffset = FMath::FInterpTo(KickOffset, 0.f, DeltaSeconds, 18.f);
+		KickPitch = FMath::FInterpTo(KickPitch, 0.f, DeltaSeconds, 18.f);
+		if (FMath::IsNearlyZero(KickOffset, 1e-4f)) KickOffset = 0.f;
+		if (FMath::IsNearlyZero(KickPitch, 1e-4f)) KickPitch = 0.f;
 
-	// Since RifleFirstPersonMesh is rotated 180 deg around Z, local +Y is backward toward the camera.
-	const FVector FinalLoc = BaseRelLoc + FVector(0.f, KickOffset, 0.f);
-	const FRotator FinalRot = BaseRelRot + FRotator(-KickPitch, 0.f, 0.f);
-	RifleFirstPersonMesh->SetRelativeLocationAndRotation(FinalLoc, FinalRot);
+		// Since RifleFirstPersonMesh is rotated 180 deg around Z, local +Y is backward toward the camera.
+		const FVector FinalLoc = BaseRelLoc + FVector(0.f, KickOffset, 0.f);
+		const FRotator FinalRot = BaseRelRot + FRotator(-KickPitch, 0.f, 0.f);
+		RifleFirstPersonMesh->SetRelativeLocationAndRotation(FinalLoc, FinalRot);
+	}
 	TickRotatingParts(DeltaSeconds);
 }
 
