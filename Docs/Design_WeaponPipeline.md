@@ -9,7 +9,7 @@
 | 01 · 步枪数据化 | 已落地：[武器注册表](../Source/EbbingRainbow/Campaign/ERWeaponCatalog.h)（`DT_Weapons.csv` + 内置默认）统一 Rifle_1 的模型/数值，[ASanctumRifle](../Source/EbbingRainbow/Sanctum/SanctumRifle.h) 按注册行装配，保留现有射击与换弹表现 | 每把枪的握姿 `PoseProfile` 与锻造数值复核 |
 | 02 · 手枪与切换 | 已落地基础版：注册表含 `SM_Pistol` 与 `Oasis_Sluice` 两把手枪，[装备库子系统](../Source/EbbingRainbow/Campaign/ERWeaponSubsystem.h) + [方块 Actor](../Source/EbbingRainbow/Campaign/ERWeaponStation.h) 经 F 交互切换模型与数值（半自动已生效） | 核实手枪骨架/动画槽、切枪保留余弹、发现点解锁与存档 |
 | 03 · 原创样枪 | 武器专用工具已落地（`Scripts/Weapons/`，见下「首批五把模型」）：以「错层」为首件验证可重复生成、分件导出与导入回读，模型已进 `/Game/Weapons/Generated/` | 接入持枪 Actor（`PoseProfile` + 活动件驱动），再做弹束与赤砾星拾取 |
-| 04 · 批量制作 | 进行中：首批 5 把已由同一工具生成（共用长枪/手枪模板，仅配方与签名件不同）；`DT_Weapons.csv` 注册表已落地（7 把：Rifle_1 + 维护手枪 + 5 把生成枪，基础版全部默认解锁） | 用第 6 把仅改配方验收「只改配方」门槛；`DT_WeaponAttacks`/`DT_WeaponSources` 与活动件驱动仍为提案 |
+| 04 · 批量制作 | `DT_Weapons.csv` 与同名 UE 数据表共 10 把，全部默认解锁。首批 5 把生成枪之外，新增 [圣匣系列](#圣匣系列) 3 把 | 校准第一人称握姿和开火反馈，后续再接入发现点和独立活动件 |
 
 武器专用脚本、配方与模型资产已落地（复现命令与验证记录见下）；已落地基础版武器系统（注册表 + 解锁/装备子系统 + 装备库方块 + 选择 HUD + 每把枪独立数值含弹丸数/散布/半自动，`sanctum_smoke.ps1 -WeaponTest` 覆盖），发现点解锁与保存规则仍为设计提案。除现有步枪外，样枪名称与数值均为试验值。现有玩法与键位以[试玩指南](Gameplay_Sanctum.md)为准。
 
@@ -95,6 +95,35 @@
 - 导入到 `/Game/Weapons/Generated/<WeaponId>/`。按槽名绑定材质，校验尺寸、活动件名称、锚点朝向、UV、近端相机遮挡和完整行程的穿插。生成报告记录三角面数、材质槽、贴图与部件数。先量一把精修样枪，再确定批量预算。
 - 软引用目录纳入 [Cook 配置](../Config/DefaultGame.ini)，包含复用的手枪目录。共享材质若需局部化，在 `/Game/Orbital/` 生成副本并逐槽替换。导入第二次需保持路径和引用稳定。
 
+## 圣匣系列
+
+[查看三把武器的 Blender 模型渲染图](../Art/Weapons/Reliquary.png)
+
+近景可分别查看 [夕祷的错轴环和悬芯](../Art/Weapons/Fifth_Vesper_Detail.png)、[晷针的螺旋弧轨](../Art/Weapons/Fifth_Gnomon_Detail.png)和[香炉的九叶涡轮](../Art/Weapons/Fifth_Censer_Detail.png)。使用 Blender 后台运行 [render_reliquary.py](../Scripts/Weapons/render_reliquary.py) 可从三个源模型重建这四张图。生成模型后，追加 `-- --motion` 可读取 `anchors.json` 并渲染[四秒运动预览](../Art/Weapons/ReliquaryMotion.mp4)。其中流光由 Blender 近似模拟，夕祷在约第 1 至 2 秒连射。
+
+在 `Lvl_Arena` 出生点左侧旋转方块前按 `F`。打开武器库后点击卡片，或用下表数字键选枪。三把枪沿用共用持枪、开火与换弹动作。
+
+| 键 | 武器与源模型 | 特征 | 射击参数 | 三角面 |
+|---|---|---|---|---:|
+| 8 | [夕祷](../Art/Weapons/Sources/Fifth_Vesper.blend) | 三道扭环绕紫光悬芯异轴自转，射击时加速 | 自动，36 发，间隔 0.082 秒 | 30,768 |
+| 9 | [晷针](../Art/Weapons/Sources/Fifth_Gnomon.blend) | 象牙白分枝弧轨、青色脉冲沿树枝流向枪口 | 半自动，7 发，间隔 0.72 秒 | 33,588 |
+| 0 | [香炉](../Art/Weapons/Sources/Fifth_Censer.blend) | 双侧九叶涡轮持续转动，回卷焰冠、环绕五孔枪口的琥珀光带 | 半自动，每发 5 颗，8 发，间隔 0.38 秒 | 23,668 |
+
+[生成器](../Scripts/Weapons/reliquary.py)用毫米描述几何，沿空间路径放样。主体 `Body`、左右曲线侧板 `Relief_L` 和 `Relief_R`、独立转动部件共用握把原点。生成时检查各转动件与固定结构的相交情况，角度间隔 5°，并校验夕祷的三圈径向范围互不重叠。
+
+- [持枪逻辑](../Source/EbbingRainbow/Sanctum/SanctumRifle.cpp)让附件继承枪身变换，两套视角共用转角。夕祷的外、中、内环分别以 18、26、−36°/秒旋转。每次成功射击叠加转速，最高达待机的 8 倍，松手后按 0.32 秒的时间常数衰减。香炉的 `Turbine` 以 96°/秒旋转。修改轴心、轴向或转速后，需把 `anchors.json` 的 UE 参数同步到 `Spins` 表与武器烟测。
+- [导入器](../Scripts/Weapons/import_weapons.py)把晷针三块网格的 `Ion` 槽绑定至 `M_GnomonFlow`。用局部 X 和游戏时间计算脉冲，每隔 42 cm 一道，沿枪口方向每秒移动 52.5 cm。瞄点保持常亮。
+
+材质使用 [专用色板](../Art/Weapons/reliquary_palette.json) 和 10 cm 平铺局部 UV。要修改铸造纹理可运行 `python Scripts/Weapons/cast_grain.py`，然后重新生成和导入。
+
+当前仓库的配方目录包含这三把圣匣武器。执行下列命令导入全部配方，并根据 [CSV](../Content/Weapons/Data/DT_Weapons.csv) 更新供打包使用的 `DT_Weapons.uasset`。编辑器运行时可单独生成模型，导入命令在编辑器未运行时执行。
+
+```powershell
+& ./Scripts/Weapons/build_weapons.ps1 -Only Fifth_Vesper
+& ./Scripts/Weapons/build_weapons.ps1 -ImportUE
+& ./Scripts/Sanctum/sanctum_smoke.ps1 -Seed 1 -WeaponTest
+```
+
 ## 首批五把模型（已生成）
 
 工具链：共享调色板 [weapon_palette.json](../Art/Weapons/weapon_palette.json)（Blender 与 UE 导入共读，材质槽以此为准）· 每把枪一份配方 [Art/Weapons/Recipes/](../Art/Weapons/Recipes/) · 共用建模库 [weapon_lib.py](../Scripts/Weapons/weapon_lib.py)（从 Skiff/Meridian 抽出并按道具尺度重设：16 m→0.10 m UV 平铺、40° 锐边法线）· 生成器 [model_weapons.py](../Scripts/Weapons/model_weapons.py) · 一键入口 [build_weapons.ps1](../Scripts/Weapons/build_weapons.ps1)（自动定位 Blender：参数 / `BLENDER_EXE` / PATH / 注册表 / Steam 库）· UE 导入器 [import_weapons.py](../Scripts/Weapons/import_weapons.py)（按槽名绑定 `MI_Wep_*`，母材质 `M_Wep_PBR`/`M_Wep_Glass`）。可编辑源文件在 `Art/Weapons/Sources/<WeaponId>.blend`，生成物在 `Saved/Weapons/<WeaponId>/`（FBX + `anchors.json` + `report.json`）。
@@ -107,7 +136,7 @@
 | `Meridian_Spoke` | 辐条 · Meridian | 长枪 / 薄壁环 + 六辐 + 刻度 | `Cell`（鼓形）；环为静态件 | 6852 |
 | `Fifth_Echo` | 回声框 · 第五轨道圣匣 | 长枪 / 三重嵌套方框 + 虹彩缝 | `FrameOuter`（滑移）、`Cell`；内框为静态件 | 5724 |
 
-复现（工程根目录）：
+以下为首批模型的原始复现命令，需要先恢复首批五份配方和 `weapon_palette.json`。已导入的模型可直接使用。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File Scripts/Weapons/build_weapons.ps1            # 全部 5 把

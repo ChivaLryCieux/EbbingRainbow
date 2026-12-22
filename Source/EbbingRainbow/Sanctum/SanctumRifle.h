@@ -65,12 +65,24 @@ private:
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> RifleThirdPersonMesh;
 
-	/** Body 之外的附加部件（生成模型的多部件拼装, 静止姿态与 Body 同变换） */
+	/** 附件相对枪身装配，两套视角按相同顺序配对。 */
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> ExtraFPParts;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> ExtraTPParts;
+
+	struct FRotatingPart
+	{
+		int32 PartIndex;
+		FVector Pivot;
+		FVector Axis;
+		double RadiansPerSecond;
+		double Angle = 0.0;
+	};
+	TArray<FRotatingPart> RotatingParts;
+	double OrbitBoost = 0.0;
+	void TickRotatingParts(float DeltaSeconds);
 
 	UPROPERTY()
 	TObjectPtr<USceneComponent> MuzzlePoint;

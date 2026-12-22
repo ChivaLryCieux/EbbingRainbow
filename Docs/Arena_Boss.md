@@ -9,7 +9,7 @@
 | 位置 / 输入 | 作用 |
 | :--- | :--- |
 | 出生点右侧（+Y）发光终端前按 `F` | 召唤 / 重置一轮 3 架测试无人机（`F` 不用打开菜单，靠近后按键） |
-| 出生点左侧（-Y）旋转方块前按 `F` | 打开共享武器库，7 把注册武器全部解锁，可切枪、换弹并直接试射 |
+| 出生点左侧（-Y）旋转方块前按 `F` | 10 把武器全部解锁。用鼠标或数字键选枪，`8` 夕祷、`9` 晷针、`0` 香炉。 |
 | 越过场地南侧中央的琥珀色刻度线（`X = -1750`） | 女王苏醒并进入战斗；在刻度线以南可安全测试无人机与武器，对女王开火也会提前唤醒她 |
 | 战斗胜利或阵亡后按 `R` / `Enter` / `N` | 重置试炼（重载 `Lvl_Arena`） |
 | 战斗胜利或阵亡后按 `H` / `Esc` | 返回大厅 |
@@ -95,7 +95,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Scripts/Arena/arena_smoke.ps
 
 `arena_smoke.ps1` 启动 `Lvl_Arena -game -nullrhi -ArenaSmoke -UseFixedTimeStep -FPS=60`，按状态机实际经过游戏时间并核对以下节点（日志位于 `Saved/Logs/ArenaSmoke.log`）：
 
-1. `[Arena] Smoke boot PASS`：180 个场景构件、40 个运行时组件、5 个环境 Actor、女王 14 个已装配分件、16 张网格与关键材质可加载、7 把武器全部解锁、女王处于 Dormant 满血；
+1. `[Arena] Smoke boot PASS`：180 个场景构件、40 个运行时组件、5 个环境 Actor、女王 14 个已装配分件、16 张网格与关键材质可加载、注册武器全部解锁、女王处于 Dormant 满血；
 2. `[Arena] Smoke drones+weapons PASS`：召唤 3 架测试无人机、承伤 50、击毁计数同步、借用公共武器子系统切换「错层」并切回「无天穹」；
 3. `[Arena] Smoke auto-wake + stomp windup PASS` 与 `[Arena] Smoke stomp PASS`：玩家越过唤醒线自动进入 Intro，随后贴身触发践踏，站定承受伤害（本次 100→58 HP）；
 4. `[Arena] Smoke missile rack PASS` / `[Arena] Smoke missiles PASS`：腹部舱盖打开至 1.00、齐射 8 枚弹道导弹并全部落地消失；

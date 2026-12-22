@@ -34,19 +34,19 @@ MAT_INDEX: dict[str, int] = {}
 part = None             # current Assembly (meridian-style module global)
 
 
-def reset_scene() -> bpy.context.scene:
+def reset_scene(palette_path=PALETTE_PATH) -> bpy.context.scene:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.unit_settings.system = "METRIC"
     scene.unit_settings.scale_length = 1.0
     MATERIALS.clear()
     MAT_INDEX.clear()
-    load_palette()
+    load_palette(palette_path)
     return scene
 
 
-def load_palette() -> None:
-    spec = json.loads(PALETTE_PATH.read_text(encoding="utf-8"))["materials"]
+def load_palette(palette_path=PALETTE_PATH) -> None:
+    spec = json.loads(palette_path.read_text(encoding="utf-8"))["materials"]
     for i, (name, f) in enumerate(spec.items()):
         if name in MATERIALS:
             continue
@@ -70,7 +70,7 @@ def load_palette() -> None:
 
 
 def mat_idx(name: str) -> int:
-    if name not in MATERIALS:
+    if not MATERIALS:
         load_palette()
     assert name in MAT_INDEX, f"unknown weapon material {name!r} (see Art/Weapons/weapon_palette.json)"
     return MAT_INDEX[name]

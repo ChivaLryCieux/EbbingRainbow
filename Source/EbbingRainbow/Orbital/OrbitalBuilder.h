@@ -54,5 +54,6 @@ private:
 	void BuildOrbit4Meridian(int32 Seed);
 	void BuildReliquary(int32 Seed, const FOrbitalKeplerOrbit& Orbit, const FTransform& InitialPose);
 	void ReliquaryShell();
+	void ReliquaryRing();
 	void ReliquaryDock();
 };

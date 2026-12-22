@@ -5,6 +5,8 @@
 #include "Campaign/ERWeaponStation.h"
 #include "Campaign/ERWeaponSubsystem.h"
 #include "Core/ERLog.h"
+#include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInterface.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -16,6 +18,33 @@
 
 namespace
 {
+// Check both views after one game tick from a fresh equip, including the
+// pivot compensation (all of the meshes are authored in grip space).
+bool CheckSpin(ASanctumRifle* Rifle, FName MeshName, const FVector& Pivot, double IdleSpeed, bool bBoosted)
+{
+	TInlineComponentArray<UStaticMeshComponent*> Parts(Rifle);
+	FTransform First = FTransform::Identity;
+	int32 Count = 0;
+	for (const UStaticMeshComponent* Part : Parts)
+	{
+		if (!Part->GetStaticMesh() || Part->GetStaticMesh()->GetFName() != MeshName)
+		{
+			continue;
+		}
+		const FTransform Local = Part->GetRelativeTransform();
+		if (Count > 0 && !Local.Equals(First, 1.e-4))
+		{
+			return false;
+		}
+		First = Local;
+		++Count;
+	}
+	const double Dt = Rifle->GetWorld()->GetDeltaSeconds();
+	const double Degrees = FMath::RadiansToDegrees(First.GetRotation().GetAngle());
+	return Count == 2 && First.TransformPosition(Pivot).Equals(Pivot, 1.e-3) && Degrees > 0.0 &&
+		(bBoosted ? Degrees > IdleSpeed * Dt * 1.5 : FMath::IsNearlyEqual(Degrees, IdleSpeed * Dt, 1.e-3));
+}
+
 bool WeaponSmokeFail(const FString& Reason)
 {
 	UE_LOG(LogERWFC, Error, TEXT("[Weapon] FAIL %s"), *Reason);
@@ -51,7 +80,9 @@ void UERSmokeDriverSubsystem::TickWeaponSmoke(int32 Frame)
 	if (Frame == 0)
 	{
 		FString Error;
-		if (!Catalog.Validate(Error) || Catalog.GetWeaponCount() != 7)
+		if (!Catalog.Validate(Error) || Catalog.GetWeaponCount() < 10 ||
+			!Catalog.FindWeapon(TEXT("Fifth_Vesper")) || !Catalog.FindWeapon(TEXT("Fifth_Gnomon")) ||
+			!Catalog.FindWeapon(TEXT("Fifth_Censer")))
 		{
 			WeaponSmokeFail(FString::Printf(TEXT("catalog invalid count=%d err=%s"), Catalog.GetWeaponCount(), *Error));
 			return;
@@ -68,7 +99,7 @@ void UERSmokeDriverSubsystem::TickWeaponSmoke(int32 Frame)
 				}
 			}
 		}
-		if (!WeaponSub || WeaponSub->GetUnlockedWeaponCount() != 7 ||
+		if (!WeaponSub || WeaponSub->GetUnlockedWeaponCount() != Catalog.GetWeaponCount() ||
 			WeaponSub->GetEquippedWeaponId() != TEXT("Rifle_1") || !Hero || !Rifle ||
 			Rifle->GetWeaponId() != TEXT("Rifle_1") || Rifle->GetMagazineSize() != 30)
 		{
@@ -202,6 +233,108 @@ void UERSmokeDriverSubsystem::TickWeaponSmoke(int32 Frame)
 			WeaponSmokeFail(TEXT("slot-5 selection failed"));
 			return;
 		}
+		const int32 Total = WeaponSub->GetUnlockedWeaponCount();
+		for (int32 Slot = 7; Slot < 10; ++Slot)
+		{
+			const FERWeaponCardRect Card = UERWeaponSubsystem::GetWeaponCardRect(Slot, Total, 1280.f, 720.f);
+			if (Card.Top + Card.Height > 720.f ||
+				UERWeaponSubsystem::HitTestWeaponCard(Card.CenterX, Card.CenterY, 1280.f, 720.f, Total) != Slot)
+			{
+				WeaponSmokeFail(TEXT("reliquary card outside viewport or not selectable"));
+				return;
+			}
+		}
+		Key(EKeys::F, true);
+	}
+	else if (Frame == 21)
+	{
+		Key(EKeys::F, false);
+	}
+	else if (Frame == 23)
+	{
+		Key(EKeys::Zero, true);
+	}
+	else if (Frame == 24)
+	{
+		Key(EKeys::Zero, false);
+	}
+	else if (Frame == 25)
+	{
+		if (GM->IsWeaponStationOpen() || !Rifle || Rifle->GetWeaponId() != TEXT("Fifth_Censer") ||
+			Rifle->GetPelletCount() != 5)
+		{
+			WeaponSmokeFail(TEXT("slot-10 selection failed"));
+			return;
+		}
+	}
+	else if (Frame >= 26 && Frame <= 28)
+	{
+		const FName NewWeapons[] = { TEXT("Fifth_Vesper"), TEXT("Fifth_Gnomon"), TEXT("Fifth_Censer") };
+		const FName WeaponId = NewWeapons[Frame - 26];
+		if (!WeaponSub || !Rifle || !WeaponSub->EquipWeapon(WeaponId))
+		{
+			WeaponSmokeFail(TEXT("reliquary equip failed"));
+			return;
+		}
+		if (Frame == 27)
+		{
+			TInlineComponentArray<UStaticMeshComponent*> Parts(Rifle);
+			int32 FlowParts = 0;
+			for (UStaticMeshComponent* Part : Parts)
+			{
+				UMaterialInterface* Ion = Part->GetMaterialByName(TEXT("Ion"));
+				if (Ion && Ion->GetFName() == TEXT("M_GnomonFlow"))
+				{
+					++FlowParts;
+				}
+			}
+			if (FlowParts != 6)
+			{
+				WeaponSmokeFail(TEXT("gnomon flow binding missing"));
+				return;
+			}
+		}
+		const int32 Before = Rifle->GetBulletCount();
+		Rifle->StartFiring();
+		Rifle->StopFiring();
+		if (Rifle->GetBulletCount() != Before - 1)
+		{
+			WeaponSmokeFail(FString::Printf(TEXT("shot failed %s"), *WeaponId.ToString()));
+			return;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Weapon] shot PASS %s ammo=%d"), *WeaponId.ToString(), Rifle->GetBulletCount());
+	}
+	else if (Frame == 29)
+	{
+		if (!CheckSpin(Rifle, TEXT("SM_Fifth_Censer_Turbine"), FVector(14.4, 0, 6.1), 96, false) ||
+			!WeaponSub->EquipWeapon(TEXT("Fifth_Vesper")))
+		{
+			WeaponSmokeFail(TEXT("censer turbine motion or switch failed"));
+			return;
+		}
+	}
+	else if (Frame == 30 || Frame == 31)
+	{
+		const FVector Pivot(43.3, 0, 10.3);
+		const bool bBoost = Frame == 31;
+		if (!CheckSpin(Rifle, TEXT("SM_Fifth_Vesper_OrbitOuter"), Pivot, 18, bBoost) ||
+			!CheckSpin(Rifle, TEXT("SM_Fifth_Vesper_OrbitMiddle"), Pivot, 26, bBoost) ||
+			!CheckSpin(Rifle, TEXT("SM_Fifth_Vesper_OrbitInner"), Pivot, 36, bBoost))
+		{
+			WeaponSmokeFail(bBoost ? TEXT("vesper shot boost failed") : TEXT("vesper idle spin failed"));
+			return;
+		}
+		if (!bBoost)
+		{
+			WeaponSub->EquipWeapon(TEXT("Fifth_Censer"));
+			WeaponSub->EquipWeapon(TEXT("Fifth_Vesper"));
+			Rifle->StartFiring();
+			Rifle->StopFiring();
+		}
+	}
+	else if (Frame == 32)
+	{
+		UE_LOG(LogERWFC, Log, TEXT("[Weapon] motion PASS turbine, flow bindings, idle orbits and shot boost in both views"));
 		UE_LOG(LogERWFC, Log, TEXT("[Weapon] Smoke PASS"));
 		FPlatformMisc::RequestExit(false);
 		return;

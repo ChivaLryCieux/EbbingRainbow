@@ -223,6 +223,22 @@ void ASanctumRifle::ApplyWeaponDefinition(FName WeaponId, const FERWeaponRow& Ro
 		}
 	}
 	ExtraTPParts.Reset();
+	RotatingParts.Reset();
+	OrbitBoost = 0.0;
+
+	// Grip-space transforms from the generator's anchors.json (UE centimetres).
+	static const struct FSpinSpec
+	{
+		FName MeshName;
+		FVector Pivot;
+		FVector Axis;
+		double DegreesPerSecond;
+	} Spins[] = {
+		{ TEXT("SM_Fifth_Vesper_OrbitOuter"),  {43.3, 0, 10.3}, {1, .65, .12}, 18 },
+		{ TEXT("SM_Fifth_Vesper_OrbitMiddle"), {43.3, 0, 10.3}, {-.85, 1, .21}, 26 },
+		{ TEXT("SM_Fifth_Vesper_OrbitInner"),  {43.3, 0, 10.3}, {.27, 1, -.18}, -36 },
+		{ TEXT("SM_Fifth_Censer_Turbine"),     {14.4, 0, 6.1},  {0, 1, 0}, 96 }
+	};
 
 	const TArray<FString> Paths = Row.GetMeshPathList();
 	for (int32 Idx = 0; Idx < Paths.Num(); ++Idx)
@@ -253,29 +269,36 @@ void ASanctumRifle::ApplyWeaponDefinition(FName WeaponId, const FERWeaponRow& Ro
 
 		UStaticMeshComponent* FPComp = NewObject<UStaticMeshComponent>(this,
 			*FString::Printf(TEXT("WeaponPartFP_%d"), Idx));
-		FPComp->SetupAttachment(FirstPersonPivot);
+		FPComp->SetupAttachment(RifleFirstPersonMesh);
 		FPComp->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 		FPComp->SetCanEverAffectNavigation(false);
 		FPComp->SetCastShadow(false);
 		FPComp->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::FirstPerson);
 		FPComp->bOnlyOwnerSee = true;
 		FPComp->SetStaticMesh(Mesh);
-		FPComp->SetRelativeLocationAndRotation(BaseRelLoc, BaseRelRot);
 		FPComp->RegisterComponent();
 		ExtraFPParts.Add(FPComp);
 
 		UStaticMeshComponent* TPComp = NewObject<UStaticMeshComponent>(this,
 			*FString::Printf(TEXT("WeaponPartTP_%d"), Idx));
-		TPComp->SetupAttachment(ThirdPersonPivot);
+		TPComp->SetupAttachment(RifleThirdPersonMesh);
 		TPComp->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 		TPComp->SetCanEverAffectNavigation(false);
 		TPComp->SetCastShadow(true);
 		TPComp->SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType::WorldSpaceRepresentation);
 		TPComp->bOwnerNoSee = true;
 		TPComp->SetStaticMesh(Mesh);
-		TPComp->SetRelativeLocationAndRotation(BaseRelLoc, BaseRelRot);
 		TPComp->RegisterComponent();
-		ExtraTPParts.Add(TPComp);
+		const int32 PartIndex = ExtraTPParts.Add(TPComp);
+		for (const FSpinSpec& Spec : Spins)
+		{
+			if (Spec.MeshName == Mesh->GetFName())
+			{
+				RotatingParts.Add(FRotatingPart{PartIndex, Spec.Pivot, Spec.Axis.GetSafeNormal(),
+					FMath::DegreesToRadians(Spec.DegreesPerSecond)});
+				break;
+			}
+		}
 	}
 
 	CurrentBullets = GetMagazineSize();
@@ -463,6 +486,10 @@ void ASanctumRifle::FireShot()
 	if (MuzzleFlashLight->IsVisible()) MuzzleFlashTimer = 0.045f;
 
 	--CurrentBullets;
+	if (CurrentWeaponId == TEXT("Fifth_Vesper"))
+	{
+		OrbitBoost = FMath::Min(7.0, OrbitBoost + 3.5);
+	}
 	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
 	{
 		Audio->PlaySFX2D(ESanctumSFX::RifleShot, 0.72f, FMath::FRandRange(0.95f, 1.05f));
@@ -524,11 +551,28 @@ void ASanctumRifle::Tick(float DeltaSeconds)
 	const FVector FinalLoc = BaseRelLoc + FVector(0.f, KickOffset, 0.f);
 	const FRotator FinalRot = BaseRelRot + FRotator(-KickPitch, 0.f, 0.f);
 	RifleFirstPersonMesh->SetRelativeLocationAndRotation(FinalLoc, FinalRot);
-	for (const TObjectPtr<UStaticMeshComponent>& Part : ExtraFPParts)
+	TickRotatingParts(DeltaSeconds);
+}
+
+void ASanctumRifle::TickRotatingParts(float DeltaSeconds)
+{
+	if (RotatingParts.IsEmpty())
 	{
-		if (Part)
-		{
-			Part->SetRelativeLocationAndRotation(FinalLoc, FinalRot);
-		}
+		return;
+	}
+
+	// Integrate the exponential tail so a single shot adds the same travel at any FPS.
+	constexpr double CoastSeconds = 0.32;
+	const double NextBoost = OrbitBoost * FMath::Exp(-DeltaSeconds / CoastSeconds);
+	const double Elapsed = DeltaSeconds + (OrbitBoost - NextBoost) * CoastSeconds;
+	OrbitBoost = NextBoost;
+
+	for (FRotatingPart& Part : RotatingParts)
+	{
+		Part.Angle = FMath::Fmod(Part.Angle + Part.RadiansPerSecond * Elapsed, UE_DOUBLE_TWO_PI);
+		const FQuat Rotation(Part.Axis, Part.Angle);
+		const FVector Offset = Part.Pivot - Rotation.RotateVector(Part.Pivot);
+		ExtraFPParts[Part.PartIndex]->SetRelativeLocationAndRotation(Offset, Rotation);
+		ExtraTPParts[Part.PartIndex]->SetRelativeLocationAndRotation(Offset, Rotation);
 	}
 }

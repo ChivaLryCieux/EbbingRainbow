@@ -1,5 +1,6 @@
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalBuilder.h"
+#include "Orbital/OrbitalSpiderBoss.h"
 #include "Orbital/OrbitalCalderaShifter.h"
 #include "Orbital/OrbitalDetailGrid.h"
 #include "Orbital/OrbitalEditableActors.h"
@@ -191,6 +192,29 @@ bool AOrbitalStageActor::RequestReliquaryLayout(int32 Seed)
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	const APawn* Viewer = PC ? PC->GetPawn() : nullptr;
 	return Cube && Viewer && Reliquary.RequestLayout(Seed,
+		Cube->CurrTransform.InverseTransformPositionNoScale(Viewer->GetActorLocation()));
+}
+
+void AOrbitalStageActor::SetReliquaryExitOpen(bool bShouldOpen)
+{
+	Reliquary.SetExitOpen(bShouldOpen);
+}
+
+bool AOrbitalStageActor::CanWakeReliquaryBoss() const
+{
+	const auto* Cube = FindBodyByKind(EOrbitalBodyKind::Reliquary);
+	const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+	const APawn* Viewer = PC ? PC->GetPawn() : nullptr;
+	return Cube && Viewer && Reliquary.CanWakeBoss(
+		Cube->CurrTransform.InverseTransformPositionNoScale(Viewer->GetActorLocation()));
+}
+
+bool AOrbitalStageActor::TryWakeReliquaryBoss()
+{
+	const auto* Cube = FindBodyByKind(EOrbitalBodyKind::Reliquary);
+	const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+	const APawn* Viewer = PC ? PC->GetPawn() : nullptr;
+	return Cube && Viewer && Reliquary.TryWakeBoss(
 		Cube->CurrTransform.InverseTransformPositionNoScale(Viewer->GetActorLocation()));
 }
 
@@ -419,6 +443,16 @@ bool AOrbitalStageActor::TryHitTargetCoreInRestFrame(
 
 	if (!BestTarget)
 	{
+		if (AOrbitalSpiderBoss* Boss = Reliquary.GetSpiderBoss(); Boss && Boss->IsAwake() && !Boss->IsDefeated())
+		{
+			if (const FOrbitalBodyRuntime* Cube = FindBodyByKind(EOrbitalBodyKind::Reliquary))
+			{
+				if (Boss->TryHitInRestFrame(Cube->PrevTransform, Cube->CurrTransform, Start, End, Radius, Damage, ShooterActor, ProjectileActor, MaxFraction))
+				{
+					return true;
+				}
+			}
+		}
 		return false;
 	}
 

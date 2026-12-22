@@ -130,7 +130,7 @@ FERWeaponCardRect UERWeaponSubsystem::GetWeaponCardRect(int32 SlotIndex, int32 T
 	const float CardH = 168.f * S;
 	const float StepX = 308.f * S;
 	const float StepY = 192.f * S;
-	const float BlockH = CardH + float(Rows - 1) * (StepY - CardH);
+	const float BlockH = CardH + float(Rows - 1) * StepY;
 	const float X = ViewW * 0.5f;
 	const float BlockTop = ViewH * 0.5f - BlockH * 0.5f - 36.f * S;
 

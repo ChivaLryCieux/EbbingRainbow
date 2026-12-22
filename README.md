@@ -1,6 +1,6 @@
 # Ebbing Rainbow（虹不我与）
 
-> **UE 5.9 太空 FPS + RPG 游戏**：《虹不我与》是以太空为舞台的第一人称射击与角色扮演游戏，玩法参考《元气骑士》《雨中冒险 2》《星际拓荒》，当前核心关卡为 `Lvl_Cosmos`。视觉参考《Blackshard》的清水混凝土巨构、高反差黑白空间与克制的虹彩点缀。
+> **UE 5.9 太空开放世界 FPS + RPG 游戏**：《虹不我与》是以太空为舞台的第一人称射击与角色扮演游戏，当前核心关卡为 `Lvl_Cosmos`，视觉参考《Blackshard》的清水混凝土巨构、高反差黑白空间与克制的虹彩点缀。未来演进方向参考《泰拉瑞亚》，围绕**永久成长的随机化太空开放世界**持续扩展：引入模块化科幻吸附建造、更多地表 FPS 与驾驶 Skiff 迎战的巨型太空 Boss、多样化武器/饰品流派及可入驻基地的 NPC 系统，详见[未来开发方向](Docs/Design_FutureDirection.md)。
 
 旧代码保留在 `Source/EbbingRainbow/Legacy/`，旧文档见[归档索引](Docs/Deprecated/README.md)与[早期原型总档案](Docs/Deprecated/Legacy_Prototypes.md)，均不属于当前玩法或开发待办。
 
@@ -44,6 +44,16 @@ powershell -ExecutionPolicy Bypass -File Scripts/Common/setup_machine.ps1 -Apply
 3. **打完仍留在圣匣**　终试炼完成后目前不会触发事件，也不会自动跳关；圣匣保持可活动，可原路返回飞船。生命和藏品强化随角色带回太空，圣匣内的击杀与共鸣压力单独计算。中途离开再折返，已击败的守卫不会重生，试炼进度和未拾取的藏品也会保留。
 
 开发时可退到泊位内门外至少 10 米，在控制台输入 `Orbital.ReliquarySeed 10` 单独刷新箱庭。请使用与当前布局不同的正整数。换种会重置守卫、试炼、门禁和未拾取的掉落，保留已选强化与信标进度。详见[圣匣试玩指南](Docs/Gameplay_Sanctum.md#第五轨道的圣匣)和[生成与流送机制](Docs/Orbital_Runtime.md#第五轨道的圣匣)。
+
+## 未来开发方向（演进规划）
+
+> 现行代码与关卡内容仍以当前太空探索、第五轨道圣匣与 `Lvl_Arena` 试验场为基线；以下为已确定的中长期演进方向，完整架构映射与分阶段路线见[未来开发方向：随机化太空开放世界](Docs/Design_FutureDirection.md)。
+
+- **随机化太空开放世界（参考《泰拉瑞亚》）**：在现有 `Lvl_Cosmos` 无缝公转星系上引入世界种子（`WorldSeed`）、小行星带与漂流残骸、多星球随机箱庭遗迹，以及日珥暴、流星坠落、集群侵袭等动态星系事件。
+- **永久成长世界**：从单局重置逐步演进为「世界存档 + 角色存档」模式；死亡回 Oasis 或行星前哨复活，建筑、背包、装备、NPC 与世界阶段里程碑永久保留。
+- **模块化科幻吸附建造**：以天体局部坐标系（`AOrbitalOrbitPivot`）与局部材质为底座，支持在 Oasis 主基地与各行星搭建结构舱室、制造工作台、星际传送锚点、NPC 居住舱与 Boss 战前工事。
+- **多样化 Boss（含驾驶 Skiff 太空巨型 Boss）**：延续 `AQueenBoss` 分件程序化管线，扩展地表/箱庭 FPS Boss，并升级 `AOrbitalSkiff` 机载武装以迎战百米级太空巨型 Boss，通过击败关键 Boss 推进星系世界阶段。
+- **武器多流派与 NPC 系统**：扩展实弹、光束、爆炸、近战/钩爪与浮游无人机等武器流派及可合成饰品；在星系中发现与接引不同职能的 NPC 入驻合规居住舱，结合天体偏好驱动跨星前哨建设。
 
 ## 散布在星系各处的武器（开发规划）
 
@@ -97,6 +107,7 @@ python -m steeragents py (Resolve-Path Scripts/Audio/import_fifth_orbit.py).Path
 | 目的 | 入口 |
 | :--- | :--- |
 | 查找全部现行文档 | **[文档中心](Docs/README.md)** |
+| 未来演进方向与分阶段路线图 | **[未来开发方向](Docs/Design_FutureDirection.md)** |
 | 核心主旨与世界观设定 | [设定集](Docs/设定集.md) |
 | 试玩、规则与完整键位 | [圣匣试玩与场景测试关卡指南](Docs/Gameplay_Sanctum.md) |
 | Arena 试验场与女王 Boss | [玩法、模型、烟测与已知边界](Docs/Arena_Boss.md) |

@@ -13,7 +13,8 @@ enum class EOrbitalGravityShape : uint8
 {
 	DirectionalBox = 0,
 	SphericalPoint,
-	CentrifugalRing
+	CentrifugalRing,
+	CubeSurface
 };
 
 struct FOrbitalGravitySample
@@ -70,6 +71,16 @@ public:
 		const FLinearColor& InAccent,
 		bool bInInvertRadial = false);
 
+	void ConfigureCubeSurfaceZone(
+		float InInnerHalf,
+		float InSurfaceHalf,
+		float InOuterHalf,
+		float InTrenchHalf,
+		float InGravityScale,
+		int32 InPriority,
+		const FString& InLabel,
+		const FLinearColor& InAccent);
+
 	bool SampleGravityAtPoint(const FVector& WorldPoint, FOrbitalGravitySample& OutSample, float BoundaryMargin = 0.f) const;
 	bool ContainsWorldPoint(const FVector& WorldPoint) const;
 	FVector GetWorldGravityDirection() const;
@@ -122,6 +133,18 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = "Orbital")
 	float RingHalfWidth = 400.f;
+
+	UPROPERTY(EditAnywhere, Category = "Orbital")
+	float CubeInnerHalf = 37800.f;
+
+	UPROPERTY(EditAnywhere, Category = "Orbital")
+	float CubeSurfaceHalf = 40000.f;
+
+	UPROPERTY(EditAnywhere, Category = "Orbital")
+	float CubeOuterHalf = 50000.f;
+
+	UPROPERTY(EditAnywhere, Category = "Orbital")
+	float CubeTrenchHalf = 4400.f;
 
 	UPROPERTY(EditAnywhere, Category = "Orbital")
 	bool bInvertRadial = false;

@@ -12,6 +12,7 @@
 #include "Orbital/OrbitalMovementComponent.h"
 #include "Orbital/OrbitalPlayerController.h"
 #include "Orbital/OrbitalSceneBuilder.h"
+#include "Orbital/OrbitalSpiderBoss.h"
 #include "Orbital/OrbitalSkiff.h"
 #include "Orbital/OrbitalSolarSystem.h"
 #include "Audio/ERCombatAudio.h"
@@ -402,14 +403,22 @@ void AOrbitalGameMode::TickAmbient(float Dt)
 		Interior->SetActorRelativeLocation(FOrbitalReliquary::Arrival());
 		Interior->Initialize(*this, Box.GetLayout(), ER::Sanctum::FRun(), StageActor, &Box.GetMonolithSpawns());
 	}
-	if (!Interior) return;
+	if (!Interior)
+	{
+		if (Box.IsExitOpen()) StageActor->SetReliquaryExitOpen(false);
+		return;
+	}
 
 	auto* Hero = Cast<AOrbitalCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
 	bInReliquary = false;
 	if (Box.IsReady() && Hero && !Hero->IsPiloting())
 	{
 		const FVector P = Interior->ToLocal(Hero->GetActorLocation()) + FOrbitalReliquary::Arrival();
-		bInReliquary = P.X >= FOrbitalReliquary::BulkheadX && P.GetAbsMax() < FOrbitalReliquary::Half;
+		bInReliquary = FOrbitalReliquary::IsInsideCore(P, -KINDA_SMALL_NUMBER);
+	}
+	if (Box.IsExitOpen() != Interior->IsWon())
+	{
+		StageActor->SetReliquaryExitOpen(Interior->IsWon());
 	}
 	Interior->UpdateResidence(Box.IsReady(), bInReliquary ? Hero : nullptr);
 	if (bInReliquary) Interior->TickAmbient(Dt);
@@ -429,6 +438,7 @@ void AOrbitalGameMode::OnRelicChosen(int32 OptionIndex)
 bool AOrbitalGameMode::HandleLayerInteract(APlayerController* PC)
 {
 	if (auto* Room = GetSanctum()) return Room->HandleLayerInteract(PC);
+	if (StageActor && StageActor->TryWakeReliquaryBoss()) return true;
 	auto* Hero = PC ? Cast<AOrbitalCharacter>(PC->GetPawn()) : nullptr;
 	return Hero && Skiff && Hero->TogglePilot(*Skiff);
 }
@@ -589,6 +599,13 @@ void AOrbitalGameMode::GatherCombatEnemies(TArray<AActor*>& OutEnemies) const
 			}
 		}
 		return;
+	}
+	if (StageActor)
+	{
+		if (AOrbitalSpiderBoss* Boss = StageActor->GetReliquary().GetSpiderBoss(); Boss && Boss->IsEnemyEngaged())
+		{
+			OutEnemies.Add(Boss);
+		}
 	}
 	for (const TObjectPtr<ASanctumDrone>& DronePtr : Drones)
 	{

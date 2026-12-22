@@ -7,6 +7,7 @@
 | 文档 | 用途 |
 | :--- | :--- |
 | [项目 README](../README.md) | 项目定位、快速试玩、当前开发重点与工程速览 |
+| [未来开发方向](Design_FutureDirection.md) | 参考《泰拉瑞亚》的随机化太空开放世界演进蓝图（模块化建造、永久成长、NPC、地表与 Skiff 太空 Boss 及路线图） |
 | [设定集](设定集.md) | 核心主旨、母恒星「阑宿五（Languen V）」及后续世界观设定 |
 | [AGENTS.md](../AGENTS.md) | Agent 必须遵守的路径、构建、验证和模块边界 |
 | [开发与自动化](Development.md) | 多机环境、依赖、完整构建、无头烟测、UE 5.9 诊断和 MCP / SteerAgents |

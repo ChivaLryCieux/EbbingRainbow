@@ -8,6 +8,7 @@
 #include "Camera/CameraComponent.h"
 #include "Core/ERLog.h"
 #include "Engine/World.h"
+#include "Engine/DamageEvents.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/PostProcessVolume.h"
@@ -839,6 +840,29 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 	{
 		TickOrbitalReliquarySmoke(World, GM, StageActor, Hero, Move, PC, DeltaSeconds);
 		return;
+	}
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("ReliquaryOnly")))
+	{
+		if (SmokePhase == 0)
+		{
+			if (SmokePhaseTime < 0.35f) return;
+			const FOrbitalBodyRuntime* Cube = StageActor ? StageActor->GetBody(4) : nullptr;
+			if (!Cube || StageActor->GetTargets().IsEmpty() || !StageActor->GetTargets()[0])
+			{
+				Fail(TEXT("Missing Reliquary or target core 0 for ReliquaryOnly"));
+				return;
+			}
+			FDamageEvent DmgEvent;
+			StageActor->GetTargets()[0]->TakeDamage(1000.f, DmgEvent, PC, Hero);
+			Hero->SetActorLocation(Cube->CurrTransform.TransformPosition({-34500., 0., -4220.}),
+				false, nullptr, ETeleportType::TeleportPhysics);
+			Move->StopMovementImmediately();
+			Hero->RefreshOrbitalFrameAfterTeleport();
+			SmokePhase = 30;
+			SmokePhaseTime = 0.f;
+			return;
+		}
 	}
 
 	switch (SmokePhase)

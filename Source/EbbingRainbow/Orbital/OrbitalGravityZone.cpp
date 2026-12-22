@@ -128,6 +128,36 @@ void AOrbitalGravityZone::ConfigureRingZone(
 	}
 }
 
+void AOrbitalGravityZone::ConfigureCubeSurfaceZone(
+	float InInnerHalf,
+	float InSurfaceHalf,
+	float InOuterHalf,
+	float InTrenchHalf,
+	float InGravityScale,
+	int32 InPriority,
+	const FString& InLabel,
+	const FLinearColor& InAccent)
+{
+	Shape = EOrbitalGravityShape::CubeSurface;
+	CubeInnerHalf = FMath::Max(100.f, InInnerHalf);
+	CubeSurfaceHalf = FMath::Max(CubeInnerHalf, InSurfaceHalf);
+	CubeOuterHalf = FMath::Max(CubeSurfaceHalf + 100.f, InOuterHalf);
+	CubeTrenchHalf = FMath::Max(0.f, InTrenchHalf);
+	GravityScale = FMath::Max(0.1f, InGravityScale);
+	Priority = InPriority;
+	ZoneLabel = InLabel;
+	AccentColor = InAccent;
+
+	if (VolumeBox)
+	{
+		VolumeBox->SetBoxExtent(FVector(CubeOuterHalf), false);
+	}
+	if (HasActorBegunPlay())
+	{
+		RegisterWithSubsystem();
+	}
+}
+
 float AOrbitalGravityZone::GetExitHysteresisMargin() const
 {
 	switch (Shape)
@@ -135,6 +165,7 @@ float AOrbitalGravityZone::GetExitHysteresisMargin() const
 	case EOrbitalGravityShape::SphericalPoint:
 		return 350.f;
 	case EOrbitalGravityShape::CentrifugalRing:
+	case EOrbitalGravityShape::CubeSurface:
 		return 250.f;
 	case EOrbitalGravityShape::DirectionalBox:
 	default:
@@ -265,6 +296,50 @@ bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbit
 		OutSample.GravityDir = GetActorQuat().RotateVector(LocalDir);
 		OutSample.GravityScale = EffectiveScale;
 		OutSample.SurfaceAltitude = FMath::Max(0.f, RingOuterRadius - RadialDist);
+		OutSample.Priority = Priority;
+		OutSample.Shape = Shape;
+		OutSample.SourceZone = const_cast<AOrbitalGravityZone*>(this);
+		return true;
+	}
+	case EOrbitalGravityShape::CubeSurface:
+	{
+		const FVector Local = GetActorTransform().InverseTransformPositionNoScale(WorldPoint);
+		const double Ax = FMath::Abs(Local.X);
+		const double Ay = FMath::Abs(Local.Y);
+		const double Az = FMath::Abs(Local.Z);
+		const double MaxAxis = FMath::Max3(Ax, Ay, Az);
+		if (MaxAxis < double(CubeInnerHalf) || MaxAxis > double(CubeOuterHalf) + double(Margin))
+		{
+			return false;
+		}
+		// Keep the open equatorial trench mouth weightless outside the floor deck gravity slabs.
+		if (CubeTrenchHalf > 0.f && Az <= double(CubeTrenchHalf) && FMath::Max(Ax, Ay) >= double(CubeInnerHalf))
+		{
+			return false;
+		}
+		FVector LocalDir;
+		if (Az >= Ax && Az >= Ay)
+		{
+			LocalDir = FVector(0., 0., Local.Z >= 0. ? -1. : 1.);
+		}
+		else if (Ax >= Ay)
+		{
+			LocalDir = FVector(Local.X >= 0. ? -1. : 1., 0., 0.);
+		}
+		else
+		{
+			LocalDir = FVector(0., Local.Y >= 0. ? -1. : 1., 0.);
+		}
+		float EffectiveScale = GravityScale;
+		if (MaxAxis > double(CubeOuterHalf) && Margin > KINDA_SMALL_NUMBER)
+		{
+			EffectiveScale = GravityScale * FMath::Clamp(1.f - float(MaxAxis - CubeOuterHalf) / Margin, 0.02f, 1.f);
+		}
+		OutSample.bHasGravity = true;
+		OutSample.bKeepSixDof = bKeepSixDofOnFoot;
+		OutSample.GravityDir = GetActorQuat().RotateVector(LocalDir).GetSafeNormal();
+		OutSample.GravityScale = EffectiveScale;
+		OutSample.SurfaceAltitude = FMath::Max(0.f, float(MaxAxis - double(CubeSurfaceHalf)));
 		OutSample.Priority = Priority;
 		OutSample.Shape = Shape;
 		OutSample.SourceZone = const_cast<AOrbitalGravityZone*>(this);

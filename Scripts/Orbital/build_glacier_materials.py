@@ -170,129 +170,164 @@ return col;
 """
 
 
-# Tunable look of Glacier's opaque cloud atmosphere (same shader architecture as M_OrbitalSun).
+# Tunable look of Glacier's opaque cloud atmosphere: static two-level domain-warped fBm ink
+# (reference "c3_cinema" generator parameters). Defaults follow the reference frame:
+# 1280x536, seed 7, view 3.2, warp 1.2, contrast 1.4, relief 2.5, step 1.2 / 536.
 CLOUD_SHELL_SCALARS = {
-    "FlowSpeed": 0.45,
-    "EmissiveScale": 0.85,
-    "WarpFreq": 1.65,
-    "WarpStrength": 1.85,
-    "CloudFreq": 2.10,
-    "DetailFreq": 2.20,
-    "FineFreq": 5.50,
-    "Contrast": 1.85,
-    "VeinPower": 3.20,
-    "SpotFreq": 1.15,
-    "RimPower": 3.40,
+    "Seed": 7.0,
+    "ViewScale": 3.2,
+    "Warp": 1.2,
+    "Contrast": 1.4,
+    "Relief": 2.5,
+    "ReliefStep": 1.2 / 536.0,
+    # HDR gain applied after the reference 0..1 linear clamp. 1.6 matches the reference frame
+    # brightness in the neutral-exposure editor viewport; Lvl_Cosmos PIE clamps auto exposure at
+    # EV100 2..4 (~x0.21), so raise this to ~3.5-4.0 in the MI if the in-flight planet reads dark.
+    "EmissiveScale": 1.6,
 }
+# Colour stops are authored in the reference's sRGB display space and squared to linear in the
+# shader (interpolated with per-segment smoothstep before squaring, exactly like the reference).
 CLOUD_SHELL_COLORS = {
-    "DeepColor": (0.035, 0.135, 0.240, 1.0),
-    "MidColor": (0.240, 0.560, 0.720, 1.0),
-    "HotColor": (0.780, 0.920, 0.980, 1.0),
-    "RimColor": (0.420, 0.880, 1.000, 1.0),
+    "InkColor": (0.02, 0.04, 0.07, 1.0),
+    "DeepTealColor": (0.06, 0.22, 0.30, 1.0),
+    "TealColor": (0.20, 0.42, 0.46, 1.0),
+    "AmberColor": (0.80, 0.52, 0.28, 1.0),
+    "CreamColor": (1.00, 0.92, 0.78, 1.0),
 }
 
-# Same procedural 3D gradient noise & fBm as M_OrbitalSun (build_sun_visuals.py).
-_SOLAR_NOISE_HLSL = r"""
-struct FSolarNoise
+# Pure F(UV) -> RGB: no time, feedback buffers, particle state or iterative solver. The 2D
+# chart formula is the reference one (lowbias32 hash -> 8 fixed gradients, quintic fade,
+# 5-octave fBm with seed + o*1013, two-level domain warp, 5-stop ramp, false relief from the
+# warped field's finite differences). On the sphere the chart is sampled from the primitive
+# local direction: chart A is equirectangular (poles +-Z, seam at -X); chart B (poles +-X) is
+# blended in inside the |z| > 0.90 polar caps so the pole pinch never shows. The chart-A seam
+# at u -> -1 fades into the u + 2 copy so both sides of the -180/+180 meridian match.
+CLOUD_SHELL_SHADER_CODE = r"""
+struct FGlacierInk
 {
-    static float3 hash33(float3 p3)
+    static uint HashMix(uint x)
     {
-        p3 = frac(p3 * float3(0.1031, 0.1030, 0.0973));
-        p3 += dot(p3, p3.yxz + 33.33);
-        return frac((p3.xxy + p3.yxx) * p3.zyx) * 2.0 - 1.0;
+        x ^= x >> 16;
+        x *= 0x7feb352du;
+        x ^= x >> 15;
+        x *= 0x846ca68bu;
+        x ^= x >> 16;
+        return x;
     }
 
-    static float gnoise(float3 p)
+    static uint Hash2i(int x, int y, int s)
     {
-        float3 i = floor(p);
-        float3 f = p - i;
-        float3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-        float n000 = dot(hash33(i), f);
-        float n100 = dot(hash33(i + float3(1.0, 0.0, 0.0)), f - float3(1.0, 0.0, 0.0));
-        float n010 = dot(hash33(i + float3(0.0, 1.0, 0.0)), f - float3(0.0, 1.0, 0.0));
-        float n110 = dot(hash33(i + float3(1.0, 1.0, 0.0)), f - float3(1.0, 1.0, 0.0));
-        float n001 = dot(hash33(i + float3(0.0, 0.0, 1.0)), f - float3(0.0, 0.0, 1.0));
-        float n101 = dot(hash33(i + float3(1.0, 0.0, 1.0)), f - float3(1.0, 0.0, 1.0));
-        float n011 = dot(hash33(i + float3(0.0, 1.0, 1.0)), f - float3(0.0, 1.0, 1.0));
-        float n111 = dot(hash33(i + float3(1.0, 1.0, 1.0)), f - float3(1.0, 1.0, 1.0));
-        return lerp(
-            lerp(lerp(n000, n100, u.x), lerp(n010, n110, u.x), u.y),
-            lerp(lerp(n001, n101, u.x), lerp(n011, n111, u.x), u.y),
-            u.z);
+        return HashMix((uint)x * 0x9E3779B9u + (uint)y * 0x85EBCA6Bu + (uint)s * 0xC2B2AE35u);
     }
 
-    static float3 rot(float3 p)
+    static float2 Grad(uint h)
     {
-        return float3(
-            0.00 * p.x + 0.80 * p.y + 0.60 * p.z,
-           -0.80 * p.x + 0.36 * p.y - 0.48 * p.z,
-           -0.60 * p.x - 0.48 * p.y + 0.64 * p.z);
+        static const float2 kGrads[8] = {
+            float2(1.0, 0.0), float2(0.70710678, 0.70710678),
+            float2(0.0, 1.0), float2(-0.70710678, 0.70710678),
+            float2(-1.0, 0.0), float2(-0.70710678, -0.70710678),
+            float2(0.0, -1.0), float2(0.70710678, -0.70710678)
+        };
+        return kGrads[h & 7u];
     }
 
-    static float fbm2(float3 p)
+    static float GradNoise(float2 p, int s)
     {
-        float sum = 0.5 * gnoise(p);
-        p = rot(p) * 2.03 + float3(17.3, 5.9, 9.7);
-        sum += 0.25 * gnoise(p);
-        return saturate(0.5 + 0.72 * sum * 1.3333);
+        float2 fl = floor(p);
+        float2 f = p - fl;
+        int2 ci = int2((int)fl.x, (int)fl.y);
+        float2 w = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+        float n00 = dot(Grad(Hash2i(ci.x, ci.y, s)), f);
+        float n10 = dot(Grad(Hash2i(ci.x + 1, ci.y, s)), f - float2(1.0, 0.0));
+        float n01 = dot(Grad(Hash2i(ci.x, ci.y + 1, s)), f - float2(0.0, 1.0));
+        float n11 = dot(Grad(Hash2i(ci.x + 1, ci.y + 1, s)), f - float2(1.0, 1.0));
+        return lerp(lerp(n00, n10, w.x), lerp(n01, n11, w.x), w.y) * 1.41421356;
     }
 
-    static float fbm4(float3 p)
+    static float Fbm(float2 p, int s)
     {
         float sum = 0.0;
-        float amp = 0.5;
-        for (int octave = 0; octave < 4; ++octave)
+        float amp = 1.0;
+        float norm = 0.0;
+        float2 q = p;
+        for (int o = 0; o < 5; ++o)
         {
-            sum += amp * gnoise(p);
-            p = rot(p) * 2.03 + float3(17.3, 5.9, 9.7);
+            sum += amp * GradNoise(q, s + o * 1013);
+            norm += amp;
             amp *= 0.5;
+            q *= 2.0;
         }
-        return saturate(0.5 + 0.72 * sum * 1.0667);
+        return sum / norm;
+    }
+
+    static float WarpField(float2 p, int s, float warp)
+    {
+        float w4 = 4.0 * warp;
+        float qx = Fbm(p, s + 101);
+        float qy = Fbm(p + float2(5.2, 1.3), s + 211);
+        float2 rp = p + w4 * float2(qx, qy);
+        float rx = Fbm(rp + float2(1.7, 9.2), s + 307);
+        float ry = Fbm(rp + float2(8.3, 2.8), s + 401);
+        return Fbm(p + w4 * float2(rx, ry), s + 503);
+    }
+
+    static float3 Ramp(float tc, float3 c0, float3 c1, float3 c2, float3 c3, float3 c4)
+    {
+        float3 c = lerp(c0, c1, smoothstep(0.00, 0.30, tc));
+        c = lerp(c, c2, smoothstep(0.30, 0.55, tc));
+        c = lerp(c, c3, smoothstep(0.55, 0.75, tc));
+        c = lerp(c, c4, smoothstep(0.75, 1.00, tc));
+        return c;
+    }
+
+    static float3 Pixel(float u, float v, float viewScale, int seed, float warp, float contrast,
+                        float relief, float stepV, float3 c0, float3 c1, float3 c2, float3 c3, float3 c4)
+    {
+        float2 p = float2(u, v) * viewScale;
+        float t = WarpField(p, seed, warp);
+        float tx = WarpField(float2(u + stepV, v) * viewScale, seed, warp);
+        float ty = WarpField(float2(u, v + stepV) * viewScale, seed, warp);
+        float gx = (tx - t) * relief;
+        float gy = (ty - t) * relief;
+        float diff = saturate(0.733 + 0.40 * gx + 0.55 * gy);
+        float shade = 0.45 + 0.85 * diff;
+        float tc = saturate(0.5 + 0.5 * t * contrast);
+        float3 srgb = Ramp(tc, c0, c1, c2, c3, c4);
+        return saturate(srgb * srgb * shade);
+    }
+
+    static float3 Chart(float u, float v, float viewScale, int seed, float warp, float contrast,
+                        float relief, float stepV, float3 c0, float3 c1, float3 c2, float3 c3, float3 c4)
+    {
+        float3 c = Pixel(u, v, viewScale, seed, warp, contrast, relief, stepV, c0, c1, c2, c3, c4);
+        if (u < -0.992)
+        {
+            float w = 1.0 - smoothstep(-1.0, -0.992, u);
+            float3 alt = Pixel(u + 2.0, v, viewScale, seed, warp, contrast, relief, stepV, c0, c1, c2, c3, c4);
+            c = lerp(c, alt, w);
+        }
+        return c;
     }
 };
-"""
 
-CLOUD_SHELL_SHADER_CODE = _SOLAR_NOISE_HLSL + r"""
-float3 u = normalize(LocalPos);
-float3 n = normalize(NormalWS);
-float3 v = normalize(ViewDir);
-float ndv = saturate(dot(n, v));
-float t = Time * FlowSpeed;
+const float kInkPi = 3.14159265358979;
+int seedI = (int)floor(Seed + 0.5);
+float3 dir = normalize(LocalPos);
 
-// Low-frequency domain warp so cloud bands drift and curl with planet rotation.
-float3 w = u * WarpFreq + float3(0.0, 0.0, t * 0.04);
-float3 warp = float3(
-    FSolarNoise::gnoise(w + float3(3.1, 7.7, 1.3)),
-    FSolarNoise::gnoise(w + float3(9.2, 2.8, 5.5)),
-    FSolarNoise::gnoise(w + float3(1.7, 4.4, 8.9))) - 0.5;
+float uA = atan2(dir.y, dir.x) / kInkPi;
+float vA = -asin(clamp(dir.z, -1.0, 1.0)) / kInkPi;
+float3 col = FGlacierInk::Chart(uA, vA, ViewScale, seedI, Warp, Contrast, Relief, ReliefStep,
+    InkColor, DeepTealColor, TealColor, AmberColor, CreamColor);
 
-float3 p = u * CloudFreq + warp * WarpStrength + float3(t * 0.018, -t * 0.012, t * 0.008);
-
-float big = saturate((FSolarNoise::fbm4(p) - 0.5) * Contrast + 0.5);
-float mid = saturate((FSolarNoise::fbm4(p * DetailFreq + float3(11.0, 3.0, 7.0)) - 0.5) * (Contrast + 0.2) + 0.5);
-float veins = pow(saturate(1.0 - abs(2.0 * mid - 1.0)), max(1.0, VeinPower));
-float fine = saturate((FSolarNoise::fbm2(p * FineFreq + float3(23.0, 5.0, 2.0)) - 0.5) * (Contrast + 0.35) + 0.5);
-float crackle = pow(saturate(1.0 - abs(2.0 * fine - 1.0)), max(1.0, VeinPower));
-
-// Deep storm depressions (sunspot umbra equivalent).
-float spotN = FSolarNoise::fbm4(u * SpotFreq + float3(5.0, 2.0, 9.0) + t * 0.006);
-float spot = 1.0 - smoothstep(0.40, 0.55, spotN);
-
-float density = saturate(big * 0.7 + mid * 0.3);
-float active = smoothstep(0.35, 0.85, density) * (1.0 - spot);
-
-float3 col = lerp(DeepColor.rgb, MidColor.rgb, smoothstep(0.28, 0.88, density));
-float network = saturate(veins * (0.45 + 0.85 * active) + crackle * (0.28 + 0.45 * active));
-col = lerp(col, HotColor.rgb, network);
-col *= lerp(0.80, 1.12, fine);
-col *= lerp(1.0, 0.35, spot);
-col += HotColor.rgb * active * 0.10;
-
-// Soft limb darkening + ignited cyan atmospheric scattering rim.
-float limb = pow(ndv, 0.45);
-col *= lerp(0.42, 1.0, limb);
-float rim = pow(1.0 - ndv, max(1.0, RimPower));
-col += RimColor.rgb * rim;
+float capW = smoothstep(0.90, 0.95, abs(dir.z));
+if (capW > 0.0)
+{
+    float uB = atan2(dir.z, dir.y) / kInkPi;
+    float vB = -asin(clamp(dir.x, -1.0, 1.0)) / kInkPi;
+    float3 colB = FGlacierInk::Chart(uB, vB, ViewScale, seedI, Warp, Contrast, Relief, ReliefStep,
+        InkColor, DeepTealColor, TealColor, AmberColor, CreamColor);
+    col = lerp(col, colB, capW);
+}
 
 return col * EmissiveScale;
 """
@@ -372,7 +407,7 @@ def build_atmosphere_material():
 
 
 def build_cloud_shell_material():
-    """Opaque procedural cloud atmosphere using M_OrbitalSun's noise & rim shader architecture."""
+    """Opaque static procedural cloud atmosphere: domain-warped fBm ink + false relief (F(UV) -> RGB)."""
     name = "M_GlacierCloudShell"
     mat = load_or_create_material(name)
     mat.set_editor_property("shading_model", ue.MaterialShadingModel.MSM_UNLIT)
@@ -385,11 +420,8 @@ def build_cloud_shell_material():
 
     sources = {
         "LocalPos": local_pos,
-        "NormalWS": mel.create_material_expression(mat, ue.MaterialExpressionVertexNormalWS, -960, -480),
-        "ViewDir": mel.create_material_expression(mat, ue.MaterialExpressionCameraVectorWS, -960, -380),
-        "Time": mel.create_material_expression(mat, ue.MaterialExpressionTime, -960, -280),
     }
-    y = -180
+    y = -420
     for key, val in CLOUD_SHELL_SCALARS.items():
         p = mel.create_material_expression(mat, ue.MaterialExpressionScalarParameter, -960, y)
         p.set_editor_property("parameter_name", key)
@@ -418,7 +450,7 @@ def build_cloud_shell_material():
 
 
 def build_cloud_shell_instance():
-    """Author MI_GlacierCloudShell so noise & colors are directly editable in the Details panel."""
+    """Author MI_GlacierCloudShell so ink parameters & colour stops are editable in the Details panel."""
     name = "MI_GlacierCloudShell"
     mi_pkg = f"{PKG}/{name}"
     clear_readonly(mi_pkg)

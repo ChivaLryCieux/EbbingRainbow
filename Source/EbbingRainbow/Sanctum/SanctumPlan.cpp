@@ -166,8 +166,9 @@ FVector TrialKeyAnchor(const FRoom& Room)
 
 int32 FRoom::FocalWall() const
 {
-	// A second, external portal must not rotate the arrival's axial aisle.
+	// A second, external portal must not rotate the arrival's axial aisle or the exit gate's focal wall.
 	if (Hall == EHall::Arrival && Open(0) && Open(2)) return 2;
+	if (Hall == EHall::Gate && Open(2)) return 0;
 	for (int32 D=0;D<4;++D)
 		if (Open(D) && !Open(D^2)) return D^2;
 	const int32 Start=FRandomStream(DetailSeed).RandRange(0,3);

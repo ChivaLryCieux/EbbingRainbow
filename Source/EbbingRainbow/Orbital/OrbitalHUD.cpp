@@ -6,6 +6,7 @@
 #include "Orbital/OrbitalHabitat.h"
 #include "Orbital/OrbitalMovementComponent.h"
 #include "Orbital/OrbitalSceneBuilder.h"
+#include "Orbital/OrbitalSpiderBoss.h"
 #include "Orbital/OrbitalSkiff.h"
 #include "Orbital/OrbitalSolarSystem.h"
 #include "Camera/CameraComponent.h"
@@ -1111,6 +1112,49 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 	{
 		FVisorBypassScope Scope(this);
 
+		// Minimalist [F] keycap + diamond spider emblem when beside the Reliquary entrance wake cube.
+		if (Stage && !Hero->IsPiloting() && Stage->CanWakeReliquaryBoss())
+		{
+			const float Y = CY + 60.f * S;
+			DrawDiamond(CX, Y - 6.f * S, 8.f * S, S, FLinearColor(1.f, .52f, .10f), 1.6f * S, false);
+			for (float Side : {-1.f, 1.f})
+			{
+				for (float Off : {-5.f, 0.f, 5.f})
+				{
+					DrawShadowLine(CX + Side * 7.f * S, Y - 6.f * S + Off * S * .55f,
+						CX + Side * 18.f * S, Y - 6.f * S + Off * S * 1.45f, S, OrbWhite, 1.5f * S);
+				}
+			}
+			DrawBoxOutline(CX - 12.f * S, Y + 11.f * S, 24.f * S, 24.f * S, S, OrbWhite, 1.4f * S);
+			DrawResonantText(TEXT("F"), CX, Y + 13.f * S, 15.f, S, OrbWhite, true);
+		}
+
+		// Minimalist top-center geometric HP bar + marker while the Reliquary Spider Boss is engaged.
+		if (Stage)
+		{
+			if (const AOrbitalSpiderBoss* Boss = Stage->GetReliquary().GetSpiderBoss(); Boss && Boss->IsEnemyEngaged())
+			{
+				const float Ratio = FMath::Clamp(Boss->GetHP() / FMath::Max(1.f, Boss->GetMaxHP()), 0.f, 1.f);
+				const float BarW = 360.f * S;
+				const float BarH = 7.f * S;
+				const float BarX = CX - BarW * 0.5f;
+				const float BarY = 48.f * S;
+				const FLinearColor BarCol = (Boss->GetPhase() >= 2)
+					? FLinearColor(1.f, .24f, .16f)
+					: FLinearColor(1.f, .56f, .14f);
+				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.58f), BarX - 2.f * S, BarY - 2.f * S, BarW + 4.f * S, BarH + 4.f * S);
+				DrawRect(BarCol, BarX, BarY, BarW * Ratio, BarH);
+				DrawBoxOutline(BarX - 2.f * S, BarY - 2.f * S, BarW + 4.f * S, BarH + 4.f * S, S, OrbWhite, 1.2f * S);
+				DrawDiamond(CX, BarY - 12.f * S, 5.5f * S, S, BarCol, 1.4f * S, true);
+
+				const FVector BossProj = Canvas->Project(Boss->GetOpticWorldLocation());
+				if (BossProj.Z > 0.f && BossProj.X > 16.f && BossProj.X < W - 16.f && BossProj.Y > 16.f && BossProj.Y < H - 16.f)
+				{
+					DrawDiamond(BossProj.X, BossProj.Y, 10.f * S, S, BarCol, 1.5f * S, false);
+				}
+			}
+		}
+
 		// A wing glyph marks the parked seat. Show the key only when it will work.
 		if (const auto* Ship = OrbGM->GetSkiff(); Ship && !Hero->IsPiloting())
 		{
@@ -1237,10 +1281,17 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 				if (Body.BodyKind == EOrbitalBodyKind::Reliquary)
 				{
 					const FVector P = Body.CurrTransform.InverseTransformPosition(HeroLoc);
-					if (P.GetAbsMax() < FOrbitalReliquary::Half) continue;
-					// Mark the approach outside the hull until the pilot faces the open side.
+					if (FOrbitalReliquary::IsInsideCore(P)) continue;
+					const bool bInRing = P.GetAbsMax() < FOrbitalReliquary::Half;
+					// Inside the ring trench outside the entrance bay, guide straight back to the entrance threshold.
+					// Outside the cube, mark the approach until the pilot faces the open side.
 					FVector Port = FOrbitalReliquary::Approach();
-					if (P.X >= Port.X) Port.X -= 16000.;
+					if (bInRing)
+					{
+						if (P.X < FOrbitalReliquary::BulkheadX && FMath::Abs(P.Y) < FOrbitalReliquary::BayHalf) continue;
+						Port = FOrbitalReliquary::EntranceThreshold();
+					}
+					else if (P.X >= Port.X) Port.X -= 16000.;
 					DrawCelestialWaypoint(I, Body.CurrTransform.TransformPosition(Port), Body.LinearVelocity, OrbWhite, 0.f);
 					continue;
 				}

@@ -422,9 +422,13 @@ def ue_cm(p):
 
 
 def build_weapon(recipe, do_render=False):
-    w.reset_scene()
     random.seed(recipe.get("seed", 1))
-    if recipe["template"] == "pistol":
+    reliquary = recipe["template"] == "reliquary"
+    w.reset_scene(RECIPES.parent / "reliquary_palette.json" if reliquary else w.PALETTE_PATH)
+    if reliquary:
+        from reliquary import build
+        parts, anchors, motions = build(recipe, build_grip, trigger_group)
+    elif recipe["template"] == "pistol":
         parts, anchors, motions = build_pistol(recipe)
     else:
         parts, anchors, motions = build_longgun(recipe)
@@ -433,7 +437,7 @@ def build_weapon(recipe, do_render=False):
     out.mkdir(parents=True, exist_ok=True)
     bpy.context.view_layer.update()
 
-    report = {"weapon": recipe["id"], "display": recipe.get("display"),
+    report = {"weapon": recipe["id"], "display": recipe.get("display"), "template": recipe["template"],
               "recipe_length_m": recipe["length_m"], "parts": {}}
     lo_all, hi_all = None, None
     for name, obj in parts.items():
@@ -453,6 +457,38 @@ def build_weapon(recipe, do_render=False):
     length = hi_all.x - lo_all.x
     report["overall_length_m"] = round(length, 4)
     report["total_triangles"] = sum(p["triangles"] for p in report["parts"].values())
+    if reliquary:
+        # Pack the same casting mask for offline material previews after FBX export.
+        grain = bpy.data.images.load(str(RECIPES.parent / "T_CastGrain.tga"))
+        grain.colorspace_settings.name = "Non-Color"
+        grain.pack()
+        for material in w.MATERIALS.values():
+            nodes, links = material.node_tree.nodes, material.node_tree.links
+            shader = nodes.get("Principled BSDF")
+            if shader.inputs["Alpha"].default_value < 1:
+                continue
+            tex = nodes.new("ShaderNodeTexImage")
+            tex.image = grain
+            tex.location = (-950, 200)
+            factor = nodes.new("ShaderNodeMath")
+            factor.operation = "MULTIPLY_ADD"
+            factor.inputs[1].default_value = .64
+            factor.inputs[2].default_value = .68
+            factor.location = (-620, 200)
+            links.new(tex.outputs[0], factor.inputs[0])
+            for idx, key in enumerate(("Base Color", "Roughness")):
+                mix = nodes.new("ShaderNodeVectorMath")
+                mix.operation = "SCALE"
+                value = shader.inputs[key].default_value
+                mix.inputs[0].default_value = value[:3] if idx == 0 else (value,)*3
+                mix.location = (-300, 240-idx*200)
+                links.new(factor.outputs[0], mix.inputs["Scale"])
+                links.new(mix.outputs[0], shader.inputs[key])
+            bump = nodes.new("ShaderNodeBump")
+            bump.location = (-300, -210)
+            bump.inputs["Distance"].default_value = .00012
+            links.new(tex.outputs[0], bump.inputs["Height"])
+            links.new(bump.outputs[0], shader.inputs["Normal"])
     assert abs(length - recipe["length_m"]) < 0.06 * recipe["length_m"], \
         f"{recipe['id']}: length {length:.3f} vs recipe {recipe['length_m']}"
     assert report["parts"]["Body"]["triangles"] <= 30000, "Body tri budget exceeded"
@@ -466,6 +502,7 @@ def build_weapon(recipe, do_render=False):
             "pivot_ue_cm": ue_cm(mo["pivot"]),
             "axis_ue": [round(ax[0], 4), round(-ax[1], 4), round(ax[2], 4)],
             "kind": mo["kind"],
+            **({"idle_dps": mo["idle_dps"]} if "idle_dps" in mo else {}),
             **({ "range_deg": mo["range_deg"]} if "range_deg" in mo else {}),
             **({ "range_m": mo["range_m"]} if "range_m" in mo else {}),
         }

@@ -240,7 +240,7 @@ bool AERLayerPlayerController::ProcessLayerInput(AERLayerGameModeBase& GM)
 		{
 			int32 Slot = 0;
 			for (const FKey& Key : {EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five,
-				EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine})
+				EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine, EKeys::Zero})
 			{
 				if (WasInputKeyJustPressed(Key))
 				{

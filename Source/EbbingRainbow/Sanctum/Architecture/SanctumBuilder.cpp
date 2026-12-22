@@ -887,6 +887,8 @@ void FSanctumBuilder::FurnishPerimeter(const FRoom& Room)
 	const double Wall = Room.Half;
 	for (int32 Side : {-1, 1})
 	{
+		const int32 SideDir = (Room.FocalWall() + (Side > 0 ? 1 : 3)) % 4;
+		if (Room.Hall == EHall::Gate && Room.Open(SideDir)) continue;
 		Basis = RoomBasis * FRotator(0, Side * 90, 0).Quaternion();
 		const double Offset = Side * Wall * .59;
 		const double Gap = Detail.RandRange(94, 138);

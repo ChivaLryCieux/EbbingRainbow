@@ -7,7 +7,8 @@ param(
     [switch]$Profile,
     [switch]$TrailStart,
     [switch]$HallOffsetTest,
-    [switch]$FrontEndTest
+    [switch]$FrontEndTest,
+    [switch]$ReliquaryOnly
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\Common\_paths.ps1"
@@ -33,9 +34,14 @@ if ($GlacierTest) {
     $extra += '-GlacierTest'
 }
 if ($GravityTest) {
-    if ($CalderaWalk -or $GlacierTest -or $ScaleTest -or $Profile -or $TrailStart -or $HallOffsetTest) { throw 'Use -GravityTest as a separate run.' }
+    if ($CalderaWalk -or $GlacierTest -or $ScaleTest -or $Profile -or $TrailStart -or $HallOffsetTest -or $ReliquaryOnly) { throw 'Use -GravityTest as a separate run.' }
     $name = "GravityTest_$Fps"
     $extra += '-GravityTest'
+}
+if ($ReliquaryOnly) {
+    if ($CalderaWalk -or $GlacierTest -or $GravityTest -or $ScaleTest -or $Profile -or $TrailStart -or $HallOffsetTest -or $FrontEndTest) { throw 'Use -ReliquaryOnly as a separate run.' }
+    $name = "ReliquaryOnly_$Fps"
+    $extra += '-ReliquaryOnly'
 }
 if ($HallOffsetTest) {
     $name += '_HallOffset'
@@ -87,6 +93,21 @@ if ($GravityTest) {
     return
 }
 $ok = ($lines -match '\[Orbital\] Smoke PASS')
+if ($ReliquaryOnly) {
+    if (!($lines -match '\[Orbital\] Reliquary 6-face gravity PASS') -or
+        !($lines -match '\[Orbital\] Reliquary Spider Boss PASS') -or
+        !($lines -match '\[Orbital\] Reliquary ring trench & sealed exit PASS') -or
+        !($lines -match '\[Orbital\] Reliquary exit PASS') -or
+        !($lines -match '\[Orbital\] Reliquary combat PASS') -or
+        !($lines -match '\[Orbital\] Reliquary revisit PASS')) {
+        throw "Reliquary smoke checks did not all pass. See $log"
+    }
+    if ($p.ExitCode -ne 0 -or !$ok -or
+        ($lines -match 'Fatal error:|Ensure condition failed|LogERWFC: Error:|LogWindows: Error:')) {
+        throw "Reliquary smoke failed. See $log"
+    }
+    return
+}
 if (!($lines -match 'Oasis Hall two-way walk PASS')) { throw "Hall walk was not verified. See $log" }
 if ($HallOffsetTest -and !($lines -match 'Hall offset applied in play world')) { throw "Hall offset test did not run. See $log" }
 if ($TrailStart -and !($lines -match 'Hall shell and trail spawn PASS')) { throw "Trail spawn failed. See $log" }

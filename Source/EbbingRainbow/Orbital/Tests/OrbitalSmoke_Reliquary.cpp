@@ -41,6 +41,7 @@
 #include "Orbital/OrbitalMovementComponent.h"
 #include "Orbital/OrbitalPlayerController.h"
 #include "Orbital/OrbitalSceneBuilder.h"
+#include "Orbital/OrbitalSpiderBoss.h"
 #include "Orbital/OrbitalSkiff.h"
 #include "Orbital/OrbitalSolarSystem.h"
 #include "Sanctum/SanctumEnemy.h"
@@ -77,14 +78,140 @@ void UERSmokeDriverSubsystem::TickOrbitalReliquarySmoke(
 	{
 		if (!StageActor->GetReliquary().IsReady() || !Move->IsMovingOnGround()) break;
 		const auto& Cube = *StageActor->GetBody(4);
+		const auto& Interior = StageActor->GetReliquary();
 		if (Hero->GetActiveZone() != Cube.PrimaryZone.Get())
 		{
 			Fail(TEXT("Missing artificial gravity on the landing pad"));
 			return;
 		}
-		const int32 Seed = StageActor->GetReliquary().GetLayout().Seed == 10 ? 3 : 10;
+		// 1) Verify all six exterior cube faces have inward gravity, edges wrap smoothly,
+		//    and the open -X equatorial trench mouth stays weightless.
+		const FTransform& T = Cube.CurrTransform;
+		const struct { FVector Point; FVector ExpectedLocalDown; const TCHAR* Name; } FaceProbes[8] = {
+			{ {-41500., 0.,  12000.}, { 1.,  0.,  0.}, TEXT("-X upper") },
+			{ {-41500., 0., -12000.}, { 1.,  0.,  0.}, TEXT("-X lower") },
+			{ { 41500., 0.,  12000.}, {-1.,  0.,  0.}, TEXT("+X upper") },
+			{ {     0.,  41500.,  12000.}, { 0., -1.,  0.}, TEXT("+Y upper") },
+			{ {     0., -41500., -12000.}, { 0.,  1.,  0.}, TEXT("-Y lower") },
+			{ {     0.,      0.,  41500.}, { 0.,  0., -1.}, TEXT("+Z top") },
+			{ {     0.,      0., -41500.}, { 0.,  0.,  1.}, TEXT("-Z bottom") },
+			{ { 41500.,      0.,  41500.}, { 0.,  0., -1.}, TEXT("edge +X/+Z") }
+		};
+		for (const auto& Probe : FaceProbes)
+		{
+			bool bFaceRot = false;
+			FOrbitalGravitySample FaceGrav;
+			const int32 RefIdx = StageActor->FindReferenceBody(T.TransformPosition(Probe.Point), INDEX_NONE, bFaceRot, &FaceGrav);
+			const FVector ExpectedWorldDown = T.TransformVectorNoScale(Probe.ExpectedLocalDown).GetSafeNormal();
+			if (RefIdx != Cube.BodyIndex || !bFaceRot || !FaceGrav.bHasGravity ||
+				FVector::DotProduct(FaceGrav.GravityDir, ExpectedWorldDown) < .999f)
+			{
+				Fail(FString::Printf(TEXT("Cube face gravity failed at %s"), Probe.Name));
+				return;
+			}
+		}
+		bool bZeroGRot = false;
+		FOrbitalGravitySample ZeroG;
+		StageActor->FindReferenceBody(T.TransformPosition({0., 0., 56000.}), INDEX_NONE, bZeroGRot, &ZeroG);
+		if (ZeroG.bHasGravity)
+		{
+			Fail(TEXT("Deep space outside cube still has gravity"));
+			return;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Reliquary 6-face gravity PASS (+X/-X/+Y/-Y/+Z/-Z, edge wrap, space 0G)"));
+
+		// 2) Verify the Spider Boss starts dormant, has 6 legs, and locks the entrance shutter.
+		AOrbitalSpiderBoss* Boss = Interior.GetSpiderBoss();
+		if (!Boss || !Boss->IsDormant() || Boss->IsDefeated() || Boss->GetLegCount() != 6 || Interior.IsEntranceOpen())
+		{
+			Fail(TEXT("Spider Boss should start dormant with 6 legs and keep entrance locked"));
+			return;
+		}
+		if (!CheckReliquaryMaterials(*StageActor))
+		{
+			Fail(TEXT("Reliquary Boss/wake cube introduced world-projected materials"));
+			return;
+		}
+		FHitResult PreDoorHit;
+		if (!World->LineTraceSingleByChannel(PreDoorHit, T.TransformPosition({-30000., 0., -4200.}),
+			T.TransformPosition({-28000., 0., -4200.}), ECC_Pawn))
+		{
+			Fail(TEXT("Entrance door opened before defeating Spider Boss"));
+			return;
+		}
+		const FVector DormantPos = Boss->GetLocalBodyLocation();
+		// Attempting to shoot the dormant Boss must deal zero damage.
+		const FVector OpticW = Boss->GetOpticWorldLocation();
+		if (Boss->TryHitInRestFrame(Cube.PrevTransform, Cube.CurrTransform, OpticW - FVector(100, 0, 0), OpticW + FVector(100, 0, 0), 20.f, 500.f, Hero, nullptr, 1.f) ||
+			Boss->GetHP() != Boss->GetMaxHP() || Boss->GetLocalBodyLocation() != DormantPos)
+		{
+			Fail(TEXT("Dormant Spider Boss reacted to damage before awakening"));
+			return;
+		}
+		// Move beside the entrance wake cube and press F.
+		const FVector WakeStand = FOrbitalReliquary::WakeCubePos() + FVector(160., 0., 50.);
+		Hero->SetActorLocation(T.TransformPosition(WakeStand), false, nullptr, ETeleportType::TeleportPhysics);
+		Move->StopMovementImmediately();
+		Hero->RefreshOrbitalFrameAfterTeleport();
+		if (!StageActor->CanWakeReliquaryBoss() || !GM->HandleLayerInteract(PC) || !Boss->IsAwake() || Interior.IsEntranceOpen())
+		{
+			Fail(TEXT("Pressing F at entrance wake cube failed to awaken Spider Boss"));
+			return;
+		}
+		SmokePhase = 47;
+		SmokePhaseTime = 0.f;
+		return;
+	}
+	case 47:
+	{
+		if (SmokePhaseTime < 0.8f) break;
+		const auto& Cube = *StageActor->GetBody(4);
+		const auto& Interior = StageActor->GetReliquary();
+		AOrbitalSpiderBoss* Boss = Interior.GetSpiderBoss();
+		if (!Boss || !Boss->IsAwake() || Boss->GetLocalBodyLocation().Z >= 12000. || Interior.IsEntranceOpen())
+		{
+			Fail(TEXT("Awakened Spider Boss failed to descend toward entrance mouth while keeping door locked"));
+			return;
+		}
+		// Test normal torso hit (1x) and weak-point optic hit (2x crit) in rest frame, then defeat.
+		const float StartHP = Boss->GetHP();
+		const FVector BodyW = Boss->GetBodyWorldLocation();
+		const FVector OpticW = Boss->GetOpticWorldLocation();
+		if (!Boss->TryHitInRestFrame(Cube.PrevTransform, Cube.CurrTransform, BodyW - FVector(200, 0, 0), BodyW + FVector(200, 0, 0), 20.f, 100.f, Hero, nullptr, 1.f) ||
+			!FMath::IsNearlyEqual(Boss->GetHP(), StartHP - 100.f, 1.f))
+		{
+			Fail(FString::Printf(TEXT("Spider Boss torso hit mismatch hp=%.1f expected=%.1f"), Boss->GetHP(), StartHP - 100.f));
+			return;
+		}
+		if (!Boss->TryHitInRestFrame(Cube.PrevTransform, Cube.CurrTransform, OpticW - FVector(200, 0, 0), OpticW + FVector(200, 0, 0), 20.f, 100.f, Hero, nullptr, 1.f) ||
+			!FMath::IsNearlyEqual(Boss->GetHP(), StartHP - 300.f, 1.f))
+		{
+			Fail(FString::Printf(TEXT("Spider Boss optic 2x crit mismatch hp=%.1f expected=%.1f"), Boss->GetHP(), StartHP - 300.f));
+			return;
+		}
+		if (!Boss->TryHitInRestFrame(Cube.PrevTransform, Cube.CurrTransform, OpticW - FVector(200, 0, 0), OpticW + FVector(200, 0, 0), 20.f, 5000.f, Hero, nullptr, 1.f) ||
+			!Boss->IsDefeated() || !Interior.IsBossDefeated() || !Interior.IsEntranceOpen())
+		{
+			Fail(TEXT("Defeating Spider Boss failed to unlock Reliquary entrance"));
+			return;
+		}
+		FHitResult OpenDoorHit;
+		if (World->LineTraceSingleByChannel(OpenDoorHit, Cube.CurrTransform.TransformPosition({-30000., 0., -4200.}),
+			Cube.CurrTransform.TransformPosition({-28000., 0., -4200.}), ECC_Pawn))
+		{
+			Fail(TEXT("Entrance door stayed blocking after defeating Spider Boss"));
+			return;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Reliquary Spider Boss PASS (6 legs, dormant, F-wake, descend, 1x/2x crit, defeat unlocks door)"));
+
+		// Restore standing pad spot and continue reseed test.
+		Hero->SetActorLocation(Cube.CurrTransform.TransformPosition({-34500., 0., -4220.}),
+			false, nullptr, ETeleportType::TeleportPhysics);
+		Move->StopMovementImmediately();
+		Hero->RefreshOrbitalFrameAfterTeleport();
+		const int32 Seed = Interior.GetLayout().Seed == 10 ? 3 : 10;
 		if (!StageActor->RequestReliquaryLayout(Seed) || StageActor->GetReliquary().IsReady() ||
-			StageActor->RequestReliquaryLayout(Seed+1))
+			StageActor->RequestReliquaryLayout(Seed + 1))
 		{
 			Fail(TEXT("Reliquary dock reset failed to lock the interior"));
 			return;
@@ -145,7 +272,8 @@ void UERSmokeDriverSubsystem::TickOrbitalReliquarySmoke(
 		if (!Plan.Check() || !Move->IsMovingOnGround() || Hero->GetActiveZone() != Cube.PrimaryZone.Get() ||
 			Hero->GetReferenceBodyIndex() != Cube.BodyIndex || FMath::Abs(P.X+26800.) > 25. ||
 			StageActor->FindReferenceBody(T.TransformPosition({-41000,0,0}), INDEX_NONE, bRotate, &Field) != Cube.BodyIndex ||
-			bRotate || Field.bHasGravity)
+			bRotate || Field.bHasGravity ||
+			(StageActor->FindReferenceBody(T.TransformPosition({-38000,0,0}), INDEX_NONE, bRotate, &Field), Field.bHasGravity))
 		{
 			Fail(FString::Printf(TEXT("Reliquary frame, plan or gravity mismatch %s"), *P.ToCompactString()));
 			return;
@@ -160,13 +288,133 @@ void UERSmokeDriverSubsystem::TickOrbitalReliquarySmoke(
 		const FCollisionShape Capsule = FCollisionShape::MakeCapsule(Hero->GetSimpleCollisionRadius(), Hero->GetSimpleCollisionHalfHeight());
 		const FVector Waist(0, 0, 125);
 		if (Blocked({-43000,0,0}, {-31000,0,0}, FCollisionShape::MakeBox(FVector(500,720,250))) ||
-			!Blocked({-43000,6500,0}, {-36000,6500,0}, Capsule) ||
+			!Blocked({-43000,6500,6500}, {-36000,6500,6500}, Capsule) ||
 			!Blocked({-31000,0,0}, {-27000,0,0}, Capsule) ||
 			Blocked({-34600,0,-4275}, Origin + Waist, Capsule))
 		{
 			Fail(TEXT("Reliquary inlet, hull, bulkhead or Arrival passage invalid"));
 			return;
 		}
+		// Verify continuous square ring trench clearance, floor/ceiling closure, and artificial gravity on all 4 sides & 4 corners.
+		constexpr double RingR = FOrbitalReliquary::RingCenterLine;
+		const double RingWaistZ = FOrbitalReliquary::RingDeckZ + 125.;
+		const FVector RingCorners[4] = {
+			{-RingR, -RingR, RingWaistZ},
+			{ RingR, -RingR, RingWaistZ},
+			{ RingR,  RingR, RingWaistZ},
+			{-RingR,  RingR, RingWaistZ}
+		};
+		for (int32 Side = 0; Side < 4; ++Side)
+		{
+			const FVector A = RingCorners[Side];
+			const FVector B = RingCorners[(Side + 1) % 4];
+			const FVector Mid = (A + B) * .5;
+			const bool bSideBlocked = Blocked(A, B, Capsule);
+			const bool bHasFloor = Blocked(Mid, Mid - FVector(0, 0, 220), Capsule);
+			const bool bHasCeil = Blocked(Mid, Mid + FVector(0, 0, 8850), Capsule);
+			if (bSideBlocked || !bHasFloor || !bHasCeil)
+			{
+				Fail(FString::Printf(TEXT("Reliquary ring trench side %d invalid (blocked=%d floor=%d ceil=%d)"),
+					Side, bSideBlocked ? 1 : 0, bHasFloor ? 1 : 0, bHasCeil ? 1 : 0));
+				return;
+			}
+			for (const FVector& SamplePt : {A, Mid})
+			{
+				bool bRingRot = false;
+				FOrbitalGravitySample RingGrav;
+				const int32 RefIdx = StageActor->FindReferenceBody(T.TransformPosition(SamplePt), INDEX_NONE, bRingRot, &RingGrav);
+				if (RefIdx != Cube.BodyIndex || !bRingRot || !RingGrav.bHasGravity ||
+					FVector::DotProduct(RingGrav.GravityDir, -T.GetUnitAxis(EAxis::Z)) < .999f ||
+					FOrbitalReliquary::IsInsideCore(SamplePt))
+				{
+					Fail(FString::Printf(TEXT("Reliquary ring gravity/frame invalid on side %d at %s"), Side, *SamplePt.ToCompactString()));
+					return;
+				}
+			}
+		}
+		// Verify pre-clear exit is completely sealed and all 15 ring wall bays are solid.
+		const auto& ExitPlan = Interior.GetExitPlan();
+		if (!ExitPlan.IsValid() || Interior.IsExitOpen() || Interior.IsExitTunnelSpawned())
+		{
+			Fail(TEXT("Reliquary exit should be planned but closed before clearing"));
+			return;
+		}
+		const FVector GateOut = ExitPlan.GateOutward();
+		const FVector TrenchOut = ExitPlan.TrenchOutward();
+		if (!Blocked(ExitPlan.GateDoorPoint() - GateOut * 160. + Waist, ExitPlan.GateDoorPoint() + GateOut * 280. + Waist, Capsule) ||
+			!Blocked(ExitPlan.TrenchMouth() + TrenchOut * 280. + Waist, ExitPlan.TrenchMouth() - TrenchOut * 280. + Waist, Capsule))
+		{
+			Fail(TEXT("Reliquary pre-clear exit shutter left a gap"));
+			return;
+		}
+		for (int32 WallFace : {1, 2, 3})
+		{
+			const FVector OutDir = WallFace == 1 ? FVector::ForwardVector : (WallFace == 2 ? FVector::RightVector : -FVector::RightVector);
+			const FVector AlongDir = WallFace == 1 ? FVector::RightVector : FVector::ForwardVector;
+			for (double Bay : {-17600., -8800., 0., 8800., 17600.})
+			{
+				const FVector Center = OutDir * FOrbitalReliquary::CoreHalf + AlongDir * Bay + FVector(0, 0, RingWaistZ);
+				if (!Blocked(Center + OutDir * 300., Center - OutDir * 300., Capsule))
+				{
+					Fail(FString::Printf(TEXT("Reliquary ring wall bay face=%d coord=%.0f not sealed"), WallFace, Bay));
+					return;
+				}
+			}
+		}
+		// Deterministically validate exit tunnel clearance across seeds 1..200.
+		uint32 SeenFaces = 0, SeenBays = 0;
+		for (int32 TestSeed = 1; TestSeed <= 200; ++TestSeed)
+		{
+			const auto TestPlan = ER::Sanctum::Generate(TestSeed);
+			if (!TestPlan.Check()) { Fail(TEXT("Invalid floor during exit sweep")); return; }
+			auto TestGate = TestPlan.Rooms[TestPlan.Exit];
+			const auto TestExit = FOrbitalReliquary::PlanExit(TestPlan);
+			TestGate.Doors |= 1 << TestExit.GateWallDir;
+			if (!TestExit.IsValid() || TestExit.Face < 1 || TestExit.Face > 3 || TestGate.FocalWall() != 0 ||
+				(TestExit.GateWallDir != 1 && TestExit.GateWallDir != 3))
+			{
+				Fail(FString::Printf(TEXT("Exit plan invalid for seed %d"), TestSeed));
+				return;
+			}
+			SeenFaces |= 1u << TestExit.Face;
+			const int32 BayIdx = FMath::RoundToInt((TestExit.TrenchCoord + 17600.) / 8800.);
+			if (BayIdx < 0 || BayIdx > 4) { Fail(TEXT("Exit bay out of range")); return; }
+			SeenBays |= 1u << BayIdx;
+			const double InnerLimit = FOrbitalReliquary::CoreHalf;
+			constexpr double TunnelOuter = ER::Sanctum::DoorHalf + 100.;
+			for (int32 Leg = 0; Leg < TestExit.Waypoints.Num() - 1; ++Leg)
+			{
+				const FVector A = TestExit.Waypoints[Leg];
+				const FVector B = TestExit.Waypoints[Leg + 1];
+				const FVector SegMin(FMath::Min(A.X, B.X) - TunnelOuter, FMath::Min(A.Y, B.Y) - TunnelOuter, 0.);
+				const FVector SegMax(FMath::Max(A.X, B.X) + TunnelOuter, FMath::Max(A.Y, B.Y) + TunnelOuter, 0.);
+				if (FMath::Abs(A.X) > InnerLimit + 1. || FMath::Abs(B.X) > InnerLimit + 1. ||
+					FMath::Abs(A.Y) > InnerLimit + 1. || FMath::Abs(B.Y) > InnerLimit + 1.)
+				{
+					Fail(FString::Printf(TEXT("Exit leg %d escaped core for seed %d"), Leg, TestSeed));
+					return;
+				}
+				for (int32 RoomIdx = 0; RoomIdx < TestPlan.Rooms.Num(); ++RoomIdx)
+				{
+					if (Leg == 0 && RoomIdx == TestPlan.Exit) continue;
+					const FVector RC = Origin + TestPlan.Rooms[RoomIdx].Center();
+					const double RH = TestPlan.Rooms[RoomIdx].Half + 120.;
+					const bool bOverlapX = SegMax.X > RC.X - RH && SegMin.X < RC.X + RH;
+					const bool bOverlapY = SegMax.Y > RC.Y - RH && SegMin.Y < RC.Y + RH;
+					if (bOverlapX && bOverlapY)
+					{
+						Fail(FString::Printf(TEXT("Exit leg %d overlapped room %d for seed %d"), Leg, RoomIdx, TestSeed));
+						return;
+					}
+				}
+			}
+		}
+		if (SeenFaces != ((1u << 1) | (1u << 2) | (1u << 3)) || SeenBays != ((1u << 5) - 1u))
+		{
+			Fail(FString::Printf(TEXT("Exit randomization coverage incomplete faces=0x%x bays=0x%x"), SeenFaces, SeenBays));
+			return;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Reliquary ring trench & sealed exit PASS (200 seeds, 3 faces, 5 bays)"));
 		for (const FIntPoint& E : Plan.Links)
 		{
 			const auto& A = Plan.Rooms[E.X];
@@ -308,11 +556,121 @@ void UERSmokeDriverSubsystem::TickOrbitalReliquarySmoke(
 		{
 			if (!Room->Run.bWon || Room->Run.Pressure != 2) { Fail(TEXT("Local victory missing")); return; }
 			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Reliquary combat PASS guards, keys, core shots, seal, gate, loot, local victory"));
-			Hero->RecallToStartBay();
-			SmokePhase = 33;
+			SmokePhase = 45;
 		}
 		Move->StopMovementImmediately();
 		Hero->RefreshOrbitalFrameAfterTeleport();
+		SmokePhaseTime = 0.f;
+		return;
+	}
+	case 45:
+	{
+		if (SmokePhaseTime < .2f) break;
+		const auto& Cube = *StageActor->GetBody(4);
+		const auto& Interior = StageActor->GetReliquary();
+		const auto& ExitPlan = Interior.GetExitPlan();
+		auto* Room = GM->Interior.Get();
+		if (!Room || !Room->IsWon() || !Interior.IsExitOpen() || !Interior.IsExitTunnelSpawned())
+		{
+			Fail(TEXT("Post-clear exit tunnel failed to open"));
+			return;
+		}
+		if (!CheckReliquaryMaterials(*StageActor))
+		{
+			Fail(TEXT("Reliquary exit tunnel introduced world-projected materials"));
+			return;
+		}
+		const auto* InnerShut = Interior.GetExitInnerShutter();
+		const auto* OuterShut = Interior.GetExitOuterShutter();
+		if ((InnerShut && InnerShut->GetCollisionEnabled() != ECollisionEnabled::NoCollision) ||
+			(OuterShut && OuterShut->GetCollisionEnabled() != ECollisionEnabled::NoCollision))
+		{
+			Fail(TEXT("Post-clear exit shutters remained blocking"));
+			return;
+		}
+		const FTransform& T = Cube.CurrTransform;
+		const FCollisionQueryParams Query(SCENE_QUERY_STAT(ReliquaryExit), false, Hero);
+		const FCollisionShape Capsule = FCollisionShape::MakeCapsule(Hero->GetSimpleCollisionRadius(), Hero->GetSimpleCollisionHalfHeight());
+		auto Blocked = [&](FVector A, FVector B)
+		{
+			FHitResult Hit;
+			return World->SweepSingleByChannel(Hit, T.TransformPosition(A), T.TransformPosition(B),
+				T.GetRotation(), ECC_Pawn, Capsule, Query);
+		};
+		const FVector Waist(0, 0, 125);
+		const FVector GateOut = ExitPlan.GateOutward();
+		const FVector TrenchOut = ExitPlan.TrenchOutward();
+		// Check from inside Gate through every leg of the exit tunnel onto the ring centerline.
+		if (Blocked(ExitPlan.GateDoorPoint() - GateOut * 200. + Waist, ExitPlan.GateDoorPoint() + GateOut * 240. + Waist))
+		{
+			Fail(TEXT("Gate interior exit doorway is blocked after clearing"));
+			return;
+		}
+		for (int32 I = 0; I < ExitPlan.Waypoints.Num() - 1; ++I)
+		{
+			const FVector A = ExitPlan.Waypoints[I] + Waist;
+			const FVector B = ExitPlan.Waypoints[I + 1] + Waist;
+			const FVector Mid = (A + B) * .5;
+			if (Blocked(A, B) || !Blocked(Mid, Mid - FVector(0, 0, 190)) || !Blocked(Mid, Mid + FVector(0, 0, 420)))
+			{
+				Fail(FString::Printf(TEXT("Exit tunnel leg %d blocked or missing floor/ceiling"), I));
+				return;
+			}
+			bool bLegRot = false;
+			FOrbitalGravitySample LegGrav;
+			if (StageActor->FindReferenceBody(T.TransformPosition(Mid), INDEX_NONE, bLegRot, &LegGrav) != Cube.BodyIndex ||
+				!bLegRot || !LegGrav.bHasGravity)
+			{
+				Fail(FString::Printf(TEXT("Exit tunnel leg %d missing gravity"), I));
+				return;
+			}
+		}
+		if (Blocked(ExitPlan.TrenchMouth() - TrenchOut * 240. + Waist, ExitPlan.TrenchMouth() + TrenchOut * 4400. + Waist))
+		{
+			Fail(TEXT("Exit mouth to ring trench centerline is blocked"));
+			return;
+		}
+		// Step into the tunnel midpoint (still inside Sanctum), then out into the ring trench (back in Orbital mode).
+		const FVector MidTunnel = (ExitPlan.Waypoints[0] + ExitPlan.Waypoints[1]) * .5 + Waist;
+		Hero->SetActorLocation(T.TransformPosition(MidTunnel), false, nullptr, ETeleportType::TeleportPhysics);
+		Move->StopMovementImmediately();
+		Hero->RefreshOrbitalFrameAfterTeleport();
+		GM->TickAmbient(0.f);
+		if (GM->GetSanctum() != Room)
+		{
+			Fail(TEXT("Exit tunnel lost Sanctum interior state before leaving core"));
+			return;
+		}
+		const FVector OutsideMouth = ExitPlan.TrenchMouth() + TrenchOut * 600. + FVector(0, 0, 140);
+		Hero->SetActorLocation(T.TransformPosition(OutsideMouth), false, nullptr, ETeleportType::TeleportPhysics);
+		Move->StopMovementImmediately();
+		Hero->RefreshOrbitalFrameAfterTeleport();
+		GM->TickAmbient(0.f);
+		if (GM->GetSanctum() != nullptr)
+		{
+			Fail(TEXT("Walking out of exit into ring trench did not switch back to Orbital mode"));
+			return;
+		}
+		SmokePhase = 46;
+		SmokePhaseTime = 0.f;
+		return;
+	}
+	case 46:
+	{
+		if (SmokePhaseTime < .35f || !Move->IsMovingOnGround()) break;
+		const auto& Cube = *StageActor->GetBody(4);
+		const auto& ExitPlan = StageActor->GetReliquary().GetExitPlan();
+		if (Hero->GetReferenceBodyIndex() != Cube.BodyIndex || !Hero->GetActiveZone() || GM->GetSanctum() != nullptr)
+		{
+			Fail(TEXT("Lost Reliquary ring deck gravity after emerging from exit"));
+			return;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Reliquary exit PASS face=%d coord=%.0f gateWall=%d legs=%d, tunnel->ring->orbital switch OK"),
+			ExitPlan.Face, ExitPlan.TrenchCoord, ExitPlan.GateWallDir, ExitPlan.Waypoints.Num() - 1);
+		Hero->RecallToStartBay();
+		Move->StopMovementImmediately();
+		Hero->RefreshOrbitalFrameAfterTeleport();
+		SmokePhase = 33;
 		SmokePhaseTime = 0.f;
 		return;
 	}
@@ -420,9 +778,10 @@ void UERSmokeDriverSubsystem::TickOrbitalReliquarySmoke(
 	{
 		if (SmokePhaseTime < .1f) break;
 		if (GM->Interior || StageActor->GetReliquary().GetLayout().Seed != 18 ||
+			StageActor->GetReliquary().IsExitOpen() || StageActor->GetReliquary().IsExitTunnelSpawned() ||
 			StageActor->GetShatteredCount() != 1 || UERRunSubsystem::Get(World)->GetHaste() != 1)
 		{
-			Fail(TEXT("Reset leaked room state or removed player build"));
+			Fail(TEXT("Reset leaked room state, exit state or removed player build"));
 			return;
 		}
 		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Reliquary revisit PASS dormant drop, pickup, reset, build and beacons preserved"));

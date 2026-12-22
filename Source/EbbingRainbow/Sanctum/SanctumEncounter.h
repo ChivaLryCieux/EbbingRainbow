@@ -52,6 +52,7 @@ public:
 	int32 GetPressure() const { return Run.Pressure; }
 	bool IsTrialActive() const { return Active != INDEX_NONE; }
 	bool IsFinalTrialActive() const { return Active != INDEX_NONE && Active == Floor.Exit; }
+	bool IsWon() const { return Run.bWon; }
 	const TArray<TObjectPtr<UStaticMeshComponent>>& GetMonoliths() const { return Monoliths; }
 
 private:

@@ -63,7 +63,7 @@ $BlenderExe = Find-Blender $Blender
 Write-Host "[build_weapons] Blender: $BlenderExe"
 
 $modelScript = Join-Path $Proj "Scripts\Weapons\model_weapons.py"
-$args = @("--background", "--factory-startup", "--python", $modelScript, "--")
+$args = @("--background", "--factory-startup", "--python-exit-code", "1", "--python", $modelScript, "--")
 if ($Only) { $args += @("--only", $Only) }
 if ($Render) { $args += "--render" }
 & $BlenderExe @args
@@ -77,7 +77,9 @@ if ($ImportUE) {
     $importScript = Join-Path $Proj "Scripts\Weapons\import_weapons.py"
     Write-Host "[build_weapons] Importing into UE via $EditorCmdExe ..."
     $PSNativeCommandUseErrorActionPreference = $false
-    $text = (& $EditorCmdExe $UProject -run=pythonscript "-script=$importScript" -AllowCommandletRendering -unattended -nosplash -nop4 2>&1 | Out-String)
+    $scriptArg = if ($Only) { "$importScript --only $Only" } else { $importScript }
+    $text = (& $EditorCmdExe $UProject -run=pythonscript "-script=$scriptArg" -AllowCommandletRendering -unattended -nosplash -nop4 2>&1 | Out-String)
+    if ($LASTEXITCODE -ne 0) { throw "UE import failed (exit $LASTEXITCODE). See Saved/Logs/EbbingRainbow.log." }
     Write-Host $text
     if ($text -notmatch "\[Weapons\] ALL PASS") {
         # commandlet stdout is not guaranteed; fall back to the editor log tail

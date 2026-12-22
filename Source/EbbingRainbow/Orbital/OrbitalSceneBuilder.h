@@ -63,6 +63,9 @@ public:
 	const TArray<FOrbitalBodyRuntime>& GetBodies() const { return Bodies; }
 	const FOrbitalReliquary& GetReliquary() const { return Reliquary; }
 	bool RequestReliquaryLayout(int32 Seed);
+	void SetReliquaryExitOpen(bool bShouldOpen);
+	bool CanWakeReliquaryBoss() const;
+	bool TryWakeReliquaryBoss();
 	const FOrbitalBodyRuntime* GetBody(int32 Index) const { return Bodies.IsValidIndex(Index) ? &Bodies[Index] : nullptr; }
 	const FOrbitalBodyRuntime* FindBodyByKind(EOrbitalBodyKind Kind) const;
 	const FOrbitalBodyRuntime* FindBodyForActor(const AActor* QueryActor) const;

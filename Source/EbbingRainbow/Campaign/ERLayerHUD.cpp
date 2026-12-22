@@ -651,7 +651,7 @@ void AERLayerHUD::DrawRewardModal(AERLayerGameModeBase* GM, float W, float H, fl
 		DrawBoxOutline(CardL, CardT, CardW, CardH, S, bHover ? HUDWhite : HUDWhiteGhost, 1.2f * S, false);
 		DrawRect(HUDGold, CardL, CardT, CardW, (bHover ? 4.f : 2.f) * S);
 
-		DrawResonantText(FString::Printf(TEXT("%d"), K + 1), CardL + 14.f * S, CardT + 12.f * S, 13, S, SubInk, false, false);
+		DrawResonantText(FString::FromInt(K == 9 ? 0 : K + 1), CardL + 14.f * S, CardT + 12.f * S, 13, S, SubInk, false, false);
 
 		const float SymY = CardT + 40.f * S;
 		if (Relic.IconKind == TEXT("Diamond"))
