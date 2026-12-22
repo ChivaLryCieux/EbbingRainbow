@@ -142,7 +142,7 @@ void AOrbitalCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCo
 	if (PlayerInputComponent)
 	{
 		PlayerInputComponent->BindKey(EKeys::V, IE_Pressed, this, &AOrbitalCharacter::ToggleInertialDampeners);
-		PlayerInputComponent->BindKey(EKeys::B, IE_Pressed, this, &AOrbitalCharacter::RecallToStartBay);
+		PlayerInputComponent->BindKey(EKeys::K, IE_Pressed, this, &AOrbitalCharacter::RecallToStartBay);
 		PlayerInputComponent->BindKey(EKeys::T, IE_Pressed, this, &AOrbitalCharacter::ToggleTargetLock);
 		PlayerInputComponent->BindKey(EKeys::MiddleMouseButton, IE_Pressed, this, &AOrbitalCharacter::ToggleTargetLock);
 	}

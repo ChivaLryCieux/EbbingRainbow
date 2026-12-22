@@ -14,7 +14,7 @@ git lfs pull
 powershell -ExecutionPolicy Bypass -File Scripts/Common/setup_machine.ps1 -Apply -InstallPythonClient
 ```
 
-- 用 UE 5.9 打开 `EbbingRainbow.uproject`，进入核心关卡 `/Game/Battle/Maps/Lvl_Cosmos`。Play 后先显示复用 Hall 的标题前端，点「继续游戏」或「开始新游戏」都直接接管玩家控制器进入 HUD；游玩中按 `Esc` 打开同一暂停界面。默认从 [Oasis 大厅基地](Docs/Gameplay_Sanctum.md#轨道关) 出发，沿金边门廊下坡到达飞船，可前往第五轨道的[圣匣](#第五轨道的圣匣)。按 `B` 回到出生点，飞船归位到停机坪。
+- 用 UE 5.9 打开 `EbbingRainbow.uproject`，进入核心关卡 `/Game/Battle/Maps/Lvl_Cosmos`。Play 后先显示复用 Hall 的标题前端，点「继续游戏」或「开始新游戏」都直接接管玩家控制器进入 HUD；游玩中按 `Esc` 打开同一暂停界面。默认从 [Oasis 大厅基地](Docs/Gameplay_Sanctum.md#轨道关) 出发，沿金边门廊下坡到达飞船，可前往第五轨道的[圣匣](#第五轨道的圣匣)。按 `B` 开关背包（50 格，同类堆叠上限 999），按 `K` 回到出生点并让飞船归位到停机坪。
 - `Lvl_Hall`、`Lvl_Woodland`、`Lvl_Sanctum` 是**场景测试关卡**，用于单独测试大厅、林地与圣匣场景，不属于当前核心关卡流程。其中 `Lvl_Sanctum` 可直接点击 Play，或用 `& ./Scripts/Sanctum/play_sanctum.ps1 -Seed 1`，在原点生成与轨道圣匣同一套代码、同一套房间陈设与交互构件的圣匣场景。试炼打完不会跳关或触发事件。
 - 固定种子 `10` 可在 `Lvl_Sanctum` 场景测试关卡体验双渠水钟厅、石碑档案馆与回声剧场：`/Game/Battle/Maps/Lvl_Sanctum?SanctumSeed=10`。
 - **Arena 试验场** `/Game/Battle/Maps/Lvl_Arena` 专门测试武器、可重复召唤的无人机与原创 Boss「女王」：在出生点终端按 `F` 召唤敌人或打开全部武器库，越过琥珀刻度线唤醒女王；详见 [Arena 与女王 Boss](Docs/Arena_Boss.md)。
@@ -113,6 +113,7 @@ python -m steeragents py (Resolve-Path Scripts/Audio/import_fifth_orbit.py).Path
 | Arena 试验场与女王 Boss | [玩法、模型、烟测与已知边界](Docs/Arena_Boss.md) |
 | 枪械参数化建模、动画、攻击配置与星系拾取 | [星系武器开发指南](Docs/Design_WeaponPipeline.md) |
 | 房型、藏品、敌人和 CSV 工作流 | [圣殿数据总表](Docs/Sanctum_Catalog.md) |
+| 道具目录、50 格背包、拾取物与铀电池 | [道具目录与背包系统](Docs/Item_Catalog.md) |
 | 架构、源码目录与模块边界 | [架构与源码地图](Docs/Architecture.md) |
 | 凹面面罩式 HUD、彩虹干涉与高清制作流 | [凹面视角面罩式 HUD 与彩虹玻璃干涉](Docs/Visor_HUD.md) |
 | 克隆、构建、烟测、MCP / SteerAgents | [开发与自动化](Docs/Development.md) |

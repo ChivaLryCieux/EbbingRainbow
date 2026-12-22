@@ -69,6 +69,7 @@ public:
 	void PauseMovement(bool bPaused);
 	void SetRewardInput(APlayerController* PC, bool bActive);
 	void SetWeaponStationInput(APlayerController* PC, bool bActive);
+	void SetInventoryInput(APlayerController* PC, bool bActive);
 	void MountTransitScreen();
 	void ReturnToHall();
 	void RetryCurrentLayer(bool bNewSeed);
@@ -91,6 +92,10 @@ public:
 	bool TryOpenWeaponStation(APlayerController* PC);
 	bool IsWeaponStationOpen() const;
 	int32 GetHoveredWeaponSlot() const;
+
+	// Inventory convenience delegates into UERInventorySubsystem
+	bool IsInventoryOpen() const;
+	int32 GetHoveredInventorySlot() const;
 
 	const TArray<TObjectPtr<ASanctumRelicDrop>>& GetRelicDrops() const;
 	bool IsEntered() const { return bEntered; }

@@ -2,7 +2,7 @@
 
 ## 坐标系与每帧更新
 
-**星系坐标描述天体在哪里，天体局部坐标描述物件在地表或舱内的哪里。** 例如，Oasis 停机坪只需记录相对生态筒的位置。空间站绕恒星运行时，停机坪、舱壁和引力区共用运动根节点 `AOrbitalOrbitPivot`。玩家按 `B` 召回时，系统用当前根节点位姿计算出生点。因此扩大轨道间距不会改变地表建筑的相对位置或近景加载网格。
+**星系坐标描述天体在哪里，天体局部坐标描述物件在地表或舱内的哪里。** 例如，Oasis 停机坪只需记录相对生态筒的位置。空间站绕恒星运行时，停机坪、舱壁和引力区共用运动根节点 `AOrbitalOrbitPivot`。玩家按 `K` 召回时，系统用当前根节点位姿计算出生点。因此扩大轨道间距不会改变地表建筑的相对位置或近景加载网格。
 
 **材质约束：** 凡随公转根移动的可见表面，纹理、噪声、法线和风场必须使用局部 UV 或 `LocalPosition(Primitive)` 采样，禁止 `WorldPosition`；否则公转会让采样点逐帧滑动。共享材质的局部化副本与替换入口见[第五轨道的圣匣](#第五轨道的圣匣)及 [`build_orbital_material.py`](../Scripts/Orbital/build_orbital_material.py)。
 
@@ -14,7 +14,7 @@
 
 在 `Lvl_Cosmos` 世界大纲里搜索 **Skiff | 单人飞船**。选中 **Oasis | 奥尼尔生态筒** 下的这艘船，按 `F` 聚焦，切到局部坐标，用 `W` 移动、`E` 旋转，保存关卡。机头朝局部 +X，尾梯位于 −X 一侧。给尾梯留出步行通道，起落架贴近地面，翼尖与周围建筑、树木保持间距。初始等比缩放为 1.2，翼展约 15.9 米，机长约 9 米。
 
-游戏直接读取关卡里的 [`AOrbitalSkiff`](../Source/EbbingRainbow/Orbital/OrbitalSkiff.cpp)，保留一个实例即可。按 `B` 会回到开局记录的相对位置、朝向和缩放。选中 `PilotEye` 箭头可微调驾驶视点的位置。舱盖停放时收起，按 `F` 入座后自动合拢。外部视角能看到主角坐在驾驶席上，第一人称隐藏自身模型。
+游戏直接读取关卡里的 [`AOrbitalSkiff`](../Source/EbbingRainbow/Orbital/OrbitalSkiff.cpp)，保留一个实例即可。按 `K` 会回到开局记录的相对位置、朝向和缩放。选中 `PilotEye` 箭头可微调驾驶视点的位置。舱盖停放时收起，按 `F` 入座后自动合拢。外部视角能看到主角坐在驾驶席上，第一人称隐藏自身模型。
 
 用 [Blender 脚本](../Scripts/Orbital/model_skiff.py) 生成机身和单侧舱盖，再运行 [UE 导入脚本](../Scripts/Orbital/import_skiff.py) 更新模型。仅在关卡缺少飞船时才需要运行[放置脚本](../Scripts/Orbital/place_skiff.py)，加 `-SkiffVerify` 可只读检查。
 

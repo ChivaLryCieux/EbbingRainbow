@@ -7,6 +7,7 @@
 #include "Orbital/OrbitalGameMode.h"
 #include "Orbital/OrbitalGlacierAtmosphere.h"
 #include "Orbital/OrbitalGravitySubsystem.h"
+#include "Orbital/OrbitalMonolithCube.h"
 #include "Orbital/OrbitalSolarSystem.h"
 #include "Core/ERLog.h"
 #include "Engine/DamageEvents.h"
@@ -61,6 +62,7 @@ void AOrbitalStageActor::BuildStage(int32 Seed)
 	Bodies.Reset();
 	Zones.Reset();
 	Targets.Reset();
+	MonolithCubes.Reset();
 	CalderaShifter.Reset();
 	GlacierAtmosphere.Reset();
 
@@ -382,26 +384,21 @@ bool AOrbitalStageActor::TryHitTargetCoreInRestFrame(
 
 	float BestFrac = MaxFraction + 1e-4f;
 	AOrbitalTargetCore* BestTarget = nullptr;
+	AOrbitalMonolithCube* BestMonolith = nullptr;
 	FVector BestRelStart = Start;
 	FVector BestHitPt = End;
 
-	for (AOrbitalTargetCore* Target : Targets)
+	auto TestRestFrameActor = [&](AActor* Candidate, float CandidateHitRadius, bool bIsMonolith)
 	{
-		if (!IsValid(Target) || Target->IsShattered())
-		{
-			continue;
-		}
 		FTransform PrevT, CurrT;
-		if (!TryGetBodyTransformsForActor(Target, PrevT, CurrT) || CurrT.Equals(PrevT, 1e-4f))
+		if (!TryGetBodyTransformsForActor(Candidate, PrevT, CurrT) || CurrT.Equals(PrevT, 1e-4f))
 		{
-			continue;
+			return;
 		}
-
-		// Express the projectile's tick-start position in the body's current rest frame so discrete orbital steps never miss.
 		const FVector RelStart = CurrT.TransformPosition(PrevT.InverseTransformPosition(Start));
 		const FVector Seg = End - RelStart;
-		const FVector CoreCenter = Target->GetActorLocation();
-		const float HitRad = Target->GetHitRadius() + Radius;
+		const FVector CoreCenter = Candidate->GetActorLocation();
+		const float HitRad = CandidateHitRadius + Radius;
 
 		const float SegLenSq = Seg.SizeSquared();
 		const float S = (SegLenSq > 1e-4f)
@@ -410,7 +407,7 @@ bool AOrbitalStageActor::TryHitTargetCoreInRestFrame(
 		const FVector ClosestPt = RelStart + Seg * S;
 		if (FVector::DistSquared(ClosestPt, CoreCenter) > FMath::Square(HitRad))
 		{
-			continue;
+			return;
 		}
 
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(OrbitalCoreRestTrace), false);
@@ -427,21 +424,38 @@ bool AOrbitalStageActor::TryHitTargetCoreInRestFrame(
 		const bool bHitRest = World->SweepSingleByChannel(
 			RestHit, RelStart, RestEnd, FQuat::Identity, ECC_Visibility,
 			FCollisionShape::MakeSphere(Radius), Params);
-		if (bHitRest && RestHit.GetActor() != Target)
+		if (bHitRest && RestHit.GetActor() != Candidate)
 		{
-			continue;
+			return;
 		}
 
 		if (S < BestFrac)
 		{
 			BestFrac = S;
-			BestTarget = Target;
+			BestTarget = bIsMonolith ? nullptr : Cast<AOrbitalTargetCore>(Candidate);
+			BestMonolith = bIsMonolith ? Cast<AOrbitalMonolithCube>(Candidate) : nullptr;
 			BestRelStart = RelStart;
 			BestHitPt = bHitRest ? FVector(RestHit.ImpactPoint) : ClosestPt;
 		}
+	};
+
+	for (AOrbitalTargetCore* Target : Targets)
+	{
+		if (IsValid(Target) && !Target->IsShattered())
+		{
+			TestRestFrameActor(Target, Target->GetHitRadius(), false);
+		}
+	}
+	for (AOrbitalMonolithCube* Cube : MonolithCubes)
+	{
+		if (IsValid(Cube) && !Cube->IsBroken())
+		{
+			TestRestFrameActor(Cube, Cube->GetHitRadius(), true);
+		}
 	}
 
-	if (!BestTarget)
+	AActor* HitVictim = BestTarget ? static_cast<AActor*>(BestTarget) : static_cast<AActor*>(BestMonolith);
+	if (!HitVictim)
 	{
 		if (AOrbitalSpiderBoss* Boss = Reliquary.GetSpiderBoss(); Boss && Boss->IsAwake() && !Boss->IsDefeated())
 		{
@@ -456,10 +470,10 @@ bool AOrbitalStageActor::TryHitTargetCoreInRestFrame(
 		return false;
 	}
 
-	FHitResult SynthHit(BestTarget, nullptr, BestHitPt, (BestRelStart - End).GetSafeNormal());
+	FHitResult SynthHit(HitVictim, nullptr, BestHitPt, (BestRelStart - End).GetSafeNormal());
 	FPointDamageEvent DamageEvent(Damage, SynthHit, (End - BestRelStart).GetSafeNormal(), nullptr);
 	AController* InstigatorCtrl = ShooterActor ? ShooterActor->GetInstigatorController() : nullptr;
-	BestTarget->TakeDamage(Damage, DamageEvent, InstigatorCtrl, ProjectileActor ? ProjectileActor : ShooterActor);
+	HitVictim->TakeDamage(Damage, DamageEvent, InstigatorCtrl, ProjectileActor ? ProjectileActor : ShooterActor);
 	return true;
 }
 

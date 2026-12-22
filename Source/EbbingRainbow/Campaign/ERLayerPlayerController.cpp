@@ -1,6 +1,7 @@
 #include "Campaign/ERLayerPlayerController.h"
 #include "Blueprint/UserWidget.h"
 #include "Campaign/ERFirstPersonCharacter.h"
+#include "Campaign/ERInventorySubsystem.h"
 #include "Campaign/ERLayerGameModeBase.h"
 #include "Campaign/ERRewardSubsystem.h"
 #include "Campaign/ERWeaponSubsystem.h"
@@ -141,7 +142,7 @@ void AERLayerPlayerController::SetMovementPaused(bool bPaused)
 
 bool AERLayerPlayerController::ProcessLayerInput(AERLayerGameModeBase& GM)
 {
-	const bool bMapOpen = GM.ShouldToggleMapWithTab() && IsInputKeyDown(EKeys::Tab);
+	const bool bMapOpen = GM.ShouldToggleMapWithTab() && !GM.IsInventoryOpen() && IsInputKeyDown(EKeys::Tab);
 	GM.SetMapOpen(bMapOpen);
 
 	if (GM.IsPlayerDead())
@@ -159,7 +160,7 @@ bool AERLayerPlayerController::ProcessLayerInput(AERLayerGameModeBase& GM)
 		return true;
 	}
 
-	if (bMapOpen && !GM.IsRewardOpen() && !GM.IsWeaponStationOpen() && WasInputKeyJustPressed(EKeys::H))
+	if (bMapOpen && !GM.IsRewardOpen() && !GM.IsWeaponStationOpen() && !GM.IsInventoryOpen() && WasInputKeyJustPressed(EKeys::H))
 	{
 		GM.ReturnToHall();
 		return true;
@@ -256,6 +257,115 @@ bool AERLayerPlayerController::ProcessLayerInput(AERLayerGameModeBase& GM)
 			WeaponSub->ApplyWeaponSelection(GM, this, ChosenSlot);
 		}
 		return true;
+	}
+
+	if (UERInventorySubsystem* InvSub = UERInventorySubsystem::Get(this))
+	{
+		if (InvSub->IsInventoryOpen())
+		{
+			if (WasInputKeyJustPressed(EKeys::B))
+			{
+				InvSub->CloseInventory(GM, this);
+				return true;
+			}
+			if (WasInputKeyJustPressed(EKeys::Escape))
+			{
+				if (InvSub->IsContextMenuOpen())
+				{
+					InvSub->CloseContextMenu();
+				}
+				else
+				{
+					InvSub->CloseInventory(GM, this);
+				}
+				return true;
+			}
+
+			int32 VW = 0, VH = 0;
+			float MX = 0.f, MY = 0.f;
+			GetViewportSize(VW, VH);
+			const bool bHasMouse = GetMousePosition(MX, MY);
+
+			if (InvSub->IsContextMenuOpen())
+			{
+				const int32 MenuHit = bHasMouse ? InvSub->HitTestContextMenu(MX, MY, float(VW), float(VH)) : INDEX_NONE;
+				InvSub->SetContextMenuHovered(MenuHit);
+				CurrentMouseCursor = (MenuHit != INDEX_NONE) ? EMouseCursor::Hand : EMouseCursor::Default;
+
+				if (WasInputKeyJustPressed(EKeys::LeftMouseButton))
+				{
+					if (MenuHit != INDEX_NONE)
+					{
+						InvSub->ExecuteContextMenuAction(MenuHit, GM, this);
+					}
+					else
+					{
+						InvSub->CloseContextMenu();
+					}
+				}
+				else if (WasInputKeyJustPressed(EKeys::RightMouseButton))
+				{
+					const int32 HoveredSlot = bHasMouse ? UERInventorySubsystem::HitTestSlot(MX, MY, float(VW), float(VH)) : INDEX_NONE;
+					if (HoveredSlot != INDEX_NONE && !InvSub->GetSlots()[HoveredSlot].IsEmpty() && InvSub->GetCursorStack().IsEmpty())
+					{
+						InvSub->OpenContextMenu(HoveredSlot, MX, MY);
+					}
+					else
+					{
+						InvSub->CloseContextMenu();
+					}
+				}
+				return true;
+			}
+
+			const bool bOverClose = bHasMouse && UERInventorySubsystem::GetCloseButtonRect(float(VW), float(VH)).Contains(MX, MY);
+			const bool bOverSort = bHasMouse && UERInventorySubsystem::GetSortButtonRect(float(VW), float(VH)).Contains(MX, MY);
+			const int32 Hovered = (bHasMouse && !bOverClose && !bOverSort)
+				? UERInventorySubsystem::HitTestSlot(MX, MY, float(VW), float(VH))
+				: INDEX_NONE;
+			InvSub->SetCloseHovered(bOverClose);
+			InvSub->SetSortHovered(bOverSort);
+			InvSub->SetHoveredSlot(Hovered);
+			CurrentMouseCursor = (bOverClose || bOverSort || Hovered != INDEX_NONE) ? EMouseCursor::Hand : EMouseCursor::Default;
+
+			if (WasInputKeyJustPressed(EKeys::LeftMouseButton))
+			{
+				if (bOverClose)
+				{
+					InvSub->CloseInventory(GM, this);
+				}
+				else if (bOverSort)
+				{
+					InvSub->QuickSortInventory();
+				}
+				else if (Hovered != INDEX_NONE)
+				{
+					InvSub->HandleSlotLeftClick(Hovered);
+				}
+				else if (bHasMouse && !UERInventorySubsystem::IsInsidePanel(MX, MY, float(VW), float(VH)) && !InvSub->GetCursorStack().IsEmpty())
+				{
+					InvSub->DropCursorItem(GM, this);
+				}
+			}
+			else if (WasInputKeyJustPressed(EKeys::RightMouseButton) && Hovered != INDEX_NONE)
+			{
+				if (InvSub->GetCursorStack().IsEmpty() && !InvSub->GetSlots()[Hovered].IsEmpty())
+				{
+					InvSub->OpenContextMenu(Hovered, MX, MY);
+				}
+				else
+				{
+					InvSub->HandleSlotRightClick(Hovered);
+				}
+			}
+			return true;
+		}
+
+		if (GM.IsEntered() && !GM.IsLayerWon() && !GM.IsRewardOpen() && !GM.IsWeaponStationOpen() && WasInputKeyJustPressed(EKeys::B))
+		{
+			InvSub->OpenInventory(GM, this);
+			return true;
+		}
 	}
 
 	if (GM.IsCombatActive() && WasInputKeyJustPressed(EKeys::R))

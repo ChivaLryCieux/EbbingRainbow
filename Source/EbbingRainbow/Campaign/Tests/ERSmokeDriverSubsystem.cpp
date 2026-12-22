@@ -29,6 +29,7 @@ bool UERSmokeDriverSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 		FParse::Param(Cmd, TEXT("SanctumDroneSmoke")) ||
 		FParse::Param(Cmd, TEXT("SanctumInputSmoke")) ||
 		FParse::Param(Cmd, TEXT("WeaponSmoke")) ||
+		FParse::Param(Cmd, TEXT("InventorySmoke")) ||
 		FParse::Param(Cmd, TEXT("CampaignSmoke")) ||
 		FParse::Param(Cmd, TEXT("OrbitalSmoke")) ||
 		FParse::Param(Cmd, TEXT("OrbitalFrontEndSmoke")) ||
@@ -64,6 +65,11 @@ void UERSmokeDriverSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		{
 			InWorld.GetTimerManager().SetTimerForNextTick(
 				FTimerDelegate::CreateUObject(this, &UERSmokeDriverSubsystem::TickWeaponSmoke, 0));
+		}
+		else if (FParse::Param(Cmd, TEXT("InventorySmoke")) && bNullRhi)
+		{
+			InWorld.GetTimerManager().SetTimerForNextTick(
+				FTimerDelegate::CreateUObject(this, &UERSmokeDriverSubsystem::TickInventorySmoke, 0));
 		}
 		return;
 	}

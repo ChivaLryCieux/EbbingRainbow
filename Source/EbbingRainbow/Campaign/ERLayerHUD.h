@@ -51,6 +51,8 @@ protected:
 	void DrawCrossIcon(float CX, float CY, float R, float S, FLinearColor Color, float Thick, bool bShadow = true);
 	void DrawBarsIcon(float CX, float CY, float R, float S, FLinearColor Color, float Thick, bool bShadow = true);
 	void DrawGateIcon(float CX, float CY, float R, float S, FLinearColor Color, bool bUnlocked, bool bShadow = true);
+	void DrawItemIcon(const FString& IconKind, float CX, float CY, float R, float S, FLinearColor Color, bool bShadow = false);
+	void DrawGridIcon(float CX, float CY, float R, float S, FLinearColor Color, bool bShadow = false);
 	void DrawKeycapPrompt(float CX, float CY, float S, const TCHAR* KeyLabel, float& OutSymbolX);
 
 	// ---- 曲面面罩 (visor) ----
@@ -86,6 +88,7 @@ private:
 	void DrawEnemyHealthBar(const AERLayerGameModeBase* GM, const AActor* EnemyActor, const class IERCombatEnemy* Enemy, float W, float H, float S);
 	void DrawRewardModal(AERLayerGameModeBase* GM, float W, float H, float S);
 	void DrawWeaponStationModal(AERLayerGameModeBase* GM, float W, float H, float S);
+	void DrawInventoryModal(AERLayerGameModeBase* GM, float W, float H, float S);
 	void DrawEndingOverlay(AERLayerGameModeBase* GM, float W, float H, float S, bool bWon);
 
 	UPROPERTY()

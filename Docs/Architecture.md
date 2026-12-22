@@ -36,9 +36,9 @@
 
 | 目录 | 职责 |
 | :--- | :--- |
-| `Campaign/` | 跨关公共底座：`ERRunSubsystem`、`ERRelicCatalog`、`ERFirstPersonCharacter`、`ERHealthComponent`、`ERCombatInterfaces`、`ERProjectile`、`ERProjectilePoolSubsystem`、`ERRelicDrop`、`ERRewardSubsystem`、`ERWeaponCatalog`（武器注册表）、`ERWeaponSubsystem`（解锁/装备与装备库模态）、`ERWeaponStation`（装备库方块 Actor）、`ERLoadingScreen`、`ERLayerPlayerController`、`ERLayerGameModeBase`、`ERLayerHUD`、`Tests/ERSmokeDriverSubsystem` |
+| `Campaign/` | 跨关公共底座：`ERRunSubsystem`、`ERRelicCatalog`、`ERFirstPersonCharacter`、`ERHealthComponent`、`ERCombatInterfaces`、`ERProjectile`、`ERProjectilePoolSubsystem`、`ERRelicDrop`、`ERRewardSubsystem`、`ERItemCatalog`（可堆叠道具注册表）、`ERInventorySubsystem`（50 格背包与右键菜单）、`ERItemPickup`（自动吸附拾取物）、`ERWeaponCatalog`（武器注册表）、`ERWeaponSubsystem`（解锁/装备与装备库模态）、`ERWeaponStation`（装备库方块 Actor）、`ERLoadingScreen`、`ERLayerPlayerController`、`ERLayerGameModeBase`、`ERLayerHUD`、`Tests/ERSmokeDriverSubsystem` |
 | `Sanctum/` | 圣匣遭遇与共享圣殿内容：`SanctumPlan`、`Architecture/`、`SanctumCatalog`（房型/敌人表）、角色与步枪、无人机（`SanctumEnemy` / `Flight` / `Weapons` / `Wreck` / `Exhaust`）、`Lvl_Sanctum` 与 `Lvl_Woodland` 的 GameMode/HUD、`Tests/` |
-| `Orbital/` | 轨道关：`OrbitalSolarSystem`、`OrbitalDetailGrid`、`OrbitalLocalISM`、参考系/喷气/锁定三组件与 `OrbitalCharacter`、`OrbitalMovementComponent`、`OrbitalTargetCore`、`OrbitalSkyBuilder`、`OrbitalOasisSunlight`、`OrbitalSceneBuilder`、`OrbitalStation`、`OrbitalReliquary`、Oasis 与 `OrbitalMeadowStreamer`、音频、HUD、GameMode/Controller 和 `Tests/` |
+| `Orbital/` | 轨道关：`OrbitalSolarSystem`、`OrbitalDetailGrid`、`OrbitalLocalISM`、参考系/喷气/锁定三组件与 `OrbitalCharacter`、`OrbitalMovementComponent`、`OrbitalTargetCore`、`OrbitalMonolithCube`（方柱灯顶部可射击方块，掉落铀电池）、`OrbitalSkyBuilder`、`OrbitalOasisSunlight`、`OrbitalSceneBuilder`、`OrbitalStation`、`OrbitalReliquary`、Oasis 与 `OrbitalMeadowStreamer`、音频、HUD、GameMode/Controller 和 `Tests/` |
 | `Arena/` | 独立 Boss 试验场：`ArenaGameMode` / `ArenaChamber` / `ArenaLayout`、`AQueenBoss`、`AArenaMissile` / 预警环 / 冲击波、测试无人机、`ArenaHUD`、编辑器预览容器与 `Tests/ArenaSmokeSubsystem`；单向依赖 `Campaign/` 与公共战斗底座，不反向被任何关卡引用 |
 | `Core/` | `ERLog`、`ERDebug`、`ERAssetCatalog`、`ERCollisionChannels` |
 | `Audio/` | 共用程序化 PCM 合成底座、`ERCombatAudio`（`USanctumAudioSubsystem`）与 `ERSacredMusicSubsystem` |

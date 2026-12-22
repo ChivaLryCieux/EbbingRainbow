@@ -2,6 +2,7 @@
 
 #if !UE_BUILD_SHIPPING
 #include "Campaign/ERHealthComponent.h"
+#include "Campaign/ERItemPickup.h"
 #include "Campaign/ERProjectilePoolSubsystem.h"
 #include "Sanctum/SanctumEncounter.h"
 #include "Campaign/ERRunSubsystem.h"
@@ -39,6 +40,7 @@
 #include "Orbital/OrbitalGravitySubsystem.h"
 #include "Orbital/OrbitalGravityZone.h"
 #include "Orbital/OrbitalHabitat.h"
+#include "Orbital/OrbitalMonolithCube.h"
 #include "Orbital/OrbitalOasisHall.h"
 #include "Kismet/GameplayStatics.h"
 #include "Orbital/OrbitalMeadowStreamer.h"
@@ -893,6 +895,37 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				Bodies.Num(), StageActor->GetTotalTargetCount()));
 			return;
 		}
+		if (StageActor->GetMonolithCubes().Num() != 8)
+		{
+			Fail(FString::Printf(TEXT("Expected 8 shootable monolith cubes, got %d"), StageActor->GetMonolithCubes().Num()));
+			return;
+		}
+		{
+			AOrbitalMonolithCube* TestCube = StageActor->GetMonolithCubes()[0];
+			FDamageEvent MonoDmg;
+			if (!TestCube || TestCube->TakeDamage(10.f, MonoDmg, PC, Hero) <= 0.f || !TestCube->IsBroken() ||
+				(TestCube->GetGlowLight() && TestCube->GetGlowLight()->IsVisible()) ||
+				TestCube->TakeDamage(10.f, MonoDmg, PC, Hero) != 0.f)
+			{
+				Fail(TEXT("Monolith cube shatter or single-drop guard failed"));
+				return;
+			}
+			int32 DroppedUranium = 0;
+			for (TActorIterator<AERItemPickup> It(World); It; ++It)
+			{
+				if (IsValid(*It) && It->GetItemId() == TEXT("UraniumCell") && It->GetCount() == 1)
+				{
+					++DroppedUranium;
+					It->Destroy();
+				}
+			}
+			if (DroppedUranium != 1)
+			{
+				Fail(FString::Printf(TEXT("Expected 1 UraniumCell drop from monolith cube, got %d"), DroppedUranium));
+				return;
+			}
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Monolith top cube shoot -> UraniumCell drop PASS (count=8)"));
+		}
 		if (Bodies[0].BodyKind != EOrbitalBodyKind::Planet ||
 			Bodies[1].BodyKind != EOrbitalBodyKind::BarrelStation ||
 			Bodies[2].BodyKind != EOrbitalBodyKind::Planet ||
@@ -1629,7 +1662,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			return;
 		}
 		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff sliding canopy close + retract PASS"));
-		Key(EKeys::B,true);
+		Key(EKeys::K,true);
 		SmokePhase = 26;
 		SmokePhaseTime = 0.f;
 		break;
@@ -1637,16 +1670,16 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 	case 26:
 	{
 		if (SmokePhaseTime < .15f) break;
-		Key(EKeys::B,false);
+		Key(EKeys::K,false);
 		const FTransform Docked = Ship->GetActorTransform().GetRelativeTransform(StageActor->GetBody(1)->CurrTransform);
 		const FVector Recalled = StageActor->GetBody(1)->CurrTransform.InverseTransformPosition(Hero->GetActorLocation());
 		if (!Docked.Equals(GSkiffStart,.01) || FVector::Dist(Recalled, GSmokeInitHeroRelOasis) > 50.
 			|| !CheckCanopy(*Ship, ECanopyPose::Stowed))
 		{
-			Fail(TEXT("B recall missed the chosen home or moving dock"));
+			Fail(TEXT("K recall missed the chosen home or moving dock"));
 			return;
 		}
-		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff walk-on + F + ground sweep + lift + fixed cockpit + boost/roll + brake + exit + B recall PASS"));
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff walk-on + F + ground sweep + lift + fixed cockpit + boost/roll + brake + exit + K recall PASS"));
 		// Keep the free-flight probe outside the solar gravity zone and every orbit's capture envelope.
 		double SystemExtent = StageActor->GetSunActor()->GravityOuterRadius;
 		for (const FOrbitalBodyRuntime& Body : StageActor->GetBodies())

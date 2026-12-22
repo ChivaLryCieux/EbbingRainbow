@@ -9,6 +9,7 @@
 
 class AOrbitalGlacierAtmosphere;
 class AOrbitalGravityZone;
+class AOrbitalMonolithCube;
 struct FOrbitalGravitySample;
 class AOrbitalSunActor;
 class UMaterialInstanceDynamic;
@@ -78,6 +79,7 @@ public:
 
 	const TArray<TObjectPtr<AOrbitalGravityZone>>& GetZones() const { return Zones; }
 	const TArray<TObjectPtr<AOrbitalTargetCore>>& GetTargets() const { return Targets; }
+	const TArray<TObjectPtr<AOrbitalMonolithCube>>& GetMonolithCubes() const { return MonolithCubes; }
 	bool TryHitTargetCoreInRestFrame(
 		const FVector& Start,
 		const FVector& End,
@@ -103,6 +105,9 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<AOrbitalTargetCore>> Targets;
+
+	UPROPERTY()
+	TArray<TObjectPtr<AOrbitalMonolithCube>> MonolithCubes;
 
 	TArray<FOrbitalBodyRuntime> Bodies;
 	FOrbitalReliquary Reliquary;

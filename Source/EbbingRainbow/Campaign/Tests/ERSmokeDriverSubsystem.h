@@ -46,6 +46,7 @@ private:
 	bool bSawPulse = false;
 	void TickCampaignSmoke(int32 Frame);
 	void TickWeaponSmoke(int32 Frame);
+	void TickInventorySmoke(int32 Frame);
 	void StartOrbitalViewSmoke();
 	void TickOrbitalSmoke(float DeltaSeconds);
 	void TickOrbitalFrontEndSmoke(float DeltaSeconds);

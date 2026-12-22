@@ -23,6 +23,7 @@
 | [Arena 试验场与女王 Boss](Arena_Boss.md) | 独立试验场 `Lvl_Arena`：武器 / 无人机 / Boss 测试、女王模型管线、三阶段与踩踏 / 对空导弹 / 激光机制、烟测节点 |
 | [圣匣封闭箱庭设计](Design_TempleInterior.md) | Blackshard 空间目标、分形粗野主义、箱庭尺度、生成算法与验收 |
 | [圣殿数据总表](Sanctum_Catalog.md) | 10 类房型、藏品、敌人 CSV 真相源与改表工作流 |
+| [道具目录与背包系统](Item_Catalog.md) | 50 格背包、999 堆叠、自动吸附拾取物、右键菜单与铀电池（生命上限 +20 至 400） |
 | [圣殿美术与素材登记](Sanctum_Art.md) | 素材来源、构件生成、取景与资产复核 |
 | [交互式平面推演](TempleInteriorStudy.html) | 早期楼层连通与局部 WFC 概念工具；种子不与 UE 一一对应 |
 

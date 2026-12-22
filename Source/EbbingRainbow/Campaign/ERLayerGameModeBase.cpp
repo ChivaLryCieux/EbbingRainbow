@@ -1,6 +1,7 @@
 #include "Campaign/ERLayerGameModeBase.h"
 #include "Audio/ERCombatAudio.h"
 #include "Campaign/ERFirstPersonCharacter.h"
+#include "Campaign/ERInventorySubsystem.h"
 #include "Campaign/ERLayerPlayerController.h"
 #include "Campaign/ERLoadingScreen.h"
 #include "Campaign/ERProjectilePoolSubsystem.h"
@@ -80,6 +81,10 @@ void AERLayerGameModeBase::EndPlay(const EEndPlayReason::Type Reason)
 	{
 		WeaponSub->ResetStationState();
 	}
+	if (UERInventorySubsystem* InvSub = UERInventorySubsystem::Get(this))
+	{
+		InvSub->ResetModalState();
+	}
 	if (UERProjectilePoolSubsystem* Pool = UERProjectilePoolSubsystem::Get(this))
 	{
 		Pool->DestroyAllProjectiles();
@@ -140,7 +145,7 @@ bool AERLayerGameModeBase::IsPlayerDead() const
 
 bool AERLayerGameModeBase::IsCombatActive() const
 {
-	return bEntered && !IsRewardOpen() && !IsWeaponStationOpen() && !bLayerWon && !IsPlayerDead() && !bMapOpen;
+	return bEntered && !IsRewardOpen() && !IsWeaponStationOpen() && !IsInventoryOpen() && !bLayerWon && !IsPlayerDead() && !bMapOpen;
 }
 
 bool AERLayerGameModeBase::IsAutomatedSmoke() const
@@ -149,6 +154,7 @@ bool AERLayerGameModeBase::IsAutomatedSmoke() const
 	return FParse::Param(FCommandLine::Get(), TEXT("SanctumSmoke")) ||
 		FParse::Param(FCommandLine::Get(), TEXT("SanctumInputSmoke")) ||
 		FParse::Param(FCommandLine::Get(), TEXT("WeaponSmoke")) ||
+		FParse::Param(FCommandLine::Get(), TEXT("InventorySmoke")) ||
 		FParse::Param(FCommandLine::Get(), TEXT("OrbitalSmoke")) ||
 		FParse::Param(FCommandLine::Get(), TEXT("ViewSmoke"));
 #else
@@ -384,6 +390,11 @@ void AERLayerGameModeBase::SetWeaponStationInput(APlayerController* PC, bool bAc
 	}
 }
 
+void AERLayerGameModeBase::SetInventoryInput(APlayerController* PC, bool bActive)
+{
+	SetWeaponStationInput(PC, bActive);
+}
+
 void AERLayerGameModeBase::MountTransitScreen()
 {
 	if (ShouldSkipLoadingScreen())
@@ -550,6 +561,18 @@ int32 AERLayerGameModeBase::GetHoveredWeaponSlot() const
 	return WeaponSub ? WeaponSub->GetHoveredWeaponSlot() : INDEX_NONE;
 }
 
+bool AERLayerGameModeBase::IsInventoryOpen() const
+{
+	const UERInventorySubsystem* InvSub = UERInventorySubsystem::Get(this);
+	return InvSub && InvSub->IsInventoryOpen();
+}
+
+int32 AERLayerGameModeBase::GetHoveredInventorySlot() const
+{
+	const UERInventorySubsystem* InvSub = UERInventorySubsystem::Get(this);
+	return InvSub ? InvSub->GetHoveredSlot() : INDEX_NONE;
+}
+
 void AERLayerGameModeBase::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -572,6 +595,10 @@ void AERLayerGameModeBase::Tick(float DeltaSeconds)
 	HurtTime = FMath::Max(0.f, HurtTime - DeltaSeconds);
 	FeedbackTime = FMath::Max(0.f, FeedbackTime - DeltaSeconds);
 	HitMarkerTime = FMath::Max(0.f, HitMarkerTime - DeltaSeconds);
+	if (UERInventorySubsystem* InvSub = UERInventorySubsystem::Get(this))
+	{
+		InvSub->TickPickupFeed(DeltaSeconds);
+	}
 
 	if (bLayerWon)
 	{
@@ -613,6 +640,10 @@ void AERLayerGameModeBase::Tick(float DeltaSeconds)
 			return;
 		}
 		if (IsWeaponStationOpen())
+		{
+			return;
+		}
+		if (IsInventoryOpen())
 		{
 			return;
 		}

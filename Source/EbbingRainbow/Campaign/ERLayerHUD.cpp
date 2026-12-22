@@ -2,6 +2,9 @@
 #include "Campaign/ERCombatInterfaces.h"
 #include "Campaign/ERFirstPersonCharacter.h"
 #include "Campaign/ERHealthComponent.h"
+#include "Campaign/ERInventorySubsystem.h"
+#include "Campaign/ERItemCatalog.h"
+#include "Campaign/ERItemPickup.h"
 #include "Campaign/ERLayerGameModeBase.h"
 #include "Campaign/ERRelicCatalog.h"
 #include "Campaign/ERRelicDrop.h"
@@ -14,6 +17,7 @@
 #include "Engine/Canvas.h"
 #include "Engine/Font.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
@@ -164,6 +168,92 @@ void AERLayerHUD::DrawGateIcon(float CX, float CY, float R, float S, FLinearColo
 	else
 	{
 		DrawShadowLine(CX - GW * 0.32f, CY, CX + GW * 0.32f, CY, S, Color, 1.8f * S, bShadow);
+	}
+}
+
+void AERLayerHUD::DrawGridIcon(float CX, float CY, float R, float S, FLinearColor Color, bool bShadow)
+{
+	const float Cell = R * 0.72f;
+	const float Gap = R * 0.28f;
+	const float Step = Cell + Gap;
+	const float StartX = CX - (Cell * 2.f + Gap) * 0.5f;
+	const float StartY = CY - (Cell * 2.f + Gap) * 0.5f;
+	for (int32 RY = 0; RY < 2; ++RY)
+	{
+		for (int32 RX = 0; RX < 2; ++RX)
+		{
+			DrawShadowRect(StartX + RX * Step, StartY + RY * Step, Cell, Cell, S, Color, bShadow);
+		}
+	}
+}
+
+void AERLayerHUD::DrawItemIcon(const FString& IconKind, float CX, float CY, float R, float S, FLinearColor Color, bool bShadow)
+{
+	if (!Canvas)
+	{
+		return;
+	}
+	const float T = FMath::Max(1.2f, 1.7f * S);
+	if (IconKind == TEXT("Crystal"))
+	{
+		FERVisorPainter P = MakeVisorPainter();
+		TArray<FVector2D> Pts = {
+			FVector2D(CX, CY - R * 1.15f),
+			FVector2D(CX + R * 0.62f, CY - R * 0.15f),
+			FVector2D(CX + R * 0.40f, CY + R * 1.05f),
+			FVector2D(CX - R * 0.40f, CY + R * 1.05f),
+			FVector2D(CX - R * 0.62f, CY - R * 0.15f)
+		};
+		P.Polyline(Pts, Color, T, true, bShadow);
+		P.Line(FVector2D(CX, CY - R * 0.75f), FVector2D(CX, CY + R * 0.75f), Color, T * 0.85f, false);
+		P.Diamond(FVector2D(CX, CY - R * 0.10f), R * 0.28f, Color, T * 0.7f, true, false);
+	}
+	else if (IconKind == TEXT("Cell"))
+	{
+		const float BW = R * 1.18f;
+		const float BH = R * 1.70f;
+		DrawShadowRect(CX - BW * 0.28f, CY - BH * 0.5f - R * 0.24f, BW * 0.56f, R * 0.26f, S, Color, bShadow);
+		DrawBoxOutline(CX - BW * 0.5f, CY - BH * 0.5f, BW, BH, S, Color, T, bShadow);
+		const float BarW = BW * 0.64f;
+		const float BarH = BH * 0.16f;
+		DrawShadowRect(CX - BarW * 0.5f, CY - BarH * 0.5f - BH * 0.20f, BarW, BarH, S, Color, false);
+		DrawShadowRect(CX - BarW * 0.5f, CY - BarH * 0.5f + BH * 0.04f, BarW, BarH, S, Color, false);
+		DrawShadowRect(CX - BarW * 0.5f, CY - BarH * 0.5f + BH * 0.28f, BarW, BarH, S, Color, false);
+	}
+	else if (IconKind == TEXT("Plate"))
+	{
+		const float PW = R * 1.65f;
+		const float PH = R * 0.92f;
+		const FLinearColor Back(Color.R * 0.55f, Color.G * 0.55f, Color.B * 0.55f, Color.A * 0.85f);
+		DrawBoxOutline(CX - PW * 0.5f + R * 0.22f, CY - PH * 0.5f - R * 0.24f, PW, PH, S, Back, T * 0.85f, false);
+		DrawShadowRect(CX - PW * 0.5f - R * 0.08f, CY - PH * 0.5f + R * 0.14f, PW, PH, S, FLinearColor(Color.R, Color.G, Color.B, 0.22f * Color.A), false);
+		DrawBoxOutline(CX - PW * 0.5f - R * 0.08f, CY - PH * 0.5f + R * 0.14f, PW, PH, S, Color, T, bShadow);
+		DrawShadowRect(CX - PW * 0.34f, CY + R * 0.06f, R * 0.24f, R * 0.24f, S, Color, false);
+		DrawShadowRect(CX + PW * 0.18f, CY + R * 0.06f, R * 0.24f, R * 0.24f, S, Color, false);
+	}
+	else if (IconKind == TEXT("Ring"))
+	{
+		FERVisorPainter P = MakeVisorPainter();
+		P.Arc(FVector2D(CX, CY), R * 0.90f, 0.f, 360.f, Color, T * 1.1f, 24, bShadow);
+		P.Diamond(FVector2D(CX, CY), R * 0.42f, Color, T * 0.85f, true, false);
+	}
+	else if (IconKind == TEXT("Diamond"))
+	{
+		DrawDiamond(CX, CY, R * 1.05f, S, Color, T, false, bShadow);
+		DrawDiamond(CX, CY, R * 0.50f, S, Color, T * 0.8f, true, false);
+	}
+	else // "Hex" 及兜底
+	{
+		FERVisorPainter P = MakeVisorPainter();
+		TArray<FVector2D> Pts;
+		Pts.Reserve(6);
+		for (int32 K = 0; K < 6; ++K)
+		{
+			const float Ang = FMath::DegreesToRadians(60.f * float(K) - 30.f);
+			Pts.Add(FVector2D(CX + FMath::Cos(Ang) * R, CY + FMath::Sin(Ang) * R));
+		}
+		P.Polyline(Pts, Color, T, true, bShadow);
+		P.Diamond(FVector2D(CX, CY), R * 0.38f, Color, T * 0.8f, true, false);
 	}
 }
 
@@ -367,8 +457,9 @@ void AERLayerHUD::DrawHUD()
 	const bool bWon = GM->IsLayerWon();
 	const bool bReward = GM->IsRewardOpen();
 	const bool bStation = GM->IsWeaponStationOpen();
+	const bool bInventory = GM->IsInventoryOpen();
 	const bool bDead = GM->IsPlayerDead();
-	const bool bPlaying = !bWon && !bDead && !bReward && !bStation;
+	const bool bPlaying = !bWon && !bDead && !bReward && !bStation && !bInventory;
 
 	if (bPlaying && !GM->IsMapOpen())
 	{
@@ -388,6 +479,11 @@ void AERLayerHUD::DrawHUD()
 	{
 		FVisorBypassScope Scope(this);
 		DrawWeaponStationModal(GM, W, H, S);
+	}
+	else if (bInventory)
+	{
+		FVisorBypassScope Scope(this);
+		DrawInventoryModal(GM, W, H, S);
 	}
 	else
 	{
@@ -487,6 +583,51 @@ void AERLayerHUD::DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubs
 	{
 		DrawDiamond(RelicX, RelicY, 4.5f * CS, CS, HUDWhite, 1.4f * CS, true);
 		DrawResonantText(FString::Printf(TEXT("+%d"), ExtraRelics), RelicX + 11.f * CS, RelicY - 8.f * CS, 14, CS, HUDWhiteDim);
+	}
+
+	// 1b. 左下角背包键帽徽记 [B] + 占格计数（图形化提示，零长句）及自动拾取 +N 反馈
+	if (const UERInventorySubsystem* InvSub = UERInventorySubsystem::Get(this))
+	{
+		const float KeySz = 20.f * CS;
+		const float BadgeX = BaseX + BarW + 18.f * CS;
+		const float BadgeY = BarY - KeySz * 0.5f + BarH * 0.5f;
+		{
+			FERVisorPainter VP = MakeVisorPainter();
+			VP.Rect(FVector2D(BadgeX, BadgeY), FVector2D(KeySz, KeySz), FLinearColor(0.01f, 0.012f, 0.016f, 0.46f), false);
+			VP.BoxOutline(FVector2D(BadgeX, BadgeY), FVector2D(KeySz, KeySz), HUDWhiteDim, 1.2f * CS, true);
+		}
+		const FVector2D BSz = MeasureTextSize(TEXT("B"), MakeScaledFont(11, CS));
+		DrawResonantTextAligned(TEXT("B"), BadgeX + KeySz * 0.5f, BadgeY + (KeySz - BSz.Y) * 0.5f - 1.f * CS, 11, CS, HUDWhite, EERVisorAlign::Center);
+		const int32 UsedSlots = InvSub->GetOccupiedSlotCount();
+		if (UsedSlots > 0)
+		{
+			DrawResonantTextAligned(FString::Printf(TEXT("%d"), UsedSlots),
+				BadgeX + KeySz + 7.f * CS, BadgeY + 2.f * CS, 12, CS, HUDWhiteDim, EERVisorAlign::Left);
+		}
+
+		// 拾取反馈（纯几何图标 + "+N"）
+		const TArray<FERPickupFeedEntry>& Feed = InvSub->GetPickupFeed();
+		const ER::Campaign::FERItemCatalog& ItemCat = ER::Campaign::FERItemCatalog::Get();
+		float FeedY = BarY - 76.f * CS;
+		for (int32 I = Feed.Num() - 1; I >= 0; --I)
+		{
+			const FERPickupFeedEntry& Entry = Feed[I];
+			const float Remain = Entry.Duration - Entry.Age;
+			const float Alpha = FMath::Clamp(Remain / 0.55f, 0.f, 1.f) * FMath::Clamp(Entry.Age / 0.10f, 0.f, 1.f);
+			if (Alpha <= 0.02f)
+			{
+				continue;
+			}
+			const FERItemRow* Row = ItemCat.FindItem(Entry.ItemId);
+			FLinearColor Tint = Row ? Row->GetTintColor() : HUDWhite;
+			Tint.A *= Alpha;
+			const FLinearColor TextCol(HUDWhite.R, HUDWhite.G, HUDWhite.B, Alpha);
+			const float Slide = (1.f - FMath::Clamp(Entry.Age / 0.18f, 0.f, 1.f)) * -10.f * CS;
+			DrawItemIcon(Row ? Row->IconKind : TEXT("Hex"), BaseX + 9.f * CS + Slide, FeedY, 7.5f * CS, CS, Tint, false);
+			DrawResonantTextAligned(FString::Printf(TEXT("+%d"), Entry.TotalDelta),
+				BaseX + 24.f * CS + Slide, FeedY - 8.f * CS, 14, CS, TextCol, EERVisorAlign::Left);
+			FeedY -= 24.f * CS;
+		}
 	}
 
 	// 2. 中心准星 + 受击全屏泛红（单色面罩下改用柔和灰白冲击闪光）
@@ -595,6 +736,41 @@ void AERLayerHUD::DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubs
 			const float Pulse = 1.f + 0.14f * FMath::Sin(Time * 4.8f);
 			DrawDiamond(P.X, P.Y, 9.5f * S * Pulse, S, HUDWhite, 1.8f * S, false);
 			DrawDiamond(P.X, P.Y, 4.8f * S, S, HUDObsidian, 1.2f * S, true);
+		}
+
+		// 近距可拾取背包物品的世界空间微标（菱形点 + 数量角标，无长句）
+		if (UWorld* CurWorld = GetWorld())
+		{
+			const ER::Campaign::FERItemCatalog& ItemCat = ER::Campaign::FERItemCatalog::Get();
+			const FVector PawnLoc = Pawn->GetActorLocation();
+			for (TActorIterator<AERItemPickup> It(CurWorld); It; ++It)
+			{
+				const AERItemPickup* Pickup = *It;
+				if (!IsValid(Pickup) || Pickup->IsHidden())
+				{
+					continue;
+				}
+				const float DistSq = FVector::DistSquared(PawnLoc, Pickup->GetActorLocation());
+				if (DistSq > FMath::Square(1800.f))
+				{
+					continue;
+				}
+				const FVector P = Project(Pickup->GetActorLocation() + FVector(0.f, 0.f, 44.f));
+				if (P.Z <= 0.f || P.X < 24.f * S || P.X > W - 24.f * S || P.Y < 20.f * S || P.Y > H - 20.f * S)
+				{
+					continue;
+				}
+				const FERItemRow* Row = ItemCat.FindItem(Pickup->GetItemId());
+				const FLinearColor Tint = Row ? Row->GetTintColor() : HUDWhite;
+				const float Pulse = 1.f + 0.12f * FMath::Sin(Time * 5.2f);
+				DrawDiamond(P.X, P.Y, 6.2f * S * Pulse, S, Tint, 1.4f * S, false);
+				DrawDiamond(P.X, P.Y, 2.8f * S, S, Tint, 1.0f * S, true);
+				if (Pickup->GetCount() > 1)
+				{
+					DrawResonantTextAligned(FString::Printf(TEXT("%d"), Pickup->GetCount()),
+						P.X + 9.f * S, P.Y - 7.f * S, 11, S, HUDWhiteDim, EERVisorAlign::Left);
+				}
+			}
 		}
 	}
 
@@ -748,6 +924,186 @@ void AERLayerHUD::DrawWeaponStationModal(AERLayerGameModeBase* GM, float W, floa
 		DrawResonantText(FString::Printf(TEXT("伤 %.0f×%d · 匣 %d · %.2fs"),
 				Row->Damage, FMath::Max(1, Row->PelletCount), FMath::Max(1, Row->MagazineSize), Row->RefireRate),
 			U, CardT + 138.f * S, 13, S, SubInk, true, false);
+	}
+}
+
+void AERLayerHUD::DrawInventoryModal(AERLayerGameModeBase* GM, float W, float H, float S)
+{
+	const UERInventorySubsystem* InvSub = UERInventorySubsystem::Get(this);
+	if (!InvSub)
+	{
+		return;
+	}
+
+	const bool bMono = IsMonochromeHUD();
+	const FLinearColor Accent = bMono ? HUDWhite : HUDGold;
+	const ER::Campaign::FERItemCatalog& ItemCat = ER::Campaign::FERItemCatalog::Get();
+
+	DrawRect(FLinearColor(HUDPureInk.R, HUDPureInk.G, HUDPureInk.B, 0.72f), 0.f, 0.f, W, H);
+
+	const FERInventoryRect Panel = UERInventorySubsystem::GetPanelRect(W, H);
+	DrawRect(FLinearColor(HUDObsidian.R, HUDObsidian.G, HUDObsidian.B, 0.94f), Panel.Left, Panel.Top, Panel.Width, Panel.Height);
+	DrawBoxOutline(Panel.Left, Panel.Top, Panel.Width, Panel.Height, S, HUDWhiteGhost, 1.4f * S, false);
+	DrawRect(Accent, Panel.Left, Panel.Top, Panel.Width, 2.5f * S);
+
+	// 标题栏：[2x2 图标] [B] 背包    used / 50          [整理] [×]
+	const float HeaderCY = Panel.Top + 27.f * S;
+	const float PadX = 24.f * S;
+	DrawGridIcon(Panel.Left + PadX + 9.f * S, HeaderCY, 8.f * S, S, Accent, false);
+	DrawResonantTextAligned(TEXT("背包"), Panel.Left + PadX + 28.f * S, HeaderCY - 12.f * S, 20, S, HUDWhite, EERVisorAlign::Left, false);
+
+	const int32 UsedSlots = InvSub->GetOccupiedSlotCount();
+	DrawResonantTextAligned(FString::Printf(TEXT("%d / %d"), UsedSlots, UERInventorySubsystem::SlotCount),
+		Panel.Left + PadX + 86.f * S, HeaderCY - 8.f * S, 13, S, HUDWhiteDim, EERVisorAlign::Left, false);
+
+	// 整理按钮（纯阶梯条图标）
+	const FERInventoryRect SortRect = UERInventorySubsystem::GetSortButtonRect(W, H);
+	const bool bSortHover = InvSub->IsSortHovered();
+	DrawRect(bSortHover ? HUDWhite : FLinearColor(0.05f, 0.055f, 0.068f, 0.92f), SortRect.Left, SortRect.Top, SortRect.Width, SortRect.Height);
+	DrawBoxOutline(SortRect.Left, SortRect.Top, SortRect.Width, SortRect.Height, S, bSortHover ? HUDWhite : HUDWhiteGhost, 1.1f * S, false);
+	DrawBarsIcon(SortRect.CenterX(), SortRect.CenterY(), 6.5f * S, S, bSortHover ? HUDPureInk : HUDWhite, 2.0f * S, false);
+
+	// 关闭按钮（× 图标）
+	const FERInventoryRect CloseRect = UERInventorySubsystem::GetCloseButtonRect(W, H);
+	const bool bCloseHover = InvSub->IsCloseHovered();
+	DrawRect(bCloseHover ? HUDWhite : FLinearColor(0.05f, 0.055f, 0.068f, 0.92f), CloseRect.Left, CloseRect.Top, CloseRect.Width, CloseRect.Height);
+	DrawBoxOutline(CloseRect.Left, CloseRect.Top, CloseRect.Width, CloseRect.Height, S, bCloseHover ? HUDWhite : HUDWhiteGhost, 1.1f * S, false);
+	const float XR = 5.5f * S;
+	DrawShadowLine(CloseRect.CenterX() - XR, CloseRect.CenterY() - XR, CloseRect.CenterX() + XR, CloseRect.CenterY() + XR, S, bCloseHover ? HUDPureInk : HUDWhite, 1.8f * S, false);
+	DrawShadowLine(CloseRect.CenterX() - XR, CloseRect.CenterY() + XR, CloseRect.CenterX() + XR, CloseRect.CenterY() - XR, S, bCloseHover ? HUDPureInk : HUDWhite, 1.8f * S, false);
+
+	// 50 格（10 × 5）固定网格
+	const TArray<FERInventorySlot>& Slots = InvSub->GetSlots();
+	const int32 Hovered = InvSub->GetHoveredSlot();
+	for (int32 I = 0; I < UERInventorySubsystem::SlotCount; ++I)
+	{
+		const FERInventoryRect Cell = UERInventorySubsystem::GetSlotRect(I, W, H);
+		const bool bHover = (I == Hovered);
+		const bool bTopRow = (I < UERInventorySubsystem::Columns);
+		const FLinearColor CellBg = bHover
+			? FLinearColor(0.14f, 0.15f, 0.18f, 0.96f)
+			: (bTopRow ? FLinearColor(0.036f, 0.040f, 0.050f, 0.94f) : FLinearColor(0.022f, 0.025f, 0.032f, 0.92f));
+		const FLinearColor CellBorder = bHover ? Accent : (bTopRow ? FLinearColor(0.92f, 0.92f, 0.90f, 0.36f) : HUDWhiteGhost);
+
+		DrawRect(CellBg, Cell.Left, Cell.Top, Cell.Width, Cell.Height);
+		DrawBoxOutline(Cell.Left, Cell.Top, Cell.Width, Cell.Height, S, CellBorder, (bHover ? 1.7f : 1.0f) * S, false);
+		if (bTopRow)
+		{
+			DrawRect(bHover ? Accent : HUDWhiteGhost, Cell.Left, Cell.Top, Cell.Width, 2.f * S);
+			DrawResonantTextAligned(FString::Printf(TEXT("%d"), I == 9 ? 0 : I + 1),
+				Cell.Left + 5.f * S, Cell.Top + 4.f * S, 10, S, HUDWhiteGhost, EERVisorAlign::Left, false);
+		}
+
+		if (!Slots.IsValidIndex(I) || Slots[I].IsEmpty())
+		{
+			continue;
+		}
+		const FERInventorySlot& Slot = Slots[I];
+		const FERItemRow* Row = ItemCat.FindItem(Slot.ItemId);
+		const FLinearColor Tint = Row ? Row->GetTintColor() : HUDWhite;
+		const int32 MaxStack = InvSub->GetMaxStackForItem(Slot.ItemId);
+		const bool bFullStack = (Slot.Count >= MaxStack);
+
+		DrawItemIcon(Row ? Row->IconKind : TEXT("Hex"), Cell.CenterX(), Cell.CenterY() - 2.f * S, Cell.Width * 0.23f, S, Tint, false);
+		DrawResonantTextAligned(FString::Printf(TEXT("%d"), Slot.Count),
+			Cell.Left + Cell.Width - 6.f * S, Cell.Top + Cell.Height - 17.f * S,
+			12, S, bFullStack ? Accent : HUDWhite, EERVisorAlign::Right, true);
+	}
+
+	// 底部信息条：左侧展示悬停格物品信息，右侧展示精炼键帽图例
+	const float FooterY = Panel.Top + Panel.Height - 58.f * S;
+	const float FooterCY = FooterY + 20.f * S;
+	DrawRect(FLinearColor(HUDWhiteGhost.R, HUDWhiteGhost.G, HUDWhiteGhost.B, 0.14f), Panel.Left + PadX, FooterY - 8.f * S, Panel.Width - PadX * 2.f, 1.f * S);
+
+	if (Slots.IsValidIndex(Hovered) && !Slots[Hovered].IsEmpty())
+	{
+		const FERInventorySlot& Slot = Slots[Hovered];
+		const FERItemRow* Row = ItemCat.FindItem(Slot.ItemId);
+		const FLinearColor Tint = Row ? Row->GetTintColor() : HUDWhite;
+		const int32 MaxStack = InvSub->GetMaxStackForItem(Slot.ItemId);
+		DrawItemIcon(Row ? Row->IconKind : TEXT("Hex"), Panel.Left + PadX + 12.f * S, FooterCY, 9.f * S, S, Tint, false);
+		const FString NameText = Row ? Row->DisplayName : Slot.ItemId.ToString();
+		DrawResonantTextAligned(NameText, Panel.Left + PadX + 30.f * S, FooterCY - 10.f * S, 16, S, HUDWhite, EERVisorAlign::Left, false);
+		if (Row && !Row->ShortTag.IsEmpty())
+		{
+			const float NameW = MeasureTextSize(NameText, MakeScaledFont(16, S)).X;
+			DrawResonantTextAligned(Row->ShortTag, Panel.Left + PadX + 38.f * S + NameW, FooterCY - 8.f * S, 12, S, HUDWhiteDim, EERVisorAlign::Left, false);
+		}
+		DrawResonantTextAligned(FString::Printf(TEXT("%d / %d"), Slot.Count, MaxStack),
+			Panel.Left + PadX + 30.f * S, FooterCY + 10.f * S, 12, S, Slot.Count >= MaxStack ? Accent : HUDWhiteDim, EERVisorAlign::Left, false);
+	}
+
+	auto DrawMiniKeyHint = [&](float RightEdgeX, const TCHAR* KeyCap, const TCHAR* Label) -> float
+	{
+		const FVector2D LSz = MeasureTextSize(Label, MakeScaledFont(12, S));
+		const float LabelX = RightEdgeX - LSz.X;
+		const float CapW = 20.f * S;
+		const float CapX = LabelX - CapW - 6.f * S;
+		const float CapY = FooterCY - 10.f * S;
+		DrawRect(FLinearColor(0.05f, 0.055f, 0.068f, 0.90f), CapX, CapY, CapW, CapW);
+		DrawBoxOutline(CapX, CapY, CapW, CapW, S, HUDWhiteGhost, 1.0f * S, false);
+		DrawResonantTextAligned(KeyCap, CapX + CapW * 0.5f, CapY + 2.f * S, 11, S, HUDWhite, EERVisorAlign::Center, false);
+		DrawResonantTextAligned(Label, LabelX, FooterCY - 8.f * S, 12, S, HUDWhiteDim, EERVisorAlign::Left, false);
+		return CapX - 18.f * S;
+	};
+	float HintX = Panel.Left + Panel.Width - PadX;
+	HintX = DrawMiniKeyHint(HintX, TEXT("B"), TEXT("关"));
+	HintX = DrawMiniKeyHint(HintX, TEXT("R"), TEXT("菜单"));
+	DrawMiniKeyHint(HintX, TEXT("L"), TEXT("移"));
+
+	// 右键上下文菜单（任意物品：拆分/丢弃；铀电池等可使用物品额外显示「使用」）
+	if (InvSub->IsContextMenuOpen())
+	{
+		const int32 MenuSlot = InvSub->GetContextMenuSlot();
+		TArray<EERInventoryMenuAction> Actions;
+		InvSub->GetContextMenuActions(MenuSlot, Actions);
+		if (!Actions.IsEmpty())
+		{
+			const FERInventoryRect Menu = InvSub->GetContextMenuRect(W, H);
+			DrawRect(FLinearColor(0.015f, 0.018f, 0.024f, 0.98f), Menu.Left, Menu.Top, Menu.Width, Menu.Height);
+			DrawBoxOutline(Menu.Left, Menu.Top, Menu.Width, Menu.Height, S, Accent, 1.3f * S, false);
+
+			const FName MenuItemId = Slots.IsValidIndex(MenuSlot) ? Slots[MenuSlot].ItemId : NAME_None;
+			const bool bCanUse = InvSub->CanUseItem(MenuItemId);
+			const int32 HoverOpt = InvSub->GetContextMenuHovered();
+
+			for (int32 K = 0; K < Actions.Num(); ++K)
+			{
+				const FERInventoryRect OptRect = InvSub->GetContextMenuOptionRect(K, W, H);
+				const EERInventoryMenuAction Act = Actions[K];
+				const bool bEnabled = (Act != EERInventoryMenuAction::Use) || bCanUse;
+				const bool bHover = bEnabled && (K == HoverOpt);
+				const TCHAR* Label = Act == EERInventoryMenuAction::Use ? TEXT("使用")
+					: (Act == EERInventoryMenuAction::Split ? TEXT("拆分") : TEXT("丢弃"));
+				const FLinearColor OptBg = bHover
+					? (Act == EERInventoryMenuAction::Use ? Accent : HUDWhite)
+					: FLinearColor(0.04f, 0.045f, 0.056f, 0.72f);
+				const FLinearColor OptInk = bHover
+					? HUDPureInk
+					: (bEnabled ? (Act == EERInventoryMenuAction::Use ? Accent : HUDWhite) : HUDWhiteGhost);
+				DrawRect(OptBg, OptRect.Left, OptRect.Top, OptRect.Width, OptRect.Height);
+				const FVector2D LSz = MeasureTextSize(Label, MakeScaledFont(14, S));
+				DrawResonantTextAligned(Label, OptRect.CenterX(), OptRect.Top + (OptRect.Height - LSz.Y) * 0.5f - 1.f * S,
+					14, S, OptInk, EERVisorAlign::Center, false);
+			}
+		}
+	}
+
+	// 光标手持堆叠（拖拽/拆分时跟随鼠标）
+	const FERInventorySlot& Cursor = InvSub->GetCursorStack();
+	if (!Cursor.IsEmpty() && PlayerOwner)
+	{
+		float MX = 0.f, MY = 0.f;
+		if (PlayerOwner->GetMousePosition(MX, MY))
+		{
+			const FERItemRow* Row = ItemCat.FindItem(Cursor.ItemId);
+			const FLinearColor Tint = Row ? Row->GetTintColor() : HUDWhite;
+			DrawItemIcon(Row ? Row->IconKind : TEXT("Hex"), MX, MY, 15.f * S, S, Tint, true);
+			DrawResonantTextAligned(FString::Printf(TEXT("%d"), Cursor.Count),
+				MX + 16.f * S, MY + 4.f * S, 12, S,
+				Cursor.Count >= InvSub->GetMaxStackForItem(Cursor.ItemId) ? Accent : HUDWhite,
+				EERVisorAlign::Left, true);
+		}
 	}
 }
 

@@ -1,0 +1,8 @@
+---,DisplayName,Category,IconKind,TintR,TintG,TintB,MaxStack,SortOrder,ShortTag,bUsable,MaxHealthBonus,MaxHealthCap
+FerriteShard,铁质碎屑,Material,Hex,0.72,0.76,0.82,999,0,材料,false,0,0
+PrismFragment,棱镜碎片,Shard,Crystal,0.48,0.82,1.00,999,1,晶体,false,0,0
+FluxCell,通量电池,Tech,Cell,0.96,0.68,0.22,999,2,能源,false,0,0
+TitaniumPlate,钛合板材,Material,Plate,0.88,0.90,0.94,999,3,合金,false,0,0
+CryoGel,冷凝凝胶,Material,Ring,0.34,0.88,0.78,999,4,介质,false,0,0
+ReliquaryRemnant,圣匣残片,Core,Diamond,0.96,0.56,0.04,999,5,核心,false,0,0
+UraniumCell,铀电池,Consumable,Cell,0.36,0.98,0.28,999,6,上限+20,true,20,400

@@ -3,6 +3,7 @@
 #include "Orbital/OrbitalDetailGrid.h"
 #include "Orbital/OrbitalEditableActors.h"
 #include "Orbital/OrbitalGravityZone.h"
+#include "Orbital/OrbitalMonolithCube.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalSolarSystem.h"
 #include "Orbital/OrbitalTerrainMesh.h"
@@ -495,7 +496,6 @@ void FOrbitalBuilder::PlanetMonolith(const AOrbitalGravityZone& Field, FVector U
 	Box(Basalt, {0, 0, 48}, {SpireW * 1.55, SpireW * 1.55, 96}, true);
 	Box(Ivory, {0, 0, 96 + SpireH * 0.5}, {SpireW, SpireW, SpireH}, true);
 	Box(Gold, {0, 0, 96 + SpireH + 6}, {SpireW * 1.12, SpireW * 1.12, 12});
-	Box(Light, {0, 0, 96 + SpireH + 26}, {SpireW * 0.42, SpireW * 0.42, 28});
 	for (int32 D = 0; D < 4; ++D)
 	{
 		const FVector N = D % 2 ? FVector(0, D == 1 ? 1 : -1, 0) : FVector(D == 0 ? 1 : -1, 0, 0);
@@ -503,5 +503,19 @@ void FOrbitalBuilder::PlanetMonolith(const AOrbitalGravityZone& Field, FVector U
 			SpireW * 0.82, SpireH - 28, 12., 130., Stream);
 	}
 	Kit(Tetra, {0, 0, 96 + SpireH + 92}, FVector(0.45), FRotator(0, Stream.FRandRange(0.f, 180.f), 18).Quaternion());
-	Lamp({0, 0, 96 + SpireH + 70}, Light);
+
+	// 顶部发光方块改为可射击独立 Actor（击碎后熄灭光源并掉落一颗「铀电池」）
+	const FTransform CubeWorld = FTransform(FVector(0, 0, 96 + SpireH + 26)) * Frame * BodyWorldTransform;
+	FActorSpawnParameters CubeParams;
+	CubeParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (AOrbitalMonolithCube* TopCube = Stage.GetWorld()->SpawnActor<AOrbitalMonolithCube>(
+		CubeWorld.GetLocation(), CubeWorld.Rotator(), CubeParams))
+	{
+		if (CurrentAttachmentOwner && CurrentAttachmentOwner != &Stage)
+		{
+			TopCube->AttachToActor(CurrentAttachmentOwner, FAttachmentTransformRules::KeepWorldTransform);
+		}
+		TopCube->InitMonolithCube(Hues[Light], FVector(SpireW * 0.42, SpireW * 0.42, 28.f));
+		Stage.MonolithCubes.Add(TopCube);
+	}
 }

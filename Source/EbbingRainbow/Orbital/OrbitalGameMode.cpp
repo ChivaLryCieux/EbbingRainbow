@@ -1,5 +1,6 @@
 #include "Orbital/OrbitalGameMode.h"
 #include "Campaign/ERHealthComponent.h"
+#include "Campaign/ERInventorySubsystem.h"
 #include "Campaign/ERRunSubsystem.h"
 #include "Orbital/OrbitalCharacter.h"
 #include "Orbital/OrbitalCalderaRift.h"
@@ -270,7 +271,19 @@ void AOrbitalGameMode::HandleEscapeRequest(AOrbitalPlayerController* PC)
 		}
 		return;
 	}
-	if (!bEntered || bLayerWon || IsPlayerDead() || IsRewardOpen() || IsWeaponStationOpen())
+	if (UERInventorySubsystem* InvSub = UERInventorySubsystem::Get(this))
+	{
+		if (InvSub->IsInventoryOpen())
+		{
+			InvSub->CloseInventory(*this, PC);
+			return;
+		}
+		if (InvSub->WasClosedThisFrame())
+		{
+			return;
+		}
+	}
+	if (!bEntered || bLayerWon || IsPlayerDead() || IsRewardOpen() || IsWeaponStationOpen() || IsInventoryOpen())
 	{
 		return;
 	}
