@@ -55,6 +55,9 @@ private:
 	/** 准星外的速度球：机体系横向漂移方向与幅度 */
 	void DrawDriftBall(const FVector& LocalVelocity, float CX, float CY, float S);
 
+	/** 被天体引力捕获时显示《控制：共振》风格的硕大白字黑影地名并渐隐 */
+	void DrawGravityCaptureTitle(const AOrbitalCharacter* Hero, float W, float H, float S);
+
 	/** 由相邻两帧视角四元数求机体系角速度（度/秒），带平滑 */
 	void UpdateAngularVelocity(const AOrbitalCharacter* Hero, float DeltaSeconds);
 
@@ -94,4 +97,9 @@ private:
 	mutable bool bCachedInSanctum = false;
 	mutable uint64 CachedSanctumFrame = MAX_uint64;
 	bool IsInSanctumCached() const;
+
+	TWeakObjectPtr<const AOrbitalCharacter> ObservedCaptureHero;
+	uint32 SeenGravityCaptureSerial = 0;
+	FString ActiveGravityTitle;
+	double GravityTitleStartTime = -100.0;
 };

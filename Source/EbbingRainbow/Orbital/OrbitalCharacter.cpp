@@ -66,6 +66,13 @@ EOrbitalGravityShape AOrbitalCharacter::GetActiveGravityShape() const { return R
 AOrbitalGravityZone* AOrbitalCharacter::GetActiveZone() const { return ReferenceFrame->GetActiveZone(); }
 int32 AOrbitalCharacter::GetReferenceBodyIndex() const { return ReferenceFrame ? ReferenceFrame->GetReferenceBodyIndex() : INDEX_NONE; }
 bool AOrbitalCharacter::IsReferenceCoRotating() const { return ReferenceFrame && ReferenceFrame->IsReferenceCoRotating(); }
+uint32 AOrbitalCharacter::GetGravityCaptureSerial() const { return ReferenceFrame ? ReferenceFrame->GetGravityCaptureSerial() : 0u; }
+int32 AOrbitalCharacter::GetLastCapturedBodyKey() const { return ReferenceFrame ? ReferenceFrame->GetLastCapturedBodyKey() : INDEX_NONE; }
+const FString& AOrbitalCharacter::GetLastCapturedBodyLabel() const
+{
+	static const FString EmptyLabel;
+	return ReferenceFrame ? ReferenceFrame->GetLastCapturedBodyLabel() : EmptyLabel;
+}
 
 float AOrbitalCharacter::GetJetpackFuel() const { return Jetpack ? Jetpack->GetJetpackFuel() : 0.f; }
 const FVector& AOrbitalCharacter::GetLocalThrustAxes() const { return Jetpack->GetLocalThrustAxes(); }

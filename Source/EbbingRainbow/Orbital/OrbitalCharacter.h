@@ -62,6 +62,9 @@ public:
 
 	int32 GetReferenceBodyIndex() const;
 	bool IsReferenceCoRotating() const;
+	uint32 GetGravityCaptureSerial() const;
+	int32 GetLastCapturedBodyKey() const;
+	const FString& GetLastCapturedBodyLabel() const;
 	int32 GetLockedTargetIndex() const;
 	float GetSunHeatAlpha() const;
 	FVector GetLockedTargetWorldLocation() const;

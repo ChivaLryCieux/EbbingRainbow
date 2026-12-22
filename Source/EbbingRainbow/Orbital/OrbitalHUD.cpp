@@ -21,6 +21,7 @@
 #include "GlobalRenderResources.h"
 #include "HAL/IConsoleManager.h"
 #include "TextureResource.h"
+#include "UI/Common/ERUIStatics.h"
 #include "UI/Visor/ERVisor.h"
 
 namespace
@@ -1119,9 +1120,112 @@ void AOrbitalHUD::DrawSixDofCluster(const AOrbitalCharacter* Hero, const FVector
 	}
 }
 
+void AOrbitalHUD::DrawGravityCaptureTitle(const AOrbitalCharacter* Hero, float W, float H, float S)
+{
+	UWorld* World = GetWorld();
+	if (!Canvas || !World || !Hero)
+	{
+		return;
+	}
+
+	if (ObservedCaptureHero.Get() != Hero)
+	{
+		ObservedCaptureHero = Hero;
+		SeenGravityCaptureSerial = Hero->GetGravityCaptureSerial();
+		ActiveGravityTitle.Reset();
+		GravityTitleStartTime = -100.0;
+	}
+
+	const uint32 CurrSerial = Hero->GetGravityCaptureSerial();
+	if (CurrSerial != SeenGravityCaptureSerial)
+	{
+		SeenGravityCaptureSerial = CurrSerial;
+		const FString& NewLabel = Hero->GetLastCapturedBodyLabel();
+		if (!NewLabel.IsEmpty())
+		{
+			ActiveGravityTitle = NewLabel;
+			GravityTitleStartTime = World->GetTimeSeconds();
+		}
+	}
+
+	if (ActiveGravityTitle.IsEmpty())
+	{
+		return;
+	}
+
+	constexpr float FadeInSec = 0.35f;
+	constexpr float HoldEndSec = 2.40f;
+	constexpr float TotalSec = 4.20f;
+	const float Elapsed = float(World->GetTimeSeconds() - GravityTitleStartTime);
+	if (Elapsed < 0.f || Elapsed >= TotalSec)
+	{
+		ActiveGravityTitle.Reset();
+		return;
+	}
+
+	float Alpha = 1.f;
+	if (Elapsed < FadeInSec)
+	{
+		const float T = Elapsed / FadeInSec;
+		const float Inv = 1.f - T;
+		Alpha = 1.f - Inv * Inv * Inv;
+	}
+	else if (Elapsed >= HoldEndSec)
+	{
+		Alpha = 1.f - SmoothRange(HoldEndSec, TotalSec, Elapsed);
+	}
+	if (Alpha <= 0.002f)
+	{
+		return;
+	}
+
+	FlushVisorBatch();
+	FVisorBypassScope Scope(this);
+
+	const float CX = W * 0.5f;
+	const float TitleCenterY = H * 0.31f;
+	const float MaxTitleW = W * 0.90f;
+
+	constexpr int32 Tracking = 160;
+	// Render glyphs at up to 160pt to stay friendly to Slate's font atlas, then scale smoothly via Item.Scale.
+	float TargetFontPt = FMath::Max(56.f, 236.f * S * 0.75f);
+	const int32 AtlasFontPt = FMath::Clamp(FMath::RoundToInt(TargetFontPt), 28, 160);
+	FSlateFontInfo FontInfo = ERUI::FontBold(AtlasFontPt, Tracking);
+	const FVector2D BaseTextSize = MeasureTextSize(ActiveGravityTitle, FontInfo);
+	float RenderScale = TargetFontPt / float(AtlasFontPt);
+	if (BaseTextSize.X * RenderScale > MaxTitleW && BaseTextSize.X > 1.f)
+	{
+		RenderScale = MaxTitleW / float(BaseTextSize.X);
+		TargetFontPt = float(AtlasFontPt) * RenderScale;
+	}
+	const FVector2D TextSize = BaseTextSize * RenderScale;
+
+	const FVector2D DrawPos(
+		FMath::RoundToFloat(CX - TextSize.X * 0.5f),
+		FMath::RoundToFloat(TitleCenterY - TextSize.Y * 0.5f));
+	const FLinearColor TextColor(OrbWhite.R, OrbWhite.G, OrbWhite.B, Alpha);
+	const FLinearColor ShadowColor(0.f, 0.f, 0.f, 0.90f * Alpha);
+	const FVector2D ShadowOff(
+		FMath::Clamp(TargetFontPt * 0.055f, 4.0f, 16.0f),
+		FMath::Clamp(TargetFontPt * 0.075f, 5.0f, 22.0f));
+
+	FCanvasTextItem Item(DrawPos, FText::FromString(ActiveGravityTitle), FontInfo, TextColor);
+	Item.Scale = FVector2D(RenderScale, RenderScale);
+	Item.EnableShadow(ShadowColor, ShadowOff);
+	Canvas->DrawItem(Item);
+}
+
 void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H, float S)
 {
-	if (GM->GetSanctum()) return Super::DrawLayerPlayingHUD(GM, W, H, S);
+	if (GM->GetSanctum())
+	{
+		Super::DrawLayerPlayingHUD(GM, W, H, S);
+		if (const AOrbitalCharacter* Hero = PlayerOwner ? Cast<AOrbitalCharacter>(PlayerOwner->GetPawn()) : nullptr)
+		{
+			DrawGravityCaptureTitle(Hero, W, H, S);
+		}
+		return;
+	}
 	UWorld* World = GetWorld();
 	AOrbitalGameMode* OrbGM = Cast<AOrbitalGameMode>(GM);
 	AOrbitalCharacter* Hero = PlayerOwner ? Cast<AOrbitalCharacter>(PlayerOwner->GetPawn()) : nullptr;
@@ -1624,6 +1728,9 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 		const float ThrustX = SpeedRightX - SpeedSz.X - 12.f * U;
 		VP.Diamond(FVector2D(ThrustX, TeleY), 4.6f * U, ThrustCol, 1.3f * U, bBrake || bBurn, true);
 	}
+
+	// 3. 被天体引力捕获时的巨型地名标题（Bypass 面罩曲面，保持锐利平直）
+	DrawGravityCaptureTitle(Hero, W, H, S);
 }
 
 void AOrbitalHUD::DrawLayerMapOverlay(AERLayerGameModeBase* GM, float W, float H, float S)

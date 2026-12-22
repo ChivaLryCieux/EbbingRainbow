@@ -71,6 +71,12 @@ public:
 	AOrbitalGravityZone* GetActiveZone() const { return ActiveZone.Get(); }
 	int32 GetReferenceBodyIndex() const { return ReferenceBodyIndex; }
 	bool IsReferenceCoRotating() const { return bRefCoRotating; }
+	uint32 GetGravityCaptureSerial() const { return GravityCaptureSerial; }
+	int32 GetLastCapturedBodyKey() const { return LastCapturedBodyKey; }
+	const FString& GetLastCapturedBodyLabel() const { return LastCapturedBodyLabel; }
+
+	static constexpr int32 SunCaptureKey = -2;
+	static constexpr int32 StandaloneCaptureKey = -3;
 
 private:
 	int32 ReferenceBodyIndex = INDEX_NONE;
@@ -93,4 +99,11 @@ private:
 	float RecentLookInputTime = 0.f;
 	bool bStandingOnMovingSlab = false;
 	FVector LastMovingSlabVelWorld = FVector::ZeroVector;
+
+	int32 LastCapturedBodyKey = INDEX_NONE;
+	TWeakObjectPtr<const AOrbitalGravityZone> LastCapturedFallbackZone;
+	FString LastCapturedBodyLabel;
+	uint32 GravityCaptureSerial = 0;
+	double LastGravityExitTime = -100.0;
+	bool bPendingGravityExitReset = false;
 };

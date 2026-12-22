@@ -54,6 +54,7 @@ public:
 	double GetSolarSimTime() const { return SolarSimTime; }
 
 	AOrbitalSunActor* GetSunActor() const { return SunActor.Get(); }
+	AOrbitalGravityZone* GetSunGravityZone() const { return SunGravityZone.Get(); }
 	const USpotLightComponent* GetCanopySun() const { return CanopySun; }
 	UOrbitalCalderaShiftComponent* GetCalderaShifter() const { return CalderaShifter.Get(); }
 	AOrbitalGlacierAtmosphere* GetGlacierAtmosphere() const { return GlacierAtmosphere.Get(); }

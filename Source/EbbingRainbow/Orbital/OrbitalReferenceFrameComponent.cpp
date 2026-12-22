@@ -13,6 +13,62 @@
 #include "Orbital/OrbitalSolarSystem.h"
 #include "Orbital/OrbitalTargetingComponent.h"
 
+namespace
+{
+	/** Normalize a body/zone label for the giant capture title (strip "| ..." descriptor, uppercase ASCII only). */
+	FString FormatGravityCaptureLabel(const FString& RawLabel)
+	{
+		FString Clean = RawLabel;
+		int32 PipeIdx = INDEX_NONE;
+		if (Clean.FindChar(TEXT('|'), PipeIdx))
+		{
+			Clean = Clean.Left(PipeIdx);
+		}
+		Clean.TrimStartAndEndInline();
+		for (TCHAR& Ch : Clean)
+		{
+			if (Ch >= TEXT('a') && Ch <= TEXT('z'))
+			{
+				Ch -= (TEXT('a') - TEXT('A'));
+			}
+		}
+		return Clean;
+	}
+
+	bool ResolveGravityCaptureBody(
+		const AOrbitalStageActor* Stage,
+		const AOrbitalGravityZone* Zone,
+		int32& OutKey,
+		FString& OutLabel)
+	{
+		if (!Zone)
+		{
+			return false;
+		}
+		if (Stage)
+		{
+			if (const FOrbitalBodyRuntime* Body = Stage->FindBodyForActor(Zone))
+			{
+				OutKey = Body->BodyIndex;
+				const FString& Raw = Body->Label.IsEmpty() ? Zone->GetZoneLabel() : Body->Label;
+				OutLabel = FormatGravityCaptureLabel(Raw);
+				return !OutLabel.IsEmpty();
+			}
+			if (Zone == Stage->GetSunGravityZone()
+				|| (Stage->GetSunActor() && Zone->GetAttachParentActor() == Stage->GetSunActor()))
+			{
+				OutKey = UOrbitalReferenceFrameComponent::SunCaptureKey;
+				const FString Raw = Zone->GetZoneLabel().IsEmpty() ? FString(TEXT("阑宿五")) : Zone->GetZoneLabel();
+				OutLabel = FormatGravityCaptureLabel(Raw);
+				return !OutLabel.IsEmpty();
+			}
+		}
+		OutKey = UOrbitalReferenceFrameComponent::StandaloneCaptureKey;
+		OutLabel = FormatGravityCaptureLabel(Zone->GetZoneLabel());
+		return !OutLabel.IsEmpty();
+	}
+}
+
 UOrbitalReferenceFrameComponent::UOrbitalReferenceFrameComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
@@ -332,6 +388,22 @@ void UOrbitalReferenceFrameComponent::UpdateGravityZone(
 			}
 			GravityAudioCooldown = 0.35f;
 		}
+
+		int32 BodyKey = INDEX_NONE;
+		FString BodyLabel;
+		if (ResolveGravityCaptureBody(Owner.GetStageActor(), BestZone, BodyKey, BodyLabel))
+		{
+			const bool bSameBody = (BodyKey == LastCapturedBodyKey)
+				&& (BodyKey != StandaloneCaptureKey || LastCapturedFallbackZone.Get() == BestZone);
+			LastCapturedBodyKey = BodyKey;
+			LastCapturedFallbackZone = (BodyKey == StandaloneCaptureKey) ? BestZone : nullptr;
+			LastCapturedBodyLabel = BodyLabel;
+			bPendingGravityExitReset = false;
+			if (!bInitialSnap && !bSameBody)
+			{
+				++GravityCaptureSerial;
+			}
+		}
 		bHadGravityField = true;
 	}
 	else
@@ -355,6 +427,35 @@ void UOrbitalReferenceFrameComponent::UpdateGravityZone(
 				Audio->PlayGravityExit();
 			}
 			GravityAudioCooldown = 0.35f;
+		}
+
+		const double NowSec = Owner.GetWorld() ? Owner.GetWorld()->GetTimeSeconds() : 0.0;
+		if (bInitialSnap)
+		{
+			LastCapturedBodyKey = INDEX_NONE;
+			LastCapturedFallbackZone.Reset();
+			LastCapturedBodyLabel.Reset();
+			bPendingGravityExitReset = false;
+		}
+		else
+		{
+			if (bPrevHadGrav)
+			{
+				LastGravityExitTime = NowSec;
+				bPendingGravityExitReset = true;
+			}
+			if (ReferenceBodyIndex == LastCapturedBodyKey && LastCapturedBodyKey != INDEX_NONE)
+			{
+				// Still within the same body's orbital frame (e.g. Oasis 0G axis or grazing the outer edge).
+				LastGravityExitTime = NowSec;
+			}
+			else if (bPendingGravityExitReset && (NowSec - LastGravityExitTime) >= 1.5)
+			{
+				LastCapturedBodyKey = INDEX_NONE;
+				LastCapturedFallbackZone.Reset();
+				LastCapturedBodyLabel.Reset();
+				bPendingGravityExitReset = false;
+			}
 		}
 		bHadGravityField = false;
 	}

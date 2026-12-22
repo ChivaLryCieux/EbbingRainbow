@@ -412,6 +412,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		static FVector GCapUpTarget = FVector::UpVector;
 		static FVector GSkiffLocalNormal = -FVector::ForwardVector;
 		static bool bGCapEntered = false;
+		static uint32 GCapSerialBefore = 0;
 		static float GSkiffStartDist = 0.f;
 		static float GSkiffStartTangential = 0.f;
 		static float GSkiffBounceMinAlt = 0.f;
@@ -469,6 +470,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			GCapFwdAtEntry = TiltedQ.GetForwardVector();
 			GCapUpAtEntry = TiltedQ.GetUpVector();
 			bGCapEntered = false;
+			GCapSerialBefore = Hero->GetGravityCaptureSerial();
 			Move->Velocity = -PadWorldUp * 1400.f;
 			SmokePhase = 1;
 			SmokePhaseTime = 0.f;
@@ -479,6 +481,18 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			if (!bGCapEntered && !Hero->IsInZeroG())
 			{
 				bGCapEntered = true;
+				if (Hero->GetGravityCaptureSerial() != GCapSerialBefore + 1
+					|| Hero->GetLastCapturedBodyKey() != Caldera->BodyIndex
+					|| Hero->GetLastCapturedBodyLabel().IsEmpty())
+				{
+					Fail(FString::Printf(TEXT("Gravity capture title failed on Caldera: serial=%u->%u key=%d expected=%d label='%s'"),
+						GCapSerialBefore, Hero->GetGravityCaptureSerial(),
+						Hero->GetLastCapturedBodyKey(), Caldera->BodyIndex,
+						*Hero->GetLastCapturedBodyLabel()));
+					return;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Gravity capture title trigger PASS (body=%s)"),
+					*Hero->GetLastCapturedBodyLabel());
 				SmokePhaseTime = 0.f;
 				GCapViewAtEntry = Hero->GetViewQuat();
 				GCapFwdAtEntry = GCapViewAtEntry.GetForwardVector();
@@ -719,6 +733,83 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				}
 				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Sun 6DOF gravity capture PASS (scale=%.3fG v=%.0f cm/s)"),
 					Hero->GetActiveGravityScale(), TowardSun);
+
+				// Verify multi-zone deduplication (Meridian/Reliquary) and Sun/re-entry title triggers.
+				UOrbitalReferenceFrameComponent* RefFrame = Hero->GetReferenceFrameComponent();
+				auto MakeSample = [](AOrbitalGravityZone* Zone, bool bKeepSixDof)
+				{
+					FOrbitalGravitySample S;
+					S.bHasGravity = (Zone != nullptr);
+					S.bKeepSixDof = bKeepSixDof;
+					S.GravityDir = FVector(0.f, 0.f, -1.f);
+					S.GravityScale = Zone ? Zone->GetGravityScale() : 0.f;
+					S.SourceZone = Zone;
+					return S;
+				};
+				if (AOrbitalGravityZone* SunZone = StageActor->GetSunGravityZone())
+				{
+					// RefreshOrbitalFrameAfterTeleport() in phase 7 used bInitialSnap=true inside the Sun:
+					// it must silently record the Sun key/label without incrementing the capture serial.
+					if (RefFrame->GetLastCapturedBodyKey() != UOrbitalReferenceFrameComponent::SunCaptureKey
+						|| RefFrame->GetLastCapturedBodyLabel() != TEXT("阑宿五"))
+					{
+						Fail(FString::Printf(TEXT("Sun initial snap state mismatch: key=%d label='%s'"),
+							RefFrame->GetLastCapturedBodyKey(), *RefFrame->GetLastCapturedBodyLabel()));
+						return;
+					}
+					const uint32 BeforeSun = RefFrame->GetGravityCaptureSerial();
+					// Same Sun zone again without leaving must not trigger.
+					RefFrame->UpdateGravityZone(*Hero, *Move, MakeSample(SunZone, true), false);
+					if (RefFrame->GetGravityCaptureSerial() != BeforeSun)
+					{
+						Fail(TEXT("Sun zone re-triggered capture title without exiting"));
+						return;
+					}
+					// Reset to deep space (bInitialSnap=true), then fly into Sun (bInitialSnap=false).
+					RefFrame->UpdateGravityZone(*Hero, *Move, MakeSample(nullptr, true), true);
+					RefFrame->UpdateGravityZone(*Hero, *Move, MakeSample(SunZone, true), false);
+					if (RefFrame->GetGravityCaptureSerial() != BeforeSun + 1
+						|| RefFrame->GetLastCapturedBodyKey() != UOrbitalReferenceFrameComponent::SunCaptureKey
+						|| RefFrame->GetLastCapturedBodyLabel() != TEXT("阑宿五"))
+					{
+						Fail(FString::Printf(TEXT("Sun title capture mismatch: serial=%u->%u key=%d label='%s'"),
+							BeforeSun, RefFrame->GetGravityCaptureSerial(),
+							RefFrame->GetLastCapturedBodyKey(), *RefFrame->GetLastCapturedBodyLabel()));
+						return;
+					}
+				}
+				if (const FOrbitalBodyRuntime* Reliq = StageActor->FindBodyByKind(EOrbitalBodyKind::Reliquary); Reliq && Reliq->Zones.Num() >= 2)
+				{
+					const uint32 BeforeReliq = RefFrame->GetGravityCaptureSerial();
+					AOrbitalGravityZone* FirstZone = Reliq->Zones[0].Get();
+					AOrbitalGravityZone* SecondZone = Reliq->Zones[Reliq->Zones.Num() - 1].Get();
+					RefFrame->UpdateGravityZone(*Hero, *Move, MakeSample(FirstZone, false), false);
+					const uint32 AfterFirst = RefFrame->GetGravityCaptureSerial();
+					RefFrame->UpdateGravityZone(*Hero, *Move, MakeSample(SecondZone, false), false);
+					if (AfterFirst != BeforeReliq + 1 || RefFrame->GetGravityCaptureSerial() != AfterFirst
+						|| RefFrame->GetLastCapturedBodyLabel() != TEXT("RELIQUARY 圣匣"))
+					{
+						Fail(FString::Printf(TEXT("Reliquary multi-zone dedup failed: before=%u first=%u second=%u label='%s'"),
+							BeforeReliq, AfterFirst, RefFrame->GetGravityCaptureSerial(), *RefFrame->GetLastCapturedBodyLabel()));
+						return;
+					}
+				}
+				if (const FOrbitalBodyRuntime* Meridian = StageActor->FindBodyByKind(EOrbitalBodyKind::WheelStation); Meridian && Meridian->Zones.Num() >= 2)
+				{
+					const uint32 BeforeMer = RefFrame->GetGravityCaptureSerial();
+					RefFrame->UpdateGravityZone(*Hero, *Move, MakeSample(Meridian->Zones[0].Get(), false), false);
+					const uint32 AfterOuter = RefFrame->GetGravityCaptureSerial();
+					RefFrame->UpdateGravityZone(*Hero, *Move, MakeSample(Meridian->Zones[1].Get(), false), false);
+					if (AfterOuter != BeforeMer + 1 || RefFrame->GetGravityCaptureSerial() != AfterOuter
+						|| RefFrame->GetLastCapturedBodyLabel() != TEXT("MERIDIAN 环站"))
+					{
+						Fail(FString::Printf(TEXT("Meridian multi-zone dedup failed: before=%u outer=%u inner=%u label='%s'"),
+							BeforeMer, AfterOuter, RefFrame->GetGravityCaptureSerial(), *RefFrame->GetLastCapturedBodyLabel()));
+						return;
+					}
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Gravity capture title dedup & Sun/Meridian/Reliquary PASS"));
+
 				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Gravity capture & Skiff physics PASS"));
 				bOrbitalSmokeActive = false;
 				UKismetSystemLibrary::QuitGame(World, PC, EQuitPreference::Quit, true);
