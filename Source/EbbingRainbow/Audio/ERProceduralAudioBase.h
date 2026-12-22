@@ -53,7 +53,8 @@ private:
 	struct FActiveVoice
 	{
 		TWeakObjectPtr<UAudioComponent> Comp;
-		TObjectPtr<USoundWaveProcedural> Wave = nullptr;
+		// ActiveVoices is non-UPROPERTY; use a weak pointer so overflow waves freed by GC never dangle.
+		TWeakObjectPtr<USoundWaveProcedural> Wave;
 	};
 
 	void PlayInternal(int32 Index, bool bSpatial, const FVector& Location, float Volume, float Pitch, float MinIntervalSec);
@@ -72,5 +73,5 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<USoundAttenuation> SpatialAttenuation = nullptr;
 
-	static constexpr int32 MaxPooledWaves = 28;
+	static constexpr int32 MaxPooledWaves = 64;
 };

@@ -128,15 +128,8 @@ void FOrbitalBuilder::BuildOasisRuins(const UOrbitalMeadowStreamer& Meadow, FVec
 			Block(Amber, N * (Radius - 5.), {1.4, 5.2, 1.4}, false, Q);
 		}
 	}
-	const FQuat Spin = FRotator(11., 27., 8.).Quaternion();
-	const FVector Corners[] = {
-		{0., 0., -1.}, {.942809, 0., 1./3.}, {-.471405, .816497, 1./3.}, {-.471405, -.816497, 1./3.}
-	};
-	for (FVector V : Corners)
-	{
-		Kit(Tetra, Spin.RotateVector(V * 3820.), FVector(52.), Spin);
-	}
-	Kit(Fractal, {0., 0., 0.}, FVector(12.), Spin);
+	// The 4 corner tetrahedra and central fractal core are owned by AOrbitalOasisBoss
+	// so they animate, glow, lift, and fire lasers without duplicating static instances.
 
 	// Stepped, branching organ pipes. Each smaller pair grows out of the shoulder
 	// of the previous tier. Keep a single collision spine down to the grass.

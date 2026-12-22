@@ -8,7 +8,8 @@ param(
     [switch]$TrailStart,
     [switch]$HallOffsetTest,
     [switch]$FrontEndTest,
-    [switch]$ReliquaryOnly
+    [switch]$ReliquaryOnly,
+    [switch]$OasisGameplayTest
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\Common\_paths.ps1"
@@ -39,9 +40,14 @@ if ($GravityTest) {
     $extra += '-GravityTest'
 }
 if ($ReliquaryOnly) {
-    if ($CalderaWalk -or $GlacierTest -or $GravityTest -or $ScaleTest -or $Profile -or $TrailStart -or $HallOffsetTest -or $FrontEndTest) { throw 'Use -ReliquaryOnly as a separate run.' }
+    if ($CalderaWalk -or $GlacierTest -or $GravityTest -or $ScaleTest -or $Profile -or $TrailStart -or $HallOffsetTest -or $FrontEndTest -or $OasisGameplayTest) { throw 'Use -ReliquaryOnly as a separate run.' }
     $name = "ReliquaryOnly_$Fps"
     $extra += '-ReliquaryOnly'
+}
+if ($OasisGameplayTest) {
+    if ($CalderaWalk -or $GlacierTest -or $GravityTest -or $ScaleTest -or $Profile -or $TrailStart -or $HallOffsetTest -or $FrontEndTest -or $ReliquaryOnly) { throw 'Use -OasisGameplayTest as a separate run.' }
+    $name = "OasisGameplayTest_$Fps"
+    $extra += '-OasisGameplayTest'
 }
 if ($HallOffsetTest) {
     $name += '_HallOffset'
@@ -89,6 +95,13 @@ if ($GravityTest) {
     if ($p.ExitCode -ne 0 -or !($lines -match '\[Orbital\] Gravity capture & Skiff physics PASS') -or
         ($lines -match 'Fatal error:|Ensure condition failed|LogERWFC: Error:|LogWindows: Error:')) {
         throw "Gravity test failed. See $log"
+    }
+    return
+}
+if ($OasisGameplayTest) {
+    if ($p.ExitCode -ne 0 -or !($lines -match '\[Orbital\] Oasis gameplay PASS') -or
+        ($lines -match 'Fatal error:|Ensure condition failed|LogERWFC: Error:|LogWindows: Error:')) {
+        throw "Oasis gameplay test failed. See $log"
     }
     return
 }

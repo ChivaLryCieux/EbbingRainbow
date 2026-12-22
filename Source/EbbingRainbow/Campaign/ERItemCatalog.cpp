@@ -106,6 +106,7 @@ namespace ER::Campaign
 		Add(TEXT("CryoGel"), TEXT("冷凝凝胶"), TEXT("Material"), TEXT("Ring"), 0.34f, 0.88f, 0.78f, 4, TEXT("介质"));
 		Add(TEXT("ReliquaryRemnant"), TEXT("圣匣残片"), TEXT("Core"), TEXT("Diamond"), 0.96f, 0.56f, 0.04f, 5, TEXT("核心"));
 		Add(TEXT("UraniumCell"), TEXT("铀电池"), TEXT("Consumable"), TEXT("Cell"), 0.36f, 0.98f, 0.28f, 6, TEXT("上限+20"), true, 20, 400);
+		Add(TEXT("MechanicalPart"), TEXT("机械零件"), TEXT("Material"), TEXT("Gear"), 0.92f, 0.74f, 0.34f, 7, TEXT("修理"));
 	}
 
 	void FERItemCatalog::Load()

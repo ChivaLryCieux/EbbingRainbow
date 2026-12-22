@@ -74,6 +74,8 @@ public:
 #endif
 
 private:
+	void RebuildOasisEditorPreview();
+	void ClearOasisEditorPreview();
 	void ApplyTrussLighting();
 	void UpdateInteriorLightSignificance();
 	void UpdateInteriorHaze();
@@ -90,6 +92,11 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UPointLightComponent>> AxialLights;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(Transient, DuplicateTransient)
+	TArray<TObjectPtr<USceneComponent>> OasisPreviewComponents;
+#endif
 
 	bool bAxialLightsActive = true;
 };

@@ -156,6 +156,56 @@ void UOrbitalMeadowStreamer::BuildSurfaceCache()
 	}
 }
 
+void UOrbitalMeadowStreamer::SampleSurfaceStatic(int32 Strip, double X, double Y, FVector& OutLocalPosCm, FVector& OutInwardNormal)
+{
+	const double HalfWidthM = RadiusM * SectorRad * 0.5;
+	const double UFull = (FMath::Clamp(X, -HalfLengthM, HalfLengthM - 1e-4) + HalfLengthM) / DX;
+	const double VFull = FMath::Clamp(Y, -HalfWidthM, HalfWidthM - 1e-4) / (DA * RadiusM) + double(NA) * 0.5;
+	const int32 I = FMath::Clamp(FMath::FloorToInt(UFull), 0, NX - 1);
+	const int32 J = FMath::Clamp(FMath::FloorToInt(VFull), 0, NA - 1);
+	const double U = FMath::Clamp(UFull - double(I), 0.0, 1.0);
+	const double V = FMath::Clamp(VFull - double(J), 0.0, 1.0);
+	const int32 S = FMath::Clamp(Strip, 0, NumStrips - 1);
+
+	auto GridVert = [S](int32 IX, int32 JY) -> FVector
+	{
+		const double VX = double(IX) * DX - HalfLengthM;
+		const double VY = (double(JY) - double(NA) * 0.5) * DA * RadiusM;
+		const double A = -UE_HALF_PI + double(S) * UE_TWO_PI / 3.0 + (double(JY) - double(NA) * 0.5) * DA;
+		const double EndEdge = (HalfLengthM - FMath::Abs(VX)) / 44.0;
+		const double SideEdge = double(FMath::Min(JY, NA - JY)) / 5.0;
+		const double Edge = FMath::Min(1.0, FMath::Min(EndEdge, SideEdge));
+		const double H = 4.8
+			+ 2.5 * FMath::Sin(VX * 0.018 + double(S) * 4.0) * FMath::Cos(VY * 0.029)
+			+ 1.75 * FMath::Sin(VY * 0.052 + VX * 0.009 + double(S))
+			+ 0.6 * FMath::Cos(0.064 * VX - 0.08 * VY);
+		const double PathFactor = FMath::Clamp(DistanceToPathMeters(VX, VY) / 36.0, 0.12, 1.0);
+		const double R = RadiusM - H * Edge * PathFactor;
+		return FVector(100.0 * VX, -100.0 * R * FMath::Cos(A), 100.0 * R * FMath::Sin(A));
+	};
+
+	const FVector A = GridVert(I, J);
+	const FVector B = GridVert(I + 1, J + 1);
+	const FVector C = (U >= V) ? GridVert(I + 1, J) : GridVert(I, J + 1);
+
+	const double MaxUV = FMath::Max(U, V);
+	const double MinUV = FMath::Min(U, V);
+	const double DiffUV = FMath::Abs(U - V);
+	OutLocalPosCm = A * (1.0 - MaxUV) + B * MinUV + C * DiffUV;
+
+	FVector N = FVector::CrossProduct(C - A, B - A);
+	if (!N.Normalize())
+	{
+		N = FVector(0.0, -OutLocalPosCm.Y, -OutLocalPosCm.Z).GetSafeNormal();
+	}
+	const FVector OutRadial(0.0, OutLocalPosCm.Y, OutLocalPosCm.Z);
+	if (FVector::DotProduct(N, OutRadial) > 0.0)
+	{
+		N = -N;
+	}
+	OutInwardNormal = N;
+}
+
 void UOrbitalMeadowStreamer::SampleSurface(int32 Strip, double X, double Y, FVector& OutLocalPosCm, FVector& OutInwardNormal) const
 {
 	const double HalfWidthM = RadiusM * SectorRad * 0.5;

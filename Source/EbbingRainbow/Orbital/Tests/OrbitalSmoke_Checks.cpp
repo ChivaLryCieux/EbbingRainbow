@@ -40,6 +40,7 @@
 #include "Orbital/OrbitalGravityZone.h"
 #include "Orbital/OrbitalHabitat.h"
 #include "Orbital/OrbitalOasisHall.h"
+#include "Orbital/OrbitalOasisGameplay.h"
 #include "Kismet/GameplayStatics.h"
 #include "Orbital/OrbitalMeadowStreamer.h"
 #include "Orbital/OrbitalMovementComponent.h"
@@ -234,9 +235,39 @@ namespace ER::OrbitalSmoke
 				}
 			}
 		}
-		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis ruins parts=%d tetras=%d high=%d/%d/%d batches=%d"),
-			Parts, Tetras, Tall[0], Tall[1], Tall[2], Groups.Num());
-		return Tetras >= 5 && Tall[0] && Tall[1] && Tall[2] && Groups.Num() <= 16
+		TArray<AActor*> ChildActors;
+		Pivot->GetAttachedActors(ChildActors);
+		int32 BossTetras = 0;
+		for (const AActor* Child : ChildActors)
+		{
+			if (const AOrbitalOasisBoss* Boss = Cast<AOrbitalOasisBoss>(Child))
+			{
+				BossTetras += Boss->GetTetraCount();
+			}
+			if (Cast<AOrbitalOasisBoss>(Child) || Cast<AOrbitalOasisDoor>(Child) || Cast<AOrbitalEnergyPillar>(Child))
+			{
+				TInlineComponentArray<UStaticMeshComponent*> Comps(Child);
+				for (const UStaticMeshComponent* Comp : Comps)
+				{
+					for (int32 Slot = 0; Slot < Comp->GetNumMaterials(); ++Slot)
+					{
+						UMaterialInterface* Mat = Comp->GetMaterial(Slot);
+						if (!Mat || !Mat->GetMaterial()) continue;
+						const FName Name = Mat->GetMaterial()->GetFName();
+						if (Name == TEXT("M_TemplePrecast") || Name == TEXT("M_SanctumAshlar")
+							|| Name == TEXT("M_TempleInlay") || Name == TEXT("M_Voxel_Glow"))
+						{
+							UE_LOG(LogERWFC, Error, TEXT("[Orbital] World projection on Oasis gameplay actor %s slot %d: %s"),
+								*GetNameSafe(Child), Slot, *Name.ToString());
+							return false;
+						}
+					}
+				}
+			}
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis ruins parts=%d tetras=%d+%d high=%d/%d/%d batches=%d"),
+			Parts, Tetras, BossTetras, Tall[0], Tall[1], Tall[2], Groups.Num());
+		return Tetras >= 1 && BossTetras == 4 && (Tetras + BossTetras) >= 5 && Tall[0] && Tall[1] && Tall[2] && Groups.Num() <= 16
 			&& Finishes.Contains(TEXT("M_OrbitalPrecast")) && Finishes.Contains(TEXT("M_OrbitalAshlar"))
 			&& Finishes.Contains(TEXT("M_OrbitalInlay")) && Finishes.Contains(TEXT("M_OrbitalGlow"));
 	}
@@ -307,10 +338,13 @@ namespace ER::OrbitalSmoke
 		FOrbitalGravitySample Sample;
 		const FVector Mouth = Local({-109000, 0, 0});
 		const FVector Inside = Local({-76500, 0, 0});
-		if (Gravity->SampleGravity(Inside, Sample) || World->SweepTestByChannel(Mouth, Inside,
-			FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(200.f)))
+		FHitResult DoorHit;
+		if (Gravity->SampleGravity(Inside, Sample)
+			|| !World->SweepSingleByChannel(DoorHit, Mouth, Inside, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(200.f))
+			|| !Cast<AOrbitalOasisDoor>(DoorHit.GetActor()))
 		{
-			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis entrance blocked or under gravity"));
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis entrance should be 0G and sealed by AOrbitalOasisDoor initially (hit=%s)"),
+				*GetNameSafe(DoorHit.GetActor()));
 			return false;
 		}
 		FCollisionQueryParams Query;

@@ -165,6 +165,12 @@ void UERRunSubsystem::EndCampaign()
 
 int32 UERRunSubsystem::ApplyDamage(int32 Amount)
 {
+#if !UE_BUILD_SHIPPING
+	if (bGodMode)
+	{
+		return 0;
+	}
+#endif
 	if (Amount <= 0 || CurrentState.Health <= 0)
 	{
 		return 0;
@@ -180,6 +186,17 @@ int32 UERRunSubsystem::ApplyDamage(int32 Amount)
 	}
 	return Delta;
 }
+
+#if !UE_BUILD_SHIPPING
+void UERRunSubsystem::SetGodMode(bool bEnabled)
+{
+	bGodMode = bEnabled;
+	if (bGodMode && CurrentState.Health > 0 && CurrentState.Health < CurrentState.MaxHealth)
+	{
+		HealToFull();
+	}
+}
+#endif
 
 void UERRunSubsystem::Heal(int32 Amount)
 {

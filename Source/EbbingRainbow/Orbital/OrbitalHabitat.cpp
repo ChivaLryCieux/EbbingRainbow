@@ -1,5 +1,7 @@
 #include "Orbital/OrbitalHabitat.h"
 #include "Orbital/OrbitalMeadowStreamer.h"
+#include "Orbital/OrbitalOasisGameplay.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "Components/LocalFogVolumeComponent.h"
@@ -96,6 +98,7 @@ void AOrbitalHabitat::PostRegisterAllComponents()
 {
 	Super::PostRegisterAllComponents();
 	ApplyTrussLighting();
+	RebuildOasisEditorPreview();
 }
 
 void AOrbitalHabitat::OnConstruction(const FTransform& Transform)
@@ -103,6 +106,7 @@ void AOrbitalHabitat::OnConstruction(const FTransform& Transform)
 	Super::OnConstruction(Transform);
 	ApplyTrussLighting();
 	UpdateInteriorHaze();
+	RebuildOasisEditorPreview();
 }
 
 #if WITH_EDITOR
@@ -144,9 +148,98 @@ void AOrbitalHabitat::ApplyTrussLighting()
 void AOrbitalHabitat::BeginPlay()
 {
 	Super::BeginPlay();
+	ClearOasisEditorPreview();
 	ApplyTrussLighting();
 	EnsureMovableHierarchy();
 	UpdateInteriorLightSignificance();
+}
+
+void AOrbitalHabitat::ClearOasisEditorPreview()
+{
+#if WITH_EDITORONLY_DATA
+	for (USceneComponent* Comp : OasisPreviewComponents)
+	{
+		if (IsValid(Comp))
+		{
+			Comp->DestroyComponent();
+		}
+	}
+	OasisPreviewComponents.Reset();
+#endif
+}
+
+void AOrbitalHabitat::RebuildOasisEditorPreview()
+{
+#if WITH_EDITOR
+	ClearOasisEditorPreview();
+	const UWorld* World = GetWorld();
+	if (!World || World->IsGameWorld() || IsTemplate() || !GetRootComponent())
+	{
+		return;
+	}
+
+	const FOasisMaterials Mats = OrbitalOasisLayout::LoadMaterials(GetTransientPackage());
+	UMaterialInstanceDynamic* CoolWhiteMID = nullptr;
+	if (Mats.GlowBase)
+	{
+		CoolWhiteMID = UMaterialInstanceDynamic::Create(Mats.GlowBase, GetTransientPackage());
+		CoolWhiteMID->SetVectorParameterValue(TEXT("ColorA"), FLinearColor(0.92f, 0.97f, 1.00f));
+		CoolWhiteMID->SetVectorParameterValue(TEXT("ColorB"), FLinearColor(0.66f, 0.84f, 1.00f));
+		CoolWhiteMID->SetScalarParameterValue(TEXT("EmissiveStrength"), 5.2f);
+		CoolWhiteMID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f);
+	}
+	const EObjectFlags PreviewFlags = RF_Transient | RF_DuplicateTransient | RF_TextExportTransient;
+
+	auto MakeGroupRoot = [&](const FTransform& LocalT) -> USceneComponent*
+	{
+		auto* Group = NewObject<USceneComponent>(this, NAME_None, PreviewFlags);
+		Group->SetupAttachment(GetRootComponent());
+		Group->SetMobility(EComponentMobility::Movable);
+		Group->SetRelativeTransform(LocalT);
+		Group->bIsEditorOnly = true;
+		Group->RegisterComponent();
+		OasisPreviewComponents.Add(Group);
+		return Group;
+	};
+
+	TArray<USceneComponent*> SubRoots;
+	TArray<UStaticMeshComponent*> SubGlows;
+
+	// 1. Closed iris door preview at local -X mouth
+	USceneComponent* DoorGroup = MakeGroupRoot(FTransform(FQuat::Identity, FVector(OrbitalOasisLayout::DoorLocalX, 0.0, 0.0), FVector::OneVector));
+	OrbitalOasisLayout::BuildDoorPetals(this, DoorGroup, Mats, true, SubRoots, SubGlows, CoolWhiteMID);
+	for (USceneComponent* R : SubRoots) OasisPreviewComponents.Add(R);
+	for (UStaticMeshComponent* G : SubGlows) OasisPreviewComponents.Add(G);
+
+	// 2. 12 energy pillars preview across all 3 natural strips
+	const TArray<FOasisPillarSite>& Sites = OrbitalOasisLayout::GetPillarSites();
+	for (int32 I = 0; I < Sites.Num(); ++I)
+	{
+		const FOasisPillarSite& S = Sites[I];
+		const FTransform LocalPose = OrbitalOasisLayout::ComputePillarFrame(S.Strip, S.XMeters, S.YMeters, FVector::OneVector);
+		USceneComponent* PillarGroup = MakeGroupRoot(LocalPose);
+		UStaticMeshComponent* Tetra = nullptr;
+		UStaticMeshComponent* Ring = nullptr;
+		TArray<UStaticMeshComponent*> PillarGlows;
+		OrbitalOasisLayout::BuildPillarVisuals(this, PillarGroup, I, Mats, true, Tetra, Ring, PillarGlows, CoolWhiteMID);
+		if (Tetra) OasisPreviewComponents.Add(Tetra);
+		if (Ring) OasisPreviewComponents.Add(Ring);
+		for (UStaticMeshComponent* G : PillarGlows) OasisPreviewComponents.Add(G);
+	}
+
+	// 3. Orrery boss preview at exact Eye pose on Strip 2
+	FTransform EyeT;
+	FVector InwardDir;
+	OrbitalOasisLayout::ComputeOrreryPose(FVector::OneVector, EyeT, InwardDir);
+	USceneComponent* OrreryGroup = MakeGroupRoot(EyeT);
+	UStaticMeshComponent* Core = nullptr;
+	TArray<UStaticMeshComponent*> Tetras;
+	TArray<UStaticMeshComponent*> OrreryGlows;
+	OrbitalOasisLayout::BuildOrreryVisuals(this, OrreryGroup, Mats, true, Core, Tetras, OrreryGlows, CoolWhiteMID);
+	if (Core) OasisPreviewComponents.Add(Core);
+	for (UStaticMeshComponent* T : Tetras) OasisPreviewComponents.Add(T);
+	for (UStaticMeshComponent* G : OrreryGlows) OasisPreviewComponents.Add(G);
+#endif
 }
 
 void AOrbitalHabitat::Tick(float DeltaSeconds)

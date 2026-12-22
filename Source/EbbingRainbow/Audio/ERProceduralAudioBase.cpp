@@ -76,11 +76,11 @@ void UERProceduralAudioSubsystemBase::Deinitialize()
 {
 	for (FActiveVoice& Voice : ActiveVoices)
 	{
-		if (UAudioComponent* Comp = Voice.Comp.Get())
+		if (UAudioComponent* Comp = Voice.Comp.Get(); IsValid(Comp) && !Comp->IsBeingDestroyed() && Comp->IsPlaying())
 		{
 			Comp->Stop();
 		}
-		if (USoundWaveProcedural* Wave = Voice.Wave.Get())
+		if (USoundWaveProcedural* Wave = Voice.Wave.Get(); IsValid(Wave) && !Wave->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
 		{
 			Wave->ResetAudio();
 		}
@@ -101,14 +101,14 @@ void UERProceduralAudioSubsystemBase::ReclaimFinishedVoices()
 	for (int32 I = ActiveVoices.Num() - 1; I >= 0; --I)
 	{
 		UAudioComponent* Comp = ActiveVoices[I].Comp.Get();
-		if (!Comp || !Comp->IsPlaying())
+		if (!IsValid(Comp) || !Comp->IsPlaying())
 		{
-			if (USoundWaveProcedural* Wave = ActiveVoices[I].Wave.Get())
+			if (USoundWaveProcedural* Wave = ActiveVoices[I].Wave.Get(); IsValid(Wave) && !Wave->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
 			{
 				Wave->ResetAudio();
 				if (OwnedWaves.Contains(Wave))
 				{
-					FreeWavePool.Add(Wave);
+					FreeWavePool.AddUnique(Wave);
 				}
 			}
 			ActiveVoices.RemoveAtSwap(I, EAllowShrinking::No);
@@ -237,7 +237,7 @@ void UERProceduralAudioSubsystemBase::PlayInternal(
 	else if (OwnedWaves.Contains(Wave))
 	{
 		Wave->ResetAudio();
-		FreeWavePool.Add(Wave);
+		FreeWavePool.AddUnique(Wave);
 	}
 }
 

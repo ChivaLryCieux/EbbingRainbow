@@ -399,8 +399,20 @@ void AOrbitalSkiff::Park(AActor* Host)
 bool AOrbitalSkiff::CanBoard(const AOrbitalCharacter& Hero) const
 {
 	const FVector P = GetActorTransform().InverseTransformPosition(Hero.GetActorLocation());
-	return HasHull() && bOpening && !Hero.IsPiloting() && P.X >= -130 && P.X <= 100 &&
+	return bRepaired && HasHull() && bOpening && !Hero.IsPiloting() && P.X >= -130 && P.X <= 100 &&
 		FMath::Abs(P.Y) <= 108 && P.Z >= -18 && P.Z <= 215;
+}
+
+bool AOrbitalSkiff::CanRepair(const AOrbitalCharacter& Hero) const
+{
+	const FVector P = GetActorTransform().InverseTransformPosition(Hero.GetActorLocation());
+	return !bRepaired && HasHull() && !Hero.IsPiloting() && P.X >= -280 && P.X <= 220 &&
+		FMath::Abs(P.Y) <= 220 && P.Z >= -100 && P.Z <= 260;
+}
+
+void AOrbitalSkiff::SetRepaired(bool bInRepaired)
+{
+	bRepaired = bInRepaired;
 }
 
 void AOrbitalSkiff::Board(AOrbitalCharacter& Hero)

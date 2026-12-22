@@ -48,6 +48,8 @@ public:
 	void SetZeroGMode(bool bInZeroG);
 	bool IsZeroGMode() const { return bZeroGMode; }
 	void SetOrbitHost(AActor* InHost);
+	void SetObjectiveTarget(AActor* InTarget, float InDamagePerShot = 2.0f);
+	AActor* GetObjectiveTarget() const { return ObjectiveTarget.Get(); }
 
 	void ApplyDroneDamage(float Amount, const FVector& HitDir, const FHitResult* Hit = nullptr);
 
@@ -202,6 +204,8 @@ private:
 	bool bDead = false;
 	bool bZeroGMode = false;
 	TWeakObjectPtr<AActor> OrbitHost;
+	TWeakObjectPtr<AActor> ObjectiveTarget;
+	float ObjectiveShotDamage = 2.0f;
 	FVector LastHostLocation = FVector::ZeroVector;
 	FVector HostLinearVelocity = FVector::ZeroVector;
 	bool bRagdollDetached = false;

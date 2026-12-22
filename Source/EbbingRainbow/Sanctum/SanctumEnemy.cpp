@@ -400,6 +400,18 @@ void ASanctumDrone::SetOrbitHost(AActor* InHost)
 	}
 }
 
+void ASanctumDrone::SetObjectiveTarget(AActor* InTarget, float InDamagePerShot)
+{
+	ObjectiveTarget = InTarget;
+	ObjectiveShotDamage = FMath::Max(0.5f, InDamagePerShot);
+	if (InTarget)
+	{
+		bEngaged = true;
+		LostSightTimer = 0.f;
+		AttackCooldown = Rng.FRandRange(0.9f, 2.0f);
+	}
+}
+
 float ASanctumDrone::TakeDamage(
 	float DamageAmount,
 	FDamageEvent const& DamageEvent,
@@ -519,7 +531,7 @@ void ASanctumDrone::FireBarrage(const FVector& AimDir)
 	if (Kind == EDroneKind::Concept)
 	{
 		const float Spd = 1520.f;
-		const float Dmg = 8.f;
+		const float Dmg = ObjectiveTarget.IsValid() ? ObjectiveShotDamage : 8.f;
 		const float Rad = 20.f;
 		if (Pattern == 0)
 		{
@@ -795,8 +807,29 @@ void ASanctumDrone::Tick(float Dt)
 	bool bHasLOS = false;
 	float PlayerDist = MAX_flt;
 	FVector ToPlayer = FVector::ForwardVector;
-
-	if (PlayerPawn && !GM->IsAutomatedSmoke())
+	AActor* ActiveObjective = ObjectiveTarget.Get();
+	if (ActiveObjective && (!IsValid(ActiveObjective) || ActiveObjective->IsHidden()))
+	{
+		ObjectiveTarget.Reset();
+		ActiveObjective = nullptr;
+	}
+	const FVector ObjectiveUp = ActiveObjective ? ActiveObjective->GetActorUpVector().GetSafeNormal() : FVector::UpVector;
+	const FVector ObjectiveAim = ActiveObjective ? (ActiveObjective->GetActorLocation() + ObjectiveUp * 950.f) : FVector::ZeroVector;
+	if (ActiveObjective)
+	{
+		RoomCenter = ObjectiveAim;
+		ToPlayer = ObjectiveAim - Pos;
+		PlayerDist = ToPlayer.Size();
+		bEngaged = true;
+		LostSightTimer = 0.f;
+		if (PlayerDist <= 3800.f)
+		{
+			FCollisionQueryParams LOSParams(SCENE_QUERY_STAT(DroneObjectiveLOS), false, this);
+			LOSParams.AddIgnoredActor(ActiveObjective);
+			bHasLOS = !World->LineTraceTestByChannel(Pos, ObjectiveAim, ECC_Visibility, LOSParams);
+		}
+	}
+	else if (PlayerPawn && !GM->IsAutomatedSmoke())
 	{
 		const FVector PlayerAim = PlayerPawn->GetActorLocation() + FVector(0.f, 0.f, 48.f);
 		ToPlayer = PlayerAim - Pos;
@@ -894,10 +927,11 @@ void ASanctumDrone::Tick(float Dt)
 		DesiredVel.Z = FMath::Clamp((Height - Pos.Z) * 1.6, -210., 210.);
 		DesiredRot = FRotator(0, Toward.Rotation().Yaw + Sweep * LostSightTimer * 12.f, 0);
 	}
-	else if (PlayerPawn)
+	else if (ActiveObjective || PlayerPawn)
 	{
-		const FVector PlayerAim = PlayerPawn->GetActorLocation() + PlayerPawn->GetActorUpVector() * 48.f;
-		const FVector AimDir = (PlayerAim - Pos).GetSafeNormal();
+		const FVector AimTarget = ActiveObjective ? ObjectiveAim : (PlayerPawn->GetActorLocation() + PlayerPawn->GetActorUpVector() * 48.f);
+		const FVector AimUp = ActiveObjective ? ObjectiveUp : PlayerPawn->GetActorUpVector();
+		const FVector AimDir = (AimTarget - Pos).GetSafeNormal();
 		DesiredRot = bZeroGMode ? AimDir.Rotation() : FRotator(FMath::Clamp(AimDir.Rotation().Pitch, -24.f, 24.f), AimDir.Rotation().Yaw, 0.f);
 
 		StrafeFlipTimer -= Dt;
@@ -907,8 +941,8 @@ void ASanctumDrone::Tick(float Dt)
 			StrafeFlipTimer = Rng.FRandRange(2.4f, 4.6f);
 		}
 
-		const float MinRange = (Kind == EDroneKind::Concept) ? 1050.f : 1450.f;
-		const float MaxRange = (Kind == EDroneKind::Concept) ? 1850.f : 2400.f;
+		const float MinRange = ActiveObjective ? 950.f : ((Kind == EDroneKind::Concept) ? 1050.f : 1450.f);
+		const float MaxRange = ActiveObjective ? 1750.f : ((Kind == EDroneKind::Concept) ? 1850.f : 2400.f);
 
 		float Radial = 0.f;
 		if (PlayerDist < MinRange) Radial = -1.f;
@@ -919,15 +953,15 @@ void ASanctumDrone::Tick(float Dt)
 
 		if (bZeroGMode)
 		{
-			const FVector Lateral3D = FVector::CrossProduct(AimDir, PlayerPawn->GetActorUpVector()).GetSafeNormal() * StrafeSign;
-			const FVector Vertical3D = PlayerPawn->GetActorUpVector() * (FMath::Sin(TimeSec * 1.1f + HoverPhase) * 160.f);
-			DesiredVel = (AimDir * Radial * 280.f + Lateral3D * StrafeSpeed) * MoveFactor + Vertical3D;
+			const FVector Lateral3D = FVector::CrossProduct(AimDir, AimUp).GetSafeNormal() * StrafeSign;
+			const FVector Vertical3D = AimUp * (FMath::Sin(TimeSec * 1.1f + HoverPhase) * 160.f);
+			DesiredVel = (AimDir * Radial * (ActiveObjective ? 420.f : 280.f) + Lateral3D * StrafeSpeed) * MoveFactor + Vertical3D;
 		}
 		else
 		{
 			const FVector FlatToPlayer = FVector(AimDir.X, AimDir.Y, 0.f).GetSafeNormal();
 			const FVector Lateral = FVector(-FlatToPlayer.Y, FlatToPlayer.X, 0.f) * StrafeSign;
-			const float TargetZ = FMath::Clamp(PlayerAim.Z + (Kind == EDroneKind::Concept ? 210.f : 280.f), MinFlyZ, MaxFlyZ);
+			const float TargetZ = FMath::Clamp(AimTarget.Z + (Kind == EDroneKind::Concept ? 210.f : 280.f), MinFlyZ, MaxFlyZ);
 			const float VertVel = FMath::Clamp((TargetZ - Pos.Z) * 1.4f, -180.f, 180.f);
 			DesiredVel = (FlatToPlayer * Radial * 260.f + Lateral * StrafeSpeed) * MoveFactor + FVector(0.f, 0.f, VertVel);
 		}
@@ -935,7 +969,7 @@ void ASanctumDrone::Tick(float Dt)
 		// Attack state machine
 		if (bRoomFlight)
 		{
-			TickRoomAttack(Dt, PlayerAim, !bUnstable && PlayerDist <= 3400.f);
+			TickRoomAttack(Dt, AimTarget, !bUnstable && PlayerDist <= 3400.f);
 			if (bTelegraphing || BurstElapsed >= 0.f)
 			{
 				DesiredRot = (LockedAim - Pos).Rotation();
@@ -959,7 +993,7 @@ void ASanctumDrone::Tick(float Dt)
 		else
 		{
 			AttackCooldown -= Dt;
-			if (AttackCooldown <= 0.f && bHasLOS && PlayerDist <= 3400.f)
+			if (AttackCooldown <= 0.f && bHasLOS && PlayerDist <= (ActiveObjective ? 3600.f : 3400.f))
 			{
 				bTelegraphing = true;
 				TelegraphTimer = 0.45f;

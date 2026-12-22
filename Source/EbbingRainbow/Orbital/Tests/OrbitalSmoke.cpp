@@ -2,6 +2,7 @@
 
 #if !UE_BUILD_SHIPPING
 #include "Campaign/ERHealthComponent.h"
+#include "Campaign/ERInventorySubsystem.h"
 #include "Campaign/ERItemPickup.h"
 #include "Campaign/ERProjectilePoolSubsystem.h"
 #include "Sanctum/SanctumEncounter.h"
@@ -42,6 +43,7 @@
 #include "Orbital/OrbitalHabitat.h"
 #include "Orbital/OrbitalMonolithCube.h"
 #include "Orbital/OrbitalOasisHall.h"
+#include "Orbital/OrbitalOasisGameplay.h"
 #include "Kismet/GameplayStatics.h"
 #include "Orbital/OrbitalMeadowStreamer.h"
 #include "Orbital/OrbitalMovementComponent.h"
@@ -109,7 +111,283 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		UKismetSystemLibrary::QuitGame(World, PC, EQuitPreference::Quit, true);
 	};
 
-	// Dedicated gravity capture continuity, hysteresis, Skiff gravity/physics & Sun 6DOF verification.
+	// Dedicated Oasis gameplay loop: sealed door, Skiff repair gate, 12 energy pillars + 15s defense,
+	// stick drone 20% MechanicalPart drops, Orrery Boss phase (lift/spin/laser/6 deactivated pillars/half-HP lock),
+	// instant Boss-phase reactivation, Boss defeat -> return to rest + gold + slow spin + door open + spawn stop.
+	if (FParse::Param(FCommandLine::Get(), TEXT("OasisGameplayTest")))
+	{
+		if (SmokePhase == 0 && SmokePhaseTime < .4f) return;
+		if (SmokePhaseTime > 20.f)
+		{
+			Fail(FString::Printf(TEXT("OasisGameplayTest timeout phase=%d"), SmokePhase));
+			return;
+		}
+		const auto* OasisBody = StageActor ? StageActor->FindBodyByKind(EOrbitalBodyKind::BarrelStation) : nullptr;
+		FOrbitalOasisTrial& Trial = StageActor->GetOasisTrialMutable();
+		AOrbitalOasisDoor* Door = Trial.GetDoor();
+		AOrbitalOasisBoss* Boss = Trial.GetBoss();
+		UERInventorySubsystem* Inv = UERInventorySubsystem::Get(World);
+		if (!OasisBody || !Door || !Boss || !Ship || !Inv)
+		{
+			Fail(TEXT("Missing Oasis gameplay actors or Inventory subsystem"));
+			return;
+		}
+		const FTransform HullT = OasisBody->CurrTransform;
+		const FVector Mouth = HullT.TransformPosition({-109000., 0., 0.});
+		const FVector Inside = HullT.TransformPosition({-76500., 0., 0.});
+
+		if (SmokePhase == 0)
+		{
+			// 1. Verify initial sealed door, 12 pillars (4 per strip), dormant Boss, unrepaired Skiff
+			if (Trial.GetTotalPillarCount() != 12 || Trial.GetActivatedPillarCount() != 0 || Door->IsDoorOpen() || Boss->GetBossState() != EOasisBossState::Dormant)
+			{
+				Fail(FString::Printf(TEXT("Bad initial Oasis state pillars=%d active=%d doorOpen=%d bossState=%d"),
+					Trial.GetTotalPillarCount(), Trial.GetActivatedPillarCount(), Door->IsDoorOpen() ? 1 : 0, int32(Boss->GetBossState())));
+				return;
+			}
+			int32 PerStrip[3] = {0, 0, 0};
+			for (const auto& P : Trial.GetPillars())
+			{
+				if (!IsValid(P) || P->GetPillarState() != EOasisPillarState::Inactive)
+				{
+					Fail(TEXT("Expected all 12 pillars Inactive initially"));
+					return;
+				}
+				PerStrip[FMath::Clamp(P->GetStripIndex(), 0, 2)]++;
+			}
+			if (PerStrip[0] != 4 || PerStrip[1] != 4 || PerStrip[2] != 4)
+			{
+				Fail(FString::Printf(TEXT("Expected 4 pillars per strip, got %d/%d/%d"), PerStrip[0], PerStrip[1], PerStrip[2]));
+				return;
+			}
+			FHitResult DoorHit;
+			if (!World->SweepSingleByChannel(DoorHit, Mouth, Inside, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(200.f))
+				|| DoorHit.GetActor() != Door)
+			{
+				Fail(FString::Printf(TEXT("Initial Oasis mouth not blocked by door (hit=%s)"), *GetNameSafe(DoorHit.GetActor())));
+				return;
+			}
+			if (Ship->IsRepaired() || Ship->CanBoard(*Hero))
+			{
+				Fail(TEXT("Skiff should start unrepaired and unboardable"));
+				return;
+			}
+
+			// 2. Test Skiff repair gate: 0 parts -> fail, 9 parts -> fail, 10 parts -> repair & boardable
+			Hero->SetActorLocation(Ship->GetActorLocation() + Ship->GetActorUpVector() * 40.f, false, nullptr, ETeleportType::TeleportPhysics);
+			Move->StopMovementImmediately();
+			Hero->RefreshOrbitalFrameAfterTeleport();
+			if (Trial.TryRepairSkiff(*Hero, *Ship) || Ship->IsRepaired())
+			{
+				Fail(TEXT("Skiff repaired with 0 parts"));
+				return;
+			}
+			int32 Rem = 0;
+			Inv->AddItem(OrbitalOasisLayout::MechanicalPartItemId, 9, Rem);
+			if (Trial.TryRepairSkiff(*Hero, *Ship) || Ship->IsRepaired())
+			{
+				Fail(TEXT("Skiff repaired with only 9 parts"));
+				return;
+			}
+			Inv->AddItem(OrbitalOasisLayout::MechanicalPartItemId, 1, Rem);
+			if (!Trial.TryRepairSkiff(*Hero, *Ship) || !Ship->IsRepaired() || Inv->GetItemCount(OrbitalOasisLayout::MechanicalPartItemId) != 0)
+			{
+				Fail(TEXT("Skiff repair failed with 10 parts"));
+				return;
+			}
+			if (!Ship->CanBoard(*Hero))
+			{
+				Fail(TEXT("Skiff still unboardable after repair"));
+				return;
+			}
+
+			// 3. Test 20% MechanicalPart drop rate sanity (500 rolls)
+			int32 Drops = 0;
+			for (int32 I = 0; I < 500; ++I) if (Trial.RollMechanicalPartDrop()) ++Drops;
+			if (Drops < 60 || Drops > 145)
+			{
+				Fail(FString::Printf(TEXT("MechanicalPart drop rate out of expected 20%% band: %d/500"), Drops));
+				return;
+			}
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis drop rate sanity PASS (%d/500 = %.1f%%)"), Drops, float(Drops) / 5.f);
+
+			// 4. Test Pillar 0 activation defense fail -> retry -> 15s wave spawn & complete
+			AOrbitalEnergyPillar* P0 = Trial.GetPillars()[0];
+			Hero->SetActorLocation(P0->GetActorLocation() + P0->GetActorForwardVector() * 320.f + P0->GetActorUpVector() * 140.f,
+				false, nullptr, ETeleportType::TeleportPhysics);
+			Move->StopMovementImmediately();
+			Hero->RefreshOrbitalFrameAfterTeleport();
+			if (!Trial.TryInteractPillar(*Hero, *GM) || P0->GetPillarState() != EOasisPillarState::Activating)
+			{
+				Fail(TEXT("Could not start Pillar 0 activation"));
+				return;
+			}
+			int32 DefDrones = 0;
+			for (const auto& D : GM->GetDrones())
+			{
+				if (IsValid(D) && D->GetObjectiveTarget() == P0 && D->GetKind() == EDroneKind::Concept) ++DefDrones;
+			}
+			if (DefDrones < 4)
+			{
+				Fail(FString::Printf(TEXT("Expected >=4 stick defense drones targeting Pillar 0, got %d"), DefDrones));
+				return;
+			}
+			// Enemy projectile damages pillar integrity; dropping to 0 resets it cleanly.
+			P0->ApplyEnemyProjectileDamage(OrbitalOasisLayout::PillarMaxIntegrity + 50.f);
+			if (P0->GetPillarState() != EOasisPillarState::Inactive || Trial.GetActiveDefensePillar() != nullptr)
+			{
+				Fail(TEXT("Pillar 0 did not reset on defense failure"));
+				return;
+			}
+			// Retry & verify Boss phase trigger after all 12 complete
+			if (!Trial.TryInteractPillar(*Hero, *GM) || P0->GetPillarState() != EOasisPillarState::Activating)
+			{
+				Fail(TEXT("Could not retry Pillar 0 activation"));
+				return;
+			}
+			SmokePhase = 1;
+			SmokePhaseTime = 0.f;
+			return;
+		}
+		if (SmokePhase == 1)
+		{
+			// Let Pillar 0 hold progress advance briefly, then test full completion -> Boss awakening
+			AOrbitalEnergyPillar* P0 = Trial.GetPillars()[0];
+			if (SmokePhaseTime < 1.0f) return;
+			if (P0->GetHoldElapsed() < 0.7f)
+			{
+				Fail(FString::Printf(TEXT("Pillar 0 hold timer did not advance: %.2f"), P0->GetHoldElapsed()));
+				return;
+			}
+			// Complete pillars 0..11; the 12th automatically triggers Boss phase!
+			for (int32 I = 0; I < 12; ++I)
+			{
+				Trial.GetPillars()[I]->ForceCompleteActivation();
+			}
+			if (Trial.GetPhase() != EOasisTrialPhase::Boss || Boss->GetBossState() == EOasisBossState::Dormant)
+			{
+				Fail(TEXT("Activating 12th pillar did not awaken Oasis Boss"));
+				return;
+			}
+			int32 DeactPerStrip[3] = {0, 0, 0};
+			int32 TotalDeact = 0;
+			for (const auto& P : Trial.GetPillars())
+			{
+				if (P->GetPillarState() == EOasisPillarState::BossDeactivated)
+				{
+					DeactPerStrip[FMath::Clamp(P->GetStripIndex(), 0, 2)]++;
+					++TotalDeact;
+				}
+			}
+			if (TotalDeact != 6 || DeactPerStrip[0] != 2 || DeactPerStrip[1] != 2 || DeactPerStrip[2] != 2)
+			{
+				Fail(FString::Printf(TEXT("Expected 2 deactivated pillars per strip (6 total), got %d/%d/%d"),
+					DeactPerStrip[0], DeactPerStrip[1], DeactPerStrip[2]));
+				return;
+			}
+			// Position player in front of Boss so Boss can lift, spin up, and begin laser attack
+			const FVector BossBase = Boss->GetBaseLocalLocation();
+			const FVector BossView = HullT.TransformPosition(BossBase + FVector(0., 0., -8000.));
+			Hero->SetActorLocation(BossView, false, nullptr, ETeleportType::TeleportPhysics);
+			Move->StopMovementImmediately();
+			Hero->RefreshOrbitalFrameAfterTeleport();
+			SmokePhase = 2;
+			SmokePhaseTime = 0.f;
+			return;
+		}
+		if (SmokePhase == 2)
+		{
+			if (SmokePhaseTime < 2.6f) return;
+			const FVector Delta = Boss->GetCurrentLocalLocation() - Boss->GetBaseLocalLocation();
+			if (Boss->GetLiftAmountCm() < 4400.f || Boss->GetSpinSpeedDegPerSec() < 45.f)
+			{
+				Fail(FString::Printf(TEXT("Boss did not lift/accelerate properly: lift=%.1f spin=%.1f"),
+					Boss->GetLiftAmountCm(), Boss->GetSpinSpeedDegPerSec()));
+				return;
+			}
+			if (FMath::Abs(Delta.Size() - Boss->GetLiftAmountCm()) > 2.f)
+			{
+				Fail(TEXT("Boss drifted laterally instead of lifting strictly along normal"));
+				return;
+			}
+			// Half-HP shield lock test: deal 1500 dmg while 6 pillars still deactivated -> clamps to 50% (900 HP)!
+			FDamageEvent DmgEv;
+			Boss->TakeDamage(1500.f, DmgEv, PC, Hero);
+			if (!Boss->IsShieldLocked() || FMath::Abs(Boss->GetBossHP() - Boss->GetBossMaxHP() * 0.5f) > 1.f)
+			{
+				Fail(FString::Printf(TEXT("Boss half-HP shield lock failed: locked=%d hp=%.1f/%.1f"),
+					Boss->IsShieldLocked() ? 1 : 0, Boss->GetBossHP(), Boss->GetBossMaxHP()));
+				return;
+			}
+			// Reactivate all 6 Boss-deactivated pillars instantaneously (ZERO wait!)
+			for (const auto& P : Trial.GetPillars())
+			{
+				if (P->GetPillarState() == EOasisPillarState::BossDeactivated)
+				{
+					Hero->SetActorLocation(P->GetActorLocation() + P->GetActorForwardVector() * 250.f + P->GetActorUpVector() * 120.f,
+						false, nullptr, ETeleportType::TeleportPhysics);
+					if (!Trial.TryInteractPillar(*Hero, *GM) || P->GetPillarState() != EOasisPillarState::Active)
+					{
+						Fail(TEXT("Boss-deactivated pillar did not reactivate instantaneously"));
+						return;
+					}
+				}
+			}
+			if (Trial.GetBossDeactivatedPillarCount() != 0)
+			{
+				Fail(TEXT("Boss-deactivated pillars remain after reactivation"));
+				return;
+			}
+			// Tick once to push shield count = 0 to Boss, then finish off Boss
+			SmokePhase = 3;
+			SmokePhaseTime = 0.f;
+			return;
+		}
+		if (SmokePhase == 3)
+		{
+			if (Boss->IsShieldLocked())
+			{
+				Fail(TEXT("Boss shield did not unlock after reactivating all 6 pillars"));
+				return;
+			}
+			FDamageEvent DmgEv;
+			Boss->TakeDamage(1200.f, DmgEv, PC, Hero);
+			if (Boss->GetBossState() != EOasisBossState::Defeated || Trial.GetPhase() != EOasisTrialPhase::Complete
+				|| !Trial.HasStoppedSpawning() || !Door->IsDoorOpen())
+			{
+				Fail(TEXT("Boss defeat did not complete trial, stop spawning, and open door"));
+				return;
+			}
+			SmokePhase = 4;
+			SmokePhaseTime = 0.f;
+			return;
+		}
+		if (SmokePhase == 4)
+		{
+			if (SmokePhaseTime < 2.8f) return;
+			if (!Door->IsFullyOpen())
+			{
+				Fail(FString::Printf(TEXT("Door did not finish opening: alpha=%.2f"), Door->GetOpenAlpha()));
+				return;
+			}
+			if (World->SweepTestByChannel(Mouth, Inside, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(200.f)))
+			{
+				Fail(TEXT("Oasis mouth still blocked after door fully opened"));
+				return;
+			}
+			if (Boss->GetLiftAmountCm() > 5.f || Boss->GetSpinSpeedDegPerSec() > 10.f)
+			{
+				Fail(FString::Printf(TEXT("Defeated Boss did not return to rest/slow spin: lift=%.1f spin=%.1f"),
+					Boss->GetLiftAmountCm(), Boss->GetSpinSpeedDegPerSec()));
+				return;
+			}
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis gameplay PASS (door seal/open, Skiff 10-part repair, 12 pillars, 15s defense, 20%% drop, Orrery Boss lift/shield/defeat)"));
+			bOrbitalSmokeActive = false;
+			UKismetSystemLibrary::QuitGame(World, PC, EQuitPreference::Quit, false);
+			return;
+		}
+		return;
+	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("GravityTest")))
 	{
 		if (SmokePhase == 0 && SmokePhaseTime < .4f) return;
@@ -268,6 +546,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 					PitchDeg, RollAlignDot);
 
 				// Board Skiff for piloted gravity & physics checks
+				Ship->SetRepaired(true);
 				Hero->SetActorLocation(Ship->GetActorLocation() + FVector(0, 0, 50), false, nullptr, ETeleportType::TeleportPhysics);
 				if (!Hero->TogglePilot(*Ship)) { Fail(TEXT("Could not board Skiff for GravityTest")); return; }
 				// Ensure dampeners OFF
@@ -724,6 +1003,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		{
 			if (!CheckGlacierSite(World, *Glacier, Atmo)) { Fail(TEXT("Glacier site geometry")); return; }
 			// Board Skiff directly for flight corridor test.
+			Ship->SetRepaired(true);
 			Hero->SetActorLocation(Ship->GetActorLocation() + FVector(0, 0, 50), false, nullptr, ETeleportType::TeleportPhysics);
 			if (!Hero->TogglePilot(*Ship)) { Fail(TEXT("Could not board Skiff for GlacierTest")); return; }
 			StageActor->SetSmokeSolarSimTime(20.0); // Low tide
@@ -1516,8 +1796,30 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		}
 		break;
 	}
-	case 20: // Walk from spawn up the aft stair. Do not teleport into the seat.
+	case 20: // Walk from spawn up the aft stair. Verify Skiff is locked until repaired with 10 parts, then board.
 	{
+		if (Ship->CanRepair(*Hero))
+		{
+			if (!Ship->IsRepaired())
+			{
+				if (Ship->CanBoard(*Hero))
+				{
+					Fail(TEXT("Unrepaired Skiff allowed boarding"));
+					return;
+				}
+				if (UERInventorySubsystem* Inv = UERInventorySubsystem::Get(World))
+				{
+					int32 Rem = 0;
+					Inv->AddItem(OrbitalOasisLayout::MechanicalPartItemId, OrbitalOasisLayout::RepairPartsRequired, Rem);
+				}
+				if (!StageActor->GetOasisTrial().TryRepairSkiff(*Hero, *Ship) || !Ship->IsRepaired())
+				{
+					Fail(TEXT("Skiff failed to repair with 10 mechanical parts"));
+					return;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff locked -> 10-part repair -> unlocked PASS"));
+			}
+		}
 		if (Ship->CanBoard(*Hero))
 		{
 			Key(EKeys::F,true);
@@ -2136,7 +2438,8 @@ void UERSmokeDriverSubsystem::TickOrbitalFrontEndSmoke(float DeltaSeconds)
 		}
 		if (GM->IsEntered() || GM->IsFrontEndPaused() || UGameplayStatics::IsGamePaused(World)
 			|| !Front->IsInViewport() || !Front->IsLayerFrontEndMode()
-			|| Front->GetVisibility() != ESlateVisibility::Visible || !PC->bShowMouseCursor)
+			|| Front->GetVisibility() != ESlateVisibility::Visible || !PC->bShowMouseCursor
+			|| Front->IsDebugPanelVisible())
 		{
 			FailFrontEnd(TEXT("Cosmos start front-end state is wrong"));
 			return;
@@ -2206,10 +2509,74 @@ void UERSmokeDriverSubsystem::TickOrbitalFrontEndSmoke(float DeltaSeconds)
 		}
 		GM->HandleEscapeRequest(OrbPC);
 		if (!GM->IsFrontEndOpen() || !GM->IsFrontEndPaused() || GM->IsEntered()
-			|| !UGameplayStatics::IsGamePaused(World) || Front->GetVisibility() != ESlateVisibility::Visible)
+			|| !UGameplayStatics::IsGamePaused(World) || Front->GetVisibility() != ESlateVisibility::Visible
+			|| !Front->IsDebugPanelVisible())
 		{
-			FailFrontEnd(TEXT("Esc did not open the Hall pause front-end"));
+			FailFrontEnd(TEXT("Esc did not open the Hall pause front-end with debug panel"));
 			return;
+		}
+		// Verify all 4 Esc pause debug actions
+		{
+			UERRunSubsystem* RunSub = UERRunSubsystem::Get(World);
+			AOrbitalStageActor* Stage = GM->GetStageActor();
+			AOrbitalSkiff* Skiff = GM->GetSkiff();
+			if (!RunSub || !Stage || !Skiff)
+			{
+				FailFrontEnd(TEXT("Missing RunSub, Stage, or Skiff for pause debug verification"));
+				return;
+			}
+			// 1. God Mode toggle
+			const int32 StartHP = RunSub->GetHealth();
+			if (!Front->ClickDebugAction(TEXT("ToggleGodMode")) || !RunSub->IsGodMode()
+				|| RunSub->ApplyDamage(50) != 0 || RunSub->GetHealth() != StartHP)
+			{
+				FailFrontEnd(TEXT("Debug GodMode ON failed to block damage"));
+				return;
+			}
+			if (!Front->ClickDebugAction(TEXT("ToggleGodMode")) || RunSub->IsGodMode()
+				|| RunSub->ApplyDamage(10) != 10)
+			{
+				FailFrontEnd(TEXT("Debug GodMode OFF failed to restore damage"));
+				return;
+			}
+			RunSub->HealToFull();
+
+			// 2. Repair Skiff (auto-resumes)
+			if (!Front->ClickDebugAction(TEXT("RepairSkiff")) || !Skiff->IsRepaired() || !GM->IsEntered() || UGameplayStatics::IsGamePaused(World))
+			{
+				FailFrontEnd(TEXT("Debug RepairSkiff failed"));
+				return;
+			}
+
+			// 3. Summon Oasis Boss (pause again, click, verify boss + 6 deactivated pillars + auto-resume)
+			GM->HandleEscapeRequest(OrbPC);
+			if (!Front->ClickDebugAction(TEXT("SummonOasisBoss"))
+				|| Stage->GetOasisTrial().GetPhase() != EOasisTrialPhase::Boss
+				|| Stage->GetOasisTrial().GetBossDeactivatedPillarCount() != 6
+				|| !Stage->GetOasisTrial().GetBoss() || !Stage->GetOasisTrial().GetBoss()->IsEnemyEngaged()
+				|| !GM->IsEntered())
+			{
+				FailFrontEnd(TEXT("Debug SummonOasisBoss failed"));
+				return;
+			}
+
+			// 4. Complete Oasis Trial (pause again, click, verify 12 active pillars + defeated boss + open door + stop spawn)
+			GM->HandleEscapeRequest(OrbPC);
+			if (!Front->ClickDebugAction(TEXT("CompleteOasisTrial"))
+				|| !Stage->GetOasisTrial().IsComplete()
+				|| Stage->GetOasisTrial().GetActivatedPillarCount() != 12
+				|| !Stage->GetOasisTrial().GetBoss() || Stage->GetOasisTrial().GetBoss()->GetBossState() != EOasisBossState::Defeated
+				|| !Stage->GetOasisTrial().IsDoorOpen()
+				|| !Stage->GetOasisTrial().HasStoppedSpawning()
+				|| !GM->IsEntered())
+			{
+				FailFrontEnd(TEXT("Debug CompleteOasisTrial failed"));
+				return;
+			}
+
+			// Re-open pause menu so remaining Settings/Esc checks proceed normally
+			GM->HandleEscapeRequest(OrbPC);
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Esc pause debug panel PASS (GodMode, RepairSkiff, SummonOasisBoss, CompleteOasisTrial)"));
 		}
 		Front->ClickSettingsEntry();
 		if (!Front->IsSettingsPanelOpen())

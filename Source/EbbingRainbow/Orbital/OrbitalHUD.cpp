@@ -1,10 +1,13 @@
 #include "Orbital/OrbitalHUD.h"
+#include "Campaign/ERInventorySubsystem.h"
 #include "Orbital/OrbitalCharacter.h"
 #include "Orbital/OrbitalGameMode.h"
 #include "Orbital/OrbitalGravitySubsystem.h"
 #include "Orbital/OrbitalGravityZone.h"
 #include "Orbital/OrbitalHabitat.h"
+#include "Orbital/OrbitalMeadowStreamer.h"
 #include "Orbital/OrbitalMovementComponent.h"
+#include "Orbital/OrbitalOasisGameplay.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalSpiderBoss.h"
 #include "Orbital/OrbitalSkiff.h"
@@ -1161,6 +1164,117 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 			DrawResonantText(TEXT("F"), CX, Y + 13.f * S, 15.f, S, OrbWhite, true);
 		}
 
+		// Minimalist [F] keycap + diamond pillar emblem when beside an interactable Oasis Energy Pillar.
+		if (Stage && !Hero->IsPiloting())
+		{
+			if (const AOrbitalEnergyPillar* Pillar = Stage->GetOasisTrial().FindInteractablePillar(*Hero))
+			{
+				const bool bBossReactivate = (Pillar->GetPillarState() == EOasisPillarState::BossDeactivated);
+				const FLinearColor PCol = bBossReactivate
+					? FLinearColor(1.f, 0.80f, 0.24f)
+					: FLinearColor(0.92f, 0.97f, 1.0f);
+				const float Y = CY + 60.f * S;
+				DrawShadowLine(CX, Y - 15.f * S, CX, Y + 1.f * S, S, PCol, 3.0f * S);
+				DrawShadowLine(CX - 5.f * S, Y + 1.f * S, CX + 5.f * S, Y + 1.f * S, S, PCol, 2.0f * S);
+				DrawDiamond(CX, Y - 21.f * S, 5.5f * S, S, PCol, 1.5f * S, bBossReactivate);
+				DrawBoxOutline(CX - 12.f * S, Y + 11.f * S, 24.f * S, 24.f * S, S, OrbWhite, 1.4f * S);
+				DrawResonantText(TEXT("F"), CX, Y + 13.f * S, 15.f, S, OrbWhite, true);
+			}
+		}
+
+		// Minimalist top-center progress bar for an active 15s Oasis pillar defense.
+		if (Stage)
+		{
+			if (const AOrbitalEnergyPillar* DefPillar = Stage->GetOasisTrial().GetActiveDefensePillar())
+			{
+				const float HoldRatio = DefPillar->GetHoldProgress();
+				const float HpRatio = DefPillar->GetIntegrityRatio();
+				const float BarW = 280.f * S;
+				const float BarH = 6.f * S;
+				const float BarX = CX - BarW * 0.5f;
+				const float BarY = 48.f * S;
+				const FLinearColor HoldCol = FMath::Lerp(FLinearColor(0.90f, 0.96f, 1.0f), FLinearColor(1.0f, 0.80f, 0.24f), HoldRatio);
+				const FLinearColor HpCol = (HpRatio < 0.35f) ? FLinearColor(1.f, 0.28f, 0.16f) : OrbWhite;
+				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.58f), BarX - 2.f * S, BarY - 2.f * S, BarW + 4.f * S, BarH + 12.f * S);
+				DrawRect(HoldCol, BarX, BarY, BarW * HoldRatio, BarH);
+				DrawRect(HpCol, BarX, BarY + BarH + 3.f * S, BarW * HpRatio, 3.f * S);
+				DrawBoxOutline(BarX - 2.f * S, BarY - 2.f * S, BarW + 4.f * S, BarH + 12.f * S, S, OrbWhite, 1.1f * S);
+				const float RemainSec = FMath::Max(0.f, OrbitalOasisLayout::PillarHoldDuration - DefPillar->GetHoldElapsed());
+				DrawResonantText(FString::Printf(TEXT("%.1f"), RemainSec), CX, BarY - 20.f * S, 13.f, S, HoldCol, true);
+			}
+		}
+
+		// Minimalist top-center geometric HP bar + 6 shield-pillar pips for the Oasis Orrery Boss.
+		if (Stage)
+		{
+			if (const AOrbitalOasisBoss* OasisBoss = Stage->GetOasisTrial().GetBoss(); OasisBoss && OasisBoss->IsEnemyEngaged())
+			{
+				const float Ratio = FMath::Clamp(OasisBoss->GetBossHP() / FMath::Max(1.f, OasisBoss->GetBossMaxHP()), 0.f, 1.f);
+				const bool bLocked = OasisBoss->IsShieldLocked();
+				const int32 ShieldLeft = OasisBoss->GetShieldedPillarCount();
+				const float BarW = 360.f * S;
+				const float BarH = 7.f * S;
+				const float BarX = CX - BarW * 0.5f;
+				const float BarY = 48.f * S;
+				const FLinearColor BarCol = (bLocked && Ratio <= 0.505f)
+					? FLinearColor(0.88f, 0.95f, 1.0f)
+					: FLinearColor(1.0f, 0.72f, 0.22f);
+				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.58f), BarX - 2.f * S, BarY - 2.f * S, BarW + 4.f * S, BarH + 4.f * S);
+				DrawRect(BarCol, BarX, BarY, BarW * Ratio, BarH);
+				DrawBoxOutline(BarX - 2.f * S, BarY - 2.f * S, BarW + 4.f * S, BarH + 4.f * S, S, OrbWhite, 1.2f * S);
+				// 50% shield lock threshold notch
+				DrawShadowLine(CX, BarY - 3.f * S, CX, BarY + BarH + 3.f * S, S, OrbWhite, 1.6f * S);
+				// 6 pillar lock diamond pips (hollow white = still deactivated & shielding, filled gold = reactivated)
+				constexpr int32 TotalBossPillars = OrbitalOasisLayout::NumStrips * OrbitalOasisLayout::BossDeactivatedPerStrip;
+				for (int32 I = 0; I < TotalBossPillars; ++I)
+				{
+					const float PipX = CX + (float(I) - 2.5f) * 18.f * S;
+					const float PipY = BarY + BarH + 14.f * S;
+					const bool bRestored = I < (TotalBossPillars - ShieldLeft);
+					const FLinearColor PipCol = bRestored ? FLinearColor(1.f, 0.80f, 0.24f) : FLinearColor(0.92f, 0.97f, 1.0f);
+					DrawDiamond(PipX, PipY, 4.6f * S, S, PipCol, 1.3f * S, bRestored);
+				}
+
+				const FVector BossProj = Canvas->Project(OasisBoss->GetCoreWorldLocation());
+				if (BossProj.Z > 0.f && BossProj.X > 16.f && BossProj.X < W - 16.f && BossProj.Y > 16.f && BossProj.Y < H - 16.f)
+				{
+					DrawDiamond(BossProj.X, BossProj.Y, 13.f * S, S, BarCol, 1.6f * S, false);
+				}
+			}
+		}
+
+		// World-space beacons for inactive/corrupted Oasis pillars while inside the cylinder.
+		if (Stage && Stage->GetOasisTrial().GetPhase() != EOasisTrialPhase::Complete)
+		{
+			if (const FOrbitalBodyRuntime* OasisBody = Stage->FindBodyByKind(EOrbitalBodyKind::BarrelStation))
+			{
+				const FVector LocalHero = OasisBody->CurrTransform.InverseTransformPosition(Hero->GetActorLocation());
+				const double RadialM = FMath::Sqrt(LocalHero.Y * LocalHero.Y + LocalHero.Z * LocalHero.Z) * 0.01;
+				if (FMath::Abs(LocalHero.X) * 0.01 <= UOrbitalMeadowStreamer::ViewerInsideHalfLengthMeters
+					&& RadialM <= UOrbitalMeadowStreamer::ViewerInsideRadiusMeters)
+				{
+					const float Pulse = 0.55f + 0.45f * FMath::Sin(World->GetTimeSeconds() * 6.5f);
+					for (const TObjectPtr<AOrbitalEnergyPillar>& Pillar : Stage->GetOasisTrial().GetPillars())
+					{
+						if (!IsValid(Pillar)) continue;
+						const EOasisPillarState PState = Pillar->GetPillarState();
+						if (PState == EOasisPillarState::Active) continue;
+						const FVector Apex = Pillar->GetApexWorldLocation();
+						const float Dist = FVector::Dist(Apex, Hero->GetActorLocation());
+						if (Dist < 1200.f) continue;
+						const FVector Proj = Canvas->Project(Apex);
+						if (Proj.Z <= 0.f || Proj.X < 24.f || Proj.X > W - 24.f || Proj.Y < 24.f || Proj.Y > H - 24.f) continue;
+						const FLinearColor MarkCol = (PState == EOasisPillarState::BossDeactivated)
+							? FLinearColor(1.f, 0.42f + 0.40f * Pulse, 0.25f + 0.55f * Pulse, 0.92f)
+							: (PState == EOasisPillarState::Activating)
+								? FLinearColor(1.f, 0.80f, 0.24f, 0.95f)
+								: FLinearColor(0.90f, 0.96f, 1.0f, 0.65f);
+						DrawDiamond(Proj.X, Proj.Y, PState == EOasisPillarState::BossDeactivated ? 7.f * S : 4.5f * S, S, MarkCol, 1.3f * S, PState == EOasisPillarState::Activating);
+					}
+				}
+			}
+		}
+
 		// Minimalist top-center geometric HP bar + marker while the Reliquary Spider Boss is engaged.
 		if (Stage)
 		{
@@ -1187,22 +1301,41 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 			}
 		}
 
-		// A wing glyph marks the parked seat. Show the key only when it will work.
+		// A wing glyph marks the parked seat. Show gear + N/10 before repair, and [F] when ready.
 		if (const auto* Ship = OrbGM->GetSkiff(); Ship && !Hero->IsPiloting())
 		{
-			const bool bReady = Ship->CanBoard(*Hero);
+			const bool bRepaired = Ship->IsRepaired();
+			const bool bCanBoard = bRepaired && Ship->CanBoard(*Hero);
+			const bool bCanRepair = !bRepaired && Ship->CanRepair(*Hero);
+			const int32 HaveParts = (!bRepaired && UERInventorySubsystem::Get(this))
+				? UERInventorySubsystem::Get(this)->GetItemCount(OrbitalOasisLayout::MechanicalPartItemId)
+				: 0;
+			const bool bHasEnough = HaveParts >= OrbitalOasisLayout::RepairPartsRequired;
+			const bool bReady = bCanBoard || bCanRepair;
 			const FVector P = Canvas->Project(Ship->GetActorTransform().TransformPosition(FVector(0,0,201)));
 			const float Range = FVector::Distance(Ship->GetActorLocation(), Hero->GetActorLocation());
 			if (bReady || (P.Z > 0 && Range < 8500 && Range > 220))
 			{
 				const float X = bReady ? CX : P.X;
 				const float Y = bReady ? CY+60*S : P.Y;
+				const FLinearColor WingCol = bRepaired ? OrbWhite : (bHasEnough ? FLinearColor(1.f, 0.80f, 0.24f) : OrbWhiteDim);
 				for (float Side : {-1.f,1.f})
 				{
-					DrawShadowLine(X, Y-6*S, X+Side*19*S, Y+5*S, S, OrbWhite, 2*S);
-					DrawShadowLine(X+Side*19*S, Y+5*S, X+Side*6*S, Y+2*S, S, OrbWhite, 2*S);
+					DrawShadowLine(X, Y-6*S, X+Side*19*S, Y+5*S, S, WingCol, 2*S);
+					DrawShadowLine(X+Side*19*S, Y+5*S, X+Side*6*S, Y+2*S, S, WingCol, 2*S);
 				}
-				if (bReady)
+				if (!bRepaired)
+				{
+					DrawItemIcon(TEXT("Gear"), X - 20.f * S, Y + 22.f * S, 6.5f * S, S, WingCol, true);
+					DrawResonantText(FString::Printf(TEXT("%d/%d"), HaveParts, OrbitalOasisLayout::RepairPartsRequired),
+						X + 10.f * S, Y + 14.f * S, 13.f, S, WingCol, true);
+					if (bCanRepair && bHasEnough)
+					{
+						DrawBoxOutline(X - 12 * S, Y + 36 * S, 24 * S, 24 * S, S, FLinearColor(1.f, 0.80f, 0.24f), 1.4f * S);
+						DrawResonantText(TEXT("F"), X, Y + 38 * S, 15.f, S, FLinearColor(1.f, 0.80f, 0.24f), true);
+					}
+				}
+				else if (bCanBoard)
 				{
 					DrawBoxOutline(X-12*S,Y+11*S,24*S,24*S,S,OrbWhite,1.4f*S);
 					DrawResonantText(TEXT("F"), X,Y+13*S,15.f,S,OrbWhite,true);
@@ -1390,6 +1523,34 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 		const float RadarX = W - 64.f * S - RadarR;
 		const float RadarY = 64.f * S + RadarR;
 		DrawSolarOrrery(Stage, Hero, RadarX, RadarY, RadarR, U, false);
+
+		// Compact Oasis pillar counter right beneath the radar when inside Oasis (pure icon + X/12).
+		const FOrbitalOasisTrial& Trial = Stage->GetOasisTrial();
+		if (Trial.GetTotalPillarCount() > 0 && Trial.GetPhase() != EOasisTrialPhase::Complete)
+		{
+			if (const FOrbitalBodyRuntime* OasisBody = Stage->FindBodyByKind(EOrbitalBodyKind::BarrelStation))
+			{
+				const FVector LocalHero = OasisBody->CurrTransform.InverseTransformPosition(Hero->GetActorLocation());
+				const double RadialM = FMath::Sqrt(LocalHero.Y * LocalHero.Y + LocalHero.Z * LocalHero.Z) * 0.01;
+				if (FMath::Abs(LocalHero.X) * 0.01 <= UOrbitalMeadowStreamer::ViewerInsideHalfLengthMeters
+					&& RadialM <= UOrbitalMeadowStreamer::ViewerInsideRadiusMeters)
+				{
+					const float CYCounter = RadarY + RadarR + 20.f * U;
+					const bool bInBoss = (Trial.GetPhase() == EOasisTrialPhase::Boss);
+					const int32 Done = bInBoss
+						? (OrbitalOasisLayout::NumStrips * OrbitalOasisLayout::BossDeactivatedPerStrip - Trial.GetBossDeactivatedPillarCount())
+						: Trial.GetActivatedPillarCount();
+					const int32 Total = bInBoss
+						? (OrbitalOasisLayout::NumStrips * OrbitalOasisLayout::BossDeactivatedPerStrip)
+						: Trial.GetTotalPillarCount();
+					const FLinearColor CCol = (Done >= Total) ? FLinearColor(1.f, 0.80f, 0.24f) : OrbWhite;
+					FERVisorPainter VP = MakeVisorPainter();
+					VP.Diamond(FVector2D(RadarX - 24.f * U, CYCounter), 5.f * U, CCol, 1.3f * U, bInBoss && Done >= Total, true);
+					DrawResonantTextAligned(FString::Printf(TEXT("%d/%d"), Done, Total),
+						RadarX - 12.f * U, CYCounter - 8.f * U, 14.f, U, CCol, EERVisorAlign::Left);
+				}
+			}
+		}
 	}
 
 	// 2c. 底部中央 6DOF 运动仪（缩小 25%，纯图形无速度数字与 [T]/[V] 键帽）

@@ -425,6 +425,40 @@ void UERHallHUD::BuildLayout()
 		}
 	}
 
+#if !UE_BUILD_SHIPPING
+	// 右下调试面板 (仅 Esc 暂停且宿主注入了调试动作时显示；挂在 DashCanvas 下随设置/观景自动隐藏)
+	if (!DebugPanelBorder)
+	{
+		DebugPanelBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("DebugPanelBorder"));
+		DebugPanelBorder->SetBrush(ERUI::RoundedBrush(0.0f, FLinearColor(0.006f, 0.007f, 0.010f, 0.88f), 1.0f, FLinearColor(0.92f, 0.92f, 0.90f, 0.24f)));
+		DebugPanelBorder->SetPadding(FMargin(22.0f, 18.0f, 22.0f, 16.0f));
+		DebugPanelBorder->SetVisibility(ESlateVisibility::Collapsed);
+
+		UVerticalBox* DebugCol = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("DebugCol"));
+		DebugPanelBorder->SetContent(DebugCol);
+
+		UTextBlock* DebugTitle = ERUI::MakeText(this, INVTEXT("DEBUG · 调试"), EERTypeScale::Micro, T->BoneSecondary, false);
+		ERUI::ApplyResonantText(DebugTitle, 13, true, 120, FLinearColor(0.96f, 0.72f, 0.22f, 0.95f), FVector2D(1.5f, 2.0f), 0.86f);
+		DebugCol->AddChildToVerticalBox(DebugTitle)->SetPadding(FMargin(4.0f, 0.0f, 0.0f, 8.0f));
+
+		UImage* DebugRule = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("DebugRule"));
+		DebugRule->SetBrush(ERUI::WhiteBrush(FVector2D(1.0f, 1.0f)));
+		DebugRule->SetColorAndOpacity(FLinearColor(0.92f, 0.92f, 0.90f, 0.20f));
+		DebugCol->AddChildToVerticalBox(DebugRule)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 10.0f));
+
+		DebugActionListBox = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("DebugActionListBox"));
+		DebugCol->AddChildToVerticalBox(DebugActionListBox);
+
+		if (UCanvasPanelSlot* DebugSlot = DashCanvas->AddChildToCanvas(DebugPanelBorder))
+		{
+			DebugSlot->SetAnchors(FAnchors(1.0f, 1.0f));
+			DebugSlot->SetAlignment(FVector2D(1.0f, 1.0f));
+			DebugSlot->SetPosition(FVector2D(-72.0f, -82.0f));
+			DebugSlot->SetAutoSize(true);
+		}
+	}
+#endif
+
 	// 第一人称准星与交互提示均挂在 RootCanvas, 不受标题菜单 Dashboard 隐藏影响
 	if (!CrosshairDot)
 	{
@@ -793,7 +827,101 @@ void UERHallHUD::RefreshFrontEndState()
 {
 	RefreshTitleMenuState();
 	RefreshCampaignSaveNotice();
+#if !UE_BUILD_SHIPPING
+	RefreshDebugActions();
+#endif
 }
+
+#if !UE_BUILD_SHIPPING
+void UERHallHUD::SetDebugActions(TArray<FERFrontEndDebugAction> InActions)
+{
+	DebugActions = MoveTemp(InActions);
+	RebuildDebugActionList();
+	SetDebugPanelVisible(bDebugPanelRequested);
+}
+
+void UERHallHUD::RebuildDebugActionList()
+{
+	DebugActionButtons.Reset();
+	if (!DebugActionListBox)
+	{
+		return;
+	}
+	DebugActionListBox->ClearChildren();
+	for (int32 I = 0; I < DebugActions.Num(); ++I)
+	{
+		const FERFrontEndDebugAction& Entry = DebugActions[I];
+		const FText Label = Entry.LabelProvider ? Entry.LabelProvider() : FText::FromName(Entry.Id);
+		UERActionButton* Btn = UERActionButton::Make(this, Label, 16, true, false);
+		Btn->SetResonantHudStyle(true, true);
+		Btn->SetMinSize(220.0f, 0.0f);
+		Btn->SetUrgent(Entry.ActiveProvider ? Entry.ActiveProvider() : false);
+		Btn->SetNativeClick([this, I]()
+		{
+			if (DebugActions.IsValidIndex(I) && DebugActions[I].Action)
+			{
+				DebugActions[I].Action();
+				RefreshDebugActions();
+			}
+		});
+		DebugActionListBox->AddChildToVerticalBox(Btn)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 6.0f));
+		DebugActionButtons.Add(Btn);
+	}
+}
+
+void UERHallHUD::SetDebugPanelVisible(bool bVisible)
+{
+	bDebugPanelRequested = bVisible;
+	if (!DebugPanelBorder)
+	{
+		return;
+	}
+	const bool bShow = bDebugPanelRequested && !DebugActions.IsEmpty();
+	if (bShow && DebugActionButtons.Num() != DebugActions.Num())
+	{
+		RebuildDebugActionList();
+	}
+	DebugPanelBorder->SetVisibility(bShow ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	if (bShow)
+	{
+		RefreshDebugActions();
+	}
+}
+
+bool UERHallHUD::IsDebugPanelVisible() const
+{
+	return DebugPanelBorder && DebugPanelBorder->GetVisibility() == ESlateVisibility::Visible;
+}
+
+void UERHallHUD::RefreshDebugActions()
+{
+	for (int32 I = 0; I < DebugActions.Num() && I < DebugActionButtons.Num(); ++I)
+	{
+		if (UERActionButton* Btn = DebugActionButtons[I].Get())
+		{
+			if (DebugActions[I].LabelProvider)
+			{
+				Btn->SetLabel(DebugActions[I].LabelProvider());
+			}
+			Btn->SetUrgent(DebugActions[I].ActiveProvider ? DebugActions[I].ActiveProvider() : false);
+		}
+	}
+}
+
+bool UERHallHUD::ClickDebugAction(FName ActionId)
+{
+	for (int32 I = 0; I < DebugActions.Num(); ++I)
+	{
+		if (DebugActions[I].Id == ActionId && DebugActions[I].Action)
+		{
+			DebugActions[I].Action();
+			RefreshDebugActions();
+			return true;
+		}
+	}
+	return false;
+}
+#endif
 
 void UERHallHUD::RefreshTitleMenuState()
 {

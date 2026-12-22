@@ -72,6 +72,9 @@ public:
 	void Board(AOrbitalCharacter& Hero);
 	FVector GetPilotEyeOffset() const;
 	bool CanBoard(const AOrbitalCharacter& Hero) const;
+	bool CanRepair(const AOrbitalCharacter& Hero) const;
+	bool IsRepaired() const { return bRepaired; }
+	void SetRepaired(bool bInRepaired);
 	bool FindExit(const AOrbitalCharacter& Hero, FVector& OutPosition) const;
 	bool AllowsAttitude(const FQuat& Rotation) const;
 	void ResolveFlightTravel(
@@ -100,6 +103,7 @@ private:
 
 	float CanopyTravel = 1.f;
 	bool bOpening = true;
+	bool bRepaired = false;
 
 	TWeakObjectPtr<AActor> HomeDock;
 	FTransform DockPose = FTransform::Identity;

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Orbital/OrbitalSolarSystem.h"
+#include "Orbital/OrbitalOasisGameplay.h"
 #include "Orbital/OrbitalReliquary.h"
 #include "Orbital/OrbitalTargetCore.h"
 #include "OrbitalSceneBuilder.generated.h"
@@ -44,6 +45,7 @@ public:
 	AOrbitalStageActor();
 
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	void BuildStage(int32 Seed);
 
@@ -63,6 +65,8 @@ public:
 
 	const TArray<FOrbitalBodyRuntime>& GetBodies() const { return Bodies; }
 	const FOrbitalReliquary& GetReliquary() const { return Reliquary; }
+	const FOrbitalOasisTrial& GetOasisTrial() const { return OasisTrial; }
+	FOrbitalOasisTrial& GetOasisTrialMutable() { return OasisTrial; }
 	bool RequestReliquaryLayout(int32 Seed);
 	void SetReliquaryExitOpen(bool bShouldOpen);
 	bool CanWakeReliquaryBoss() const;
@@ -111,6 +115,7 @@ private:
 
 	TArray<FOrbitalBodyRuntime> Bodies;
 	FOrbitalReliquary Reliquary;
+	FOrbitalOasisTrial OasisTrial;
 
 	TWeakObjectPtr<UPointLightComponent> SolarKey;
 	TWeakObjectPtr<UOrbitalCalderaShiftComponent> CalderaShifter;

@@ -7,6 +7,7 @@
 #include "Orbital/OrbitalGameMode.h"
 #include "Orbital/OrbitalGlacierAtmosphere.h"
 #include "Orbital/OrbitalGravitySubsystem.h"
+#include "Orbital/OrbitalHabitat.h"
 #include "Orbital/OrbitalMonolithCube.h"
 #include "Orbital/OrbitalSolarSystem.h"
 #include "Core/ERLog.h"
@@ -63,6 +64,7 @@ void AOrbitalStageActor::BuildStage(int32 Seed)
 	Zones.Reset();
 	Targets.Reset();
 	MonolithCubes.Reset();
+	OasisTrial.Reset();
 	CalderaShifter.Reset();
 	GlacierAtmosphere.Reset();
 
@@ -70,6 +72,14 @@ void AOrbitalStageActor::BuildStage(int32 Seed)
 	Builder.BuildSky();
 	Builder.BuildSolarSystem(Seed);
 	InitOasisSunlight();
+
+	if (const FOrbitalBodyRuntime* OasisBody = FindBodyByKind(EOrbitalBodyKind::BarrelStation))
+	{
+		if (OasisBody->Pivot)
+		{
+			OasisTrial.Initialize(*this, *OasisBody->Pivot, Cast<AOrbitalHabitat>(OasisBody->PrimaryActor.Get()), Seed);
+		}
+	}
 
 	for (FOrbitalBodyRuntime& Body : Bodies)
 	{
@@ -89,6 +99,12 @@ void AOrbitalStageActor::BuildStage(int32 Seed)
 
 	UE_LOG(LogERWFC, Log, TEXT("[Orbital] SolarStage seed=%d bodies=%d zones=%d cores=%d build=%.1fms"),
 		Seed, Bodies.Num(), Zones.Num(), Targets.Num(), 1000. * (FPlatformTime::Seconds() - Start));
+}
+
+void AOrbitalStageActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	OasisTrial.Reset();
+	Super::EndPlay(EndPlayReason);
 }
 
 void AOrbitalStageActor::Tick(float DeltaSeconds)
@@ -457,6 +473,16 @@ bool AOrbitalStageActor::TryHitTargetCoreInRestFrame(
 	AActor* HitVictim = BestTarget ? static_cast<AActor*>(BestTarget) : static_cast<AActor*>(BestMonolith);
 	if (!HitVictim)
 	{
+		if (AOrbitalOasisBoss* OasisBoss = OasisTrial.GetBoss(); OasisBoss && OasisBoss->IsEnemyEngaged())
+		{
+			if (const FOrbitalBodyRuntime* Oasis = FindBodyByKind(EOrbitalBodyKind::BarrelStation))
+			{
+				if (OasisBoss->TryHitInRestFrame(Oasis->PrevTransform, Oasis->CurrTransform, Start, End, Radius, Damage, ShooterActor, ProjectileActor, MaxFraction))
+				{
+					return true;
+				}
+			}
+		}
 		if (AOrbitalSpiderBoss* Boss = Reliquary.GetSpiderBoss(); Boss && Boss->IsAwake() && !Boss->IsDefeated())
 		{
 			if (const FOrbitalBodyRuntime* Cube = FindBodyByKind(EOrbitalBodyKind::Reliquary))

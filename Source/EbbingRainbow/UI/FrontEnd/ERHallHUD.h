@@ -55,6 +55,17 @@ public:
 		bool bPowerLow = false;
 	};
 
+#if !UE_BUILD_SHIPPING
+	/** Host-injected debug button shown in the Esc pause screen (non-Shipping only). */
+	struct FERFrontEndDebugAction
+	{
+		FName Id;
+		TFunction<FText()> LabelProvider;
+		TFunction<bool()> ActiveProvider;
+		TFunction<void()> Action;
+	};
+#endif
+
 	// ---- Host-injected title-menu behaviour (bind after CreateWidget) ----
 	/** Whether "继续游戏" is enabled. Unbound -> enabled (layer front-ends). */
 	TFunction<bool()> CanContinueProvider;
@@ -90,6 +101,15 @@ public:
 
 	/** 刷新标题菜单与存档提示 (宿主收到外部状态变化后调用)。 */
 	void RefreshFrontEndState();
+
+#if !UE_BUILD_SHIPPING
+	/** 配置并控制 Esc 暂停界面的调试功能面板（仅非 Shipping 构建）。 */
+	void SetDebugActions(TArray<FERFrontEndDebugAction> InActions);
+	void SetDebugPanelVisible(bool bVisible);
+	bool IsDebugPanelVisible() const;
+	void RefreshDebugActions();
+	bool ClickDebugAction(FName ActionId);
+#endif
 
 	/** 与点击标题菜单「继续游戏」「开始新游戏」完全一致，供自动化烟测使用。 */
 	void ClickContinueEntry() { HandlePersonnelClicked(); }
@@ -222,6 +242,8 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<UBorder> ResourcePanelBorder;
 	UPROPERTY(Transient) TObjectPtr<UBorder> SettingsPanelBorder;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> SettingsBodyBox;
+	UPROPERTY(Transient) TObjectPtr<UBorder> DebugPanelBorder;
+	UPROPERTY(Transient) TObjectPtr<UVerticalBox> DebugActionListBox;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> OxygenResourceText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> PowerResourceText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> CoinsResourceText;
@@ -253,4 +275,10 @@ private:
 	FString CachedCoinsResource;
 	int32 CachedOxygenLowState = -1;
 	int32 CachedPowerLowState = -1;
+#if !UE_BUILD_SHIPPING
+	TArray<FERFrontEndDebugAction> DebugActions;
+	TArray<TWeakObjectPtr<UERActionButton>> DebugActionButtons;
+	bool bDebugPanelRequested = false;
+	void RebuildDebugActionList();
+#endif
 };

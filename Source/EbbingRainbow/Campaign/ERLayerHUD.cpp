@@ -244,6 +244,18 @@ void AERLayerHUD::DrawItemIcon(const FString& IconKind, float CX, float CY, floa
 		DrawDiamond(CX, CY, R * 1.05f, S, Color, T, false, bShadow);
 		DrawDiamond(CX, CY, R * 0.50f, S, Color, T * 0.8f, true, false);
 	}
+	else if (IconKind == TEXT("Gear"))
+	{
+		FERVisorPainter P = MakeVisorPainter();
+		P.Arc(FVector2D(CX, CY), R * 0.62f, 0.f, 360.f, Color, T * 1.05f, 18, bShadow);
+		P.Arc(FVector2D(CX, CY), R * 0.24f, 0.f, 360.f, Color, T * 0.9f, 12, false);
+		for (int32 K = 0; K < 6; ++K)
+		{
+			const float Ang = FMath::DegreesToRadians(60.f * float(K));
+			const FVector2D Dir(FMath::Cos(Ang), FMath::Sin(Ang));
+			P.Line(FVector2D(CX, CY) + Dir * (R * 0.58f), FVector2D(CX, CY) + Dir * (R * 1.02f), Color, T * 1.35f, bShadow);
+		}
+	}
 	else // "Hex" 及兜底
 	{
 		FERVisorPainter P = MakeVisorPainter();

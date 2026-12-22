@@ -41,6 +41,8 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	void Deactivate();
 	bool IsPoolActive() const { return bActive; }
+	bool IsFromPlayer() const { return bFromPlayer; }
+	void SetLifeRemaining(float InLifeSeconds) { LifeRemaining = FMath::Max(0.2f, InLifeSeconds); }
 
 private:
 	friend class UERSmokeDriverSubsystem;

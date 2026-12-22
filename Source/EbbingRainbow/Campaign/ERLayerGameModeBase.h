@@ -128,6 +128,7 @@ public:
 		AActor* ShooterActor,
 		AActor* ProjectileActor,
 		float MaxFraction) { return false; }
+	virtual bool TryHitCustomEnemyProjectileTarget(AActor* HitActor, float Damage, AActor* ShooterActor) { return false; }
 
 	virtual FName GetLayerRewardTag() const { return NAME_None; }
 

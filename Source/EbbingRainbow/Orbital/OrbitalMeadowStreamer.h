@@ -62,6 +62,7 @@ public:
 
 	/** Exact cylinder-surface math matching Scripts/Orbital/oasis_surface.py (all inputs/outputs: meters unless noted). */
 	static double DistanceToPathMeters(double X, double Y);
+	static void SampleSurfaceStatic(int32 Strip, double X, double Y, FVector& OutLocalPosCm, FVector& OutInwardNormal);
 	void SampleSurface(int32 Strip, double X, double Y, FVector& OutLocalPosCm, FVector& OutInwardNormal) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Meadow|Streaming", meta=(ClampMin="20.0", ClampMax="100.0"))

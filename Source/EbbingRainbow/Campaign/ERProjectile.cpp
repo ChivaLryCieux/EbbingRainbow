@@ -218,9 +218,9 @@ void ASanctumProjectile::Tick(float Dt)
 
 	if (bBlocked)
 	{
-		if (bFromPlayer)
+		if (AActor* HitActor = Hit.GetActor())
 		{
-			if (AActor* HitActor = Hit.GetActor())
+			if (bFromPlayer)
 			{
 				FPointDamageEvent DamageEvent(Damage, Hit, Velocity.GetSafeNormal(), nullptr);
 				AController* InstigatorCtrl = Shooter.IsValid() ? Shooter->GetInstigatorController() : nullptr;
@@ -229,6 +229,10 @@ void ASanctumProjectile::Tick(float Dt)
 				{
 					HitActor->TakeDamage(Damage, DamageEvent, InstigatorCtrl, this);
 				}
+			}
+			else if (GM)
+			{
+				GM->TryHitCustomEnemyProjectileTarget(HitActor, Damage, Shooter.Get());
 			}
 		}
 		Deactivate();

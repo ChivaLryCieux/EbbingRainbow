@@ -44,6 +44,7 @@ public:
 		AActor* ShooterActor,
 		AActor* ProjectileActor,
 		float MaxFraction) override;
+	virtual bool TryHitCustomEnemyProjectileTarget(AActor* HitActor, float Damage, AActor* ShooterActor) override;
 
 	virtual void DestroyAllEnemies() override { DestroyAllDrones(); }
 	virtual bool HasEngagedEnemy() const override;
@@ -57,6 +58,7 @@ public:
 	void DestroyAllDrones();
 	bool HasEngagedDrone() const;
 	const TArray<TObjectPtr<ASanctumDrone>>& GetDrones() const { return Drones; }
+	ASanctumDrone* SpawnOasisStickDrone(const FVector& WorldPos, const FVector& RoomCenterWorld, float RoomHalf, int32 Seed, int32 Pressure);
 
 	void NotifyTargetHit();
 	void NotifyTargetShattered(AOrbitalTargetCore* Target);
@@ -108,6 +110,7 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<ASanctumDrone>> Drones;
+	TSet<TWeakObjectPtr<ASanctumDrone>> OasisStickDrones;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UERHallHUD> FrontEndScreen;

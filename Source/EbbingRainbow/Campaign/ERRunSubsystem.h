@@ -90,6 +90,10 @@ public:
 	int32 ApplyDamage(int32 Amount);
 	void Heal(int32 Amount);
 	void HealToFull();
+#if !UE_BUILD_SHIPPING
+	void SetGodMode(bool bEnabled);
+	bool IsGodMode() const { return bGodMode; }
+#endif
 
 	bool ApplyRelicByOption(int32 OptionIndex);
 	bool ApplyRelicById(FName RelicId);
@@ -143,4 +147,7 @@ private:
 
 	int32 CurrentLayerIndex = INDEX_NONE;
 	bool bHasEntrySnapshot = false;
+#if !UE_BUILD_SHIPPING
+	bool bGodMode = false;
+#endif
 };

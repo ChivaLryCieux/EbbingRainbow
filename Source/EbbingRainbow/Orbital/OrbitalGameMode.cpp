@@ -14,11 +14,13 @@
 #include "Orbital/OrbitalOasisHall.h"
 #include "Orbital/OrbitalHUD.h"
 #include "Orbital/OrbitalMovementComponent.h"
+#include "Orbital/OrbitalOasisGameplay.h"
 #include "Orbital/OrbitalPlayerController.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalSpiderBoss.h"
 #include "Orbital/OrbitalSkiff.h"
 #include "Orbital/OrbitalSolarSystem.h"
+#include "Campaign/ERProjectile.h"
 #include "Audio/ERCombatAudio.h"
 #include "UI/Common/ERUITheme.h"
 #include "UI/FrontEnd/ERHallHUD.h"
@@ -257,6 +259,113 @@ void AOrbitalGameMode::ShowFrontEnd(APlayerController* PC, bool bFromPause)
 		}
 		FrontEndScreen->SetLayerFrontEndMode(true);
 		FrontEndScreen->OnEnterRequested.AddUObject(this, &AOrbitalGameMode::EnterOrbitalFromFrontEnd);
+#if !UE_BUILD_SHIPPING
+		{
+			TArray<UERHallHUD::FERFrontEndDebugAction> DebugActions;
+
+			// 1. Toggle God Mode (invincibility)
+			{
+				UERHallHUD::FERFrontEndDebugAction Act;
+				Act.Id = TEXT("ToggleGodMode");
+				Act.LabelProvider = [this]() -> FText
+				{
+					const UERRunSubsystem* RunSub = UERRunSubsystem::Get(this);
+					return (RunSub && RunSub->IsGodMode()) ? INVTEXT("无敌：已开启（点击关闭）") : INVTEXT("开启无敌");
+				};
+				Act.ActiveProvider = [this]() -> bool
+				{
+					const UERRunSubsystem* RunSub = UERRunSubsystem::Get(this);
+					return RunSub && RunSub->IsGodMode();
+				};
+				Act.Action = [this]()
+				{
+					if (UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
+					{
+						const bool bNext = !RunSub->IsGodMode();
+						RunSub->SetGodMode(bNext);
+						UE_LOG(LogERWFC, Log, TEXT("[Orbital] Debug GodMode -> %s"), bNext ? TEXT("ON") : TEXT("OFF"));
+					}
+				};
+				DebugActions.Add(MoveTemp(Act));
+			}
+
+			// 2. Summon Oasis Orrery Boss
+			{
+				UERHallHUD::FERFrontEndDebugAction Act;
+				Act.Id = TEXT("SummonOasisBoss");
+				Act.LabelProvider = []() { return INVTEXT("召唤生态筒 Boss"); };
+				Act.ActiveProvider = [this]() -> bool
+				{
+					const AOrbitalOasisBoss* Boss = StageActor ? StageActor->GetOasisTrial().GetBoss() : nullptr;
+					return IsValid(Boss) && Boss->IsEnemyEngaged();
+				};
+				Act.Action = [this]()
+				{
+					if (StageActor)
+					{
+						StageActor->GetOasisTrialMutable().ForceSummonBoss(this);
+						EnterOrbitalFromFrontEnd();
+					}
+				};
+				DebugActions.Add(MoveTemp(Act));
+			}
+
+			// 3. Complete Oasis Trial (activate all 12 pillars, defeat Boss, open door, stop spawning)
+			{
+				UERHallHUD::FERFrontEndDebugAction Act;
+				Act.Id = TEXT("CompleteOasisTrial");
+				Act.LabelProvider = [this]() -> FText
+				{
+					return (StageActor && StageActor->GetOasisTrial().IsComplete())
+						? INVTEXT("生态筒已通过")
+						: INVTEXT("直接通过生态筒");
+				};
+				Act.ActiveProvider = [this]() -> bool
+				{
+					return StageActor && StageActor->GetOasisTrial().IsComplete();
+				};
+				Act.Action = [this]()
+				{
+					if (StageActor)
+					{
+						StageActor->GetOasisTrialMutable().ForceCompleteTrial(this);
+						EnterOrbitalFromFrontEnd();
+					}
+				};
+				DebugActions.Add(MoveTemp(Act));
+			}
+
+			// 4. Repair Skiff immediately
+			{
+				UERHallHUD::FERFrontEndDebugAction Act;
+				Act.Id = TEXT("RepairSkiff");
+				Act.LabelProvider = [this]() -> FText
+				{
+					return (Skiff && Skiff->IsRepaired()) ? INVTEXT("飞船已修复") : INVTEXT("直接修复飞船");
+				};
+				Act.ActiveProvider = [this]() -> bool
+				{
+					return Skiff && Skiff->IsRepaired();
+				};
+				Act.Action = [this]()
+				{
+					if (Skiff)
+					{
+						Skiff->SetRepaired(true);
+						if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
+						{
+							Audio->PlaySFX2D(ESanctumSFX::DoorUnlock, 0.95f, 1.08f);
+						}
+						UE_LOG(LogERWFC, Log, TEXT("[Orbital] Debug RepairSkiff -> repaired"));
+						EnterOrbitalFromFrontEnd();
+					}
+				};
+				DebugActions.Add(MoveTemp(Act));
+			}
+
+			FrontEndScreen->SetDebugActions(MoveTemp(DebugActions));
+		}
+#endif
 		FrontEndScreen->AddToViewport(50);
 	}
 
@@ -265,6 +374,9 @@ void AOrbitalGameMode::ShowFrontEnd(APlayerController* PC, bool bFromPause)
 	bEntered = false;
 	FrontEndScreen->SetVisibility(ESlateVisibility::Visible);
 	FrontEndScreen->ShowTitleMenu();
+#if !UE_BUILD_SHIPPING
+	FrontEndScreen->SetDebugPanelVisible(bFromPause);
+#endif
 	if (AOrbitalPlayerController* OrbPC = Cast<AOrbitalPlayerController>(PC))
 	{
 		OrbPC->UnregisterCombatInputs();
@@ -515,9 +627,18 @@ void AOrbitalGameMode::OnRelicChosen(int32 OptionIndex)
 
 bool AOrbitalGameMode::HandleLayerInteract(APlayerController* PC)
 {
+	auto* Hero = PC ? Cast<AOrbitalCharacter>(PC->GetPawn()) : nullptr;
+	if (Hero && Hero->IsPiloting())
+	{
+		return Skiff && Hero->TogglePilot(*Skiff);
+	}
 	if (auto* Room = GetSanctum()) return Room->HandleLayerInteract(PC);
 	if (StageActor && StageActor->TryWakeReliquaryBoss()) return true;
-	auto* Hero = PC ? Cast<AOrbitalCharacter>(PC->GetPawn()) : nullptr;
+	if (StageActor && Hero && StageActor->GetOasisTrialMutable().TryInteractPillar(*Hero, *this)) return true;
+	if (StageActor && Hero && Skiff && !Skiff->IsRepaired() && Skiff->CanRepair(*Hero))
+	{
+		return StageActor->GetOasisTrial().TryRepairSkiff(*Hero, *Skiff);
+	}
 	return Hero && Skiff && Hero->TogglePilot(*Skiff);
 }
 
@@ -534,6 +655,10 @@ bool AOrbitalGameMode::HasEngagedEnemy() const
 	}
 	if (StageActor)
 	{
+		if (const AOrbitalOasisBoss* OasisBoss = StageActor->GetOasisTrial().GetBoss(); IsValid(OasisBoss) && OasisBoss->IsEnemyEngaged())
+		{
+			return true;
+		}
 		if (const AOrbitalSpiderBoss* Boss = StageActor->GetReliquary().GetSpiderBoss(); IsValid(Boss) && Boss->IsEnemyEngaged())
 		{
 			return true;
@@ -554,6 +679,10 @@ float AOrbitalGameMode::GetMusicThreatIntensity() const
 	}
 	if (StageActor)
 	{
+		if (const AOrbitalOasisBoss* OasisBoss = StageActor->GetOasisTrial().GetBoss(); IsValid(OasisBoss) && OasisBoss->IsEnemyEngaged())
+		{
+			return 0.96f;
+		}
 		if (const AOrbitalSpiderBoss* Boss = StageActor->GetReliquary().GetSpiderBoss(); IsValid(Boss) && Boss->IsEnemyEngaged())
 		{
 			return 0.95f;
@@ -574,6 +703,10 @@ float AOrbitalGameMode::GetMusicThreatIntensity() const
 float AOrbitalGameMode::GetMusicObjectiveIntensity() const
 {
 	if (const auto* Room = GetSanctum()) return Room->IsFinalTrialActive() ? .62f : 0.f;
+	if (StageActor && StageActor->GetOasisTrial().GetActiveDefensePillar())
+	{
+		return 0.58f;
+	}
 	if (StageActor && StageActor->GetTotalTargetCount() > 0)
 	{
 		const float Ratio = float(StageActor->GetShatteredCount()) / float(StageActor->GetTotalTargetCount());
@@ -603,6 +736,12 @@ void AOrbitalGameMode::TickLayer(APlayerController* PC, float Dt)
 
 	if (auto* Room = GetSanctum()) Room->TickLayer(PC, Dt);
 
+	AOrbitalCharacter* Hero = PC ? Cast<AOrbitalCharacter>(PC->GetPawn()) : nullptr;
+	if (StageActor)
+	{
+		StageActor->GetOasisTrialMutable().Tick(Dt, *this, Hero);
+	}
+
 	FVector LastDeadLoc = FVector::ZeroVector;
 	bool bKilledAny = false;
 	for (int32 I = Drones.Num() - 1; I >= 0; --I)
@@ -617,7 +756,12 @@ void AOrbitalGameMode::TickLayer(APlayerController* PC, float Dt)
 			LastDeadLoc = Drone->GetActorLocation();
 			++DroneKills;
 			bKilledAny = true;
+			if (OasisStickDrones.Contains(Drone) && StageActor)
+			{
+				StageActor->GetOasisTrialMutable().HandleOasisDroneKilled(LastDeadLoc, *this);
+			}
 		}
+		OasisStickDrones.Remove(Drone);
 		Drones.RemoveAtSwap(I);
 	}
 
@@ -645,7 +789,47 @@ void AOrbitalGameMode::OnProjectileActivated(AActor* Projectile)
 	if (Projectile && StageActor)
 	{
 		Projectile->AddTickPrerequisiteActor(StageActor.Get());
+		if (ASanctumProjectile* Proj = Cast<ASanctumProjectile>(Projectile))
+		{
+			// Allow player shots inside the 900 m diameter cylinder / open space to reach the Orrery Boss.
+			if (Proj->IsFromPlayer() && !GetCombatFrame())
+			{
+				Proj->SetLifeRemaining(12.f);
+			}
+		}
 	}
+}
+
+bool AOrbitalGameMode::TryHitCustomEnemyProjectileTarget(AActor* HitActor, float Damage, AActor* ShooterActor)
+{
+	if (AOrbitalEnergyPillar* Pillar = Cast<AOrbitalEnergyPillar>(HitActor))
+	{
+		Pillar->ApplyEnemyProjectileDamage(Damage);
+		return true;
+	}
+	return false;
+}
+
+ASanctumDrone* AOrbitalGameMode::SpawnOasisStickDrone(const FVector& WorldPos, const FVector& RoomCenterWorld, float RoomHalf, int32 Seed, int32 Pressure)
+{
+	UWorld* World = GetWorld();
+	if (!World || !StageActor) return nullptr;
+	const FOrbitalBodyRuntime* Oasis = StageActor->FindBodyByKind(EOrbitalBodyKind::BarrelStation);
+	AActor* Host = Oasis ? Oasis->Pivot.Get() : nullptr;
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	ASanctumDrone* Drone = World->SpawnActor<ASanctumDrone>(WorldPos, FRotator::ZeroRotator, Params);
+	if (!Drone) return nullptr;
+	Drone->InitDrone(EDroneKind::Concept, RoomCenterWorld, RoomHalf, RoomHalf, INDEX_NONE, Seed, Pressure);
+	Drone->SetZeroGMode(true);
+	if (Host)
+	{
+		Drone->SetOrbitHost(Host);
+	}
+	Drone->AddTickPrerequisiteActor(StageActor.Get());
+	Drones.Add(Drone);
+	OasisStickDrones.Add(Drone);
+	return Drone;
 }
 
 bool AOrbitalGameMode::TryHitCustomProjectileTarget(
@@ -670,6 +854,7 @@ void AOrbitalGameMode::DestroyAllDrones()
 			Drone->Destroy();
 		}
 	}
+	OasisStickDrones.Reset();
 	Drones.Reset();
 }
 
@@ -703,6 +888,10 @@ void AOrbitalGameMode::GatherCombatEnemies(TArray<AActor*>& OutEnemies) const
 	}
 	if (StageActor)
 	{
+		if (AOrbitalOasisBoss* OasisBoss = StageActor->GetOasisTrial().GetBoss(); OasisBoss && OasisBoss->IsEnemyEngaged())
+		{
+			OutEnemies.Add(OasisBoss);
+		}
 		if (AOrbitalSpiderBoss* Boss = StageActor->GetReliquary().GetSpiderBoss(); Boss && Boss->IsEnemyEngaged())
 		{
 			OutEnemies.Add(Boss);
