@@ -1,11 +1,13 @@
 #include "Campaign/ERLayerHUD.h"
 #include "Campaign/ERCombatInterfaces.h"
+#include "Campaign/ERDialogueSubsystem.h"
 #include "Campaign/ERFirstPersonCharacter.h"
 #include "Campaign/ERHealthComponent.h"
 #include "Campaign/ERInventorySubsystem.h"
 #include "Campaign/ERItemCatalog.h"
 #include "Campaign/ERItemPickup.h"
 #include "Campaign/ERLayerGameModeBase.h"
+#include "Campaign/ERNPCActor.h"
 #include "Campaign/ERRelicCatalog.h"
 #include "Campaign/ERRelicDrop.h"
 #include "Campaign/ERRewardSubsystem.h"
@@ -458,8 +460,9 @@ void AERLayerHUD::DrawHUD()
 	const bool bReward = GM->IsRewardOpen();
 	const bool bStation = GM->IsWeaponStationOpen();
 	const bool bInventory = GM->IsInventoryOpen();
+	const bool bDialogue = GM->IsDialogueOpen();
 	const bool bDead = GM->IsPlayerDead();
-	const bool bPlaying = !bWon && !bDead && !bReward && !bStation && !bInventory;
+	const bool bPlaying = !bWon && !bDead && !bReward && !bStation && !bInventory && !bDialogue;
 
 	if (bPlaying && !GM->IsMapOpen())
 	{
@@ -484,6 +487,11 @@ void AERLayerHUD::DrawHUD()
 	{
 		FVisorBypassScope Scope(this);
 		DrawInventoryModal(GM, W, H, S);
+	}
+	else if (bDialogue)
+	{
+		FVisorBypassScope Scope(this);
+		DrawDialogueModal(GM, W, H, S);
 	}
 	else
 	{
@@ -771,10 +779,44 @@ void AERLayerHUD::DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubs
 						P.X + 9.f * S, P.Y - 7.f * S, 11, S, HUDWhiteDim, EERVisorAlign::Left);
 				}
 			}
+
+			// 近距可交互 NPC 头顶几何微标（尊重遮挡，无长句）
+			FVector CamLoc = FVector::ZeroVector;
+			FRotator CamRot = FRotator::ZeroRotator;
+			PlayerOwner->GetPlayerViewPoint(CamLoc, CamRot);
+			for (TActorIterator<AERNPCActor> It(CurWorld); It; ++It)
+			{
+				const AERNPCActor* NPC = *It;
+				if (!IsValid(NPC) || NPC->IsHidden() || !NPC->IsInteractable())
+				{
+					continue;
+				}
+				const float DistSq = FVector::DistSquared(PawnLoc, NPC->GetActorLocation());
+				if (DistSq > FMath::Square(950.f))
+				{
+					continue;
+				}
+				FCollisionQueryParams LOSParams(SCENE_QUERY_STAT(ERNPCMarkerLOS), false, Pawn);
+				LOSParams.AddIgnoredActor(NPC);
+				const FVector Focal = NPC->GetFocalWorldLocation();
+				if (CurWorld->LineTraceTestByChannel(CamLoc, Focal, ECC_Visibility, LOSParams))
+				{
+					continue;
+				}
+				const FVector P = Project(NPC->GetMarkerWorldLocation());
+				if (P.Z <= 0.f || P.X < 28.f * S || P.X > W - 28.f * S || P.Y < 24.f * S || P.Y > H - 24.f * S)
+				{
+					continue;
+				}
+				const float Pulse = 1.f + 0.10f * FMath::Sin(Time * 3.8f);
+				const FLinearColor MarkCol = bMono ? HUDWhite : HUDGold;
+				DrawDiamond(P.X, P.Y, 6.5f * S * Pulse, S, MarkCol, 1.5f * S, false);
+				DrawShadowRect(P.X - 1.6f * S, P.Y - 1.6f * S, 3.2f * S, 3.2f * S, S, HUDWhite, false);
+			}
 		}
 	}
 
-	// 5. 统一 [ F ] 交互键帽（优先掉落藏品立方体，其次装备库方块，再层专属交互）
+	// 5. 统一 [ F ] 交互键帽（优先掉落藏品立方体，其次装备库方块，其次 NPC 对话，再层专属交互）
 	if (GM->NearRelicDrop(Pawn))
 	{
 		float SymX = 0.f;
@@ -793,6 +835,23 @@ void AERLayerHUD::DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubs
 		DrawShadowLine(SymX - 10.f * CS, IconCenterY - 3.f * CS, SymX + 11.f * CS, IconCenterY - 3.f * CS, CS, StationCol, 2.2f * CS);
 		DrawShadowLine(SymX - 4.f * CS, IconCenterY - 3.f * CS, SymX - 7.f * CS, IconCenterY + 8.f * CS, CS, StationCol, 2.2f * CS);
 		DrawShadowRect(SymX + 6.f * CS, IconCenterY - 6.5f * CS, 3.5f * CS, 3.5f * CS, CS, StationCol);
+	}
+	else if (GM->NearNPC(Pawn))
+	{
+		float SymX = 0.f;
+		const float IconCenterY = GetInteractPromptY(H, S);
+		DrawKeycapPrompt(X, IconCenterY, CS, TEXT("F"), SymX);
+		const FLinearColor TalkCol = bMono ? HUDWhite : HUDGold;
+		// 极简对话气泡几何图元（矩形框 + 小尖角，无文字说明）
+		const float BW = 18.f * CS;
+		const float BH = 12.f * CS;
+		const float BL = SymX - BW * 0.5f;
+		const float BT = IconCenterY - BH * 0.5f - 2.f * CS;
+		DrawBoxOutline(BL, BT, BW, BH, CS, TalkCol, 1.7f * CS, true);
+		DrawShadowLine(BL + 4.f * CS, BT + BH, BL + 2.f * CS, BT + BH + 5.f * CS, CS, TalkCol, 1.7f * CS, true);
+		DrawShadowLine(BL + 9.f * CS, BT + BH, BL + 2.f * CS, BT + BH + 5.f * CS, CS, TalkCol, 1.7f * CS, true);
+		DrawShadowRect(SymX - 4.5f * CS, IconCenterY - 2.8f * CS, 2.2f * CS, 2.2f * CS, CS, TalkCol, false);
+		DrawShadowRect(SymX + 2.3f * CS, IconCenterY - 2.8f * CS, 2.2f * CS, 2.2f * CS, CS, TalkCol, false);
 	}
 	else
 	{
@@ -1104,6 +1163,125 @@ void AERLayerHUD::DrawInventoryModal(AERLayerGameModeBase* GM, float W, float H,
 				Cursor.Count >= InvSub->GetMaxStackForItem(Cursor.ItemId) ? Accent : HUDWhite,
 				EERVisorAlign::Left, true);
 		}
+	}
+}
+
+void AERLayerHUD::DrawDialogueModal(AERLayerGameModeBase* GM, float W, float H, float S)
+{
+	const UERDialogueSubsystem* DialogueSub = UERDialogueSubsystem::Get(this);
+	if (!DialogueSub || !DialogueSub->IsDialogueOpen())
+	{
+		return;
+	}
+
+	const bool bMono = IsMonochromeHUD();
+	const FLinearColor Accent = bMono ? HUDWhite : HUDGold;
+	const FERDialogueRect Panel = UERDialogueSubsystem::GetPanelRect(W, H);
+	const FERDialogueNodeRow& Node = DialogueSub->GetActiveNode();
+	const TArray<FERDialogueOption>& Options = DialogueSub->GetActiveOptions();
+	const int32 Hovered = DialogueSub->GetHoveredOption();
+
+	// 保持画面中央完全通透，便于注视正在看向玩家的 NPC，仅在底部绘制对话框。
+	DrawRect(FLinearColor(HUDPureInk.R, HUDPureInk.G, HUDPureInk.B, 0.88f), Panel.Left, Panel.Top, Panel.Width, Panel.Height);
+	DrawBoxOutline(Panel.Left, Panel.Top, Panel.Width, Panel.Height, S, HUDWhiteGhost, 1.3f * S, false);
+	DrawRect(Accent, Panel.Left, Panel.Top, Panel.Width, 2.5f * S);
+
+	// 四角微刻度角标
+	const float Brk = 10.f * S;
+	const float BrkT = 1.6f * S;
+	for (float SX : {0.f, 1.f})
+	{
+		for (float SY : {0.f, 1.f})
+		{
+			const float PX = Panel.Left + SX * Panel.Width;
+			const float PY = Panel.Top + SY * Panel.Height;
+			const float DX = (SX < 0.5f) ? Brk : -Brk;
+			const float DY = (SY < 0.5f) ? Brk : -Brk;
+			DrawShadowLine(PX, PY, PX + DX, PY, S, Accent, BrkT, false);
+			DrawShadowLine(PX, PY, PX, PY + DY, S, Accent, BrkT, false);
+		}
+	}
+
+	const float PadX = 28.f * S;
+	const float HeaderY = Panel.Top + 22.f * S;
+	const FString Speaker = !Node.SpeakerName.IsEmpty()
+		? Node.SpeakerName
+		: (DialogueSub->GetActiveNPC() ? DialogueSub->GetActiveNPC()->GetDisplayName() : FString());
+
+	DrawDiamond(Panel.Left + PadX + 5.f * S, HeaderY + 8.f * S, 4.8f * S, S, Accent, 1.2f * S, true, false);
+	DrawResonantTextAligned(Speaker, Panel.Left + PadX + 18.f * S, HeaderY - 2.f * S, 16, S, Accent, EERVisorAlign::Left, false);
+
+	const float DivY = Panel.Top + 48.f * S;
+	DrawRect(FLinearColor(HUDWhiteGhost.R, HUDWhiteGhost.G, HUDWhiteGhost.B, 0.22f), Panel.Left + PadX, DivY, Panel.Width - PadX * 2.f, 1.f * S);
+
+	// 自动按字符宽度换行，兼容中文长句。
+	const float BodyTopY = DivY + 16.f * S;
+	const float BodyMaxW = Panel.Width - PadX * 2.f;
+	const FSlateFontInfo BodyFont = MakeScaledFont(22.f, S);
+	TArray<FString> Lines;
+	FString CurrentLine;
+	for (int32 I = 0; I < Node.LineText.Len(); ++I)
+	{
+		const TCHAR Ch = Node.LineText[I];
+		if (Ch == TEXT('\r'))
+		{
+			continue;
+		}
+		if (Ch == TEXT('\n'))
+		{
+			Lines.Add(CurrentLine);
+			CurrentLine.Reset();
+			continue;
+		}
+		const FString Candidate = CurrentLine + FString::Chr(Ch);
+		if (!CurrentLine.IsEmpty() && MeasureTextSize(Candidate, BodyFont).X > BodyMaxW)
+		{
+			Lines.Add(CurrentLine);
+			CurrentLine = FString::Chr(Ch);
+		}
+		else
+		{
+			CurrentLine = Candidate;
+		}
+	}
+	if (!CurrentLine.IsEmpty())
+	{
+		Lines.Add(CurrentLine);
+	}
+	const float LineStepY = 28.f * S;
+	const int32 MaxLines = FMath::Min(Lines.Num(), 3);
+	for (int32 L = 0; L < MaxLines; ++L)
+	{
+		DrawResonantTextAligned(Lines[L], Panel.Left + PadX, BodyTopY + float(L) * LineStepY, 22.f, S, HUDWhite, EERVisorAlign::Left, false);
+	}
+
+	// 选项按钮（鼠标点击或数字键 1..N）
+	for (int32 K = 0; K < Options.Num(); ++K)
+	{
+		const FERDialogueRect Opt = UERDialogueSubsystem::GetOptionRect(K, Options.Num(), W, H);
+		const bool bHover = (K == Hovered);
+		const FLinearColor Fill = bHover ? HUDWhite : FLinearColor(0.032f, 0.036f, 0.044f, 0.94f);
+		const FLinearColor Ink = bHover ? HUDPureInk : HUDWhite;
+		const FLinearColor BorderCol = bHover ? Accent : HUDWhiteGhost;
+		const FLinearColor KeyInk = bHover ? HUDPureInk : Accent;
+
+		DrawRect(Fill, Opt.Left, Opt.Top, Opt.Width, Opt.Height);
+		DrawBoxOutline(Opt.Left, Opt.Top, Opt.Width, Opt.Height, S, BorderCol, (bHover ? 1.8f : 1.1f) * S, false);
+
+		// 左侧数字键帽
+		const float CapSz = 22.f * S;
+		const float CapL = Opt.Left + 11.f * S;
+		const float CapT = Opt.Top + (Opt.Height - CapSz) * 0.5f;
+		DrawBoxOutline(CapL, CapT, CapSz, CapSz, S, bHover ? HUDPureInk : HUDWhiteGhost, 1.0f * S, false);
+		const FString NumStr = FString::FromInt(K + 1);
+		const FVector2D NumSz = MeasureTextSize(NumStr, MakeScaledFont(12.f, S));
+		DrawResonantTextAligned(NumStr, CapL + CapSz * 0.5f, CapT + (CapSz - NumSz.Y) * 0.5f - 1.f * S,
+			12.f, S, KeyInk, EERVisorAlign::Center, false);
+
+		const FVector2D LabelSz = MeasureTextSize(Options[K].Label, MakeScaledFont(17.f, S));
+		const float LabelCenterX = Opt.Left + 34.f * S + (Opt.Width - 40.f * S) * 0.5f;
+		DrawResonantTextAligned(Options[K].Label, LabelCenterX, Opt.Top + (Opt.Height - LabelSz.Y) * 0.5f - 1.f * S,
+			17.f, S, Ink, EERVisorAlign::Center, false);
 	}
 }
 

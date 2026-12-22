@@ -1,5 +1,6 @@
 #include "Campaign/ERLayerGameModeBase.h"
 #include "Audio/ERCombatAudio.h"
+#include "Campaign/ERDialogueSubsystem.h"
 #include "Campaign/ERFirstPersonCharacter.h"
 #include "Campaign/ERInventorySubsystem.h"
 #include "Campaign/ERLayerPlayerController.h"
@@ -85,6 +86,10 @@ void AERLayerGameModeBase::EndPlay(const EEndPlayReason::Type Reason)
 	{
 		InvSub->ResetModalState();
 	}
+	if (UERDialogueSubsystem* DialogueSub = UERDialogueSubsystem::Get(this))
+	{
+		DialogueSub->ResetDialogueState();
+	}
 	if (UERProjectilePoolSubsystem* Pool = UERProjectilePoolSubsystem::Get(this))
 	{
 		Pool->DestroyAllProjectiles();
@@ -145,7 +150,7 @@ bool AERLayerGameModeBase::IsPlayerDead() const
 
 bool AERLayerGameModeBase::IsCombatActive() const
 {
-	return bEntered && !IsRewardOpen() && !IsWeaponStationOpen() && !IsInventoryOpen() && !bLayerWon && !IsPlayerDead() && !bMapOpen;
+	return bEntered && !IsRewardOpen() && !IsWeaponStationOpen() && !IsInventoryOpen() && !IsDialogueOpen() && !bLayerWon && !IsPlayerDead() && !bMapOpen;
 }
 
 bool AERLayerGameModeBase::IsAutomatedSmoke() const
@@ -156,7 +161,8 @@ bool AERLayerGameModeBase::IsAutomatedSmoke() const
 		FParse::Param(FCommandLine::Get(), TEXT("WeaponSmoke")) ||
 		FParse::Param(FCommandLine::Get(), TEXT("InventorySmoke")) ||
 		FParse::Param(FCommandLine::Get(), TEXT("OrbitalSmoke")) ||
-		FParse::Param(FCommandLine::Get(), TEXT("ViewSmoke"));
+		FParse::Param(FCommandLine::Get(), TEXT("ViewSmoke")) ||
+		FParse::Param(FCommandLine::Get(), TEXT("NPCDialogueSmoke"));
 #else
 	return false;
 #endif
@@ -395,6 +401,11 @@ void AERLayerGameModeBase::SetInventoryInput(APlayerController* PC, bool bActive
 	SetWeaponStationInput(PC, bActive);
 }
 
+void AERLayerGameModeBase::SetDialogueInput(APlayerController* PC, bool bActive)
+{
+	SetWeaponStationInput(PC, bActive);
+}
+
 void AERLayerGameModeBase::MountTransitScreen()
 {
 	if (ShouldSkipLoadingScreen())
@@ -573,6 +584,24 @@ int32 AERLayerGameModeBase::GetHoveredInventorySlot() const
 	return InvSub ? InvSub->GetHoveredSlot() : INDEX_NONE;
 }
 
+bool AERLayerGameModeBase::NearNPC(const APawn* Pawn) const
+{
+	const UERDialogueSubsystem* DialogueSub = UERDialogueSubsystem::Get(this);
+	return DialogueSub && DialogueSub->NearNPC(*this, Pawn);
+}
+
+bool AERLayerGameModeBase::TryStartDialogue(APlayerController* PC)
+{
+	UERDialogueSubsystem* DialogueSub = UERDialogueSubsystem::Get(this);
+	return DialogueSub && DialogueSub->TryStartDialogueWithNearest(*this, PC);
+}
+
+bool AERLayerGameModeBase::IsDialogueOpen() const
+{
+	const UERDialogueSubsystem* DialogueSub = UERDialogueSubsystem::Get(this);
+	return DialogueSub && DialogueSub->IsDialogueOpen();
+}
+
 void AERLayerGameModeBase::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -598,6 +627,10 @@ void AERLayerGameModeBase::Tick(float DeltaSeconds)
 	if (UERInventorySubsystem* InvSub = UERInventorySubsystem::Get(this))
 	{
 		InvSub->TickPickupFeed(DeltaSeconds);
+	}
+	if (UERDialogueSubsystem* DialogueSub = UERDialogueSubsystem::Get(this))
+	{
+		DialogueSub->TickDialogueReveal(DeltaSeconds);
 	}
 
 	if (bLayerWon)
@@ -647,6 +680,10 @@ void AERLayerGameModeBase::Tick(float DeltaSeconds)
 		{
 			return;
 		}
+		if (IsDialogueOpen())
+		{
+			return;
+		}
 		if (IsCombatActive() && PC->WasInputKeyJustPressed(EKeys::R))
 		{
 			if (AERFirstPersonCharacter* Hero = Cast<AERFirstPersonCharacter>(PC->GetPawn()))
@@ -656,10 +693,18 @@ void AERLayerGameModeBase::Tick(float DeltaSeconds)
 		}
 		if (IsCombatActive() && PC->WasInputKeyJustPressed(InteractKey))
 		{
-			if (TryOpenRelicDrop(PC) || TryOpenWeaponStation(PC) || HandleLayerInteract(PC))
+			if (TryOpenRelicDrop(PC) || TryOpenWeaponStation(PC) || TryStartDialogue(PC) || HandleLayerInteract(PC))
 			{
 				return;
 			}
+		}
+	}
+
+	if (IsCombatActive())
+	{
+		if (UERDialogueSubsystem* DialogueSub = UERDialogueSubsystem::Get(this))
+		{
+			DialogueSub->TickPassiveTriggers(*this, PC, DeltaSeconds);
 		}
 	}
 

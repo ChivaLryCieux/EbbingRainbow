@@ -89,6 +89,7 @@ private:
 	void DrawRewardModal(AERLayerGameModeBase* GM, float W, float H, float S);
 	void DrawWeaponStationModal(AERLayerGameModeBase* GM, float W, float H, float S);
 	void DrawInventoryModal(AERLayerGameModeBase* GM, float W, float H, float S);
+	void DrawDialogueModal(AERLayerGameModeBase* GM, float W, float H, float S);
 	void DrawEndingOverlay(AERLayerGameModeBase* GM, float W, float H, float S, bool bWon);
 
 	UPROPERTY()

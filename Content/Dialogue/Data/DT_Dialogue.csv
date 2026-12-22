@@ -1,0 +1,2 @@
+---,DialogueId,NodeId,SpeakerName,LineText,OptionsSpec,bIsEntryNode,SortOrder
+GuideBot_Intro.WakeUp,GuideBot_Intro,WakeUp,配送机器人,您终于醒了，我最敬爱的用户。,是的=>|你好=>,true,0

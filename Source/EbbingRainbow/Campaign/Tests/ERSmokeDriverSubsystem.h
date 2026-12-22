@@ -50,6 +50,7 @@ private:
 	void StartOrbitalViewSmoke();
 	void TickOrbitalSmoke(float DeltaSeconds);
 	void TickOrbitalFrontEndSmoke(float DeltaSeconds);
+	void TickNPCDialogueSmoke(float DeltaSeconds);
 	void TickOrbitalReliquarySmoke(
 		UWorld* World,
 		class AOrbitalGameMode* GM,
@@ -61,6 +62,9 @@ private:
 
 	bool bOrbitalSmokeActive = false;
 	bool bOrbitalFrontEndSmokeActive = false;
+	bool bNPCDialogueSmokeActive = false;
+	int32 NPCDStep = 0;
+	float NPCDTime = 0.f;
 	float OrbFrontEndTime = 0.f;
 	int32 OrbFrontEndStep = 0;
 	int32 SmokePhase = 0;

@@ -1,4 +1,5 @@
 #include "Orbital/OrbitalOasisHall.h"
+#include "Campaign/ERNPCActor.h"
 #include "Orbital/OrbitalLocalISM.h"
 #include "Components/ArrowComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -107,12 +108,96 @@ void AOrbitalOasisHall::PostRegisterAllComponents()
 	Interior->RegisterComponent();
 	BuildShell();
 	ApplyFinishes();
+	UpdateGuideRobotPreview();
 }
 
 void AOrbitalOasisHall::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
 	ApplyFinishes();
+	UpdateGuideRobotPreview();
+}
+
+#if WITH_EDITOR
+void AOrbitalOasisHall::PostEditChangeProperty(FPropertyChangedEvent& Event)
+{
+	Super::PostEditChangeProperty(Event);
+	UpdateGuideRobotPreview();
+}
+#endif
+
+void AOrbitalOasisHall::UpdateGuideRobotPreview()
+{
+#if WITH_EDITOR
+	if (IsTemplate() || !GetWorld() || GetWorld()->IsGameWorld())
+	{
+		return;
+	}
+	if (!bSpawnGuideRobot)
+	{
+		if (GuideRobotPreview)
+		{
+			GuideRobotPreview->SetVisibility(false, false);
+		}
+		return;
+	}
+	UStaticMesh* BotMesh = LoadObject<UStaticMesh>(nullptr, AERNPCActor::DefaultDeliveryBotMeshPath);
+	if (!BotMesh)
+	{
+		return;
+	}
+	if (!GuideRobotPreview)
+	{
+		GuideRobotPreview = NewObject<UStaticMeshComponent>(
+			this,
+			NAME_None,
+			RF_Transient | RF_DuplicateTransient | RF_TextExportTransient);
+		GuideRobotPreview->bIsEditorOnly = true;
+		GuideRobotPreview->SetupAttachment(RootComponent);
+		GuideRobotPreview->SetMobility(EComponentMobility::Movable);
+		GuideRobotPreview->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+		GuideRobotPreview->SetGenerateOverlapEvents(false);
+		GuideRobotPreview->SetCanEverAffectNavigation(false);
+		GuideRobotPreview->SetHiddenInGame(true);
+		GuideRobotPreview->SetCastShadow(true);
+		GuideRobotPreview->RegisterComponent();
+	}
+	GuideRobotPreview->SetStaticMesh(BotMesh);
+	GuideRobotPreview->SetVisibility(true, false);
+
+	FTransform PoseWorld = FTransform::Identity;
+	if (GetGuideRobotSpawnPose(PoseWorld))
+	{
+		const FTransform LocalPose = PoseWorld.GetRelativeTransform(GetActorTransform());
+		const FQuat YawOffsetQ(FVector::UpVector, FMath::DegreesToRadians(GuideRobotYawOffset));
+		GuideRobotPreview->SetRelativeLocation(LocalPose.GetLocation());
+		GuideRobotPreview->SetRelativeRotation((LocalPose.GetRotation() * YawOffsetQ).Rotator());
+		GuideRobotPreview->SetRelativeScale3D(FVector(FMath::Max(0.1f, GuideRobotScale)));
+	}
+#endif
+}
+
+bool AOrbitalOasisHall::GetGuideRobotSpawnPose(FTransform& OutWorld) const
+{
+	if (!Interior || !HomeMarker)
+	{
+		return false;
+	}
+	const FVector Up = GetActorUpVector();
+	const FVector Forward = HomeMarker->GetForwardVector();
+	const FVector OffsetWorld = HomeMarker->GetComponentRotation().RotateVector(GuideRobotLocalOffset);
+	const FVector ProbeCenter = HomeMarker->GetComponentLocation() + OffsetWorld;
+
+	FHitResult Hit;
+	FVector GroundPoint = ProbeCenter - Up * 100.f;
+	if (Interior->LineTraceComponent(Hit, ProbeCenter + Up * 60.f, ProbeCenter - Up * 350.f, FCollisionQueryParams::DefaultQueryParam)
+		&& FVector::DotProduct(Hit.ImpactNormal, Up) >= 0.7f)
+	{
+		GroundPoint = Hit.ImpactPoint;
+	}
+	// 面朝玩家出生点（与 HomeMarker 朝向相反）。
+	OutWorld = FTransform(FRotationMatrix::MakeFromZX(Up, -Forward).ToQuat(), GroundPoint);
+	return true;
 }
 
 void AOrbitalOasisHall::ApplyFinishes()

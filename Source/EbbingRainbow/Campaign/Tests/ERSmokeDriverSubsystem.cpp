@@ -33,6 +33,7 @@ bool UERSmokeDriverSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 		FParse::Param(Cmd, TEXT("CampaignSmoke")) ||
 		FParse::Param(Cmd, TEXT("OrbitalSmoke")) ||
 		FParse::Param(Cmd, TEXT("OrbitalFrontEndSmoke")) ||
+		FParse::Param(Cmd, TEXT("NPCDialogueSmoke")) ||
 		FParse::Param(Cmd, TEXT("ViewSmoke"));
 #endif
 }
@@ -119,6 +120,13 @@ void UERSmokeDriverSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 			OrbFrontEndTime = 0.f;
 			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Front-end smoke started"));
 		}
+		if (FParse::Param(Cmd, TEXT("NPCDialogueSmoke")))
+		{
+			bNPCDialogueSmokeActive = true;
+			NPCDStep = 0;
+			NPCDTime = 0.f;
+			UE_LOG(LogERWFC, Log, TEXT("[NPCDialogue] Smoke started"));
+		}
 	}
 #endif
 }
@@ -128,6 +136,7 @@ void UERSmokeDriverSubsystem::Deinitialize()
 #if !UE_BUILD_SHIPPING
 	bOrbitalSmokeActive = false;
 	bOrbitalFrontEndSmokeActive = false;
+	bNPCDialogueSmokeActive = false;
 #endif
 	Super::Deinitialize();
 }
@@ -142,6 +151,10 @@ void UERSmokeDriverSubsystem::Tick(float DeltaTime)
 	if (bOrbitalFrontEndSmokeActive)
 	{
 		TickOrbitalFrontEndSmoke(DeltaTime);
+	}
+	if (bNPCDialogueSmokeActive)
+	{
+		TickNPCDialogueSmoke(DeltaTime);
 	}
 #endif
 }

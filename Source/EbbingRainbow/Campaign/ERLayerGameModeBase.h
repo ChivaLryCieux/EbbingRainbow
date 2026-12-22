@@ -70,6 +70,7 @@ public:
 	void SetRewardInput(APlayerController* PC, bool bActive);
 	void SetWeaponStationInput(APlayerController* PC, bool bActive);
 	void SetInventoryInput(APlayerController* PC, bool bActive);
+	void SetDialogueInput(APlayerController* PC, bool bActive);
 	void MountTransitScreen();
 	void ReturnToHall();
 	void RetryCurrentLayer(bool bNewSeed);
@@ -96,6 +97,11 @@ public:
 	// Inventory convenience delegates into UERInventorySubsystem
 	bool IsInventoryOpen() const;
 	int32 GetHoveredInventorySlot() const;
+
+	// NPC dialogue convenience delegates into UERDialogueSubsystem
+	bool NearNPC(const APawn* Pawn) const;
+	bool TryStartDialogue(APlayerController* PC);
+	bool IsDialogueOpen() const;
 
 	const TArray<TObjectPtr<ASanctumRelicDrop>>& GetRelicDrops() const;
 	bool IsEntered() const { return bEntered; }

@@ -5,8 +5,10 @@
 #include "OrbitalGameMode.generated.h"
 
 class AOrbitalStageActor;
+class AOrbitalOasisHall;
 class AOrbitalTargetCore;
 class AOrbitalSkiff;
+class AERNPCActor;
 class ASanctumDrone;
 class UERHallHUD;
 
@@ -61,6 +63,7 @@ public:
 
 	AOrbitalStageActor* GetStageActor() const { return StageActor.Get(); }
 	AOrbitalSkiff* GetSkiff() const { return Skiff.Get(); }
+	AERNPCActor* GetGuideNPC() const { return GuideNPC.Get(); }
 	float GetHitMarkerTimer() const { return GetHitMarkerTime(); }
 	bool IsCampaign() const { return bCampaign; }
 	int32 GetOrbitalDroneKills() const { return DroneKills; }
@@ -89,6 +92,8 @@ protected:
 
 private:
 	void SpawnOrbitalDrones(int32 Seed);
+	void SpawnGuideRobotNPC(AOrbitalOasisHall* Hall);
+	bool ShouldSkipGuideNPCSpawn() const;
 	void ShowFrontEnd(APlayerController* PC, bool bFromPause);
 	void EnterOrbitalFromFrontEnd();
 
@@ -97,6 +102,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<AOrbitalSkiff> Skiff;
+
+	UPROPERTY()
+	TObjectPtr<AERNPCActor> GuideNPC;
 
 	UPROPERTY()
 	TArray<TObjectPtr<ASanctumDrone>> Drones;

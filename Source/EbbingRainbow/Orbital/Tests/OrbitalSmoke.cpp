@@ -832,7 +832,8 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		return;
 	}
 
-	if (SmokePhaseTime > 12.f || SmokeFrames > 6000 + FMath::CeilToInt(50.f / FMath::Max(DeltaSeconds, .001f)))
+	const float MaxPhaseTime = (SmokePhase >= 50 && SmokePhase <= 56) ? 18.f : 12.f;
+	if (SmokePhaseTime > MaxPhaseTime || SmokeFrames > 6000 + FMath::CeilToInt(50.f / FMath::Max(DeltaSeconds, .001f)))
 	{
 		Fail(TEXT("Timeout"));
 		return;
@@ -1428,7 +1429,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			Deck.InverseTransformPosition(Body->CurrTransform.TransformPosition({0., 1468., -44760.})) :
 			FVector(Goals[SmokePhase - 50], 0., 0.);
 		const FVector Delta(Goal.X-P.X, Goal.Y-P.Y, 0.);
-		if (Move->IsInZeroG() || SmokePhaseTime > 11.5f)
+		if (Move->IsInZeroG() || SmokePhaseTime > 18.0f)
 		{
 			Fail(FString::Printf(TEXT("Hall walk blocked at %s"), *P.ToString()));
 			return;

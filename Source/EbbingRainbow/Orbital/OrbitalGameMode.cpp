@@ -1,6 +1,8 @@
 #include "Orbital/OrbitalGameMode.h"
+#include "Campaign/ERDialogueSubsystem.h"
 #include "Campaign/ERHealthComponent.h"
 #include "Campaign/ERInventorySubsystem.h"
+#include "Campaign/ERNPCActor.h"
 #include "Campaign/ERRunSubsystem.h"
 #include "Orbital/OrbitalCharacter.h"
 #include "Orbital/OrbitalCalderaRift.h"
@@ -120,6 +122,11 @@ void AOrbitalGameMode::StartPlay()
 							LocalFacing = OasisT.InverseTransformRotation(Spawn.GetRotation());
 						}
 						else UE_LOG(LogERWFC, Warning, TEXT("[Orbital] Hall floor unavailable, using trail spawn"));
+
+						if (Hall->bSpawnGuideRobot && !ShouldSkipGuideNPCSpawn())
+						{
+							SpawnGuideRobotNPC(Hall);
+						}
 					}
 				}
 				Hero->SetSpawnHost(OasisPivot, LocalSpawn, LocalFacing);
@@ -157,6 +164,63 @@ void AOrbitalGameMode::StartPlay()
 	{
 		ShowFrontEnd(PC, false);
 	}
+}
+
+bool AOrbitalGameMode::ShouldSkipGuideNPCSpawn() const
+{
+#if !UE_BUILD_SHIPPING
+	const TCHAR* Cmd = FCommandLine::Get();
+	if (FParse::Param(Cmd, TEXT("NPCDialogueSmoke")))
+	{
+		return false;
+	}
+	if (IsAutomatedSmoke() || FParse::Param(Cmd, TEXT("OrbitalFrontEndSmoke")))
+	{
+		return true;
+	}
+#endif
+	return false;
+}
+
+void AOrbitalGameMode::SpawnGuideRobotNPC(AOrbitalOasisHall* Hall)
+{
+	UWorld* World = GetWorld();
+	if (!World || !Hall)
+	{
+		return;
+	}
+	if (IsValid(GuideNPC))
+	{
+		GuideNPC->Destroy();
+		GuideNPC = nullptr;
+	}
+	FTransform SpawnWorld;
+	if (!Hall->GetGuideRobotSpawnPose(SpawnWorld))
+	{
+		return;
+	}
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AERNPCActor* NPC = World->SpawnActor<AERNPCActor>(SpawnWorld.GetLocation(), SpawnWorld.Rotator(), Params);
+	if (!NPC)
+	{
+		return;
+	}
+	NPC->AttachToActor(Hall, FAttachmentTransformRules::KeepWorldTransform);
+	NPC->ConfigureGuideRobot(
+		TEXT("Oasis_GuideBot"),
+		Hall->GuideRobotDialogueId,
+		Hall->GuideRobotWanderRadius,
+		Hall->GuideRobotPassiveRadius,
+		Hall->GuideRobotInteractRadius,
+		Hall->GuideRobotScale,
+		Hall->GuideRobotYawOffset);
+	if (StageActor)
+	{
+		NPC->AddTickPrerequisiteActor(StageActor.Get());
+	}
+	GuideNPC = NPC;
+	UE_LOG(LogERWFC, Log, TEXT("[Orbital] Spawned guide robot NPC '%s' in Oasis Hall"), *NPC->GetEffectiveNpcId().ToString());
 }
 
 void AOrbitalGameMode::ShowFrontEnd(APlayerController* PC, bool bFromPause)
@@ -271,6 +335,18 @@ void AOrbitalGameMode::HandleEscapeRequest(AOrbitalPlayerController* PC)
 		}
 		return;
 	}
+	if (UERDialogueSubsystem* DialogueSub = UERDialogueSubsystem::Get(this))
+	{
+		if (DialogueSub->IsDialogueOpen())
+		{
+			DialogueSub->CloseDialogue(*this, PC);
+			return;
+		}
+		if (DialogueSub->WasClosedThisFrame())
+		{
+			return;
+		}
+	}
 	if (UERInventorySubsystem* InvSub = UERInventorySubsystem::Get(this))
 	{
 		if (InvSub->IsInventoryOpen())
@@ -292,6 +368,11 @@ void AOrbitalGameMode::HandleEscapeRequest(AOrbitalPlayerController* PC)
 
 void AOrbitalGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (IsValid(GuideNPC))
+	{
+		GuideNPC->Destroy();
+		GuideNPC = nullptr;
+	}
 	if (FrontEndScreen)
 	{
 		FrontEndScreen->RemoveFromParent();

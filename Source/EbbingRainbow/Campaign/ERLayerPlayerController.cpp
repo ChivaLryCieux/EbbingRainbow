@@ -1,5 +1,6 @@
 #include "Campaign/ERLayerPlayerController.h"
 #include "Blueprint/UserWidget.h"
+#include "Campaign/ERDialogueSubsystem.h"
 #include "Campaign/ERFirstPersonCharacter.h"
 #include "Campaign/ERInventorySubsystem.h"
 #include "Campaign/ERLayerGameModeBase.h"
@@ -142,7 +143,7 @@ void AERLayerPlayerController::SetMovementPaused(bool bPaused)
 
 bool AERLayerPlayerController::ProcessLayerInput(AERLayerGameModeBase& GM)
 {
-	const bool bMapOpen = GM.ShouldToggleMapWithTab() && !GM.IsInventoryOpen() && IsInputKeyDown(EKeys::Tab);
+	const bool bMapOpen = GM.ShouldToggleMapWithTab() && !GM.IsInventoryOpen() && !GM.IsDialogueOpen() && IsInputKeyDown(EKeys::Tab);
 	GM.SetMapOpen(bMapOpen);
 
 	if (GM.IsPlayerDead())
@@ -160,10 +161,68 @@ bool AERLayerPlayerController::ProcessLayerInput(AERLayerGameModeBase& GM)
 		return true;
 	}
 
-	if (bMapOpen && !GM.IsRewardOpen() && !GM.IsWeaponStationOpen() && !GM.IsInventoryOpen() && WasInputKeyJustPressed(EKeys::H))
+	if (bMapOpen && !GM.IsRewardOpen() && !GM.IsWeaponStationOpen() && !GM.IsInventoryOpen() && !GM.IsDialogueOpen() && WasInputKeyJustPressed(EKeys::H))
 	{
 		GM.ReturnToHall();
 		return true;
+	}
+
+	if (UERDialogueSubsystem* DialogueSub = UERDialogueSubsystem::Get(this))
+	{
+		if (DialogueSub->IsDialogueOpen())
+		{
+			if (WasInputKeyJustPressed(EKeys::Escape))
+			{
+				DialogueSub->CloseDialogue(GM, this);
+				return true;
+			}
+
+			int32 VW = 0, VH = 0;
+			float MX = 0.f, MY = 0.f;
+			GetViewportSize(VW, VH);
+			const bool bHasMouse = GetMousePosition(MX, MY);
+			const int32 OptCount = DialogueSub->GetActiveOptions().Num();
+			const int32 Hovered = (bHasMouse && OptCount > 0)
+				? UERDialogueSubsystem::HitTestOption(MX, MY, OptCount, float(VW), float(VH))
+				: INDEX_NONE;
+			DialogueSub->SetHoveredOption(Hovered);
+			CurrentMouseCursor = (Hovered != INDEX_NONE) ? EMouseCursor::Hand : EMouseCursor::Default;
+
+			int32 ChosenOption = INDEX_NONE;
+			if (Hovered != INDEX_NONE && WasInputKeyJustPressed(EKeys::LeftMouseButton))
+			{
+				ChosenOption = Hovered;
+			}
+			else if (OptCount > 0)
+			{
+				int32 Slot = 0;
+				for (const FKey& Key : {EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five,
+					EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine})
+				{
+					if (Slot >= OptCount)
+					{
+						break;
+					}
+					if (WasInputKeyJustPressed(Key))
+					{
+						ChosenOption = Slot;
+						break;
+					}
+					++Slot;
+				}
+			}
+			else if (WasInputKeyJustPressed(EKeys::LeftMouseButton) || WasInputKeyJustPressed(EKeys::SpaceBar) || WasInputKeyJustPressed(EKeys::Enter))
+			{
+				DialogueSub->CloseDialogue(GM, this);
+				return true;
+			}
+
+			if (ChosenOption != INDEX_NONE)
+			{
+				DialogueSub->SelectOption(ChosenOption, GM, this);
+			}
+			return true;
+		}
 	}
 
 	if (GM.IsRewardOpen())
@@ -361,7 +420,7 @@ bool AERLayerPlayerController::ProcessLayerInput(AERLayerGameModeBase& GM)
 			return true;
 		}
 
-		if (GM.IsEntered() && !GM.IsLayerWon() && !GM.IsRewardOpen() && !GM.IsWeaponStationOpen() && WasInputKeyJustPressed(EKeys::B))
+		if (GM.IsEntered() && !GM.IsLayerWon() && !GM.IsRewardOpen() && !GM.IsWeaponStationOpen() && !GM.IsDialogueOpen() && WasInputKeyJustPressed(EKeys::B))
 		{
 			InvSub->OpenInventory(GM, this);
 			return true;
@@ -383,6 +442,10 @@ bool AERLayerPlayerController::ProcessLayerInput(AERLayerGameModeBase& GM)
 			return true;
 		}
 		if (GM.TryOpenWeaponStation(this))
+		{
+			return true;
+		}
+		if (GM.TryStartDialogue(this))
 		{
 			return true;
 		}
