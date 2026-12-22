@@ -25,7 +25,7 @@ if (!$p.WaitForExit(240000)) {
     throw "Timed out. See $log"
 }
 $lines = Get-Content -Encoding UTF8 -LiteralPath $log
-$lines -match '\[Sanctum\]'
+$lines -match '\[Sanctum\]|\[Weapon\]'
 $ok = if ($DroneTest) {
     $lines -match '\[Sanctum\] Drone PASS'
 } elseif ($WeaponTest) {

@@ -1,0 +1,97 @@
+param(
+    [ValidateRange(15, 144)][int]$Fps = 60,
+    [switch]$ScaleTest,
+    [switch]$CalderaWalk,
+    [switch]$GlacierTest,
+    [switch]$GravityTest,
+    [switch]$Profile,
+    [switch]$TrailStart,
+    [switch]$HallOffsetTest,
+    [switch]$FrontEndTest
+)
+$ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\..\Common\_paths.ps1"
+$name = if ($ScaleTest) { "OrbitalScale_$Fps" } elseif ($Profile -or $Fps -ne 60) { "OrbitalSmoke_$Fps" } else { "OrbitalSmoke" }
+$map = '/Game/Battle/Maps/Lvl_Cosmos'
+if ($FrontEndTest) {
+    if ($CalderaWalk -or $GlacierTest -or $GravityTest -or $ScaleTest -or $Profile -or $TrailStart -or $HallOffsetTest) { throw 'Use -FrontEndTest as a separate run.' }
+    $name = 'OrbitalFrontEnd'
+}
+if ($TrailStart) {
+    $map += '?HallBase=0'
+    $name += '_Trail'
+}
+$extra = @()
+if ($CalderaWalk) {
+    if ($GlacierTest -or $GravityTest -or $ScaleTest -or $Profile -or $TrailStart -or $HallOffsetTest) { throw 'Use -CalderaWalk as a separate run.' }
+    $name = "CalderaWalk_$Fps"
+    $extra += '-CalderaWalk'
+}
+if ($GlacierTest) {
+    if ($CalderaWalk -or $GravityTest -or $ScaleTest -or $Profile -or $TrailStart -or $HallOffsetTest) { throw 'Use -GlacierTest as a separate run.' }
+    $name = "GlacierTest_$Fps"
+    $extra += '-GlacierTest'
+}
+if ($GravityTest) {
+    if ($CalderaWalk -or $GlacierTest -or $ScaleTest -or $Profile -or $TrailStart -or $HallOffsetTest) { throw 'Use -GravityTest as a separate run.' }
+    $name = "GravityTest_$Fps"
+    $extra += '-GravityTest'
+}
+if ($HallOffsetTest) {
+    $name += '_HallOffset'
+    $extra += '-HallOffsetTest'
+}
+$log = Join-Path $LogDir "$name.log"
+if ($ScaleTest) { $extra += '-OrbitalScaleTest' }
+if ($Profile) { $extra += "-csvCaptureFrames=$($Fps * 18)" }
+if ($ScaleTest -or $Profile) { $extra += @('-AgentMode', '-AgentSeed=1', '-SanctumSeed=1') }
+$smokeFlag = if ($FrontEndTest) { '-OrbitalFrontEndSmoke' } else { '-OrbitalSmoke' }
+$p = Start-Process -FilePath $EditorExe -ArgumentList (@(
+    "`"$UProject`"", $map, '-game', '-unattended',
+    '-nullrhi', '-nosound', '-nop4', '-nosplash', '-DisablePython', $smokeFlag,
+    '-UseFixedTimeStep', "-FPS=$Fps", "-abslog=`"$log`""
+) + $extra) -WindowStyle Hidden -PassThru
+if (!$p.WaitForExit(180000)) {
+    Stop-Process -Id $p.Id -Force
+    throw "Orbital smoke timed out. See $log"
+}
+$lines = Get-Content -Encoding UTF8 -LiteralPath $log
+$lines -match '\[Orbital\]'
+if ($FrontEndTest) {
+    if ($p.ExitCode -ne 0 -or !($lines -match 'Cosmos start \+ Esc pause Hall front-end PASS') -or
+        ($lines -match 'Fatal error:|Ensure condition failed|LogERWFC: Error:|LogWindows: Error:')) {
+        throw "Orbital front-end test failed. See $log"
+    }
+    return
+}
+if ($CalderaWalk) {
+    if ($p.ExitCode -ne 0 -or !($lines -match '\[Orbital\] Caldera walk PASS') -or
+        !($lines -match '\[Orbital\] Caldera A3 shift 2-cycle carry, jump, bridge & detour PASS') -or
+        ($lines -match 'Fatal error:|Ensure condition failed|LogERWFC: Error:|LogWindows: Error:')) {
+        throw "Caldera walk failed. See $log"
+    }
+    return
+}
+if ($GlacierTest) {
+    if ($p.ExitCode -ne 0 -or !($lines -match '\[Orbital\] Glacier flight & tide PASS') -or
+        ($lines -match 'Fatal error:|Ensure condition failed|LogERWFC: Error:|LogWindows: Error:')) {
+        throw "Glacier test failed. See $log"
+    }
+    return
+}
+if ($GravityTest) {
+    if ($p.ExitCode -ne 0 -or !($lines -match '\[Orbital\] Gravity capture & Skiff physics PASS') -or
+        ($lines -match 'Fatal error:|Ensure condition failed|LogERWFC: Error:|LogWindows: Error:')) {
+        throw "Gravity test failed. See $log"
+    }
+    return
+}
+$ok = ($lines -match '\[Orbital\] Smoke PASS')
+if (!($lines -match 'Oasis Hall two-way walk PASS')) { throw "Hall walk was not verified. See $log" }
+if ($HallOffsetTest -and !($lines -match 'Hall offset applied in play world')) { throw "Hall offset test did not run. See $log" }
+if ($TrailStart -and !($lines -match 'Hall shell and trail spawn PASS')) { throw "Trail spawn failed. See $log" }
+if ($ScaleTest -and !($lines -match '\[Orbital\] DetailGrid PASS')) { throw "Orbital scale test did not run. See $log" }
+if ($p.ExitCode -ne 0 -or !$ok -or
+    ($lines -match 'Fatal error:|Ensure condition failed|LogERWFC: Error:|LogWindows: Error:')) {
+    throw "Orbital smoke failed. See $log"
+}

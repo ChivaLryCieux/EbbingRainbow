@@ -508,9 +508,6 @@ void AERLayerHUD::DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubs
 		int32 Max = 1;
 		if (Hero->GetWeaponHUDState(bReloading, ReloadProgress, Cur, Max))
 		{
-			const UERWeaponSubsystem* WeaponSub = UERWeaponSubsystem::Get(this);
-			const FERWeaponRow* WeaponRow = WeaponSub ? WeaponSub->GetEquippedWeaponRow() : nullptr;
-			const FString WeaponName = WeaponRow ? WeaponRow->DisplayName : FString();
 			Max = FMath::Max(1, Max);
 			const float RightX = W - 58.f * S;
 			const float AmmoBarY = BarY;
@@ -522,10 +519,6 @@ void AERLayerHUD::DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubs
 
 			if (bReloading)
 			{
-				if (!WeaponName.IsEmpty())
-				{
-					DrawResonantTextAligned(WeaponName, RightX, AmmoBarY - 36.f * CS, 15, CS, HUDWhiteDim, EERVisorAlign::Right);
-				}
 				const float Pulse = 1.f + 0.16f * FMath::Sin(Time * 10.f);
 				VP.Diamond(FVector2D(RightX - 7.f * CS, AmmoBarY - 18.f * CS), 6.f * CS * Pulse, ReloadCol, 1.5f * CS, true, true);
 				VP.Rect(FVector2D(RightX - AmmoBarW, AmmoBarY), FVector2D(AmmoBarW, AmmoBarH), FLinearColor(0.01f, 0.012f, 0.016f, 0.56f), true);
@@ -549,10 +542,6 @@ void AERLayerHUD::DrawCommonCombatHUD(AERLayerGameModeBase* GM, const UERRunSubs
 				const FVector2D MaxSz = MeasureTextSize(MaxStr, MakeScaledFont(15, CS));
 				DrawResonantTextAligned(MaxStr, RightX, AmmoBarY - MaxSz.Y - 9.f * CS, 15, CS, HUDWhiteDim, EERVisorAlign::Right);
 				DrawResonantTextAligned(CurStr, RightX - MaxSz.X - 8.f * CS, AmmoBarY - CurSz.Y - 4.f * CS, 42, CS, AmmoCol, EERVisorAlign::Right);
-				if (!WeaponName.IsEmpty())
-				{
-					DrawResonantTextAligned(WeaponName, RightX, AmmoBarY - CurSz.Y - 32.f * CS, 15, CS, HUDWhiteDim, EERVisorAlign::Right);
-				}
 
 				// 对称弹匣比例条（右对齐向内消耗）
 				VP.Rect(FVector2D(RightX - AmmoBarW, AmmoBarY), FVector2D(AmmoBarW, AmmoBarH), FLinearColor(0.01f, 0.012f, 0.016f, 0.56f), true);
