@@ -114,12 +114,6 @@ void UERHallHUD::NativeConstruct()
 	}
 	RefreshTitleMenuState();
 
-	const FString SloganSub = TEXT("我们面向全银河提供军事指挥服务");
-	if (MastheadMetaText)
-	{
-		MastheadMetaText->SetText(FText::FromString(SloganSub));
-	}
-
 	ApplyZenState(false);
 
 	if (bEnableEntranceAnimation && !IsDesignTime())
@@ -523,112 +517,206 @@ void UERHallHUD::ApplyResonantLayoutStyle()
 	if (MastheadDivider) { MastheadDivider->SetVisibility(ESlateVisibility::Collapsed); }
 	if (DockBox)         { DockBox->SetVisibility(ESlateVisibility::Collapsed); }
 
-	if (MastheadTitleText && !MastheadTitleRow)
+	static constexpr TCHAR TitleZhPath[] = TEXT("/Game/UI/Textures/T_UI_Title_Zh.T_UI_Title_Zh");
+	UTexture2D* TitleZhTex = LoadObject<UTexture2D>(nullptr, TitleZhPath);
+
+	if (TitleZhTex)
 	{
-		if (UVerticalBox* MastCol = Cast<UVerticalBox>(MastheadTitleText->GetParent()))
+		UOverlay* TitleImgOv = Cast<UOverlay>(WidgetTree->FindWidget(TEXT("MastheadTitleImageOverlay")));
+		if (!TitleImgOv)
 		{
-			MastheadTitleRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("MastheadTitleRow"));
-			MastheadTitleRow->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-
-			if (UTexture2D* IrisTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/UI/Textures/T_UI_Faction_Iris_White.T_UI_Faction_Iris_White")))
+			UVerticalBox* MastCol = MastheadTitleText ? Cast<UVerticalBox>(MastheadTitleText->GetParent()) : nullptr;
+			if (!MastCol && MastheadTitleRow)
 			{
-				constexpr float LogoSize = 128.0f;
-				MastheadLogoOverlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("MastheadLogoOverlay"));
-				MastheadLogoOverlay->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+				MastCol = Cast<UVerticalBox>(MastheadTitleRow->GetParent());
+			}
+			if (!MastCol && MastheadContainer)
+			{
+				if (UOverlay* MastOv = Cast<UOverlay>(MastheadContainer))
+				{
+					for (int32 Idx = 0; Idx < MastOv->GetChildrenCount(); ++Idx)
+					{
+						if (UVerticalBox* Candidate = Cast<UVerticalBox>(MastOv->GetChildAt(Idx)))
+						{
+							MastCol = Candidate;
+							break;
+						}
+					}
+				}
+			}
 
-				UImage* LogoShadow = ERUI::MakeLogoImage(this, IrisTex, LogoSize);
-				LogoShadow->SetColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.80f));
-				LogoShadow->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-				if (UOverlaySlot* SS = MastheadLogoOverlay->AddChildToOverlay(LogoShadow))
+			if (MastCol)
+			{
+				constexpr float TitleDisplayHeight = 480.0f;
+				TitleImgOv = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("MastheadTitleImageOverlay"));
+				TitleImgOv->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+
+				UImage* TitleShadow = ERUI::MakeLogoImage(this, TitleZhTex, TitleDisplayHeight);
+				TitleShadow->SetColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.80f));
+				TitleShadow->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+				if (UOverlaySlot* SS = TitleImgOv->AddChildToOverlay(TitleShadow))
 				{
 					SS->SetHorizontalAlignment(HAlign_Left);
 					SS->SetVerticalAlignment(VAlign_Top);
 					SS->SetPadding(FMargin(5.0f, 7.0f, 0.0f, 0.0f));
 				}
 
-				UImage* LogoMain = ERUI::MakeLogoImage(this, IrisTex, LogoSize);
-				LogoMain->SetColorAndOpacity(FLinearColor(0.99f, 0.99f, 0.98f, 1.0f));
-				LogoMain->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-				if (UOverlaySlot* MS = MastheadLogoOverlay->AddChildToOverlay(LogoMain))
+				UImage* TitleMain = ERUI::MakeLogoImage(this, TitleZhTex, TitleDisplayHeight);
+				TitleMain->SetColorAndOpacity(FLinearColor(1.0f, 1.0f, 1.0f, 1.0f));
+				TitleMain->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+				if (UOverlaySlot* MS = TitleImgOv->AddChildToOverlay(TitleMain))
 				{
 					MS->SetHorizontalAlignment(HAlign_Left);
 					MS->SetVerticalAlignment(VAlign_Top);
 					MS->SetPadding(FMargin(0.0f, 0.0f, 5.0f, 7.0f));
 				}
 
-				if (UHorizontalBoxSlot* LS = MastheadTitleRow->AddChildToHorizontalBox(MastheadLogoOverlay))
+				if (UVerticalBoxSlot* TS = MastCol->AddChildToVerticalBox(TitleImgOv))
 				{
-					LS->SetVerticalAlignment(VAlign_Center);
-					LS->SetPadding(FMargin(0.0f, 4.0f, 24.0f, 0.0f));
+					TS->SetHorizontalAlignment(HAlign_Left);
+					TS->SetPadding(FMargin(0.0f));
 				}
 			}
+		}
 
-			const bool bMoveDivider = MastheadDivider && MastheadDivider->GetParent() == MastCol;
-			const bool bMoveMeta = MastheadMetaText && MastheadMetaText->GetParent() == MastCol;
-			if (bMoveDivider) { MastheadDivider->RemoveFromParent(); }
-			if (bMoveMeta)    { MastheadMetaText->RemoveFromParent(); }
+		if (TitleImgOv)
+		{
+			TitleImgOv->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		}
+		if (MastheadTitleRow)    { MastheadTitleRow->SetVisibility(ESlateVisibility::Collapsed); }
+		if (MastheadLogoOverlay) { MastheadLogoOverlay->SetVisibility(ESlateVisibility::Collapsed); }
+		if (MastheadTagText)     { MastheadTagText->SetVisibility(ESlateVisibility::Collapsed); }
+		if (MastheadTitleText)   { MastheadTitleText->SetVisibility(ESlateVisibility::Collapsed); }
+		if (MastheadMetaText)    { MastheadMetaText->SetVisibility(ESlateVisibility::Collapsed); }
 
-			MastheadTitleText->RemoveFromParent();
-			if (UHorizontalBoxSlot* TS = MastheadTitleRow->AddChildToHorizontalBox(MastheadTitleText))
+		if (MastheadContainer)
+		{
+			if (UCanvasPanelSlot* MS = Cast<UCanvasPanelSlot>(MastheadContainer->Slot))
 			{
-				TS->SetVerticalAlignment(VAlign_Center);
-				TS->SetPadding(FMargin(0.0f));
+				MS->SetAnchors(FAnchors(0.0f, 0.0f));
+				MS->SetAlignment(FVector2D(0.0f, 0.0f));
+				MS->SetPosition(FVector2D(72.0f, 58.0f));
+				MS->SetAutoSize(true);
 			}
-
-			if (UVerticalBoxSlot* RS = MastCol->AddChildToVerticalBox(MastheadTitleRow))
+			if (UWidget* ParentCol = TitleImgOv ? TitleImgOv->GetParent() : nullptr)
 			{
-				RS->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
-			}
-			if (bMoveDivider)
-			{
-				MastCol->AddChildToVerticalBox(MastheadDivider);
-			}
-			if (bMoveMeta)
-			{
-				MastCol->AddChildToVerticalBox(MastheadMetaText);
+				if (UOverlaySlot* ColSlot = Cast<UOverlaySlot>(ParentCol->Slot))
+				{
+					ColSlot->SetPadding(FMargin(0.0f));
+				}
 			}
 		}
 	}
-
-	if (MastheadContainer)
+	else
 	{
-		if (UCanvasPanelSlot* MS = Cast<UCanvasPanelSlot>(MastheadContainer->Slot))
+		if (MastheadTitleText && !MastheadTitleRow)
 		{
-			MS->SetAnchors(FAnchors(0.0f, 0.0f));
-			MS->SetAlignment(FVector2D(0.0f, 0.0f));
-			MS->SetPosition(FVector2D(72.0f, 58.0f));
-			MS->SetAutoSize(true);
-		}
-		if (UWidget* ParentCol = MastheadTitleRow ? MastheadTitleRow->GetParent() : (MastheadTitleText ? MastheadTitleText->GetParent() : nullptr))
-		{
-			if (UOverlaySlot* ColSlot = Cast<UOverlaySlot>(ParentCol->Slot))
+			if (UVerticalBox* MastCol = Cast<UVerticalBox>(MastheadTitleText->GetParent()))
 			{
-				ColSlot->SetPadding(FMargin(0.0f));
+				MastheadTitleRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("MastheadTitleRow"));
+				MastheadTitleRow->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+
+				if (UTexture2D* IrisTex = LoadObject<UTexture2D>(nullptr, TEXT("/Game/UI/Textures/T_UI_Faction_Iris_White.T_UI_Faction_Iris_White")))
+				{
+					constexpr float LogoSize = 128.0f;
+					MastheadLogoOverlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("MastheadLogoOverlay"));
+					MastheadLogoOverlay->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+
+					UImage* LogoShadow = ERUI::MakeLogoImage(this, IrisTex, LogoSize);
+					LogoShadow->SetColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.80f));
+					LogoShadow->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+					if (UOverlaySlot* SS = MastheadLogoOverlay->AddChildToOverlay(LogoShadow))
+					{
+						SS->SetHorizontalAlignment(HAlign_Left);
+						SS->SetVerticalAlignment(VAlign_Top);
+						SS->SetPadding(FMargin(5.0f, 7.0f, 0.0f, 0.0f));
+					}
+
+					UImage* LogoMain = ERUI::MakeLogoImage(this, IrisTex, LogoSize);
+					LogoMain->SetColorAndOpacity(FLinearColor(0.99f, 0.99f, 0.98f, 1.0f));
+					LogoMain->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+					if (UOverlaySlot* MS = MastheadLogoOverlay->AddChildToOverlay(LogoMain))
+					{
+						MS->SetHorizontalAlignment(HAlign_Left);
+						MS->SetVerticalAlignment(VAlign_Top);
+						MS->SetPadding(FMargin(0.0f, 0.0f, 5.0f, 7.0f));
+					}
+
+					if (UHorizontalBoxSlot* LS = MastheadTitleRow->AddChildToHorizontalBox(MastheadLogoOverlay))
+					{
+						LS->SetVerticalAlignment(VAlign_Center);
+						LS->SetPadding(FMargin(0.0f, 4.0f, 24.0f, 0.0f));
+					}
+				}
+
+				const bool bMoveDivider = MastheadDivider && MastheadDivider->GetParent() == MastCol;
+				const bool bMoveMeta = MastheadMetaText && MastheadMetaText->GetParent() == MastCol;
+				if (bMoveDivider) { MastheadDivider->RemoveFromParent(); }
+				if (bMoveMeta)    { MastheadMetaText->RemoveFromParent(); }
+
+				MastheadTitleText->RemoveFromParent();
+				if (UHorizontalBoxSlot* TS = MastheadTitleRow->AddChildToHorizontalBox(MastheadTitleText))
+				{
+					TS->SetVerticalAlignment(VAlign_Center);
+					TS->SetPadding(FMargin(0.0f));
+				}
+
+				if (UVerticalBoxSlot* RS = MastCol->AddChildToVerticalBox(MastheadTitleRow))
+				{
+					RS->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
+				}
+				if (bMoveDivider)
+				{
+					MastCol->AddChildToVerticalBox(MastheadDivider);
+				}
+				if (bMoveMeta)
+				{
+					MastCol->AddChildToVerticalBox(MastheadMetaText);
+				}
 			}
 		}
-	}
 
-	if (MastheadTagText)
-	{
-		MastheadTagText->SetVisibility(ESlateVisibility::Collapsed);
-	}
-	if (MastheadTitleText)
-	{
-		MastheadTitleText->SetText(INVTEXT("虹不我与"));
-		ERUI::ApplyResonantText(MastheadTitleText, 124, true, 160,
-			FLinearColor(0.99f, 0.99f, 0.98f, 1.00f), FVector2D(5.0f, 7.0f), 0.80f);
-		if (UVerticalBoxSlot* S = Cast<UVerticalBoxSlot>(MastheadTitleText->Slot))
+		if (MastheadContainer)
 		{
-			S->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
+			if (UCanvasPanelSlot* MS = Cast<UCanvasPanelSlot>(MastheadContainer->Slot))
+			{
+				MS->SetAnchors(FAnchors(0.0f, 0.0f));
+				MS->SetAlignment(FVector2D(0.0f, 0.0f));
+				MS->SetPosition(FVector2D(72.0f, 58.0f));
+				MS->SetAutoSize(true);
+			}
+			if (UWidget* ParentCol = MastheadTitleRow ? MastheadTitleRow->GetParent() : (MastheadTitleText ? MastheadTitleText->GetParent() : nullptr))
+			{
+				if (UOverlaySlot* ColSlot = Cast<UOverlaySlot>(ParentCol->Slot))
+				{
+					ColSlot->SetPadding(FMargin(0.0f));
+				}
+			}
 		}
-	}
-	if (MastheadMetaText)
-	{
-		ERUI::ApplyResonantText(MastheadMetaText, 15, false, 220,
-			FLinearColor(0.99f, 0.99f, 0.98f, 0.88f), FVector2D(1.5f, 2.5f), 0.86f);
-		if (UVerticalBoxSlot* S = Cast<UVerticalBoxSlot>(MastheadMetaText->Slot))
+
+		if (MastheadTagText)
 		{
-			S->SetPadding(FMargin(4.0f, 0.0f, 0.0f, 0.0f));
+			MastheadTagText->SetVisibility(ESlateVisibility::Collapsed);
+		}
+		if (MastheadTitleText)
+		{
+			MastheadTitleText->SetText(INVTEXT("虹不我与"));
+			ERUI::ApplyResonantText(MastheadTitleText, 124, true, 160,
+				FLinearColor(0.99f, 0.99f, 0.98f, 1.00f), FVector2D(5.0f, 7.0f), 0.80f);
+			if (UVerticalBoxSlot* S = Cast<UVerticalBoxSlot>(MastheadTitleText->Slot))
+			{
+				S->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
+			}
+		}
+		if (MastheadMetaText)
+		{
+			MastheadMetaText->SetText(INVTEXT("我们面向全银河提供军事指挥服务"));
+			ERUI::ApplyResonantText(MastheadMetaText, 15, false, 220,
+				FLinearColor(0.99f, 0.99f, 0.98f, 0.88f), FVector2D(1.5f, 2.5f), 0.86f);
+			if (UVerticalBoxSlot* S = Cast<UVerticalBoxSlot>(MastheadMetaText->Slot))
+			{
+				S->SetPadding(FMargin(4.0f, 0.0f, 0.0f, 0.0f));
+			}
 		}
 	}
 
