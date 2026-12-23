@@ -170,6 +170,11 @@ float AOrbitalPlanetActor::GetUniformScale() const
 	return ComputeUniformActorScale(this);
 }
 
+float AOrbitalPlanetActor::GetLocalDustOuter() const
+{
+	return bIceWorld ? float(SurfaceRadius * OrbitalGlacierSite::DustOuterScale) : DustRingOuter * DustRingScale;
+}
+
 int32 AOrbitalPlanetActor::GetClampedSteps() const
 {
 	const int32 Even = (FMath::Clamp(MeshSteps, 16, 128) / 2) * 2;
@@ -222,7 +227,7 @@ void AOrbitalPlanetActor::OnConstruction(const FTransform& Transform)
 	const int32 Steps = GetClampedSteps();
 	const FString Key = FString::Printf(TEXT("%s|%.1f|%.1f|%d|%d|%d|%.1f|%.1f|%s"),
 		*HeightFile, SurfaceRadius, Relief, Steps, bIceWorld ? 1 : 0,
-		bHasDustRing ? 1 : 0, DustRingInner, DustRingOuter, *DustRingRotation.ToCompactString());
+		bHasDustRing ? 1 : 0, DustRingInner * DustRingScale, GetLocalDustOuter(), *DustRingRotation.ToCompactString());
 	if (PreviewTerrain && BuiltPreviewKey == Key && (bHasDustRing == (PreviewDustRing != nullptr)))
 	{
 		return;
@@ -287,7 +292,8 @@ void AOrbitalPlanetActor::OnConstruction(const FTransform& Transform)
 	if (bHasDustRing)
 	{
 		PreviewDustRing = CreateOrbitalDustRingMesh(
-			this, RootComponent, FVector::ZeroVector, DustRingRotation, DustRingInner, DustRingOuter, 192, true);
+			this, RootComponent, FVector::ZeroVector, DustRingRotation,
+			DustRingInner * DustRingScale, GetLocalDustOuter(), 192, true);
 	}
 }
 

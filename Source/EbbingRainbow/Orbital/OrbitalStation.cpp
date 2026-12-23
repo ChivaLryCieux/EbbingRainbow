@@ -406,9 +406,11 @@ void FOrbitalBuilder::BuildOrbit3Glacier(int32 Seed)
 	FString HeightFile = TEXT("glacier.u16");
 	FLinearColor Accent = Hues[Cyan];
 	bool bHasDust = true;
-	float DustIn = 28485.f;
-	float DustOut = 38475.f;
-	FRotator DustRot = FRotator(17.f, -15.f, 32.f);
+	const auto* Defaults = GetDefault<AOrbitalPlanetActor>();
+	const float DefaultScale = Radius / Defaults->SurfaceRadius;
+	float DustIn = Defaults->DustRingInner * Defaults->DustRingScale * DefaultScale;
+	float DustOut = Defaults->GetLocalDustOuter() * DefaultScale;
+	FRotator DustRot = Defaults->DustRingRotation;
 	int32 ObsCount = 2;
 
 	if (GlacierActor)
@@ -479,9 +481,10 @@ void FOrbitalBuilder::BuildOrbit3Glacier(int32 Seed)
 		}
 	}
 
-	if (bHasDust)
+	if (bHasDust && DustOut > DustIn + 10.f)
 	{
 		DustRing(Pivot, FVector::ZeroVector, DustIn, DustOut, DustRot);
+		Field->ConfigureDustRing(DustRot.Quaternion().GetAxisZ(), DustIn, DustOut, 0.065f);
 	}
 
 	for (int32 I = 0; I < ObsCount; ++I)
@@ -517,7 +520,7 @@ void FOrbitalBuilder::BuildOrbit3Glacier(int32 Seed)
 	Runtime.PrimaryActor = GlacierActor;
 	Runtime.PrimaryZone = Field;
 	Runtime.Zones.Add(Field);
-	Runtime.FrameCaptureRadius = FMath::Max(OuterRadius, DustOut) + 6500.f;
+	Runtime.FrameCaptureRadius = (bHasDust ? FMath::Max(OuterRadius, DustOut) : OuterRadius) + 6500.f;
 	Runtime.bCylindricalFrame = false;
 	Runtime.PrevTransform = InitT;
 	Runtime.CurrTransform = InitT;

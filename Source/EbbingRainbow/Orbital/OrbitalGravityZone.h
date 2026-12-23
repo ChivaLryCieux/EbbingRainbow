@@ -61,6 +61,9 @@ public:
 		const FLinearColor& InAccent,
 		bool bInInvertRadial = false);
 
+	// Optional attraction to the midplane of a spherical body's dust belt, in body space.
+	void ConfigureDustRing(const FVector& LocalNormal, float InnerCm, float OuterCm, float StrengthG);
+
 	void ConfigureRingZone(
 		float InInnerRadius,
 		float InOuterRadius,
@@ -105,6 +108,11 @@ public:
 	const FVector& GetBoxExtent() const { return BoxExtent; }
 
 private:
+	FVector DustNormal = FVector::ZeroVector;
+	float DustInner = 0.f;
+	float DustOuter = 0.f;
+	float DustStrengthG = 0.f;
+
 	FOrbitalTerrain Terrain;
 	void RegisterWithSubsystem();
 

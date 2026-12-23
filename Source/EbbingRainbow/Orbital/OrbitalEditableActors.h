@@ -79,8 +79,9 @@ public:
 	float GetEffectiveRadius() const { return SurfaceRadius * GetUniformScale(); }
 	float GetEffectiveOuterRadius() const { return GravityOuterRadius * GetUniformScale(); }
 	float GetEffectiveRelief() const { return Relief * GetUniformScale(); }
-	float GetEffectiveDustInner() const { return DustRingInner * GetUniformScale(); }
-	float GetEffectiveDustOuter() const { return DustRingOuter * GetUniformScale(); }
+	float GetEffectiveDustInner() const { return DustRingInner * DustRingScale * GetUniformScale(); }
+	float GetLocalDustOuter() const;
+	float GetEffectiveDustOuter() const { return GetLocalDustOuter() * GetUniformScale(); }
 	int32 GetClampedSteps() const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet")
@@ -116,10 +117,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet")
 	bool bHasDustRing = true;
 
+	// On Glacier this scales the inner edge only. The outer edge tracks the high-tide silhouette.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (EditCondition = "bHasDustRing", ClampMin = "0.1"))
+	float DustRingScale = 1.10f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (EditCondition = "bHasDustRing", ClampMin = "300.0"))
 	float DustRingInner = 6330.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (EditCondition = "bHasDustRing", ClampMin = "400.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (EditCondition = "bHasDustRing && !bIceWorld", ClampMin = "400.0"))
 	float DustRingOuter = 8550.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (EditCondition = "bHasDustRing"))

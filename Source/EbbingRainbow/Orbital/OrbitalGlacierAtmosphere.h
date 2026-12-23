@@ -9,6 +9,7 @@ class UBoxComponent;
 class UMaterialInstanceDynamic;
 class UOrbitalLocalISM;
 class UPostProcessComponent;
+class UPrimitiveComponent;
 class UStaticMeshComponent;
 
 /**
@@ -25,6 +26,7 @@ public:
 	AOrbitalGlacierAtmosphere();
 
 	void Configure(float InSurfaceRadiusCm, float InGroundRadiusCm, float InOuterRadiusCm);
+	void BindDustRing(UPrimitiveComponent* Ring, const FVector& SunLocation);
 	void Update(double SimTimeSeconds, const FVector& SunWorldLocation, const FVector& ViewerWorldLocation);
 
 	OrbitalGlacierSite::FGlacierAtmosphereSample SampleAtWorld(const FVector& WorldPoint, double SimTimeSeconds) const;
@@ -37,6 +39,7 @@ public:
 	OrbitalGlacierSite::FGlacierTideState GetLastTide() const { return LastTide; }
 
 private:
+	TWeakObjectPtr<UPrimitiveComponent> DustRing;
 	float SurfaceRadiusCm = 22275.f;
 	float GroundRadiusCm = 22275.f;
 	float OuterRadiusCm = 43200.f;

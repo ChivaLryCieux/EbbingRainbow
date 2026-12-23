@@ -32,6 +32,7 @@
 #include "Orbital/OrbitalCalderaRift.h"
 #include "Orbital/OrbitalCalderaShifter.h"
 #include "Orbital/OrbitalDetailGrid.h"
+#include "Orbital/OrbitalDustRing.h"
 #include "Orbital/OrbitalGlacierAtmosphere.h"
 #include "Orbital/OrbitalGlacierSite.h"
 #include "Misc/CommandLine.h"
@@ -829,6 +830,54 @@ namespace ER::OrbitalSmoke
 		return true;
 	}
 
+	static bool CheckGlacierRing(const FOrbitalBodyRuntime& Body, double HighSeaCm)
+	{
+		// Probe from the actual mesh, including the authored tilt and the moving planet transform.
+		TInlineComponentArray<UProceduralMeshComponent*> Meshes(Body.Pivot.Get());
+		for (auto* Ring : Meshes)
+		{
+			if (!Ring->ComponentHasTag(TEXT("OrbitalDustRing"))) continue;
+			const auto* Section = Ring->GetProcMeshSection(0);
+			if (!Section || Section->ProcVertexBuffer.Num() < 4 || !Ring->GetMaterial(0)
+				|| !Ring->IsQueryCollisionEnabled() || Ring->GetCollisionResponseToChannel(ECC_Pawn) != ECR_Block) return false;
+			const double Inner = Section->ProcVertexBuffer[0].Position.Size2D();
+			const double Outer = Section->ProcVertexBuffer[1].Position.Size2D();
+			const double Width = Outer - Inner;
+			const double Mid = (Outer + Inner) * 0.5;
+			const double Unit = Body.PrimaryZone->GetSurfaceRadius() / OrbitalGlacierSite::ReferenceRadius;
+			if (Inner < HighSeaCm * 1.1 || Width <= 0. || FMath::Abs(Outer - 560. * Unit) > 1.
+				|| Body.FrameCaptureRadius < Outer + 6400. || FMath::Abs(Outer - HighSeaCm * 2.) > Unit * 2.) return false;
+			const FTransform& Belt = Ring->GetComponentTransform();
+			const double Half = OrbitalDustRing::HalfThickness(Outer);
+			const FVector Axis = Ring->GetUpVector();
+			// Both inner (inside planetary gravity) and outer decks must own the gravity direction.
+			for (double R : {370. * Unit, Mid, Outer - 60. * Unit})
+			{
+				for (double Side : {-1., 1.})
+				{
+					const FVector Up = Axis * Side;
+					const FVector Centre = Belt.TransformPosition({R, 0., 0.});
+					FOrbitalGravitySample S;
+					if (!Body.PrimaryZone->SampleGravityAtPoint(Centre + Up * (Half + 100.), S)
+						|| S.bKeepSixDof || !S.GravityDir.Equals(-Up, .001) || !FMath::IsNearlyEqual(S.GravityScale, .065f)
+						|| FMath::Abs(S.SurfaceAltitude - 100.f) > 1.f) return false;
+					// Sweep a hull section through the full thickness in one move, including the UV seam.
+					FHitResult Hit;
+					if (!Ring->GetWorld()->SweepSingleByChannel(Hit, Centre + Up * 2000., Centre - Up * 2000.,
+						Belt.GetRotation(), ECC_Pawn, FCollisionShape::MakeBox(FVector(100., 80., 60.)))
+						|| Hit.GetComponent() != Ring || (Hit.ImpactNormal | Up) < .99
+						|| FMath::Abs(((Hit.ImpactPoint - Centre) | Up) - Half) > 2.) return false;
+				}
+			}
+			if (Body.PrimaryZone->ContainsWorldPoint(Belt.TransformPosition({Mid, 0., Half + 36. * Unit}))
+				|| Body.PrimaryZone->ContainsWorldPoint(Belt.TransformPosition({Outer + 5. * Unit, 0., 900.}))) return false;
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Glacier ring PASS (%.2f..%.2fm, clearance %.2fm, two faces, 6 hull sweeps)"),
+				Inner * .01, Outer * .01, (Inner - HighSeaCm) * .01);
+			return true;
+		}
+		return false;
+	}
+
 	bool CheckGlacierSite(UWorld* World, const FOrbitalBodyRuntime& Body, const AOrbitalGlacierAtmosphere* Atmo)
 	{
 		using namespace OrbitalGlacierSite;
@@ -842,6 +891,12 @@ namespace ER::OrbitalSmoke
 		const float OuterR = Body.PrimaryZone->GetOuterRadius();
 		const float GroundR = Body.PrimaryZone->GetSurfaceRadiusAt(SiteNormal);
 		const FTransform Site = Frame(GroundR, SurfaceR) * Body.Pivot->GetActorTransform();
+
+		if (!CheckGlacierRing(Body, GroundR + HighTideHeightM * SurfaceR / ReferenceRadius))
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Glacier ring clearance, collision or two-sided gravity invalid"));
+			return false;
+		}
 
 		// Tide periodicity, C1 boundaries, height ordering, and airflow signs.
 		const auto T0 = EvaluateTide(0.0);

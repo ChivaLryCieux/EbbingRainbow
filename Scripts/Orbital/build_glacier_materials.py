@@ -170,7 +170,7 @@ return col;
 """
 
 
-# Tunable look of Glacier's opaque cloud atmosphere: static two-level domain-warped fBm ink
+# Tunable look of Glacier's opaque cloud atmosphere: advected two-level domain-warped fBm ink
 # (reference "c3_cinema" generator parameters). Defaults follow the reference frame:
 # 1280x536, seed 7, view 3.2, warp 1.2, contrast 1.4, relief 2.5, step 1.2 / 536.
 CLOUD_SHELL_SCALARS = {
@@ -180,6 +180,9 @@ CLOUD_SHELL_SCALARS = {
     "Contrast": 1.4,
     "Relief": 2.5,
     "ReliefStep": 1.2 / 536.0,
+    "InkFlowSpeed": 1.0,
+    "LimbGlow": 0.42,
+    "EyeGlow": 0.32,
     # HDR gain applied after the reference 0..1 linear clamp. 1.6 matches the reference frame
     # brightness in the neutral-exposure editor viewport; Lvl_Cosmos PIE clamps auto exposure at
     # EV100 2..4 (~x0.21), so raise this to ~3.5-4.0 in the MI if the in-flight planet reads dark.
@@ -195,7 +198,7 @@ CLOUD_SHELL_COLORS = {
     "CreamColor": (1.00, 0.92, 0.78, 1.0),
 }
 
-# Pure F(UV) -> RGB: no time, feedback buffers, particle state or iterative solver. The 2D
+# Advect the local sphere before projection, without a second noise layer. The 2D
 # chart formula is the reference one (lowbias32 hash -> 8 fixed gradients, quintic fade,
 # 5-octave fBm with seed + o*1013, two-level domain warp, 5-stop ramp, false relief from the
 # warped field's finite differences). On the sphere the chart is sampled from the primitive
@@ -222,13 +225,11 @@ struct FGlacierInk
 
     static float2 Grad(uint h)
     {
-        static const float2 kGrads[8] = {
-            float2(1.0, 0.0), float2(0.70710678, 0.70710678),
-            float2(0.0, 1.0), float2(-0.70710678, 0.70710678),
-            float2(-1.0, 0.0), float2(-0.70710678, -0.70710678),
-            float2(0.0, -1.0), float2(0.70710678, -0.70710678)
-        };
-        return kGrads[h & 7u];
+        // Same eight directions without dynamically indexing a local array.
+        uint k = h & 7u;
+        float2 v = float2((k & 3u) == 2u ? 0.0 : 1.0, (k & 3u) == 0u ? 0.0 : 1.0);
+        v *= float2(k >= 3u && k <= 5u ? -1.0 : 1.0, k > 4u ? -1.0 : 1.0);
+        return v * ((k & 1u) != 0u ? 0.70710678 : 1.0);
     }
 
     static float GradNoise(float2 p, int s)
@@ -285,11 +286,13 @@ struct FGlacierInk
     {
         float2 p = float2(u, v) * viewScale;
         float t = WarpField(p, seed, warp);
-        float tx = WarpField(float2(u + stepV, v) * viewScale, seed, warp);
-        float ty = WarpField(float2(u, v + stepV) * viewScale, seed, warp);
-        float gx = (tx - t) * relief;
-        float gy = (ty - t) * relief;
-        float diff = saturate(0.733 + 0.40 * gx + 0.55 * gy);
+        float diff = 0.733;
+        [branch] if (relief != 0.0)
+        {
+            float tx = WarpField(float2(u + stepV, v) * viewScale, seed, warp);
+            float ty = WarpField(float2(u, v + stepV) * viewScale, seed, warp);
+            diff = saturate(diff + relief * (0.40 * (tx - t) + 0.55 * (ty - t)));
+        }
         float shade = 0.45 + 0.85 * diff;
         float tc = saturate(0.5 + 0.5 * t * contrast);
         float3 srgb = Ramp(tc, c0, c1, c2, c3, c4);
@@ -300,7 +303,7 @@ struct FGlacierInk
                         float relief, float stepV, float3 c0, float3 c1, float3 c2, float3 c3, float3 c4)
     {
         float3 c = Pixel(u, v, viewScale, seed, warp, contrast, relief, stepV, c0, c1, c2, c3, c4);
-        if (u < -0.992)
+        [branch] if (u < -0.992)
         {
             float w = 1.0 - smoothstep(-1.0, -0.992, u);
             float3 alt = Pixel(u + 2.0, v, viewScale, seed, warp, contrast, relief, stepV, c0, c1, c2, c3, c4);
@@ -312,23 +315,52 @@ struct FGlacierInk
 
 const float kInkPi = 3.14159265358979;
 int seedI = (int)floor(Seed + 0.5);
-float3 dir = normalize(LocalPos);
+float3 radial = normalize(LocalPos);
+float3 axis = normalize(SiteAxisLocal);
+float lat = dot(radial, axis);
+float seconds = ClockPlusOne > 0.0 ? ClockPlusOne - 1.0 : PreviewTime;
+float phase = seconds * InkFlowSpeed * (2.0 * kInkPi / 180.0);
+float storm = ClockPlusOne > 0.0 ? Storm : 0.85;
+// Differential rotation around the entry corridor. Rigid transport plus bounded shear
+// keeps long sessions from stretching the pattern and leaves the storm eye fixed.
+float eye = smoothstep(0.82, 0.985, lat);
+float shear = 0.095 * (sin(11.0 * lat - phase) - sin(11.0 * lat));
+float angle = -0.5 * phase + shear - 0.42 * eye * sin(phase);
+float sn, cs;
+sincos(angle, sn, cs);
+float3 dir = radial * cs + cross(axis, radial) * sn + axis * lat * (1.0 - cs);
 
-float uA = atan2(dir.y, dir.x) / kInkPi;
-float vA = -asin(clamp(dir.z, -1.0, 1.0)) / kInkPi;
-float3 col = FGlacierInk::Chart(uA, vA, ViewScale, seedI, Warp, Contrast, Relief, ReliefStep,
-    InkColor, DeepTealColor, TealColor, AmberColor, CreamColor);
+// Fade the two offset evaluations as the relief baseline falls below a pixel.
+float footprint = max(length(ddx(radial)), length(ddy(radial)));
+float baseline = max(1e-5, kInkPi * abs(ReliefStep));
+float fine = 1.0 - smoothstep(baseline, 2.2 * baseline, footprint);
+float relief = Relief * fine;
 
 float capW = smoothstep(0.90, 0.95, abs(dir.z));
-if (capW > 0.0)
+float3 col = 0.0;
+[branch] if (capW < 1.0)
+{
+    float uA = atan2(dir.y, dir.x) / kInkPi;
+    float vA = -asin(clamp(dir.z, -1.0, 1.0)) / kInkPi;
+    col = FGlacierInk::Chart(uA, vA, ViewScale, seedI, Warp, Contrast, relief, ReliefStep,
+        InkColor, DeepTealColor, TealColor, AmberColor, CreamColor);
+}
+[branch] if (capW > 0.0)
 {
     float uB = atan2(dir.z, dir.y) / kInkPi;
     float vB = -asin(clamp(dir.x, -1.0, 1.0)) / kInkPi;
-    float3 colB = FGlacierInk::Chart(uB, vB, ViewScale, seedI, Warp, Contrast, Relief, ReliefStep,
+    float3 colB = FGlacierInk::Chart(uB, vB, ViewScale, seedI, Warp, Contrast, relief, ReliefStep,
         InkColor, DeepTealColor, TealColor, AmberColor, CreamColor);
     col = lerp(col, colB, capW);
 }
 
+// Thin cyan limb and a broken, pearly eyewall just outside the sheltered approach.
+float rim = 1.0 - saturate(abs(dot(NWS, VWS)));
+float edge = 1.0 - smoothstep(0.003, 0.022, abs(lat - 0.958));
+float light = 0.35 + 0.65 * saturate(col.g * 3.0);
+col *= 1.0 - 0.18 * smoothstep(0.96, 0.99, lat);
+col += float3(0.21, 0.76, 1.0) * (rim * rim * rim * LimbGlow);
+col += float3(0.68, 0.96, 1.0) * (edge * light * EyeGlow * (0.65 + 0.35 * storm));
 return col * EmissiveScale;
 """
 
@@ -407,7 +439,7 @@ def build_atmosphere_material():
 
 
 def build_cloud_shell_material():
-    """Opaque static procedural cloud atmosphere: domain-warped fBm ink + false relief (F(UV) -> RGB)."""
+    """Single-pass, opaque cloud shell with body-local tidal advection."""
     name = "M_GlacierCloudShell"
     mat = load_or_create_material(name)
     mat.set_editor_property("shading_model", ue.MaterialShadingModel.MSM_UNLIT)
@@ -420,7 +452,19 @@ def build_cloud_shell_material():
 
     sources = {
         "LocalPos": local_pos,
+        "NWS": mel.create_material_expression(mat, ue.MaterialExpressionPixelNormalWS, -960, -810),
+        "VWS": mel.create_material_expression(mat, ue.MaterialExpressionCameraVectorWS, -960, -950),
+        "PreviewTime": mel.create_material_expression(mat, ue.MaterialExpressionTime, -960, -1090),
     }
+    axis = mel.create_material_expression(mat, ue.MaterialExpressionConstant3Vector, -960, -1260)
+    axis.set_editor_property("constant", ue.LinearColor(0.42, -0.58, 0.70, 1.0))
+    sources["SiteAxisLocal"] = axis
+    for index, key in enumerate(("ClockPlusOne", "Storm")):
+        p = mel.create_material_expression(mat, ue.MaterialExpressionScalarParameter, -960, -1460 - 120 * index)
+        p.set_editor_property("parameter_name", key)
+        p.set_editor_property("use_custom_primitive_data", True)
+        p.set_editor_property("primitive_data_index", index)
+        sources[key] = p
     y = -420
     for key, val in CLOUD_SHELL_SCALARS.items():
         p = mel.create_material_expression(mat, ue.MaterialExpressionScalarParameter, -960, y)
@@ -456,10 +500,12 @@ def build_cloud_shell_instance():
     clear_readonly(mi_pkg)
     if lib.does_asset_exist(mi_pkg):
         mi = ue.load_asset(mi_pkg)
-    else:
-        mi = tools.create_asset(
-            name, PKG, ue.MaterialInstanceConstant, ue.MaterialInstanceConstantFactoryNew()
-        )
+        assert mi and mi.get_editor_property("parent") == ue.load_asset(f"{PKG}/M_GlacierCloudShell")
+        ue.log(f"[Glacier] Preserved authored overrides on {mi_pkg}")
+        return
+    mi = tools.create_asset(
+        name, PKG, ue.MaterialInstanceConstant, ue.MaterialInstanceConstantFactoryNew()
+    )
     assert mi is not None, f"Failed to create/load {mi_pkg}"
     parent = ue.load_asset(f"{PKG}/M_GlacierCloudShell")
     assert parent is not None, "Missing M_GlacierCloudShell"
@@ -528,8 +574,11 @@ def build_cloud_sea_material():
 
 
 if __name__ == "__main__":
-    build_atmosphere_material()
+    shell_only = "GlacierShellOnly" in ue.SystemLibrary.get_command_line()
+    if not shell_only:
+        build_atmosphere_material()
     build_cloud_shell_material()
     build_cloud_shell_instance()
-    build_cloud_sea_material()
-    ue.log("[Glacier] ALL glacier materials built and saved successfully.")
+    if not shell_only:
+        build_cloud_sea_material()
+    ue.log("[Glacier] PASS requested materials built and saved.")

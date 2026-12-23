@@ -11,7 +11,10 @@ namespace OrbitalGlacierSite
 	inline constexpr double TidePeriodSeconds = 180.0;
 	inline constexpr double LowTideHeightM = 10.0;
 	inline constexpr double HighTideHeightM = 60.0;
-	inline constexpr double CloudPreviewRadiusM = 278.0; // static Editor preview inside dust ring (284.85m)
+	inline constexpr double CloudPreviewRadiusM = 278.0; // near high tide, inside the dust ring
+	// Twice the nominal high-tide silhouette. Never follow the animated sea level.
+	inline constexpr double DustOuterRadiusM = 2.0 * 280.0;
+	inline constexpr double DustOuterScale = DustOuterRadiusM / ReferenceRadius;
 	inline constexpr double HighCloudBottomM = 315.0; // radial from planet center
 	inline constexpr double HighCloudTopM = 368.0;    // radial from planet center
 

@@ -1,4 +1,5 @@
 #include "Orbital/OrbitalGlacierAtmosphere.h"
+#include "Orbital/OrbitalDustRing.h"
 #include "Orbital/OrbitalLocalISM.h"
 #include "Core/ERLog.h"
 #include "Components/BoxComponent.h"
@@ -179,21 +180,34 @@ void AOrbitalGlacierAtmosphere::Configure(float InSurfaceRadiusCm, float InGroun
 	}
 }
 
+void OrbitalDustRing::SetEclipse(UPrimitiveComponent& Ring, const FVector& SunLocation, double CloudRadius)
+{
+	const FVector SunDir = (SunLocation - Ring.GetComponentLocation()).GetSafeNormal(1.e-4, FVector::UpVector);
+	const FVector LocalSun = Ring.GetComponentQuat().UnrotateVector(SunDir);
+	Ring.SetCustomPrimitiveDataVector4(0, FVector4(LocalSun, CloudRadius));
+}
+
+void AOrbitalGlacierAtmosphere::BindDustRing(UPrimitiveComponent* Ring, const FVector& SunLocation)
+{
+	DustRing = Ring;
+	if (Ring) OrbitalDustRing::SetEclipse(*Ring, SunLocation, CurrentCloudSeaRadiusCm);
+}
+
 void AOrbitalGlacierAtmosphere::Update(double SimTimeSeconds, const FVector& SunWorldLocation, const FVector& ViewerWorldLocation)
 {
 	using namespace OrbitalGlacierSite;
 	const double Unit = double(SurfaceRadiusCm) / ReferenceRadius;
 	LastTide = EvaluateTide(SimTimeSeconds);
 	CurrentCloudSeaRadiusCm = float(GroundRadiusCm + LastTide.TideHeightM * Unit);
+	// The planet's shadow is visible from orbit, beyond the local weather cutoff.
+	if (UPrimitiveComponent* Ring = DustRing.Get())
+	{
+		OrbitalDustRing::SetEclipse(*Ring, SunWorldLocation, CurrentCloudSeaRadiusCm);
+	}
 
 	const FVector Centre = GetActorLocation();
-	const FQuat WorldRot = GetActorQuat();
-	const FVector SiteAxisWorld = WorldRot.RotateVector(SiteNormal).GetSafeNormal();
-	const FVector SunDirWorld = (SunWorldLocation - Centre).GetSafeNormal(1e-4f, FVector::UpVector);
-	const double ViewerDistCm = FVector::Dist(ViewerWorldLocation, Centre);
-
-	// 远距显著性门禁：离开冰川星大气影响区（> 12 km）后仅保持宏观云壳可见，跳过逐帧高频 MID 参数与细节流线更新。
-	const bool bNearAtmosphere = ViewerDistCm <= FMath::Max(double(OuterRadiusCm) * 3.5, 1200000.0);
+	const double ViewerDistSq = FVector::DistSquared(ViewerWorldLocation, Centre);
+	const bool bNearAtmosphere = ViewerDistSq <= FMath::Square(double(OuterRadiusCm) * 4.);
 
 	if (CloudShellMesh)
 	{
@@ -203,12 +217,15 @@ void AOrbitalGlacierAtmosphere::Update(double SimTimeSeconds, const FVector& Sun
 		{
 			CloudShellMesh->SetRelativeScale3D(FVector(TargetScale));
 		}
-		if (!CloudShellMesh->IsVisible())
-		{
-			CloudShellMesh->SetVisibility(true);
-		}
+		// Slot 0 is time + 1 (zero selects the editor clock), slot 1 is the weather envelope.
+		// Preserve the authored MI. Both slots follow pauses and simulation time jumps.
+		CloudShellMesh->SetCustomPrimitiveDataVector2(0, FVector2D(1. + SimTimeSeconds, LastTide.StormAlpha));
 	}
 
+	// The inner translucent sea is completely occluded from orbit. Keep a buffer for camera offsets.
+	const bool bSeeSea = ViewerDistSq <= FMath::Square(CurrentCloudSeaRadiusCm + 40. * Unit);
+	if (CloudSeaMesh && CloudSeaMesh->IsVisible() != bSeeSea) CloudSeaMesh->SetVisibility(bSeeSea);
+	if (IceStreamers && IceStreamers->IsVisible() != bNearAtmosphere) IceStreamers->SetVisibility(bNearAtmosphere);
 	if (!bNearAtmosphere)
 	{
 		if (StormArcs && StormArcs->IsVisible())
@@ -218,7 +235,9 @@ void AOrbitalGlacierAtmosphere::Update(double SimTimeSeconds, const FVector& Sun
 		return;
 	}
 
-	if (CloudSeaMesh)
+	const FVector SiteAxisWorld = GetActorQuat().RotateVector(SiteNormal);
+	const FVector SunDirWorld = (SunWorldLocation - Centre).GetSafeNormal(1e-4f, FVector::UpVector);
+	if (CloudSeaMesh && bSeeSea)
 	{
 		const float InnerSeaR = FMath::Max(GroundRadiusCm, CurrentCloudSeaRadiusCm - 150.f);
 		CloudSeaMesh->SetRelativeScale3D(FVector(InnerSeaR / 50.f));
@@ -230,7 +249,7 @@ void AOrbitalGlacierAtmosphere::Update(double SimTimeSeconds, const FVector& Sun
 		}
 	}
 
-	if (MistMID)
+	if (MistMID && ViewerDistSq < FMath::Square((OuterRadiusCm + 4000.) * 2.))
 	{
 		auto SetVec = [this](FName Name, const FVector& V)
 		{
@@ -247,10 +266,10 @@ void AOrbitalGlacierAtmosphere::Update(double SimTimeSeconds, const FVector& Sun
 
 	if (StreamerRoot && IceStreamers)
 	{
-		const double SwirlDeg = FMath::Fmod(SimTimeSeconds * (8.0 + 36.0 * double(LastTide.StormAlpha)), 360.0);
-		const double BobM = LastTide.VerticalFlow != 0.f
-			? (FMath::Fmod(SimTimeSeconds * double(LastTide.VerticalFlow) * 9.0, 18.0))
-			: FMath::Sin(SimTimeSeconds * 0.6) * 2.0;
+		// A bounded phase modulation prevents reversals and jumps when the tide turns.
+		const double Phase = UE_TWO_PI * LastTide.CycleTime / TidePeriodSeconds;
+		const double SwirlDeg = 8. * LastTide.CycleTime - 105. * FMath::Sin(Phase - 0.75);
+		const double BobM = 16. * LastTide.TideAlpha + FMath::Sin(SimTimeSeconds * 0.6) * 1.5;
 		const FTransform Site = Frame(GroundRadiusCm, SurfaceRadiusCm);
 		StreamerRoot->SetRelativeLocation(Site.TransformPosition({0., 0., BobM}));
 		StreamerRoot->SetRelativeRotation(Site.GetRotation() * FQuat(FVector::UpVector, FMath::DegreesToRadians(SwirlDeg)));

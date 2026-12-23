@@ -86,6 +86,9 @@ if ($CalderaWalk) {
 }
 if ($GlacierTest) {
     if ($p.ExitCode -ne 0 -or !($lines -match '\[Orbital\] Glacier flight & tide PASS') -or
+        !($lines -match '\[Orbital\] Glacier ring PASS') -or
+        !($lines -match '\[Orbital\] Glacier ring walk PASS side=1 ') -or
+        !($lines -match '\[Orbital\] Glacier ring walk PASS side=-1 ') -or
         ($lines -match 'Fatal error:|Ensure condition failed|LogERWFC: Error:|LogWindows: Error:')) {
         throw "Glacier test failed. See $log"
     }

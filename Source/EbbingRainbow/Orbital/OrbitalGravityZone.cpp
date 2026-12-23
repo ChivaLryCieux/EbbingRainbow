@@ -1,4 +1,5 @@
 #include "Orbital/OrbitalGravityZone.h"
+#include "Orbital/OrbitalDustRing.h"
 #include "Orbital/OrbitalGravitySubsystem.h"
 #include "Components/BoxComponent.h"
 #include "Engine/CollisionProfile.h"
@@ -80,6 +81,7 @@ void AOrbitalGravityZone::ConfigureSphereZone(
 	bool bInInvertRadial)
 {
 	Shape = EOrbitalGravityShape::SphericalPoint;
+	DustStrengthG = 0.f;
 	SurfaceRadius = FMath::Max(100.f, InSurfaceRadius);
 	OuterRadius = FMath::Max(SurfaceRadius + 100.f, InOuterRadius);
 	bInvertRadial = bInInvertRadial;
@@ -96,6 +98,14 @@ void AOrbitalGravityZone::ConfigureSphereZone(
 	{
 		RegisterWithSubsystem();
 	}
+}
+
+void AOrbitalGravityZone::ConfigureDustRing(const FVector& LocalNormal, float InnerCm, float OuterCm, float StrengthG)
+{
+	DustNormal = LocalNormal.GetSafeNormal();
+	DustInner = FMath::Max(SurfaceRadius, InnerCm);
+	DustOuter = OuterCm;
+	DustStrengthG = DustOuter > DustInner && !DustNormal.IsNearlyZero() ? StrengthG : 0.f;
 }
 
 void AOrbitalGravityZone::ConfigureRingZone(
@@ -215,10 +225,51 @@ bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbit
 		const FVector ToCenter = GetActorLocation() - WorldPoint;
 		const double DistSq = ToCenter.SizeSquared();
 		const double EffOuterR = double(OuterRadius) + double(Margin);
-		if (DistSq > EffOuterR * EffOuterR || DistSq < 100.0)
+		const bool bOutsideSphere = DistSq > EffOuterR * EffOuterR;
+		const double Half = OrbitalDustRing::HalfThickness(DustOuter);
+		const double Reach = OrbitalDustRing::GravityReach(DustOuter);
+		const double HalfDepth = Half + Reach;
+		const double RimBlend = 4. * Half;
+		if (DistSq < 100.0 || (bOutsideSphere && (DustStrengthG <= 0.f
+			|| DistSq > FMath::Square(DustOuter + RimBlend) + FMath::Square(HalfDepth))))
 		{
 			return false;
 		}
+		double Weight = 0.;
+		double DeckAltitude = 0.;
+		FVector DeckDown = FVector::ZeroVector;
+		if (DustStrengthG > 0.f && DistSq > FMath::Square(DustInner - RimBlend))
+		{
+			const FVector Normal = GetActorQuat().RotateVector(DustNormal);
+			const double Height = -FVector::DotProduct(ToCenter, Normal);
+			if (FMath::Abs(Height) < HalfDepth)
+			{
+				const double R = FMath::Sqrt(FMath::Max(0., DistSq - Height * Height));
+				const double OverRim = FMath::Max(DustInner - R, R - DustOuter);
+				DeckAltitude = FMath::Max(0., FMath::Abs(Height) - Half);
+				DeckDown = Height >= 0. ? -Normal : Normal;
+				// Keep the entire deck and a normal jump aligned to the walking surface.
+				// Blend back to the planet only beyond the lip or well above the deck.
+				Weight = (1. - FMath::SmoothStep(.5 * Half, RimBlend, OverRim))
+					* (1. - FMath::SmoothStep(Reach * .70, Reach, DeckAltitude));
+			}
+		}
+		if (bOutsideSphere && Weight <= 0.) return false;
+
+		// Both sides are co-rotating, walkable ground even outside the atmospheric radius.
+		// Avoid a terrain lookup and any inward slide on the inner part of the ring.
+		if (Weight >= 1. || bOutsideSphere)
+		{
+			OutSample.bHasGravity = true;
+			OutSample.GravityDir = DeckDown;
+			OutSample.GravityScale = float(Weight * DustStrengthG);
+			OutSample.SurfaceAltitude = float(DeckAltitude);
+			OutSample.Priority = Priority;
+			OutSample.Shape = Shape;
+			OutSample.SourceZone = const_cast<AOrbitalGravityZone*>(this);
+			return true;
+		}
+
 		const float Dist = float(FMath::Sqrt(DistSq));
 		const FVector RadialDir = (bInvertRadial ? -ToCenter : ToCenter) / Dist;
 		const FVector WorldOut = -ToCenter / Dist;
@@ -252,6 +303,13 @@ bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbit
 		OutSample.GravityDir = RadialDir;
 		OutSample.GravityScale = EffectiveScale;
 		OutSample.SurfaceAltitude = FMath::Max(0.f, Dist - Ground);
+		if (Weight > 0.)
+		{
+			const FVector Combined = FMath::Lerp(RadialDir * EffectiveScale, DeckDown * DustStrengthG, Weight);
+			OutSample.GravityScale = float(Combined.Size());
+			OutSample.GravityDir = Combined.GetSafeNormal(UE_SMALL_NUMBER, RadialDir);
+			OutSample.SurfaceAltitude = FMath::Lerp(OutSample.SurfaceAltitude, float(DeckAltitude), float(Weight));
+		}
 		OutSample.Priority = Priority;
 		OutSample.Shape = Shape;
 		OutSample.SourceZone = const_cast<AOrbitalGravityZone*>(this);

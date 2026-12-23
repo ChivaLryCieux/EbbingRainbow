@@ -34,6 +34,7 @@
 #include "Orbital/OrbitalCalderaRift.h"
 #include "Orbital/OrbitalCalderaShifter.h"
 #include "Orbital/OrbitalDetailGrid.h"
+#include "Orbital/OrbitalDustRing.h"
 #include "Orbital/OrbitalGlacierAtmosphere.h"
 #include "Orbital/OrbitalGlacierSite.h"
 #include "Misc/CommandLine.h"
@@ -1121,6 +1122,24 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		static float EntrySpeed = 0.f;
 		static FVector ParkedRelPos = FVector::ZeroVector;
 		static float LowSeaR = 0.f, HighSeaR = 0.f;
+		auto CheckRingEclipse = [&]()
+		{
+			TInlineComponentArray<UProceduralMeshComponent*> Meshes(Glacier->Pivot.Get());
+			for (const auto* Ring : Meshes)
+			{
+				if (!Ring->ComponentHasTag(TEXT("OrbitalDustRing"))) continue;
+				const auto& Data = Ring->GetCustomPrimitiveData().Data;
+				if (Data.Num() < 5 || !Ring->GetMaterial(0) || Ring->GetMaterial(0)->GetFName() != TEXT("M_GlacierRing")) return false;
+				const FVector Expected = (StageActor->GetSunLocation() - Ring->GetComponentLocation()).GetSafeNormal();
+				const FVector Actual = Ring->GetComponentQuat().RotateVector(FVector(Data[0], Data[1], Data[2]));
+				if (!Actual.Equals(Expected, .0001) || FMath::Abs(Data[3] - Atmo->GetCurrentCloudSeaRadiusCm()) > .1f
+					|| FMath::Abs(Data[4] * SurfaceR - ReferenceRadius) > .01) return false;
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Glacier ring eclipse PASS (cloud %.2fm, local sun %.3f %.3f %.3f)"),
+					Data[3] * .01, Data[0], Data[1], Data[2]);
+				return true;
+			}
+			return false;
+		};
 
 		if (SmokePhase == 0)
 		{
@@ -1131,6 +1150,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			if (!Hero->TogglePilot(*Ship)) { Fail(TEXT("Could not board Skiff for GlacierTest")); return; }
 			StageActor->SetSmokeSolarSimTime(20.0); // Low tide
 			LowSeaR = Atmo->GetCurrentCloudSeaRadiusCm();
+			if (!CheckRingEclipse()) { Fail(TEXT("Glacier ring low tide eclipse")); return; }
 			const FVector Start = Glacier->CurrTransform.TransformPosition(SiteNormal * (Glacier->PrimaryZone->GetOuterRadius() + 5800.f));
 			const FVector Inward = -Glacier->CurrTransform.TransformVectorNoScale(SiteNormal);
 			Hero->SetActorLocation(Start, false, nullptr, ETeleportType::TeleportPhysics);
@@ -1178,6 +1198,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				ParkedRelPos = Glacier->CurrTransform.InverseTransformPosition(Ship->GetActorLocation());
 				StageActor->SetSmokeSolarSimTime(115.0); // Peak high tide storm
 				HighSeaR = Atmo->GetCurrentCloudSeaRadiusCm();
+				if (!CheckRingEclipse()) { Fail(TEXT("Glacier ring high tide eclipse")); return; }
 				if (HighSeaR <= LowSeaR + 3000.f)
 				{
 					Fail(FString::Printf(TEXT("Glacier cloud sea did not rise: low=%.0f high=%.0f"), LowSeaR, HighSeaR));
@@ -1210,11 +1231,55 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				}
 				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Glacier tide & parked stability PASS (low=%.0fm high=%.0fm)"),
 					LowSeaR * 0.01f, HighSeaR * 0.01f);
-				// B recall back to Oasis; verify zero residual atmosphere effect.
-				Hero->RecallToStartBay();
-				SmokePhase = 4;
+				SmokePhase = 5;
 				SmokePhaseTime = 0.f;
 			}
+			return;
+		}
+		if (SmokePhase == 5 || SmokePhase == 6)
+		{
+			static TWeakObjectPtr<UProceduralMeshComponent> Deck;
+			const double Side = SmokePhase == 5 ? 1. : -1.;
+			const double Unit = SurfaceR / ReferenceRadius;
+			const double Radius = (Side > 0. ? 370. : 500.) * Unit;
+			const double Half = OrbitalDustRing::HalfThickness(DustOuterRadiusM * Unit);
+			if (SmokePhaseTime <= DeltaSeconds + .0001f)
+			{
+				Deck = nullptr;
+				TInlineComponentArray<UProceduralMeshComponent*> Meshes(Glacier->Pivot.Get());
+				for (auto* Mesh : Meshes)
+				{
+					if (Mesh->ComponentHasTag(TEXT("OrbitalDustRing"))) Deck = Mesh;
+				}
+				if (!Deck.IsValid()) { Fail(TEXT("Glacier ring mesh missing")); return; }
+				Hero->SetActorLocation(Deck->GetComponentTransform().TransformPosition({Radius, 0., Side * (Half + 250.)}),
+					false, nullptr, ETeleportType::TeleportPhysics);
+				Move->StopMovementImmediately();
+				Hero->RefreshOrbitalFrameAfterTeleport();
+				Move->Velocity = Deck->GetUpVector() * (-Side * 400.);
+				return;
+			}
+			if (!Deck.IsValid()) { Fail(TEXT("Glacier ring lost")); return; }
+			if (SmokePhaseTime < .75f) return;
+			const FVector Local = Deck->GetComponentTransform().InverseTransformPosition(Hero->GetActorLocation());
+			if (Hero->IsInZeroG() || !Hero->IsReferenceCoRotating() || Hero->GetReferenceBodyIndex() != 2
+				|| !Move->IsMovingOnGround() || Move->CurrentFloor.HitResult.GetComponent() != Deck.Get()
+				|| (Hero->GetBodyQuat().GetUpVector() | Deck->GetUpVector()) * Side < .98
+				|| Local.Z * Side <= Half)
+			{
+				Fail(FString::Printf(TEXT("Glacier ring landing failed side=%.0f pos=%s"), Side, *Local.ToString()));
+				return;
+			}
+			if (SmokePhaseTime < 1.5f)
+			{
+				Hero->AddMovementInput(Deck->GetRightVector(), 1.f, true);
+				return;
+			}
+			if (Local.Y < 100.) { Fail(TEXT("Glacier ring walk did not advance")); return; }
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Glacier ring walk PASS side=%.0f travel=%.1fcm"), Side, Local.Y);
+			if (SmokePhase == 6) Hero->RecallToStartBay();
+			SmokePhase = SmokePhase == 5 ? 6 : 4;
+			SmokePhaseTime = 0.f;
 			return;
 		}
 		if (SmokePhase == 4)
