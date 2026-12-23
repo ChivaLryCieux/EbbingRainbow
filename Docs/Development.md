@@ -12,7 +12,7 @@
    若重新导入覆盖了 `Rifle_1`，运行 [`fix_rifle1_materials.py`](../Scripts/Sanctum/fix_rifle1_materials.py) 重连 4K PBR 材质。角色 FBX 的导出与导入见 `Scripts/Characters/export_meridian_fbx.py`、`Scripts/Characters/import_meridian.py`。
 2. `EbbingRainbow.uproject` 启用了外部插件 `SteerAgents`，通过目录联接挂载到 `Plugins/SteerAgents`，插件本体未随仓提交。新机器可先把它克隆到工程根目录或同级父目录，再运行初始化脚本。不使用编辑器自动化时，可在 `.uproject` 中临时将其设为 `"Enabled": false`。
 3. 第三方 `SpinePlugin` 源码与资产已随仓提交于 `Plugins/SpinePlugin/`，随 UE 5.9 编译。
-4. 场景测试关卡 `Lvl_Hall` 的 `Sci-fi Interior 20` 45 张 8K 贴图未入库；缺少它们不影响直接启动核心关卡 `Lvl_Cosmos` 和 `Lvl_Sanctum` 圣匣场景测试关卡。
+4. `Sci-fi Interior 20` 的 45 张 8K 贴图未入库；需要重建 `/Game/Orbital/Oasis/SM_OasisHall` 的材质外观时再补齐，不影响直接启动核心关卡 `Lvl_Cosmos` 和 `Lvl_Sanctum` 圣匣场景测试关卡。
 
 ## 2. 路径与新机器初始化
 

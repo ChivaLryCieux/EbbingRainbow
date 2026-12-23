@@ -9,7 +9,7 @@
    `GEngine->GetCurrentPlayWorld()` 在 `FTSTicker` 等非 PIE 栈可能返回 `nullptr`，凡 PIE 可触达的调用必须显式传 `WorldContext`。
 
 3. **模块与旧案隔离**  
-   `EbbingRainbow.Build.cs` 只挂模块根 `EbbingRainbow`，所有 `#include` 用模块相对路径。`Sanctum/` 与 `Orbital/` 禁止依赖 `Legacy/`；旧案资料见[归档索引](Deprecated/README.md)。
+   `EbbingRainbow.Build.cs` 只挂模块根 `EbbingRainbow`，所有 `#include` 用模块相对路径。`Sanctum/` 与 `Orbital/` 禁止依赖 `Legacy/`；`Legacy/` 已通过 `SkipSourceDirectories` 退出编译与 UHT，仅作源码备份。旧案资料见[归档索引](Deprecated/README.md)。
 
 4. **打包烹饪（`Config/DefaultGame.ini`）**  
    字符串 / 软引用目录必须列入 `DirectoriesToAlwaysCook`，`OpenLevel` 地图必须列入 `MapsToCook`。新增资产路径时同步检查配置，不假设编辑器能加载就代表打包可用。

@@ -171,7 +171,7 @@ private:
 	int32 Priority = 0;
 
 	UPROPERTY(EditAnywhere, Category = "Orbital")
-	FString ZoneLabel = TEXT("SECTOR A");
+	FString ZoneLabel = TEXT("空域");
 
 	UPROPERTY(EditAnywhere, Category = "Orbital")
 	FLinearColor AccentColor = FLinearColor(0.18f, 0.85f, 1.0f);

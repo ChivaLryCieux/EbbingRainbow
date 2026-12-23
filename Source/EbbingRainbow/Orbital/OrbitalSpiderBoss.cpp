@@ -36,7 +36,7 @@ namespace
 		return FRotationMatrix::MakeFromXZ(X, Z).ToQuat().GetNormalized();
 	}
 
-	double SegmentPointDistSq(const FVector& A, const FVector& B, const FVector& P, float MaxFrac, float& OutFrac)
+	double SpiderSegmentPointDistSq(const FVector& A, const FVector& B, const FVector& P, float MaxFrac, float& OutFrac)
 	{
 		const FVector Seg = B - A;
 		const double LenSq = Seg.SizeSquared();
@@ -828,7 +828,7 @@ bool AOrbitalSpiderBoss::TryHitInRestFrame(
 	{
 		const FVector Center = BodyT.TransformPosition(Z.LocalCenter);
 		float Frac = 0.f;
-		const double DistSq = SegmentPointDistSq(RelStart, End, Center, MaxFraction, Frac);
+		const double DistSq = SpiderSegmentPointDistSq(RelStart, End, Center, MaxFraction, Frac);
 		if (DistSq > FMath::Square(Z.HitRadius + Radius)) continue;
 		// Exposed glowing weak points take precedence whenever the shot intersects them cleanly.
 		const bool bPrefer = !bHitAny

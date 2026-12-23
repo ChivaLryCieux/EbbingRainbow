@@ -1,6 +1,6 @@
 # 架构与源码地图
 
-本文记录当前太空 FPS + RPG 主线的公共子系统与模块边界。当前核心关卡是 `Lvl_Cosmos`（含其圣匣）；`Lvl_Hall`、`Lvl_Woodland`、`Lvl_Sanctum` 是场景测试关卡，其中 `Lvl_Sanctum` 与轨道圣匣共用 `ASanctumEncounter`、生成器和视觉装配。实际玩法见[试玩指南](Gameplay_Sanctum.md)，空间实现见[圣殿空间设计](Design_TempleInterior.md)与[轨道运行架构](Orbital_Runtime.md)。
+本文记录当前太空 FPS + RPG 主线的公共子系统与模块边界。当前核心关卡是 `Lvl_Cosmos`（含其圣匣）；`Lvl_Woodland`、`Lvl_Sanctum` 是场景测试关卡，其中 `Lvl_Sanctum` 与轨道圣匣共用 `ASanctumEncounter`、生成器和视觉装配。实际玩法见[试玩指南](Gameplay_Sanctum.md)，空间实现见[圣殿空间设计](Design_TempleInterior.md)与[轨道运行架构](Orbital_Runtime.md)。
 
 ## 共享底座与单向依赖边界
 
@@ -46,8 +46,8 @@
 | `Audio/` | 共用程序化 PCM 合成底座、`ERCombatAudio`（`USanctumAudioSubsystem`）与 `ERSacredMusicSubsystem` |
 | `Rendering/` | `PainterlyStyleSubsystem` |
 | `Environment/` | 动态气象与光影 `LegionWeather`（沿用的基础设施名称，不表示恢复军团玩法） |
-| `UI/` | 公共界面层 `Common/`（含 `ERMuralPool`）、`Primitives/`、`Motion/`、`Visor/`（凹面面罩投影与高清抗锯齿绘制器）、`FrontEnd/`（Hall 与 Cosmos 共用的标题/暂停前端 `ERHallHUD`、`ERHallButton`；动作由宿主通过回调注入，不依赖 Legacy） |
-| `Legacy/` | 已归档原型代码（含迁回的 `Legacy/Hall/SanctumDispatch*` 与 `SanctumCharacterSelect*`）；活跃模块禁止 `#include "Legacy/..."`，详见[旧案索引](Deprecated/README.md) |
+| `UI/` | 公共界面层 `Common/`（含 `ERMuralPool`）、`Primitives/`、`Motion/`、`Visor/`（凹面面罩投影与高清抗锯齿绘制器）、`FrontEnd/`（`Lvl_Cosmos` 标题/暂停前端 `ERHallHUD`、`ERHallButton`，使用 `/Game/UI/Hall` 的 `WBP_HallHUD` 资产；动作由宿主通过回调注入，不依赖 Legacy） |
+| `Legacy/` | 已归档原型代码（含迁回的 `Legacy/Hall/SanctumDispatch*` 与 `SanctumCharacterSelect*`）；通过 `EbbingRainbow.Build.cs` 的 `SkipSourceDirectories` 排除出编译与 UHT，仅作源码备份。活跃模块禁止 `#include "Legacy/..."`，详见[旧案索引](Deprecated/README.md) |
 
 关键入口：
 

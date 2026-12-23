@@ -19,7 +19,7 @@
 
 | 文档 | 范围 |
 | :--- | :--- |
-| [圣匣试玩与场景测试关卡指南](Gameplay_Sanctum.md) | 入口、完整键位、圣匣规则、`Lvl_Hall` / `Lvl_Woodland` / `Lvl_Sanctum` 场景测试关卡、无人机行为与验证 |
+| [圣匣试玩与场景测试关卡指南](Gameplay_Sanctum.md) | 入口、完整键位、圣匣规则、`Lvl_Woodland` / `Lvl_Sanctum` 场景测试关卡、无人机行为与验证 |
 | [Arena 试验场与女王 Boss](Arena_Boss.md) | 独立试验场 `Lvl_Arena`：武器 / 无人机 / Boss 测试、女王模型管线、三阶段与踩踏 / 对空导弹 / 激光机制、烟测节点 |
 | [圣匣封闭箱庭设计](Design_TempleInterior.md) | Blackshard 空间目标、分形粗野主义、箱庭尺度、生成算法与验收 |
 | [圣殿数据总表](Sanctum_Catalog.md) | 10 类房型、藏品、敌人 CSV 真相源与改表工作流 |
@@ -47,7 +47,7 @@
 
 - **[旧案归档索引](Deprecated/README.md)**：归档范围与详细文档入口。
 - [早期原型总档案](Deprecated/Legacy_Prototypes.md)：4 个局内原型、1 个局外系统、旧 UI 规范与旧案烟测。
-- 旧 C++ 位于 `Source/EbbingRainbow/Legacy/`；现行 `Sanctum/` 与 `Orbital/` 禁止依赖它。
+- 旧 C++ 位于 `Source/EbbingRainbow/Legacy/`，已通过 `SkipSourceDirectories` 退出编译与 UHT，仅作源码备份；现行 `Sanctum/` 与 `Orbital/` 禁止依赖它。
 
 ## 文档维护约定
 

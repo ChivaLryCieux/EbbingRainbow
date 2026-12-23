@@ -56,6 +56,10 @@ public class EbbingRainbow : ModuleRules
 		// 不再维护目录白名单, 避免同名头文件歧义
 		PublicIncludePaths.Add("EbbingRainbow");
 
+		// 旧玩法原型仅作源码备份: 保留在 Legacy/ 目录下, 但既不参与编译也不交给 UHT。
+		// 需要复用时把相关实现移入现行模块 (Campaign/Sanctum/Orbital 等), 不要直接 include Legacy。
+		SkipSourceDirectories.Add("Legacy");
+
 		// Uncomment if you are using Slate UI
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
 

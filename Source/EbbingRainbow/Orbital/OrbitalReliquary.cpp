@@ -1392,7 +1392,7 @@ void FOrbitalBuilder::BuildReliquary(int32 Seed, const FOrbitalKeplerOrbit& Orbi
 	FOrbitalBodyRuntime Body;
 	Body.BodyIndex = Stage.Bodies.Num();
 	Body.BodyKind = EOrbitalBodyKind::Reliquary;
-	Body.Label = TEXT("Reliquary 圣匣");
+	Body.Label = TEXT("圣匣");
 	Body.AccentColor = FLinearColor(.82f, .72f, 1.f);
 	Body.Orbit = Orbit;
 	Body.Pivot = Pivot;

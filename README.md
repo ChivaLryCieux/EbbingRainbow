@@ -2,7 +2,7 @@
 
 > **UE 5.9 太空开放世界 FPS + RPG 游戏**：《虹不我与》是以太空为舞台的第一人称射击与角色扮演游戏，当前核心关卡为 `Lvl_Cosmos`，视觉参考《Blackshard》的清水混凝土巨构、高反差黑白空间与克制的虹彩点缀。未来演进方向参考《泰拉瑞亚》，围绕**永久成长的随机化太空开放世界**持续扩展：引入模块化科幻吸附建造、更多地表 FPS 与驾驶 Skiff 迎战的巨型太空 Boss、多样化武器/饰品流派及可入驻基地的 NPC 系统，详见[未来开发方向](Docs/Design_FutureDirection.md)。
 
-旧代码保留在 `Source/EbbingRainbow/Legacy/`，旧文档见[归档索引](Docs/Deprecated/README.md)与[早期原型总档案](Docs/Deprecated/Legacy_Prototypes.md)，均不属于当前玩法或开发待办。
+旧代码保留在 `Source/EbbingRainbow/Legacy/`（已通过 `SkipSourceDirectories` 退出编译，仅作源码备份），旧文档见[归档索引](Docs/Deprecated/README.md)与[早期原型总档案](Docs/Deprecated/Legacy_Prototypes.md)，均不属于当前玩法或开发待办。
 
 ## 快速开始
 
@@ -14,20 +14,19 @@ git lfs pull
 powershell -ExecutionPolicy Bypass -File Scripts/Common/setup_machine.ps1 -Apply -InstallPythonClient
 ```
 
-- 用 UE 5.9 打开 `EbbingRainbow.uproject`，进入核心关卡 `/Game/Battle/Maps/Lvl_Cosmos`。Play 后先显示复用 Hall 的标题前端，点「继续游戏」或「开始新游戏」都直接接管玩家控制器进入 HUD；游玩中按 `Esc` 打开同一暂停界面。默认从 [Oasis 大厅基地](Docs/Gameplay_Sanctum.md#轨道关) 出发，沿金边门廊下坡到达飞船，可前往第五轨道的[圣匣](#第五轨道的圣匣)。按 `B` 开关背包（50 格，同类堆叠上限 999），按 `K` 回到出生点并让飞船归位到停机坪。
-- `Lvl_Hall`、`Lvl_Woodland`、`Lvl_Sanctum` 是**场景测试关卡**，用于单独测试大厅、林地与圣匣场景，不属于当前核心关卡流程。其中 `Lvl_Sanctum` 可直接点击 Play，或用 `& ./Scripts/Sanctum/play_sanctum.ps1 -Seed 1`，在原点生成与轨道圣匣同一套代码、同一套房间陈设与交互构件的圣匣场景。试炼打完不会跳关或触发事件。
+- 用 UE 5.9 打开 `EbbingRainbow.uproject`，进入核心关卡 `/Game/Battle/Maps/Lvl_Cosmos`。Play 后先显示复用 `WBP_HallHUD` 的标题前端，点「继续游戏」或「开始新游戏」都直接接管玩家控制器进入 HUD；游玩中按 `Esc` 打开同一暂停界面。默认从 [Oasis 大厅基地](Docs/Gameplay_Sanctum.md#轨道关) 出发，沿金边门廊下坡到达飞船，可前往第五轨道的[圣匣](#第五轨道的圣匣)。按 `B` 开关背包（50 格，同类堆叠上限 999），按 `K` 回到出生点并让飞船归位到停机坪。
+- `Lvl_Woodland`、`Lvl_Sanctum` 是**场景测试关卡**，用于单独测试林地与圣匣场景，不属于当前核心关卡流程。其中 `Lvl_Sanctum` 可直接点击 Play，或用 `& ./Scripts/Sanctum/play_sanctum.ps1 -Seed 1`，在原点生成与轨道圣匣同一套代码、同一套房间陈设与交互构件的圣匣场景。试炼打完不会跳关或触发事件。
 - 固定种子 `10` 可在 `Lvl_Sanctum` 场景测试关卡体验双渠水钟厅、石碑档案馆与回声剧场：`/Game/Battle/Maps/Lvl_Sanctum?SanctumSeed=10`。
 - **Arena 试验场** `/Game/Battle/Maps/Lvl_Arena` 专门测试武器、可重复召唤的无人机与原创 Boss「女王」：在出生点终端按 `F` 召唤敌人或打开全部武器库，越过琥珀刻度线唤醒女王；详见 [Arena 与女王 Boss](Docs/Arena_Boss.md)。
 - 完整键位与规则见[试玩指南](Docs/Gameplay_Sanctum.md)；克隆依赖、可选插件与构建说明见[开发与自动化](Docs/Development.md)。
 
 ## 当前开发主线：太空关卡场景
 
-当前开发与验收以 **`Lvl_Cosmos` 及其圣匣**为主。`Lvl_Hall`、`Lvl_Woodland`、`Lvl_Sanctum` 是场景测试关卡，可单独打开测试对应场景，不属于核心关卡流程。
+当前开发与验收以 **`Lvl_Cosmos` 及其圣匣**为主。`Lvl_Woodland`、`Lvl_Sanctum` 是场景测试关卡，可单独打开测试对应场景，不属于核心关卡流程。
 
 | 入口 | 当前用途 |
 | :--- | :--- |
 | **`Lvl_Cosmos`** | 核心关卡。探索 Caldera、Oasis、Glacier、Meridian，也可前往[第五轨道的圣匣](#第五轨道的圣匣)挑战随机箱庭。终试炼完成后目前没有额外事件或跳关。 |
-| `Lvl_Hall` | 场景测试关卡。单独测试大厅场景。 |
 | `Lvl_Woodland` | 场景测试关卡。单独测试林地场景。 |
 | **`Lvl_Sanctum`** | 场景测试关卡。使用同一个 `ASanctumEncounter`、楼层规划和场景装配，无需先进入轨道；相同 `SanctumSeed` 会得到相同的圣匣楼层与房间陈设。 |
 
@@ -143,7 +142,7 @@ flowchart TB
 | `Arena/` | 独立 Boss 试验场：`AArenaGameMode`、运行时 `AArenaChamber`、蛛形机械「女王」`AQueenBoss`、`UArenaEffectsPoolSubsystem`（池化导弹/预警环/冲击波）、无人机与 `AArenaHUD` |
 | `Core/`、`Audio/`、`Rendering/`、`Environment/`、`UI/` | 日志/碰撞/资源目录、进程级程序化音频池与神性配乐、事件驱动后处理、动态气象、帧合批面罩绘制器（`ERVisor::FBatch`）与公共界面图元 |
 
-`EbbingRainbow.Build.cs` 只挂模块根 `EbbingRainbow`，所有 `#include` 使用模块相对路径。`Sanctum/` 与 `Orbital/` 不依赖 `Legacy/`。完整源码地图与扩展约定见[架构与源码地图](Docs/Architecture.md)。
+`EbbingRainbow.Build.cs` 只挂模块根 `EbbingRainbow`，所有 `#include` 使用模块相对路径。`Sanctum/` 与 `Orbital/` 不依赖 `Legacy/`；`Legacy/` 仅作源码备份，已通过 `SkipSourceDirectories` 退出编译与 UHT。完整源码地图与扩展约定见[架构与源码地图](Docs/Architecture.md)。
 
 ## 文档导航
 

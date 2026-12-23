@@ -1,8 +1,8 @@
 # AGENTS.md — Ebbing Rainbow（虹不我与）
 
-唯一开发主线：**UE 5.9 太空 FPS + RPG 游戏**，玩法参考《元气骑士》《雨中冒险 2》《星际拓荒》，当前核心关卡是 `Lvl_Cosmos`。`Lvl_Hall`、`Lvl_Woodland`、`Lvl_Sanctum` 是场景测试关卡，不属于核心关卡流程；其中 `Lvl_Sanctum` 与轨道圣匣共用 `ASanctumEncounter`、生成器和视觉装配。核心代码位于 `Campaign/`、`Sanctum/`、`Orbital/`，画风参考《Blackshard》。
+唯一开发主线：**UE 5.9 太空 FPS + RPG 游戏**，玩法参考《元气骑士》《雨中冒险 2》《星际拓荒》，当前核心关卡是 `Lvl_Cosmos`。`Lvl_Woodland`、`Lvl_Sanctum` 是场景测试关卡，不属于核心关卡流程；其中 `Lvl_Sanctum` 与轨道圣匣共用 `ASanctumEncounter`、生成器和视觉装配。核心代码位于 `Campaign/`、`Sanctum/`、`Orbital/`，画风参考《Blackshard》。
 
-旧战棋、军事指挥、搜打撤、卡牌解谜与股价系统均已停止迭代。`Docs/Deprecated/` 和 `Source/EbbingRainbow/Legacy/` 仅供复用参考，**不得把其中的旧流程、旧待办或旧操作方式当作当前需求**。项目入口见 [README.md](README.md)，旧案边界见[归档索引](Docs/Deprecated/README.md)。
+旧战棋、军事指挥、搜打撤、卡牌解谜与股价系统均已停止迭代。`Docs/Deprecated/` 和 `Source/EbbingRainbow/Legacy/`（已通过 `SkipSourceDirectories` 退出编译与 UHT，仅作源码备份）仅供复用参考，**不得把其中的旧流程、旧待办或旧操作方式当作当前需求**。项目入口见 [README.md](README.md)，旧案边界见[归档索引](Docs/Deprecated/README.md)。
 
 ## 1. 路径与构建
 
@@ -45,7 +45,7 @@ $UE   = $env:UE_ROOT
 ## 3. 模块与改动边界
 
 1. `EbbingRainbow.Build.cs` 只挂模块根 `EbbingRainbow`；所有 `#include` 一律使用模块相对路径，如 `"Sanctum/SanctumGameMode.h"`。
-2. `Sanctum/` 与 `Orbital/` 严禁 `#include "Legacy/..."`。复用旧案思路时在现行模块实现，不恢复旧玩法依赖。
+2. `Sanctum/` 与 `Orbital/` 严禁 `#include "Legacy/..."`。`EbbingRainbow.Build.cs` 的 `SkipSourceDirectories` 已将 `Legacy/` 排除出编译与 UHT，不得将其加回构建；复用旧案思路时在现行模块实现，不恢复旧玩法依赖。
 3. 圣殿房型、藏品和怪物数据以 `Content/Sanctum/Data/DT_Sanctum*.csv` 与 `SanctumCatalog` 为入口；改表和维护流程见[数据总表](Docs/Sanctum_Catalog.md)。
 4. 楼层规划流、室内 `DetailSeed`、事件与表现随机流保持解耦；不得因修改装饰改变主路或掉落结果。建筑扩展和公共子系统职责见[架构与源码地图](Docs/Architecture.md)。
 5. `Lvl_Sanctum` 初始化脚本只在首次建图时使用 [`Scripts/Sanctum/create_sanctum.py`](Scripts/Sanctum/create_sanctum.py)；复制 `.umap` 必须使用编辑器 `duplicate_asset`。

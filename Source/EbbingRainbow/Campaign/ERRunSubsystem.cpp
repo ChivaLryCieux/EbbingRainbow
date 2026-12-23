@@ -363,7 +363,8 @@ void UERRunSubsystem::TravelToOrbital(const UObject* WorldContextObject, int32 S
 void UERRunSubsystem::ReturnToHall(const UObject* WorldContextObject)
 {
 	EndCampaign();
-	UGameplayStatics::OpenLevel(WorldContextObject, TEXT("/Game/Battle/Maps/Lvl_Hall"), true, TEXT("DirectFP=1"));
+	// Lvl_Hall 已移除：大厅基地位于 Lvl_Cosmos 的 Oasis 生态筒内，直接回到大厅出生点。
+	UGameplayStatics::OpenLevel(WorldContextObject, TEXT("/Game/Battle/Maps/Lvl_Cosmos"), true, TEXT("HallBase=1"));
 }
 
 void UERRunSubsystem::RecalculateStats()

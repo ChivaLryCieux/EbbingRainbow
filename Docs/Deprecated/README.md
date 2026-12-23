@@ -2,7 +2,7 @@
 
 > **本目录不属于当前开发主线。** 当前《虹不我与》是基于 UE 5.9 的**太空 FPS + RPG 游戏**（玩法参考《元气骑士》《雨中冒险 2》《星际拓荒》，当前核心关卡为 `Lvl_Cosmos`），现行入口见[项目 README](../../README.md)与[文档中心](../README.md)。本目录文档只用于历史对照、资产寻找和技术复用；文中的“当前主线”“下一步”“当前操作”描述的是当时原型，不代表现行功能或待办。
 
-旧案 C++ 代码统一保留在 `Source/EbbingRainbow/Legacy/`。复用算法或资产时在现行 `Campaign/`、`Sanctum/`、`Orbital/` 中实现，不恢复旧玩法依赖；`Sanctum/` 与 `Orbital/` 禁止 `#include "Legacy/..."`。
+旧案 C++ 代码统一保留在 `Source/EbbingRainbow/Legacy/`，已通过 `EbbingRainbow.Build.cs` 的 `SkipSourceDirectories` 退出编译与 UHT，仅作源码备份。复用算法或资产时在现行 `Campaign/`、`Sanctum/`、`Orbital/` 中实现，不恢复旧玩法依赖；`Sanctum/` 与 `Orbital/` 禁止 `#include "Legacy/..."`。
 
 ## 总览与历史规划
 

@@ -5,7 +5,7 @@
 ## 核心关卡与场景测试关卡
 
 - **核心关卡 `Lvl_Cosmos`**：打开轨道关，探索各天体，或飞入第五轨道的[圣匣](#第五轨道的圣匣)挑战随机箱庭。
-- **场景测试关卡**：`Lvl_Hall`（大厅）、`Lvl_Woodland`（林地）与 `Lvl_Sanctum`（圣匣）可单独打开测试对应场景，不属于当前核心关卡流程。`Lvl_Sanctum` 直接使用同一个 `ASanctumEncounter`、楼层规划与场景装配。
+- **场景测试关卡**：`Lvl_Woodland`（林地）与 `Lvl_Sanctum`（圣匣）可单独打开测试对应场景，不属于当前核心关卡流程。`Lvl_Sanctum` 直接使用同一个 `ASanctumEncounter`、楼层规划与场景装配。大厅基地已并入核心关卡 `Lvl_Cosmos` 的 Oasis 生态筒，不再保留独立的大厅测试地图。
 
 ## 圣匣场景测试关卡 `Lvl_Sanctum`
 
@@ -36,7 +36,7 @@
 | 鼠标左键 / R | 自动步枪射击（击毁无人机与金色立方体敌人） / 手动换弹 |
 | 1 / 2 / 3（或鼠标点击） | 在藏品选择界面选择棱镜、急拍或白枝 |
 | R / N | 失败后用相同种子或新种子重试当前层，恢复进入该层时的生命和遗物 |
-| H | 在 Tab 地图、失败界面返回大厅场景测试关卡 `Lvl_Hall` |
+| H | 在 Tab 地图、失败界面返回大厅（重新进入 `Lvl_Cosmos` 的 Oasis 大厅基地） |
 
 共鸣环会锁定出现时的脚下位置。移出圆环即可躲避，跳起不免伤。离开试炼室可以暂避，返回后继续击毁剩余金色立方体。一次只能进行一场试炼。银树花园每局能恢复一次全部生命。
 
@@ -44,11 +44,11 @@
 
 ## 其他场景测试关卡
 
-`Lvl_Hall`（大厅）与 `Lvl_Woodland`（林地）同样是场景测试关卡，可单独打开测试对应场景；它们不属于当前核心关卡流程，也不与 `Lvl_Sanctum`、`Lvl_Cosmos` 组成连战。
+`Lvl_Woodland`（林地）是另行保留的场景测试关卡，可单独打开测试对应场景；它不属于当前核心关卡流程，也不与 `Lvl_Sanctum`、`Lvl_Cosmos` 组成连战。大厅不再有独立测试地图，返回大厅统一进入 `Lvl_Cosmos` 的 Oasis 大厅基地。
 
 ## 轨道关
 
-在 `Lvl_Cosmos` 点击 Play 不再经过加载屏，而是先显示复用 Hall 的标题前端（`WBP_HallHUD`）。`继续游戏` 与 `开始新游戏` 含义相同：接管玩家控制器、隐藏标题并进入玩家 HUD；`读取存档` 在该前端中隐藏，`设置` 打开一个空的设置界面（标题、空白内容区与返回按钮，暂无设置项），`退出游戏` 保留。游玩中按 `Esc` 会以同一标题界面作为暂停菜单，并暂停游戏时间；再按 `Esc` 或点击 `继续游戏` / `开始新游戏` 都会恢复并重新接管控制器与 HUD。设置界面打开时 `Esc` 先关闭设置界面。默认从 Oasis 林中的白色立方体大厅出发。沿正前方走廊穿过金边门廊，下坡直行即可到达 Skiff 停机坪。返回时沿同一条坡道步行入内，全程不切换地图。按 `B` 开关背包（50 格，同类堆叠上限 999），按 `K` 会将人物送回出生点，飞船同时归位到室外停机坪。Caldera 与 Glacier 地表方柱灯（`PlanetMonolith`）顶部的发光方块被击碎后会熄灭并掉落 **铀电池**，靠近自动吸附进背包；右键背包中任意物品可打开操作菜单，对铀电池点击 **使用** 可永久提升生命上限 `+20`（最高 `400`），详情见[道具目录与背包系统](Item_Catalog.md)。
+在 `Lvl_Cosmos` 点击 Play 不再经过加载屏，而是先显示复用 `WBP_HallHUD` 的标题前端。`继续游戏` 与 `开始新游戏` 含义相同：接管玩家控制器、隐藏标题并进入玩家 HUD；`读取存档` 在该前端中隐藏，`设置` 打开一个空的设置界面（标题、空白内容区与返回按钮，暂无设置项），`退出游戏` 保留。游玩中按 `Esc` 会以同一标题界面作为暂停菜单，并暂停游戏时间；再按 `Esc` 或点击 `继续游戏` / `开始新游戏` 都会恢复并重新接管控制器与 HUD。设置界面打开时 `Esc` 先关闭设置界面。默认从 Oasis 林中的白色立方体大厅出发。沿正前方走廊穿过金边门廊，下坡直行即可到达 Skiff 停机坪。返回时沿同一条坡道步行入内，全程不切换地图。按 `B` 开关背包（50 格，同类堆叠上限 999），按 `K` 会将人物送回出生点，飞船同时归位到室外停机坪。Caldera 与 Glacier 地表方柱灯（`PlanetMonolith`）顶部的发光方块被击碎后会熄灭并掉落 **铀电池**，靠近自动吸附进背包；右键背包中任意物品可打开操作菜单，对铀电池点击 **使用** 可永久提升生命上限 `+20`（最高 `400`），详情见[道具目录与背包系统](Item_Catalog.md)。
 
 从两台引擎之间的尾梯走近单人座椅，出现 `F` 键标记后按一次即可驾驶。两片低矮的玻璃舱盖会自动向前滑动，在座椅上方合拢，合拢过程中就能起飞。停稳后再按 `F` 离船，舱盖会向后收进两侧翼根，留出尾梯通道。
 
@@ -109,7 +109,7 @@
 - 修院、倒塔厅和地下回廊继续使用 2×7 格局部 WFC 组合侧廊的石柱、短墙与拱肋。倒塔厅会先锁定折返楼梯脚下的通行区，再生成周边结构。楼层的门位、印记和通关规则独立于室内求解。
 - [SanctumCharacter.cpp](../Source/EbbingRainbow/Sanctum/SanctumCharacter.cpp) 与 [SanctumRifle.cpp](../Source/EbbingRainbow/Sanctum/SanctumRifle.cpp) 承载第一人称移动与自动步枪射击。[SanctumEnemy.cpp](../Source/EbbingRainbow/Sanctum/SanctumEnemy.cpp) 负责无人机与弹丸，[SanctumRelicDrop.cpp](../Source/EbbingRainbow/Sanctum/SanctumRelicDrop.cpp) 实现物理掉落。
 - [SanctumEncounter.cpp](../Source/EbbingRainbow/Sanctum/SanctumEncounter.cpp) 管理圣匣与 `Lvl_Sanctum` 场景测试关卡共用的试炼、藏品交互、门禁、守卫和视觉装配。[SanctumGameMode.cpp](../Source/EbbingRainbow/Sanctum/SanctumGameMode.cpp) 只承载 `Lvl_Sanctum` 场景测试关卡的启动与重试；轨道中的宿主是 [OrbitalGameMode.cpp](../Source/EbbingRainbow/Orbital/OrbitalGameMode.cpp)。[SanctumAudio.cpp](../Source/EbbingRainbow/Sanctum/SanctumAudio.cpp) 负责战斗与交互音效，[SanctumHUD.cpp](../Source/EbbingRainbow/Sanctum/SanctumHUD.cpp) 绘制地图、目标、交互提示与结算。
-- 当前已完成共享的 FPS 战斗栈、自主巡逻无人机、物理掉落藏品和可独立运行的圣匣场景测试关卡；轨道护甲/外壳、流送与进入圣匣的流程由轨道关负责。`Lvl_Hall` 与 `Lvl_Woodland` 是另行保留的大厅、林地场景测试关卡。
+- 当前已完成共享的 FPS 战斗栈、自主巡逻无人机、物理掉落藏品和可独立运行的圣匣场景测试关卡；轨道护甲/外壳、流送与进入圣匣的流程由轨道关负责。`Lvl_Woodland` 是另行保留的林地场景测试关卡，大厅基地位于 `Lvl_Cosmos` 的 Oasis 生态筒。
 
 ## 验证
 

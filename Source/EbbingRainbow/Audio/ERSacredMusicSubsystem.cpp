@@ -205,10 +205,6 @@ EERSacredMusicScene UERSacredMusicSubsystem::DetectScene(UWorld& InWorld) const
 	{
 		return EERSacredMusicScene::Orbital;
 	}
-	if (MapName.Contains(TEXT("Lvl_Hall")))
-	{
-		return EERSacredMusicScene::Hall;
-	}
 	if (MapName.Contains(TEXT("Lvl_Recycle")))
 	{
 		return EERSacredMusicScene::Recycle;

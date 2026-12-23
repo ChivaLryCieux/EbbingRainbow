@@ -767,6 +767,19 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Sun 6DOF gravity capture PASS (scale=%.3fG v=%.0f cm/s)"),
 					Hero->GetActiveGravityScale(), TowardSun);
 
+				// 引力捕获标题必须为纯中文，禁止中英文混用。
+				for (const FOrbitalBodyRuntime& Body : StageActor->GetBodies())
+				{
+					for (const TCHAR Ch : Body.Label)
+					{
+						if ((Ch >= TEXT('A') && Ch <= TEXT('Z')) || (Ch >= TEXT('a') && Ch <= TEXT('z')))
+						{
+							Fail(FString::Printf(TEXT("Gravity capture label contains Latin letters: '%s'"), *Body.Label));
+							return;
+						}
+					}
+				}
+
 				// Verify multi-zone deduplication (Meridian/Reliquary) and Sun/re-entry title triggers.
 				UOrbitalReferenceFrameComponent* RefFrame = Hero->GetReferenceFrameComponent();
 				auto MakeSample = [](AOrbitalGravityZone* Zone, bool bKeepSixDof)
@@ -820,7 +833,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 					const uint32 AfterFirst = RefFrame->GetGravityCaptureSerial();
 					RefFrame->UpdateGravityZone(*Hero, *Move, MakeSample(SecondZone, false), false);
 					if (AfterFirst != BeforeReliq + 1 || RefFrame->GetGravityCaptureSerial() != AfterFirst
-						|| RefFrame->GetLastCapturedBodyLabel() != TEXT("RELIQUARY 圣匣"))
+						|| RefFrame->GetLastCapturedBodyLabel() != TEXT("圣匣"))
 					{
 						Fail(FString::Printf(TEXT("Reliquary multi-zone dedup failed: before=%u first=%u second=%u label='%s'"),
 							BeforeReliq, AfterFirst, RefFrame->GetGravityCaptureSerial(), *RefFrame->GetLastCapturedBodyLabel()));
@@ -834,7 +847,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 					const uint32 AfterOuter = RefFrame->GetGravityCaptureSerial();
 					RefFrame->UpdateGravityZone(*Hero, *Move, MakeSample(Meridian->Zones[1].Get(), false), false);
 					if (AfterOuter != BeforeMer + 1 || RefFrame->GetGravityCaptureSerial() != AfterOuter
-						|| RefFrame->GetLastCapturedBodyLabel() != TEXT("MERIDIAN 环站"))
+						|| RefFrame->GetLastCapturedBodyLabel() != TEXT("子午环站"))
 					{
 						Fail(FString::Printf(TEXT("Meridian multi-zone dedup failed: before=%u outer=%u inner=%u label='%s'"),
 							BeforeMer, AfterOuter, RefFrame->GetGravityCaptureSerial(), *RefFrame->GetLastCapturedBodyLabel()));
@@ -2418,6 +2431,25 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			if (!CheckMeridianDeck(World, GravSub, *Field, bOuter ? 120 : 72, bOuter ? 2000. : 1200.))
 			{
 				Fail(TEXT("Meridian deck, window cadence, hatch clearance or gravity failed"));
+				return;
+			}
+		}
+
+		{
+			// 子午环站长桁架(局部 -X)始终对准恒星：当前姿态与多个轨道时刻都应满足。
+			const FVector SunLoc = StageActor->GetSunLocation();
+			const auto FacesStar = [&SunLoc](const FTransform& T)
+			{
+				const FVector TrussOut = T.GetUnitAxis(EAxis::X);
+				const FVector ToSun = (SunLoc - T.GetLocation()).GetSafeNormal();
+				return FVector::DotProduct(TrussOut, ToSun) <= -0.9999;
+			};
+			if (!FacesStar(MeridianBody->CurrTransform)
+				|| (MeridianBody->Pivot && !FacesStar(MeridianBody->Pivot->GetActorTransform()))
+				|| !FacesStar(MeridianBody->Orbit.EvaluateTransform(137.0, SunLoc))
+				|| !FacesStar(MeridianBody->Orbit.EvaluateTransform(2222.0, SunLoc)))
+			{
+				Fail(TEXT("Meridian truss long end is not aimed at the star"));
 				return;
 			}
 		}

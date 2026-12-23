@@ -95,6 +95,10 @@ struct EBBINGRAINBOW_API FOrbitalKeplerOrbit
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Orbit")
 	bool bProgradeAttitude = false;
 
+	/** True for stations whose +X axis points radially away from the star, so the local -X long truss end always faces the star. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Orbit")
+	bool bRadialAttitude = false;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Orbit")
 	FRotator AttitudeOffset = FRotator::ZeroRotator;
 

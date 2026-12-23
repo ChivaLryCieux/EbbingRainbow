@@ -30,7 +30,7 @@
 
 室内沿用离心重力。编辑器和游戏共用同一套局部几何，布局与灯光覆盖值保存在关卡内。开始游戏时按大厅当前位置清理建筑和坡道附近植被，未修改 PCG 源数据，所以编辑视口里仍可能看见树木穿入建筑。用 `place_oasis_hall.py` 可以在缺少实例的关卡放置大厅，已有实例保留微调结果。加 `-OasisHallVerify` 只回读验证，不保存。
 
-内饰副本 `/Game/Orbital/Oasis/SM_OasisHall` 保留 `Sci_fi_interior_20` 材质槽和复杂碰撞。走廊在模型局部 Y = −3480 cm 处截断，门廊接下层，门楣封上层。源模型、`Lvl_Hall` 与其旧玩法保持独立。新机器要还原材质外观，需在 `Content/Fab/Sci-fi_Interior_20` 装好原始 Fab 贴图。只在更新源模型时重建副本，改动切面或地坪后同步检查 [OrbitalOasisHall.h](../Source/EbbingRainbow/Orbital/OrbitalOasisHall.h)。
+内饰副本 `/Game/Orbital/Oasis/SM_OasisHall` 保留 `Sci_fi_interior_20` 材质槽和复杂碰撞。走廊在模型局部 Y = −3480 cm 处截断，门廊接下层，门楣封上层。源模型与旧大厅玩法保持独立，旧玩法代码仅在 `Source/EbbingRainbow/Legacy/` 归档。新机器要还原材质外观，需在 `Content/Fab/Sci-fi_Interior_20` 装好原始 Fab 贴图。只在更新源模型时重建副本，改动切面或地坪后同步检查 [OrbitalOasisHall.h](../Source/EbbingRainbow/Orbital/OrbitalOasisHall.h)。
 
 ```powershell
 . ./Scripts/Common/_paths.ps1
@@ -92,7 +92,7 @@ $Place = Join-Path $Proj 'Scripts/Orbital/place_oasis_hall.py'
 
 ## 扩大轨道
 
-轨道长度使用厘米，时间使用游戏秒。编辑关卡中行星、生态筒或 Meridian 轨道组件的半长轴和周期。半长轴与周期按同一倍率放大时，公转线速度保持原量级，跨星飞行时间增加。只放大半长轴会同比增大线速度，需另行评估推进、制动和弹速上限。
+轨道长度使用厘米，时间使用游戏秒。编辑关卡中行星、生态筒或子午环站轨道组件的半长轴和周期。半长轴与周期按同一倍率放大时，公转线速度保持原量级，跨星飞行时间增加。只放大半长轴会同比增大线速度，需另行评估推进、制动和弹速上限。子午环站固定为径向姿态：桁架长端始终对准恒星，仅绕桁架轴自转，轨道组件中的俯仰/偏航偏移不再改变朝向。
 
 地图保存的前四条轨道以原版半长轴和周期的 5 倍运行，半长轴依次为 8.00 / 15.50 / 23.25 / 34.25 km，周期依次为 800 / 1700 / 2800 / 4500 s。阑宿五（Languen V）光球直径为 4.5 km，日冕外半径为 6 km，热区与引力区半径分别为 3 / 4.5 km。星空球半径为 100 km，随视点移动；主点光强按平方反比补偿至 2.25×10⁹ cd，保持原有曝光标定。
 
@@ -130,7 +130,7 @@ $Place = Join-Path $Proj 'Scripts/Orbital/place_oasis_hall.py'
 - `Reliquary combat PASS` 覆盖守卫、钥匙、弹丸命中浮印、印记开门、三选一与局部胜利，同时检查太空无人机、压力、信标和弹丸隔离。
 - `Reliquary revisit PASS` 覆盖中途离开、掉落休眠与折返拾取，以及通关后更换种子时保留角色强化和信标进度。
 
-`Lvl_Sanctum` 是圣匣的场景测试关卡：它从原点直接启动同一个 `ASanctumEncounter`，与 `Lvl_Hall`、`Lvl_Woodland` 一样可单独打开测试对应场景，不属于核心关卡流程。`Scripts/Sanctum/sanctum_smoke.ps1` 用于验证这条直启路径上的规划、视觉构件、碰撞与交互；终门试炼完成后不会进入关卡胜利或跳图流程。
+`Lvl_Sanctum` 是圣匣的场景测试关卡：它从原点直接启动同一个 `ASanctumEncounter`，与 `Lvl_Woodland` 一样可单独打开测试对应场景，不属于核心关卡流程。`Scripts/Sanctum/sanctum_smoke.ps1` 用于验证这条直启路径上的规划、视觉构件、碰撞与交互；终门试炼完成后不会进入关卡胜利或跳图流程。
 
 性能采集文件路径见对应日志的 `Writing CSV to file`。在 Insights 中可分别观察 `Orbital_EvaluateBodies`、`Orbital_MoveHierarchy`、`Orbital_StreamDetails`、`Orbital_StreamMeadow`。
 

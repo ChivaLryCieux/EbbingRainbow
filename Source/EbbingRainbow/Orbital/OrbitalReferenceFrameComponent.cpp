@@ -15,7 +15,7 @@
 
 namespace
 {
-	/** Normalize a body/zone label for the giant capture title (strip "| ..." descriptor, uppercase ASCII only). */
+	/** Normalize a body/zone label for the giant capture title (strip "| ..." descriptor, trim whitespace). 显示名必须为纯中文。 */
 	FString FormatGravityCaptureLabel(const FString& RawLabel)
 	{
 		FString Clean = RawLabel;
@@ -25,13 +25,6 @@ namespace
 			Clean = Clean.Left(PipeIdx);
 		}
 		Clean.TrimStartAndEndInline();
-		for (TCHAR& Ch : Clean)
-		{
-			if (Ch >= TEXT('a') && Ch <= TEXT('z'))
-			{
-				Ch -= (TEXT('a') - TEXT('A'));
-			}
-		}
 		return Clean;
 	}
 

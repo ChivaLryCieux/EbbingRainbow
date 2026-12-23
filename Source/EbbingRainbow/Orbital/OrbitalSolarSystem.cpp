@@ -119,7 +119,19 @@ FTransform FOrbitalKeplerOrbit::EvaluateTransform(double SimTimeSeconds, const F
 	const FQuat OrbitQ = BuildOrbitPlaneQuat(AscendingNodeDeg, InclinationDeg, ArgPeriapsisDeg);
 	FQuat BaseRot = FQuat::Identity;
 
-	if (bProgradeAttitude)
+	if (bRadialAttitude)
+	{
+		// 子午环站长桁架沿局部 X 轴（长端在 -X）：+X 始终背离恒星，-X 长端始终对准恒星。
+		// 只保留绕 X 轴的 Roll 偏移用于滚转相位，Pitch/Yaw 会把桁架轴推离恒星。
+		const FVector Radial = (Pos - StarCenter).GetSafeNormal();
+		const FVector OrbitUp = OrbitQ.GetAxisZ().GetSafeNormal();
+		if (!Radial.IsNearlyZero())
+		{
+			BaseRot = FRotationMatrix::MakeFromXZ(Radial, OrbitUp).ToQuat();
+		}
+		BaseRot = (BaseRot * FRotator(0.f, 0.f, AttitudeOffset.Roll).Quaternion()).GetNormalized();
+	}
+	else if (bProgradeAttitude)
 	{
 		const FVector Tangent = Vel.GetSafeNormal();
 		const FVector OrbitUp = OrbitQ.GetAxisZ().GetSafeNormal();
@@ -135,12 +147,13 @@ FTransform FOrbitalKeplerOrbit::EvaluateTransform(double SimTimeSeconds, const F
 		BaseRot = (TiltQ * AttitudeOffset.Quaternion()).GetNormalized();
 	}
 
-	const FVector SpinAxis = bProgradeAttitude ? FVector::ForwardVector : FVector::UpVector;
+	const bool bAxialAttitude = bProgradeAttitude || bRadialAttitude;
+	const FVector SpinAxis = bAxialAttitude ? FVector::ForwardVector : FVector::UpVector;
 	const double SpinRate = FMath::DegreesToRadians(double(AxialSpinDegPerSec));
 	if (OutAngularVelocity)
 	{
 		*OutAngularVelocity = BaseRot.RotateVector(SpinAxis) * SpinRate;
-		if (bProgradeAttitude) *OutAngularVelocity += OrbitQ.GetAxisZ() * TangentRate;
+		if (bAxialAttitude) *OutAngularVelocity += OrbitQ.GetAxisZ() * TangentRate;
 	}
 	const double SpinRad = FMath::Fmod(SpinRate * SimTimeSeconds, UE_DOUBLE_TWO_PI);
 	const FQuat SpinQ(SpinAxis, SpinRad);

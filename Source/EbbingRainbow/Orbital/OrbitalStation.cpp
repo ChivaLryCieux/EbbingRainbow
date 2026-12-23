@@ -101,8 +101,9 @@ namespace
 		Orbit.InitialMeanAnomalyDeg = 255.f;
 		Orbit.OrbitalPeriodSeconds = 4500.f;
 		Orbit.AxialSpinDegPerSec = 0.50f;
-		Orbit.bProgradeAttitude = true;
-		Orbit.AttitudeOffset = FRotator(14.f, 0.f, 18.f);
+		Orbit.bProgradeAttitude = false;
+		Orbit.bRadialAttitude = true;
+		Orbit.AttitudeOffset = FRotator(0.f, 0.f, 18.f);
 		return Orbit;
 	}
 }
@@ -349,7 +350,7 @@ void FOrbitalBuilder::BuildOrbit2Oasis(int32 Seed)
 			88000. * Scale.X,
 			0.80f,
 			5,
-			TEXT("Oasis | 生态筒"),
+			TEXT("奥尼尔生态筒"),
 			Hues[Mint]);
 	}
 
@@ -365,7 +366,7 @@ void FOrbitalBuilder::BuildOrbit2Oasis(int32 Seed)
 	FOrbitalBodyRuntime Runtime;
 	Runtime.BodyIndex = Stage.Bodies.Num();
 	Runtime.BodyKind = EOrbitalBodyKind::BarrelStation;
-	Runtime.Label = TEXT("Oasis 生态筒");
+	Runtime.Label = TEXT("奥尼尔生态筒");
 	Runtime.AccentColor = Hues[Mint];
 	Runtime.Orbit = Orbit;
 	Runtime.Pivot = Pivot;
@@ -550,6 +551,13 @@ void FOrbitalBuilder::BuildOrbit4Meridian(int32 Seed)
 			Orbit = OrbitComp->Orbit;
 		}
 	}
+	// 子午环站固定为径向姿态：局部 +X 背离恒星、-X 长桁架端始终对准恒星。
+	// 旧地图若保存了 prograde 姿态参数也在此强制覆盖，只保留绕桁架轴的滚转相位与自转速度。
+	Orbit.bProgradeAttitude = false;
+	Orbit.bRadialAttitude = true;
+	Orbit.TiltPitchDeg = 0.f;
+	Orbit.TiltRollDeg = 0.f;
+	Orbit.AttitudeOffset = FRotator(0.f, 0.f, Orbit.AttitudeOffset.Roll);
 
 	const FTransform InitT = InitialOrbitPose(Orbit, Stage.GetSunLocation());
 	AOrbitalOrbitPivot* Pivot = SpawnPivot(InitT);
@@ -605,7 +613,7 @@ void FOrbitalBuilder::BuildOrbit4Meridian(int32 Seed)
 	FOrbitalBodyRuntime Runtime;
 	Runtime.BodyIndex = Stage.Bodies.Num();
 	Runtime.BodyKind = EOrbitalBodyKind::WheelStation;
-	Runtime.Label = TEXT("Meridian 环站");
+	Runtime.Label = TEXT("子午环站");
 	Runtime.AccentColor = FLinearColor(0.88f, 0.93f, 1.0f);
 	Runtime.Orbit = Orbit;
 	Runtime.Pivot = Pivot;

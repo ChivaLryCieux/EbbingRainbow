@@ -20,11 +20,20 @@
 
 namespace
 {
+bool bOrbitalCleared = false;
+
 void CheckDestination(UWorld* World)
 {
 	if (!World) return;
 	if (auto* GM = World->GetAuthGameMode<AOrbitalGameMode>())
 	{
+		// 通关后 ReturnToHall 会重新进入 Lvl_Cosmos 的 Oasis 大厅基地，战役标记已随 EndCampaign 清除。
+		if (bOrbitalCleared && !GM->IsCampaign())
+		{
+			UE_LOG(LogERWFC, Log, TEXT("[Campaign] PASS returned to hall"));
+			FPlatformMisc::RequestExit(false);
+			return;
+		}
 		auto* Stage = GM->GetStageActor();
 		const UERRunSubsystem* RunSub = UERRunSubsystem::Get(World);
 		if (!GM->IsCampaign() || !Stage || Stage->GetTotalTargetCount() != 9 ||
@@ -68,15 +77,14 @@ void CheckDestination(UWorld* World)
 		FTimerHandle Timeout;
 		World->GetTimerManager().SetTimer(Timeout, [Stage]()
 		{
-			if (Stage->GetShatteredCount() == 9) return;
+			if (Stage->GetShatteredCount() == 9)
+			{
+				bOrbitalCleared = true;
+				return;
+			}
 			UE_LOG(LogERWFC, Error, TEXT("[Campaign] Missed orbital core"));
 			FPlatformMisc::RequestExit(false);
 		}, 2.f, false);
-	}
-	else if (UGameplayStatics::GetCurrentLevelName(World) == TEXT("Lvl_Hall"))
-	{
-		UE_LOG(LogERWFC, Log, TEXT("[Campaign] PASS returned to hall"));
-		FPlatformMisc::RequestExit(false);
 	}
 }
 }
