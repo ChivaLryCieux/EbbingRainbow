@@ -79,12 +79,22 @@ void UERSmokeDriverSubsystem::TickOrbitalReliquarySmoke(
 		if (!StageActor->GetReliquary().IsReady() || !Move->IsMovingOnGround()) break;
 		const auto& Cube = *StageActor->GetBody(4);
 		const auto& Interior = StageActor->GetReliquary();
-		if (Hero->GetActiveZone() != Cube.PrimaryZone.Get())
+		if (!Hero->GetActiveZone() || !Cube.Zones.Contains(Hero->GetActiveZone()) ||
+			FVector::DotProduct(Hero->GetActiveGravityDir(), -Cube.CurrTransform.GetUnitAxis(EAxis::Z)) < .999f)
 		{
 			Fail(TEXT("Missing artificial gravity on the landing pad"));
 			return;
 		}
-		// 1) Verify all six exterior cube faces have inward gravity, edges wrap smoothly,
+		// 1) Verify persistent editor Actor exists and was consumed cleanly for runtime.
+		AOrbitalReliquaryActor* PlacedReliquary = Cast<AOrbitalReliquaryActor>(Cube.PrimaryActor.Get());
+		if (!PlacedReliquary || PlacedReliquary->GetPreviewComponentCount() != 0)
+		{
+			Fail(TEXT("Expected persistent AOrbitalReliquaryActor with zero leftover editor preview components"));
+			return;
+		}
+
+		// 2) Verify all six exterior cube faces have full inward gravity, edges wrap smoothly,
+		//    the plateau holds full strength, gravity decays smoothly to zero before cutoff,
 		//    and the open -X equatorial trench mouth stays weightless.
 		const FTransform& T = Cube.CurrTransform;
 		const struct { FVector Point; FVector ExpectedLocalDown; const TCHAR* Name; } FaceProbes[8] = {
@@ -104,23 +114,47 @@ void UERSmokeDriverSubsystem::TickOrbitalReliquarySmoke(
 			const int32 RefIdx = StageActor->FindReferenceBody(T.TransformPosition(Probe.Point), INDEX_NONE, bFaceRot, &FaceGrav);
 			const FVector ExpectedWorldDown = T.TransformVectorNoScale(Probe.ExpectedLocalDown).GetSafeNormal();
 			if (RefIdx != Cube.BodyIndex || !bFaceRot || !FaceGrav.bHasGravity ||
+				!FMath::IsNearlyEqual(FaceGrav.GravityScale, FOrbitalReliquary::DefaultGravityScale, 1e-3f) ||
 				FVector::DotProduct(FaceGrav.GravityDir, ExpectedWorldDown) < .999f)
 			{
-				Fail(FString::Printf(TEXT("Cube face gravity failed at %s"), Probe.Name));
+				Fail(FString::Printf(TEXT("Cube face gravity failed at %s (g=%.3f)"), Probe.Name, FaceGrav.GravityScale));
 				return;
 			}
 		}
+		auto SampleScaleAt = [&](const FVector& LocalPt, bool& bOutHasG)
+		{
+			bool bRot = false;
+			FOrbitalGravitySample S;
+			StageActor->FindReferenceBody(T.TransformPosition(LocalPt), INDEX_NONE, bRot, &S);
+			bOutHasG = S.bHasGravity;
+			return S.GravityScale;
+		};
+		bool bHasPlateau = false, bHasF1 = false, bHasF2 = false, bHasF3 = false, bHasEdge = false;
+		const float GPlateau = SampleScaleAt({0., 0., 52000.}, bHasPlateau);
+		const float GF1 = SampleScaleAt({0., 0., 66000.}, bHasF1);
+		const float GF2 = SampleScaleAt({0., 0., 76000.}, bHasF2);
+		const float GF3 = SampleScaleAt({0., 0., 86000.}, bHasF3);
+		const float GEdge = SampleScaleAt({0., 0., 95800.}, bHasEdge);
+		if (!bHasPlateau || !FMath::IsNearlyEqual(GPlateau, FOrbitalReliquary::DefaultGravityScale, 1e-3f) ||
+			!bHasF1 || !bHasF2 || !bHasF3 || !bHasEdge ||
+			!(GPlateau > GF1 && GF1 > GF2 && GF2 > GF3 && GF3 > GEdge && GEdge > 0.f && GEdge < 0.02f))
+		{
+			Fail(FString::Printf(TEXT("Cube gravity smooth falloff failed (plateau=%.3f f1=%.3f f2=%.3f f3=%.3f edge=%.5f)"),
+				GPlateau, GF1, GF2, GF3, GEdge));
+			return;
+		}
 		bool bZeroGRot = false;
 		FOrbitalGravitySample ZeroG;
-		StageActor->FindReferenceBody(T.TransformPosition({0., 0., 56000.}), INDEX_NONE, bZeroGRot, &ZeroG);
+		StageActor->FindReferenceBody(T.TransformPosition({0., 0., 100000.}), INDEX_NONE, bZeroGRot, &ZeroG);
 		if (ZeroG.bHasGravity)
 		{
 			Fail(TEXT("Deep space outside cube still has gravity"));
 			return;
 		}
-		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Reliquary 6-face gravity PASS (+X/-X/+Y/-Y/+Z/-Z, edge wrap, space 0G)"));
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Reliquary 6-face gravity PASS (+X/-X/+Y/-Y/+Z/-Z, edge wrap, smooth falloff %.2f->%.2f->%.2f->%.2f->%.4f, space 0G)"),
+			GPlateau, GF1, GF2, GF3, GEdge);
 
-		// 2) Verify the Spider Boss starts dormant, has 6 legs, and locks the entrance shutter.
+		// 3) Verify the Spider Boss starts dormant, has 6 legs, and locks the entrance shutter.
 		AOrbitalSpiderBoss* Boss = Interior.GetSpiderBoss();
 		if (!Boss || !Boss->IsDormant() || Boss->IsDefeated() || Boss->GetLegCount() != 6 || Interior.IsEntranceOpen())
 		{
@@ -132,9 +166,10 @@ void UERSmokeDriverSubsystem::TickOrbitalReliquarySmoke(
 			Fail(TEXT("Reliquary Boss/wake cube introduced world-projected materials"));
 			return;
 		}
+		const double DoorTraceZ = FOrbitalReliquary::RingDeckZ + 200.;
 		FHitResult PreDoorHit;
-		if (!World->LineTraceSingleByChannel(PreDoorHit, T.TransformPosition({-30000., 0., -4200.}),
-			T.TransformPosition({-28000., 0., -4200.}), ECC_Pawn))
+		if (!World->LineTraceSingleByChannel(PreDoorHit, T.TransformPosition({-30000., 0., DoorTraceZ}),
+			T.TransformPosition({-28000., 0., DoorTraceZ}), ECC_Pawn))
 		{
 			Fail(TEXT("Entrance door opened before defeating Spider Boss"));
 			return;
@@ -195,17 +230,58 @@ void UERSmokeDriverSubsystem::TickOrbitalReliquarySmoke(
 			Fail(TEXT("Defeating Spider Boss failed to unlock Reliquary entrance"));
 			return;
 		}
+		const double DoorTraceZ = FOrbitalReliquary::RingDeckZ + 200.;
 		FHitResult OpenDoorHit;
-		if (World->LineTraceSingleByChannel(OpenDoorHit, Cube.CurrTransform.TransformPosition({-30000., 0., -4200.}),
-			Cube.CurrTransform.TransformPosition({-28000., 0., -4200.}), ECC_Pawn))
+		if (World->LineTraceSingleByChannel(OpenDoorHit, Cube.CurrTransform.TransformPosition({-30000., 0., DoorTraceZ}),
+			Cube.CurrTransform.TransformPosition({-28000., 0., DoorTraceZ}), ECC_Pawn))
 		{
 			Fail(TEXT("Entrance door stayed blocking after defeating Spider Boss"));
 			return;
 		}
 		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Reliquary Spider Boss PASS (6 legs, dormant, F-wake, descend, 1x/2x crit, defeat unlocks door)"));
 
+		// Verify Brutalist fractal facade collision blocks strictly outside the max backing slab (39600 cm).
+		if (Interior.GetShellReliefSectorCount() <= 0 || Interior.GetActiveShellReliefSectorCount() <= 0)
+		{
+			Fail(FString::Printf(TEXT("Expected active fractal shell relief collision sectors (total=%d active=%d)"),
+				Interior.GetShellReliefSectorCount(), Interior.GetActiveShellReliefSectorCount()));
+			return;
+		}
+		{
+			const FTransform& CT = Cube.CurrTransform;
+			const FCollisionQueryParams FacadeQ(SCENE_QUERY_STAT(ReliquaryFractalFacade), false, Hero);
+			bool bHitReliefBlock = false;
+			double BestOuterX = 0.;
+			for (double DY : {-2875., 0., 2875.})
+			for (double DZ : {-2875., 0., 2875.})
+			{
+				if (DY == 0. && DZ == 0.) continue;
+				FHitResult FHit;
+				if (World->LineTraceSingleByChannel(FHit,
+					CT.TransformPosition({-41200., 8800. + DY, 8800. + DZ}),
+					CT.TransformPosition({-38000., 8800. + DY, 8800. + DZ}),
+					ECC_Pawn, FacadeQ))
+				{
+					const double LocalAbsX = FMath::Abs(CT.InverseTransformPosition(FHit.ImpactPoint).X);
+					BestOuterX = FMath::Max(BestOuterX, LocalAbsX);
+					if (const UPrimitiveComponent* Comp = FHit.GetComponent();
+						Comp && Comp->Bounds.BoxExtent.GetMax() < 25000.f)
+					{
+						bHitReliefBlock = true;
+					}
+				}
+			}
+			if (!bHitReliefBlock)
+			{
+				Fail(FString::Printf(TEXT("Fractal facade relief lacked collision (outermost hit |X|=%.1f)"), BestOuterX));
+				return;
+			}
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Reliquary fractal facade collision PASS (sectors=%d active=%d outerHit=%.1f)"),
+				Interior.GetShellReliefSectorCount(), Interior.GetActiveShellReliefSectorCount(), BestOuterX);
+		}
+
 		// Restore standing pad spot and continue reseed test.
-		Hero->SetActorLocation(Cube.CurrTransform.TransformPosition({-34500., 0., -4220.}),
+		Hero->SetActorLocation(Cube.CurrTransform.TransformPosition({-34500., 0., FOrbitalReliquary::RingDeckZ + 180.}),
 			false, nullptr, ETeleportType::TeleportPhysics);
 		Move->StopMovementImmediately();
 		Hero->RefreshOrbitalFrameAfterTeleport();
@@ -217,8 +293,8 @@ void UERSmokeDriverSubsystem::TickOrbitalReliquarySmoke(
 			return;
 		}
 		FHitResult DoorHit;
-		if (!World->LineTraceSingleByChannel(DoorHit, Cube.CurrTransform.TransformPosition({-30000.,0.,-4200.}),
-			Cube.CurrTransform.TransformPosition({-28000.,0.,-4200.}), ECC_Pawn))
+		if (!World->LineTraceSingleByChannel(DoorHit, Cube.CurrTransform.TransformPosition({-30000., 0., DoorTraceZ}),
+			Cube.CurrTransform.TransformPosition({-28000., 0., DoorTraceZ}), ECC_Pawn))
 		{
 			Fail(TEXT("Reliquary reset left the threshold open"));
 			return;
@@ -236,7 +312,9 @@ void UERSmokeDriverSubsystem::TickOrbitalReliquarySmoke(
 		if (!Interior.IsReady() || (!Move->IsMovingOnGround() && SmokePhaseTime < 0.8f)) break;
 		if (!(Interior.GetLayout() == ER::Sanctum::Generate(Expected)) ||
 			Interior.ResidentSections() != Interior.GetLayout().Rooms.Num() + 1 ||
-			Hero->GetActiveZone() != Cube.PrimaryZone.Get() || !Move->IsMovingOnGround() ||
+			!Hero->GetActiveZone() || !Cube.Zones.Contains(Hero->GetActiveZone()) ||
+			FVector::DotProduct(Hero->GetActiveGravityDir(), -Cube.CurrTransform.GetUnitAxis(EAxis::Z)) < .999f ||
+			!Move->IsMovingOnGround() ||
 			StageActor->GetShatteredCount() != 1 || StageActor->GetTotalTargetCount() != 9)
 		{
 			Fail(TEXT("Reliquary reset lost layout, deck or campaign progress"));
@@ -245,7 +323,7 @@ void UERSmokeDriverSubsystem::TickOrbitalReliquarySmoke(
 		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Reliquary reseed PASS seed=%d, dock and beacons preserved"), Expected);
 		// Start outside the arrival room's collision range. Then approach the
 		// threshold and exercise both directions with normal character movement.
-		Hero->SetActorLocation(Cube.CurrTransform.TransformPosition({-26800.,0.,-4220.}),
+		Hero->SetActorLocation(Cube.CurrTransform.TransformPosition({-26800., 0., FOrbitalReliquary::RingDeckZ + 180.}),
 			false, nullptr, ETeleportType::TeleportPhysics);
 		Move->StopMovementImmediately();
 		Hero->RefreshOrbitalFrameAfterTeleport();
@@ -267,17 +345,59 @@ void UERSmokeDriverSubsystem::TickOrbitalReliquarySmoke(
 		const FTransform& T = Cube.CurrTransform;
 		const FVector Origin = FOrbitalReliquary::Arrival();
 		const FVector P = T.InverseTransformPosition(Hero->GetActorLocation());
-		bool bRotate = false;
-		FOrbitalGravitySample Field;
+		auto CheckRingSample = [&](const FVector& LocalPt, const FVector& ExpectedLocalDown, float MinScale, float MaxScale, bool bExpectGrav)
+		{
+			bool bRingR = false;
+			FOrbitalGravitySample S;
+			const int32 Ref = StageActor->FindReferenceBody(T.TransformPosition(LocalPt), INDEX_NONE, bRingR, &S);
+			if (bExpectGrav)
+			{
+				const FVector ExpectedWorldDown = T.TransformVectorNoScale(ExpectedLocalDown).GetSafeNormal();
+				return Ref == Cube.BodyIndex && bRingR && S.bHasGravity &&
+					FVector::DotProduct(S.GravityDir, ExpectedWorldDown) >= .999f &&
+					S.GravityScale >= MinScale && S.GravityScale <= MaxScale;
+			}
+			return !S.bHasGravity;
+		};
+		// Every walkable floor & sill point up to +-40000 must carry full 1.25G -Z gravity,
+		// while outside the outer facade (+-40000) the trench mouth stays 0G and facade lips
+		// strictly pull perpendicular to the outer face (never downward toward the trench floor).
 		if (!Plan.Check() || !Move->IsMovingOnGround() || Hero->GetActiveZone() != Cube.PrimaryZone.Get() ||
 			Hero->GetReferenceBodyIndex() != Cube.BodyIndex || FMath::Abs(P.X+26800.) > 25. ||
-			StageActor->FindReferenceBody(T.TransformPosition({-41000,0,0}), INDEX_NONE, bRotate, &Field) != Cube.BodyIndex ||
-			bRotate || Field.bHasGravity ||
-			(StageActor->FindReferenceBody(T.TransformPosition({-38000,0,0}), INDEX_NONE, bRotate, &Field), Field.bHasGravity))
+			!CheckRingSample({-37500., 0., FOrbitalReliquary::RingDeckZ + 125.}, -FVector::UpVector, 1.249f, 1.251f, true) ||
+			!CheckRingSample({-39500., 0., FOrbitalReliquary::RingDeckZ + 125.}, -FVector::UpVector, 1.249f, 1.251f, true) ||
+			!CheckRingSample({ 37500., 0., FOrbitalReliquary::RingDeckZ + 125.}, -FVector::UpVector, 1.249f, 1.251f, true) ||
+			!CheckRingSample({ 39500., 0., FOrbitalReliquary::RingDeckZ + 125.}, -FVector::UpVector, 1.249f, 1.251f, true) ||
+			!CheckRingSample({ 0.,  39500., FOrbitalReliquary::RingDeckZ + 125.}, -FVector::UpVector, 1.249f, 1.251f, true) ||
+			!CheckRingSample({ 0., -39500., FOrbitalReliquary::RingDeckZ + 125.}, -FVector::UpVector, 1.249f, 1.251f, true) ||
+			!CheckRingSample({-40500., 0., 0.}, FVector::ZeroVector, 0.f, 0.f, false) ||
+			!CheckRingSample({ 40500., 0., 0.}, FVector::ZeroVector, 0.f, 0.f, false) ||
+			!CheckRingSample({-40100., 0., 0.}, FVector::ZeroVector, 0.f, 0.f, false) ||
+			!CheckRingSample({-40500., 0., FOrbitalReliquary::RingCeilZ + 10.},  FVector::ForwardVector, 1.249f, 1.251f, true) ||
+			!CheckRingSample({-40500., 0., FOrbitalReliquary::RingDeckZ - 10.},  FVector::ForwardVector, 1.249f, 1.251f, true) ||
+			!CheckRingSample({ 40500., 0., FOrbitalReliquary::RingCeilZ + 10.}, -FVector::ForwardVector, 1.249f, 1.251f, true) ||
+			// Recessed -X outer facade relief points (must never be hijacked by inner core PrimaryZone).
+			!CheckRingSample({-38900., 0., -5000.}, FVector::ForwardVector, 1.249f, 1.251f, true) ||
+			!CheckRingSample({-39500., 0., -1500.}, FVector::ForwardVector, 1.249f, 1.251f, true) ||
+			!CheckRingSample({-39500., 0.,  1500.}, FVector::ForwardVector, 1.249f, 1.251f, true) ||
+			!CheckRingSample({-38900., 0.,  5000.}, FVector::ForwardVector, 1.249f, 1.251f, true) ||
+			// Lower outer facade & gold lip just below floor across all 4 vertical faces.
+			!CheckRingSample({-39950., 0., -850.},  FVector::ForwardVector, 1.249f, 1.251f, true) ||
+			!CheckRingSample({-40096., 0., -850.},  FVector::ForwardVector, 1.249f, 1.251f, true) ||
+			!CheckRingSample({ 39950., 0., -850.}, -FVector::ForwardVector, 1.249f, 1.251f, true) ||
+			!CheckRingSample({ 40096., 0., -850.}, -FVector::ForwardVector, 1.249f, 1.251f, true) ||
+			!CheckRingSample({ 0.,  39950., -850.}, -FVector::RightVector,  1.249f, 1.251f, true) ||
+			!CheckRingSample({ 0., -39950., -850.},  FVector::RightVector,  1.249f, 1.251f, true) ||
+			// Lower lip 90-degree convex corner wrap (Voronoi diagonal between outward face and floor deck).
+			!CheckRingSample({-40096., 0., -750.},  FVector::ForwardVector, 1.249f, 1.251f, true) ||
+			!CheckRingSample({-40096., 0., -700.},  FVector::ForwardVector, 1.249f, 1.251f, true) ||
+			!CheckRingSample({ 40096., 0., -700.}, -FVector::ForwardVector, 1.249f, 1.251f, true) ||
+			!CheckRingSample({-40050., 0., -654.}, -FVector::UpVector,      1.249f, 1.251f, true))
 		{
-			Fail(FString::Printf(TEXT("Reliquary frame, plan or gravity mismatch %s"), *P.ToCompactString()));
+			Fail(FString::Printf(TEXT("Reliquary frame, plan or ring/facade gravity boundary mismatch %s"), *P.ToCompactString()));
 			return;
 		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Reliquary ring floor & facade gravity isolation PASS (full 1.25G to +-40000, outer mouth 0G, outer lips strictly normal)"));
 		const FCollisionQueryParams Query(SCENE_QUERY_STAT(ReliquaryRoute), false, Hero);
 		auto Blocked = [&](FVector A, FVector B, FCollisionShape Shape)
 		{
@@ -287,12 +407,15 @@ void UERSmokeDriverSubsystem::TickOrbitalReliquarySmoke(
 		};
 		const FCollisionShape Capsule = FCollisionShape::MakeCapsule(Hero->GetSimpleCollisionRadius(), Hero->GetSimpleCollisionHalfHeight());
 		const FVector Waist(0, 0, 125);
-		if (Blocked({-43000,0,0}, {-31000,0,0}, FCollisionShape::MakeBox(FVector(500,720,250))) ||
-			!Blocked({-43000,6500,6500}, {-36000,6500,6500}, Capsule) ||
-			!Blocked({-31000,0,0}, {-27000,0,0}, Capsule) ||
-			Blocked({-34600,0,-4275}, Origin + Waist, Capsule))
+		const bool bInletBlocked = Blocked({-43000,0,0}, {-31000,0,0}, FCollisionShape::MakeBox(FVector(500,720,250)));
+		const bool bHullBlocked = Blocked({-43000,6500,6500}, {-36000,6500,6500}, Capsule);
+		// Test solid bulkhead wall beside the open 4.4 m doorway (|Y| > DoorHalf=320, < BayHalf=4400).
+		const bool bBulkheadBlocked = Blocked({-31000,1200,0}, {-27000,1200,0}, Capsule);
+		const bool bPassageBlocked = Blocked({-34600, 0, FOrbitalReliquary::RingDeckZ + 125.}, Origin + Waist, Capsule);
+		if (bInletBlocked || !bHullBlocked || !bBulkheadBlocked || bPassageBlocked)
 		{
-			Fail(TEXT("Reliquary inlet, hull, bulkhead or Arrival passage invalid"));
+			Fail(FString::Printf(TEXT("Reliquary inlet=%d hull=%d bulkhead=%d passage=%d invalid"),
+				bInletBlocked ? 1 : 0, bHullBlocked ? 1 : 0, bBulkheadBlocked ? 1 : 0, bPassageBlocked ? 1 : 0));
 			return;
 		}
 		// Verify continuous square ring trench clearance, floor/ceiling closure, and artificial gravity on all 4 sides & 4 corners.
@@ -311,11 +434,16 @@ void UERSmokeDriverSubsystem::TickOrbitalReliquarySmoke(
 			const FVector Mid = (A + B) * .5;
 			const bool bSideBlocked = Blocked(A, B, Capsule);
 			const bool bHasFloor = Blocked(Mid, Mid - FVector(0, 0, 220), Capsule);
-			const bool bHasCeil = Blocked(Mid, Mid + FVector(0, 0, 8850), Capsule);
-			if (bSideBlocked || !bHasFloor || !bHasCeil)
+			FHitResult CeilHit;
+			const bool bHasCeil = World->SweepSingleByChannel(CeilHit, T.TransformPosition(Mid),
+				T.TransformPosition(Mid + FVector(0, 0, 1550)), T.GetRotation(), ECC_Pawn, Capsule, Query);
+			const double CeilLocalZ = bHasCeil
+				? (T.InverseTransformPosition(CeilHit.Location).Z + Hero->GetSimpleCollisionHalfHeight())
+				: 0.;
+			if (bSideBlocked || !bHasFloor || !bHasCeil || FMath::Abs(CeilLocalZ - FOrbitalReliquary::RingCeilZ) > 15.)
 			{
-				Fail(FString::Printf(TEXT("Reliquary ring trench side %d invalid (blocked=%d floor=%d ceil=%d)"),
-					Side, bSideBlocked ? 1 : 0, bHasFloor ? 1 : 0, bHasCeil ? 1 : 0));
+				Fail(FString::Printf(TEXT("Reliquary 15m ring trench side %d invalid (blocked=%d floor=%d ceil=%d ceilZ=%.1f)"),
+					Side, bSideBlocked ? 1 : 0, bHasFloor ? 1 : 0, bHasCeil ? 1 : 0, CeilLocalZ));
 				return;
 			}
 			for (const FVector& SamplePt : {A, Mid})

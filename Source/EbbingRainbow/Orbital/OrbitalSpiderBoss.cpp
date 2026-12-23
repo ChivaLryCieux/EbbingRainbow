@@ -26,7 +26,7 @@ namespace
 	constexpr double GCubeFaceHalf = FOrbitalReliquary::Half; // 40000 cm
 	constexpr double GFaceClampMax = 38200.;
 	constexpr double GEdgeWrapDist = 38000.;
-	constexpr double GTrenchLipZ = FOrbitalReliquary::BayHalf + 600.; // 5000 cm
+	constexpr double GTrenchLipZ = FOrbitalReliquary::RingHalfHeight + 700.; // 1450 cm (clears 15 m trench + gold lip)
 
 	FQuat BuildBasisFromXZ(const FVector& XDir, const FVector& ZDir)
 	{
@@ -446,7 +446,7 @@ void AOrbitalSpiderBoss::UpdateLegs(float DeltaSeconds, bool bSnapImmediate)
 
 void AOrbitalSpiderBoss::UpdateMovement(float DeltaSeconds, const FVector& PlayerLocal)
 {
-	const bool bPlayerInTrench = FMath::Abs(PlayerLocal.Z) <= FOrbitalReliquary::BayHalf + 400. && PlayerLocal.GetAbsMax() < GCubeFaceHalf;
+	const bool bPlayerInTrench = FMath::Abs(PlayerLocal.Z) <= FOrbitalReliquary::RingHalfHeight + 400. && PlayerLocal.GetAbsMax() < GCubeFaceHalf;
 	const FVector PlayerFace = DominantFaceNormal(PlayerLocal);
 	const FVector TargetFace = bPlayerInTrench ? PlayerFace : DominantFaceNormal(PlayerLocal);
 	const double Speed = (State == EOrbitalSpiderState::Waking) ? 4600. : ((Phase >= 2) ? 2800. : 2000.);

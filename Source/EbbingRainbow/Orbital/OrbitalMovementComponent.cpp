@@ -194,7 +194,8 @@ void UOrbitalMovementComponent::PhysCustom(float deltaTime, int32 Iterations)
 		}
 		else
 		{
-			const float DecelStep = (Ship ? 12500.f : ZeroGBrakeDecel) * deltaTime;
+			const float BrakeRate = Ship ? FMath::Max(12500.f, RelSpeed * 1.25f) : ZeroGBrakeDecel;
+			const float DecelStep = BrakeRate * deltaTime;
 			const float NewRelSpeed = FMath::Max(0.f, RelSpeed - DecelStep);
 			Velocity = TargetVel + RelVel * (NewRelSpeed / RelSpeed);
 		}
@@ -209,7 +210,7 @@ void UOrbitalMovementComponent::PhysCustom(float deltaTime, int32 Iterations)
 		Velocity = FMath::VInterpTo(Velocity, TargetVel, deltaTime, ZeroGDampenerRate);
 	}
 
-	const float HardSafetySpeed = Ship ? 48000.f : 24000.f;
+	const float HardSafetySpeed = Ship ? 100000.f : 24000.f;
 	if (Velocity.SizeSquared() > FMath::Square(HardSafetySpeed))
 	{
 		Velocity = Velocity.GetSafeNormal() * HardSafetySpeed;

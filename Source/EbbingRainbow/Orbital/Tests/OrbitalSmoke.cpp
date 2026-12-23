@@ -41,6 +41,7 @@
 #include "Orbital/OrbitalGravitySubsystem.h"
 #include "Orbital/OrbitalGravityZone.h"
 #include "Orbital/OrbitalHabitat.h"
+#include "Orbital/OrbitalJetpackComponent.h"
 #include "Orbital/OrbitalMonolithCube.h"
 #include "Orbital/OrbitalOasisHall.h"
 #include "Orbital/OrbitalOasisGameplay.h"
@@ -684,6 +685,37 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				}
 				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff hover dampeners PASS (speed=%.1f cm/s)"), Move->Velocity.Size());
 
+				// Deep-space 1 km/s (100000 cm/s) speed cap check while piloted.
+				const FVector DeepTestPos = Sun->GetActorLocation() + FVector::UpVector * 6000000.f;
+				Hero->SetActorLocation(DeepTestPos, false, nullptr, ETeleportType::TeleportPhysics);
+				Hero->RefreshOrbitalFrameAfterTeleport();
+				Move->Velocity = Hero->GetViewQuat().GetForwardVector() * 94000.f;
+				if (UOrbitalJetpackComponent* Jet = Hero->GetJetpackComponent())
+				{
+					Jet->SetSmokeControlOverride(true, FVector(1.f, 0.f, 0.f), true, false, 0.f);
+				}
+				SmokePhase = 9;
+				SmokePhaseTime = 0.f;
+			}
+			return;
+		}
+		if (SmokePhase == 9) // Verify piloted Skiff reaches and clamps strictly at 100000 cm/s (1 km/s)
+		{
+			if (SmokePhaseTime >= 0.5f)
+			{
+				const float Speed = Move->Velocity.Size();
+				if (UOrbitalJetpackComponent* Jet = Hero->GetJetpackComponent())
+				{
+					Jet->SetSmokeControlOverride(false, FVector::ZeroVector, false, false, 0.f);
+				}
+				if (Hero->GetReferenceBodyIndex() != INDEX_NONE || Speed < 99500.f || Speed > 100050.f)
+				{
+					Fail(FString::Printf(TEXT("Skiff deep-space 1 km/s cap failed: ref=%d speed=%.1f cm/s"),
+						Hero->GetReferenceBodyIndex(), Speed));
+					return;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff deep-space 1 km/s speed cap PASS (speed=%.0f cm/s)"), Speed);
+
 				// Disembark mid-air at 12m above pad -> unpiloted Skiff MUST fall under gravity!
 				Hero->SetActorLocation(PadWorldBase + PadWorldUp * 1200.f, false, nullptr, ETeleportType::TeleportPhysics);
 				Move->StopMovementImmediately();
@@ -1229,7 +1261,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			}
 			FDamageEvent DmgEvent;
 			StageActor->GetTargets()[0]->TakeDamage(1000.f, DmgEvent, PC, Hero);
-			Hero->SetActorLocation(Cube->CurrTransform.TransformPosition({-34500., 0., -4220.}),
+			Hero->SetActorLocation(Cube->CurrTransform.TransformPosition({-34500., 0., FOrbitalReliquary::RingDeckZ + 180.}),
 				false, nullptr, ETeleportType::TeleportPhysics);
 			Move->StopMovementImmediately();
 			Hero->RefreshOrbitalFrameAfterTeleport();
@@ -2481,7 +2513,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 
 		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Meridian + Oasis meadow and glass landings PASS"));
 		const FOrbitalBodyRuntime* Cube = StageActor->GetBody(4);
-		Hero->SetActorLocation(Cube->CurrTransform.TransformPosition({-34500.,0.,-4220.}),
+		Hero->SetActorLocation(Cube->CurrTransform.TransformPosition({-34500., 0., FOrbitalReliquary::RingDeckZ + 180.}),
 			false, nullptr, ETeleportType::TeleportPhysics);
 		Move->StopMovementImmediately();
 		Hero->RefreshOrbitalFrameAfterTeleport();

@@ -79,7 +79,8 @@ public:
 		float InGravityScale,
 		int32 InPriority,
 		const FString& InLabel,
-		const FLinearColor& InAccent);
+		const FLinearColor& InAccent,
+		float InFalloffStartHalf = -1.f);
 
 	bool SampleGravityAtPoint(const FVector& WorldPoint, FOrbitalGravitySample& OutSample, float BoundaryMargin = 0.f) const;
 	bool ContainsWorldPoint(const FVector& WorldPoint) const;
@@ -141,10 +142,13 @@ private:
 	float CubeSurfaceHalf = 40000.f;
 
 	UPROPERTY(EditAnywhere, Category = "Orbital")
-	float CubeOuterHalf = 50000.f;
+	float CubeFalloffStartHalf = 56000.f;
 
 	UPROPERTY(EditAnywhere, Category = "Orbital")
-	float CubeTrenchHalf = 4400.f;
+	float CubeOuterHalf = 96000.f;
+
+	UPROPERTY(EditAnywhere, Category = "Orbital")
+	float CubeTrenchHalf = 300.f;
 
 	UPROPERTY(EditAnywhere, Category = "Orbital")
 	bool bInvertRadial = false;

@@ -128,18 +128,24 @@ void FOrbitalBuilder::BuildSolarSystem(int32 Seed)
 	BuildOrbit4Meridian(Seed);
 
 	const FVector SunLoc = Stage.GetSunLocation();
+	AOrbitalReliquaryActor* ReliquaryActor = nullptr;
+	if (UWorld* World = Stage.GetWorld())
+	{
+		for (TActorIterator<AOrbitalReliquaryActor> It(World); It; ++It)
+		{
+			if (IsValid(*It))
+			{
+				ReliquaryActor = *It;
+				break;
+			}
+		}
+	}
 	// Fixed attitude keeps the docking axis stable while the cube revolves.
-	FOrbitalKeplerOrbit Fifth;
-	Fifth.OrbitIndex = 5;
-	Fifth.SemiMajorAxis = 4450000.;
-	Fifth.OrbitalPeriodSeconds = 6600.f;
-	Fifth.Eccentricity = .025f;
-	Fifth.InclinationDeg = 4.f;
-	Fifth.InitialMeanAnomalyDeg = 242.f;
-	Fifth.AttitudeOffset = FRotator(0.f, 245.f, 0.f);
-	Fifth.AxialSpinDegPerSec = 0.f;
+	FOrbitalKeplerOrbit Fifth = (ReliquaryActor && ReliquaryActor->bUseOrbit)
+		? ReliquaryActor->Orbit
+		: FOrbitalReliquary::MakeDefaultOrbit();
 	const FTransform InitialPose = InitialOrbitPose(Fifth, SunLoc);
-	BuildReliquary(Seed, Fifth, InitialPose);
+	BuildReliquary(Seed, Fifth, InitialPose, ReliquaryActor);
 
 	double Extent = 0.0;
 	for (FOrbitalBodyRuntime& Body : Stage.Bodies)

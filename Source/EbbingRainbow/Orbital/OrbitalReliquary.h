@@ -1,17 +1,25 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
 #include "Math/RandomStream.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/WeakObjectPtr.h"
+#include "Orbital/OrbitalSolarSystem.h"
 #include "Sanctum/Architecture/SanctumBuilder.h"
 #include "Sanctum/SanctumPlan.h"
+#include "OrbitalReliquary.generated.h"
 
 class AOrbitalOrbitPivot;
+class AOrbitalReliquaryActor;
 class AOrbitalSpiderBoss;
+class UBoxComponent;
+class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class UOrbitalLocalISM;
 class UPointLightComponent;
+class USceneComponent;
 class UStaticMeshComponent;
 
 // Distances are in the pivot's coordinate frame, in cm. The shell, ring trench,
@@ -20,16 +28,27 @@ class UStaticMeshComponent;
 struct FOrbitalReliquary
 {
 	static constexpr double Half = 40000.;
-	static constexpr double BayHalf = 4400.;
+	static constexpr double BayHalf = 4400.;              // 88 m horizontal bay & facade module
+	static constexpr double RingHalfHeight = 750.;        // 15 m vertical trench height ([-750, +750])
 	static constexpr double BulkheadX = -29000.;
 	static constexpr double CoreHalf = -BulkheadX;
-	static constexpr double RingDeckZ = -BayHalf;
-	static constexpr double RingCeilZ = BayHalf;
+	static constexpr double RingDeckZ = -RingHalfHeight;
+	static constexpr double RingCeilZ = RingHalfHeight;
 	static constexpr double RingDeckOuter = 37800.;
-	static constexpr double RingGravOuter = 36500.;
+	static constexpr double RingGravOuter = Half;         // cover all walkable deck & outer sill, stop flush at outer facade
 	static constexpr double RingCenterLine = (CoreHalf + RingDeckOuter) * .5;
 	static constexpr double CoreWallThick = 160.;
-	static FVector Arrival() { return {-23000., 0., -BayHalf}; }
+	static constexpr float DefaultGravityScale = 1.25f;
+	static constexpr float DefaultGravityFalloffStartHalf = 56000.f; // full G up to 160 m above the 400 m face
+	static constexpr float DefaultGravityOuterHalf = 96000.f;        // smooth fade to 0 G at 560 m above face
+	static constexpr float ShellColActivateDist = 24000.f;
+	static constexpr float ShellColReleaseDist = 32000.f;
+	static FOrbitalKeplerOrbit MakeDefaultOrbit();
+	static float ComputeFrameCaptureRadius(float OuterHalf)
+	{
+		return FMath::Max(170000.f, OuterHalf * 1.7320508f + 5000.f);
+	}
+	static FVector Arrival() { return {-23000., 0., RingDeckZ}; }
 	static FVector Approach() { return {-Half, 0., 0.}; }
 	static FVector EntranceThreshold() { return {BulkheadX, 0., RingDeckZ + 220.}; }
 	static FVector WakeCubePos() { return {-35600., 0., RingDeckZ + 115.}; }
@@ -41,8 +60,11 @@ struct FOrbitalReliquary
 
 	struct FMaterials
 	{
-		TWeakObjectPtr<UMaterialInterface> Ivory;
-		TWeakObjectPtr<UMaterialInterface> Basalt;
+		TWeakObjectPtr<UMaterialInterface> Ivory;      // Bright warm gray-white precast
+		TWeakObjectPtr<UMaterialInterface> Limestone;  // Neutral light gray precast
+		TWeakObjectPtr<UMaterialInterface> MistAshlar; // Cool silvery-white honed ashlar
+		TWeakObjectPtr<UMaterialInterface> Concrete;   // Mid weathered cool-gray ashlar
+		TWeakObjectPtr<UMaterialInterface> Basalt;     // Dark cool-slate accent (void apertures & Boss)
 		TWeakObjectPtr<UMaterialInterface> Gold;
 		TWeakObjectPtr<UMaterialInterface> Cyan;
 		TWeakObjectPtr<UMaterialInterface> Violet;
@@ -68,7 +90,18 @@ struct FOrbitalReliquary
 
 	static FExitPlan PlanExit(const ER::Sanctum::FFloor& Plan);
 
+	struct FShellReliefSector
+	{
+		TWeakObjectPtr<UOrbitalLocalISM> Batch;
+		FBox LocalBounds = FBox(ForceInit);
+		bool bCollisionActive = false;
+	};
+
 	void Initialize(AOrbitalOrbitPivot& Host, UStaticMeshComponent& Door, int32 Seed, const FMaterials& InMaterials);
+	void SetShellReliefSectors(TArray<FShellReliefSector>&& InSectors);
+	void UpdateShellReliefCollision(const FVector& LocalViewer, bool bForceSync = false);
+	int32 GetShellReliefSectorCount() const { return ShellReliefSectors.Num(); }
+	int32 GetActiveShellReliefSectorCount() const;
 	bool RequestLayout(int32 Seed, const FVector& LocalViewer);
 	void Update(const FVector& LocalViewer);
 	void SetExitOpen(bool bShouldOpen);
@@ -108,6 +141,7 @@ private:
 	TWeakObjectPtr<AActor> ExitTunnelActor;
 	TWeakObjectPtr<UStaticMeshComponent> ExitInnerShutter;
 	TWeakObjectPtr<UStaticMeshComponent> ExitOuterShutter;
+	TArray<FShellReliefSector> ShellReliefSectors;
 	FMaterials Mats;
 	ER::Sanctum::FFloor Layout;
 	FExitPlan ExitPlan;
@@ -119,4 +153,56 @@ private:
 	bool bExitOpen = false;
 	int32 CachedDoorClosed = -1;
 	int32 CachedWakeVisualMode = -1;
+};
+
+/**
+ * Outliner-placeable persistent Reliquary actor in Lvl_Cosmos.
+ * Renders the exact same shell, 6 m recessed ring trench, dock, and inner core walls
+ * via transient editor-only preview components; consumed at runtime by FOrbitalBuilder.
+ */
+UCLASS(Blueprintable, Placeable)
+class EBBINGRAINBOW_API AOrbitalReliquaryActor : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AOrbitalReliquaryActor();
+
+	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual void BeginPlay() override;
+
+	void ConsumeForRuntime();
+	int32 GetPreviewComponentCount() const { return PreviewComponents.Num(); }
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Reliquary", meta = (ClampMin = "0.1"))
+	float GravityScale = FOrbitalReliquary::DefaultGravityScale;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Reliquary", meta = (ClampMin = "40000.0"))
+	float GravityFalloffStartHalf = FOrbitalReliquary::DefaultGravityFalloffStartHalf;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Reliquary", meta = (ClampMin = "41000.0"))
+	float GravityOuterHalf = FOrbitalReliquary::DefaultGravityOuterHalf;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Orbit")
+	bool bUseOrbit = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Orbit", meta = (EditCondition = "bUseOrbit"))
+	FOrbitalKeplerOrbit Orbit;
+
+private:
+	void UpdateGravityPreviewBoxes();
+	void RebuildEditorPreview();
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(VisibleAnywhere, Category = "Orbital|Reliquary")
+	TObjectPtr<UBoxComponent> FalloffStartPreviewBox;
+
+	UPROPERTY(VisibleAnywhere, Category = "Orbital|Reliquary")
+	TObjectPtr<UBoxComponent> OuterGravityPreviewBox;
+#endif
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<USceneComponent>> PreviewComponents;
+
+	bool bBuiltPreview = false;
 };

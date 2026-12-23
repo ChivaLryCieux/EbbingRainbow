@@ -136,7 +136,7 @@ void UOrbitalJetpackComponent::UpdateThrustersAndFuel(
 		if (auto* Ship = Owner.GetPilotedSkiff())
 		{
 			Move.ClearAtmosphereForce();
-			float CruiseCap = bDeepSpace ? 36000.f : 13000.f;
+			float CruiseCap = bDeepSpace ? 100000.f : 13000.f;
 			if (!bDeepSpace)
 			{
 				const AOrbitalStageActor* Stage = Owner.GetStageActor();
@@ -154,7 +154,7 @@ void UOrbitalJetpackComponent::UpdateThrustersAndFuel(
 					}
 				}
 			}
-			const float Accel = bBoostActive ? (bDeepSpace ? 9500.f : 5500.f) : 2750.f;
+			const float Accel = bBoostActive ? (bDeepSpace ? 18000.f : 5500.f) : 2750.f;
 			Move.SetZeroGThrustInput(ThrustDir * Accel, bBoostActive, bApplyBrake, CruiseCap);
 			Ship->SetJets(LocalThrustAxes, bBoostActive);
 			if (bApplyThrust || bApplyBrake)

@@ -52,8 +52,5 @@ private:
 	void BuildOasisRuins(const class UOrbitalMeadowStreamer& Meadow, FVector HullScale);
 	void BuildOrbit3Glacier(int32 Seed);
 	void BuildOrbit4Meridian(int32 Seed);
-	void BuildReliquary(int32 Seed, const FOrbitalKeplerOrbit& Orbit, const FTransform& InitialPose);
-	void ReliquaryShell();
-	void ReliquaryRing();
-	void ReliquaryDock();
+	void BuildReliquary(int32 Seed, const FOrbitalKeplerOrbit& Orbit, const FTransform& InitialPose, class AOrbitalReliquaryActor* PlacedActor = nullptr);
 };

@@ -136,12 +136,16 @@ void AOrbitalGravityZone::ConfigureCubeSurfaceZone(
 	float InGravityScale,
 	int32 InPriority,
 	const FString& InLabel,
-	const FLinearColor& InAccent)
+	const FLinearColor& InAccent,
+	float InFalloffStartHalf)
 {
 	Shape = EOrbitalGravityShape::CubeSurface;
 	CubeInnerHalf = FMath::Max(100.f, InInnerHalf);
 	CubeSurfaceHalf = FMath::Max(CubeInnerHalf, InSurfaceHalf);
 	CubeOuterHalf = FMath::Max(CubeSurfaceHalf + 100.f, InOuterHalf);
+	CubeFalloffStartHalf = (InFalloffStartHalf >= 0.f)
+		? FMath::Clamp(InFalloffStartHalf, CubeSurfaceHalf, CubeOuterHalf - 100.f)
+		: FMath::Lerp(CubeSurfaceHalf, CubeOuterHalf, 0.35f);
 	CubeTrenchHalf = FMath::Max(0.f, InTrenchHalf);
 	GravityScale = FMath::Max(0.1f, InGravityScale);
 	Priority = InPriority;
@@ -312,13 +316,34 @@ bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbit
 		{
 			return false;
 		}
-		// Keep the open equatorial trench mouth weightless outside the floor deck gravity slabs.
-		if (CubeTrenchHalf > 0.f && Az <= double(CubeTrenchHalf) && FMath::Max(Ax, Ay) >= double(CubeInnerHalf))
+		const double HorizMax = FMath::Max(Ax, Ay);
+		bool bUseTrenchLipFloor = false;
+		double TrenchLipAltitude = -1.0;
+		// Keep the open equatorial trench mouth weightless outside the floor deck gravity slabs,
+		// except for a tight convex 90-degree corner wrap right around the lower floor lip so walking
+		// between the lower outer facade and the corridor floor wraps smoothly instead of dropping into 0G.
+		if (CubeTrenchHalf > 0.f && Az <= double(CubeTrenchHalf) && HorizMax >= double(CubeInnerHalf))
 		{
-			return false;
+			constexpr double LipWrapOutward = 220.;
+			constexpr double LipWrapUpward = 350.;
+			const double Outward = HorizMax - double(CubeSurfaceHalf);
+			const double AboveFloor = Local.Z + double(CubeTrenchHalf);
+			if (Outward > 0. && Outward <= LipWrapOutward && AboveFloor >= 0. && AboveFloor <= LipWrapUpward)
+			{
+				bUseTrenchLipFloor = (AboveFloor > Outward);
+				TrenchLipAltitude = bUseTrenchLipFloor ? AboveFloor : Outward;
+			}
+			else
+			{
+				return false;
+			}
 		}
 		FVector LocalDir;
-		if (Az >= Ax && Az >= Ay)
+		if (bUseTrenchLipFloor)
+		{
+			LocalDir = FVector(0., 0., -1.);
+		}
+		else if (Az >= Ax && Az >= Ay)
 		{
 			LocalDir = FVector(0., 0., Local.Z >= 0. ? -1. : 1.);
 		}
@@ -331,15 +356,28 @@ bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbit
 			LocalDir = FVector(0., Local.Y >= 0. ? -1. : 1., 0.);
 		}
 		float EffectiveScale = GravityScale;
-		if (MaxAxis > double(CubeOuterHalf) && Margin > KINDA_SMALL_NUMBER)
+		const float FalloffStart = FMath::Clamp(CubeFalloffStartHalf, CubeSurfaceHalf, CubeOuterHalf);
+		if (MaxAxis > double(FalloffStart))
 		{
-			EffectiveScale = GravityScale * FMath::Clamp(1.f - float(MaxAxis - CubeOuterHalf) / Margin, 0.02f, 1.f);
+			if (MaxAxis >= double(CubeOuterHalf))
+			{
+				// Gravity has already reached zero smoothly at CubeOuterHalf; do not jump back up inside hysteresis margin.
+				EffectiveScale = 0.f;
+			}
+			else
+			{
+				const float Span = FMath::Max(1.f, CubeOuterHalf - FalloffStart);
+				const float T = FMath::Clamp(float(MaxAxis - double(FalloffStart)) / Span, 0.f, 1.f);
+				EffectiveScale = GravityScale * (1.f - FMath::SmoothStep(0.f, 1.f, T));
+			}
 		}
 		OutSample.bHasGravity = true;
 		OutSample.bKeepSixDof = bKeepSixDofOnFoot;
 		OutSample.GravityDir = GetActorQuat().RotateVector(LocalDir).GetSafeNormal();
 		OutSample.GravityScale = EffectiveScale;
-		OutSample.SurfaceAltitude = FMath::Max(0.f, float(MaxAxis - double(CubeSurfaceHalf)));
+		OutSample.SurfaceAltitude = (TrenchLipAltitude >= 0.0)
+			? float(TrenchLipAltitude)
+			: FMath::Max(0.f, float(MaxAxis - double(CubeSurfaceHalf)));
 		OutSample.Priority = Priority;
 		OutSample.Shape = Shape;
 		OutSample.SourceZone = const_cast<AOrbitalGravityZone*>(this);

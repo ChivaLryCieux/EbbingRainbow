@@ -204,9 +204,9 @@ void UOrbitalSkiffPhysicsComponent::TickComponent(
 		}
 	}
 
-	if (Velocity.SizeSquared() > FMath::Square(48000.f))
+	if (Velocity.SizeSquared() > FMath::Square(100000.f))
 	{
-		Velocity = Velocity.GetSafeNormal() * 48000.f;
+		Velocity = Velocity.GetSafeNormal() * 100000.f;
 	}
 
 	FSkiffContactResult Contact;
