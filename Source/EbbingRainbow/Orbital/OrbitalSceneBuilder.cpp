@@ -1,7 +1,9 @@
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalBuilder.h"
 #include "Orbital/OrbitalSpiderBoss.h"
+#include "Orbital/OrbitalCalderaFracture.h"
 #include "Orbital/OrbitalCalderaShifter.h"
+#include "Orbital/OrbitalCharacter.h"
 #include "Orbital/OrbitalDetailGrid.h"
 #include "Orbital/OrbitalEditableActors.h"
 #include "Orbital/OrbitalGameMode.h"
@@ -18,6 +20,34 @@
 #include "HAL/IConsoleManager.h"
 
 #if !UE_BUILD_SHIPPING
+static FAutoConsoleCommandWithWorldAndArgs CmdShatterCaldera(
+	TEXT("Orbital.ShatterCaldera"),
+	TEXT("Orbital.ShatterCaldera [instant] - trigger Caldera borehole detonation."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		const auto* Mode = World ? World->GetAuthGameMode<AOrbitalGameMode>() : nullptr;
+		const auto* Stage = Mode ? Mode->GetStageActor() : nullptr;
+		auto* Fracture = Stage ? Stage->GetCalderaFracture() : nullptr;
+		if (!Fracture) return;
+		const bool bInstant = Args.Num() > 0 && Args[0].Equals(TEXT("instant"), ESearchCase::IgnoreCase);
+		Fracture->TriggerDetonation(nullptr, bInstant);
+	}),
+	ECVF_Cheat);
+
+static FAutoConsoleCommandWithWorldAndArgs CmdResetCaldera(
+	TEXT("Orbital.ResetCaldera"),
+	TEXT("Orbital.ResetCaldera - restore Caldera to its intact borehole state."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		const auto* Mode = World ? World->GetAuthGameMode<AOrbitalGameMode>() : nullptr;
+		const auto* Stage = Mode ? Mode->GetStageActor() : nullptr;
+		if (auto* Fracture = Stage ? Stage->GetCalderaFracture() : nullptr)
+		{
+			Fracture->ResetToIntact();
+		}
+	}),
+	ECVF_Cheat);
+
 static FAutoConsoleCommandWithWorldAndArgs CmdReliquarySeed(
 	TEXT("Orbital.ReliquarySeed"),
 	TEXT("Orbital.ReliquarySeed <positive seed> - rebuild the interior from the dock or outside."),
@@ -65,6 +95,7 @@ void AOrbitalStageActor::BuildStage(int32 Seed)
 	Targets.Reset();
 	MonolithCubes.Reset();
 	OasisTrial.Reset();
+	CalderaFracture.Reset();
 	CalderaShifter.Reset();
 	GlacierAtmosphere.Reset();
 
@@ -174,6 +205,12 @@ void AOrbitalStageActor::Tick(float DeltaSeconds)
 			ETeleportType::None);
 	}
 	UpdateOasisSunlight();
+	if (UOrbitalCalderaFractureComponent* Fracture = CalderaFracture.Get())
+	{
+		const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+		AOrbitalCharacter* Hero = PC ? Cast<AOrbitalCharacter>(PC->GetPawn()) : nullptr;
+		Fracture->Update(EffectiveDt, Hero);
+	}
 	if (UOrbitalCalderaShiftComponent* Shifter = CalderaShifter.Get())
 	{
 		Shifter->Update(SolarSimTime);

@@ -31,8 +31,10 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Orbital/OrbitalCharacter.h"
+#include "Orbital/OrbitalCalderaFracture.h"
 #include "Orbital/OrbitalCalderaRift.h"
 #include "Orbital/OrbitalCalderaShifter.h"
+#include "Orbital/OrbitalSeismicBomb.h"
 #include "Orbital/OrbitalDetailGrid.h"
 #include "Orbital/OrbitalDustRing.h"
 #include "Orbital/OrbitalGlacierAtmosphere.h"
@@ -54,6 +56,7 @@
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalSkiff.h"
 #include "Orbital/OrbitalSolarSystem.h"
+#include "Orbital/OrbitalTerrainMesh.h"
 #include "Sanctum/SanctumEnemy.h"
 #include "Campaign/ERRelicDrop.h"
 #include "Sanctum/SanctumRifle.h"
@@ -859,6 +862,124 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Gravity capture & Skiff physics PASS"));
 				bOrbitalSmokeActive = false;
 				UKismetSystemLibrary::QuitGame(World, PC, EQuitPreference::Quit, true);
+			}
+			return;
+		}
+		return;
+	}
+
+	// Dedicated Caldera borehole bomb-throw & 4-layer shatter round-trip test.
+	if (FParse::Param(FCommandLine::Get(), TEXT("CalderaFractureTest")))
+	{
+		if (SmokePhase == 0 && SmokePhaseTime < 0.4f) return;
+		const FOrbitalBodyRuntime* CalderaBody = StageActor ? StageActor->GetBody(0) : nullptr;
+		UOrbitalCalderaFractureComponent* Fracture = StageActor ? StageActor->GetCalderaFracture() : nullptr;
+		if (!CalderaBody || !CalderaBody->PrimaryZone.IsValid() || !Fracture)
+		{
+			Fail(TEXT("Missing Caldera body or fracture component for CalderaFractureTest"));
+			return;
+		}
+		static bool bSawShattering = false;
+		static bool bSawPlateMotion = false;
+		if (SmokePhase == 0)
+		{
+			if (!CheckCalderaIntact(World, *CalderaBody, Fracture))
+			{
+				Fail(TEXT("Caldera intact check failed in CalderaFractureTest"));
+				return;
+			}
+			const float VentSurfR = CalderaBody->PrimaryZone->GetSurfaceRadiusAt(OrbitalCalderaRift::VentDir);
+			const double Unit = double(CalderaBody->PrimaryZone->GetSurfaceRadius()) / OrbitalCalderaRift::ReferenceRadius;
+			FVector VX, VY;
+			OrbitalCalderaRift::VentDir.FindBestAxisVectors(VX, VY);
+			const FVector StandLocal = OrbitalCalderaRift::VentDir * (VentSurfR + 440.0 * Unit / 100.0) + VX * (7.5 * Unit);
+			const FVector StandWorld = CalderaBody->CurrTransform.TransformPosition(StandLocal);
+			Hero->SetActorLocation(StandWorld, false, nullptr, ETeleportType::TeleportPhysics);
+			Move->StopMovementImmediately();
+			Hero->RefreshOrbitalFrameAfterTeleport();
+			if (!Fracture->IsNearVentForPrompt(Hero->GetActorLocation()))
+			{
+				Fail(TEXT("Hero on borehole rim is not inside IsNearVentForPrompt range"));
+				return;
+			}
+			const FVector AimTarget = Fracture->GetVentPocketWorldLocation();
+			Hero->SetSmokeViewDirection((AimTarget - Hero->GetFirstPersonCameraComponent()->GetComponentLocation()).GetSafeNormal());
+			if (!Hero->ThrowSeismicBomb(true))
+			{
+				Fail(TEXT("Hero failed to throw seismic bomb in CalderaFractureTest"));
+				return;
+			}
+			bSawShattering = false;
+			bSawPlateMotion = false;
+			SmokePhase = 1;
+			SmokePhaseTime = 0.f;
+			return;
+		}
+		if (SmokePhase == 1)
+		{
+			const ECalderaFractureState St = Fracture->GetState();
+			if (St == ECalderaFractureState::Detonating || St == ECalderaFractureState::Shattering || St == ECalderaFractureState::Shattered)
+			{
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Caldera intact & bomb PASS (latched in %.2fs)"), SmokePhaseTime);
+				SmokePhase = 2;
+				SmokePhaseTime = 0.f;
+				return;
+			}
+			if (SmokePhaseTime > 4.5f)
+			{
+				Fail(TEXT("Thrown seismic bomb did not latch in Caldera borehole"));
+			}
+			return;
+		}
+		if (SmokePhase == 2)
+		{
+			const ECalderaFractureState St = Fracture->GetState();
+			if (St == ECalderaFractureState::Shattering)
+			{
+				bSawShattering = true;
+				for (UOrbitalTerrainMesh* Plate : Fracture->GetShell0Plates())
+				{
+					if (Plate && !Plate->GetRelativeTransform().Equals(FTransform::Identity, 1e-2f))
+					{
+						bSawPlateMotion = true;
+						break;
+					}
+				}
+			}
+			if (St == ECalderaFractureState::Shattered)
+			{
+				if (!bSawShattering || !bSawPlateMotion)
+				{
+					Fail(FString::Printf(TEXT("Caldera shatter motion not observed (sawShattering=%d sawMotion=%d)"),
+						bSawShattering ? 1 : 0, bSawPlateMotion ? 1 : 0));
+					return;
+				}
+				if (!CheckCalderaFourLayerShattered(World, *CalderaBody, Fracture))
+				{
+					Fail(TEXT("Caldera 4-layer shatter check failed in CalderaFractureTest"));
+					return;
+				}
+				// Round-trip Reset -> Intact -> Instant Shatter verification.
+				Fracture->ResetToIntact();
+				if (!CheckCalderaIntact(World, *CalderaBody, Fracture))
+				{
+					Fail(TEXT("Caldera reset-to-intact round-trip failed"));
+					return;
+				}
+				Fracture->TriggerDetonation(nullptr, true);
+				if (!CheckCalderaFourLayerShattered(World, *CalderaBody, Fracture))
+				{
+					Fail(TEXT("Caldera instant-shatter round-trip failed"));
+					return;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Caldera fracture test PASS"));
+				bOrbitalSmokeActive = false;
+				UKismetSystemLibrary::QuitGame(World, PC, EQuitPreference::Quit, true);
+				return;
+			}
+			if (SmokePhaseTime > 7.5f)
+			{
+				Fail(FString::Printf(TEXT("Caldera did not reach Shattered state (state=%d)"), int32(St)));
 			}
 			return;
 		}
@@ -2454,61 +2575,46 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			}
 		}
 
-		// Caldera uses independent sealed plates. Glacier retains its welded cube-sphere.
-		int32 ValidPlanets = 0;
-		for (int32 BIdx : {0, 2})
+		// Caldera starts intact with borehole -> verify intact -> throw real seismic bomb -> shatter -> verify 4 layers.
+		// Glacier retains its welded cube-sphere validation here.
+		if (const FOrbitalBodyRuntime* CalderaBody = StageActor->GetBody(0))
 		{
-			const FOrbitalBodyRuntime* Body = StageActor->GetBody(BIdx);
-			if (!Body || !Body->Pivot || !Body->PrimaryZone.IsValid()) continue;
-			if (BIdx == 0 && !CheckCalderaRift(World, *Body))
+			if (!CheckCalderaIntact(World, *CalderaBody, StageActor->GetCalderaFracture()))
 			{
-				Fail(TEXT("Caldera rift approach, depth, sightline or route failed"));
+				Fail(TEXT("Caldera intact state, anchors, borehole depth or watertightness failed"));
 				return;
 			}
-			if (BIdx == 0 && !CheckCalderaShift(World, *Body, StageActor->GetCalderaShifter()))
+		}
+		if (const FOrbitalBodyRuntime* GlacierBody = StageActor->GetBody(2))
+		{
+			if (!GlacierBody->Pivot || !GlacierBody->PrimaryZone.IsValid())
 			{
-				Fail(TEXT("Caldera A3 shift continuity, detour or drones failed"));
+				Fail(TEXT("Missing Glacier pivot or gravity zone"));
 				return;
 			}
-			if (BIdx == 2 && !CheckGlacierSite(World, *Body, StageActor->GetGlacierAtmosphere()))
+			if (!CheckGlacierSite(World, *GlacierBody, StageActor->GetGlacierAtmosphere()))
 			{
 				Fail(TEXT("Glacier site, atmosphere, tide or drones failed"));
 				return;
 			}
-			TInlineComponentArray<UProceduralMeshComponent*> Meshes(Body->Pivot);
+			int32 ValidGlacierMeshes = 0;
+			TInlineComponentArray<UProceduralMeshComponent*> Meshes(GlacierBody->Pivot);
 			for (UProceduralMeshComponent* Mesh : Meshes)
 			{
 				if (!Mesh || !Mesh->IsCollisionEnabled()) continue;
-				if (BIdx == 0 && (Mesh->ComponentHasTag(OrbitalCalderaRift::ShelfTag)
-					|| Mesh->ComponentHasTag(TEXT("CalderaDescent")))) continue;
 				const auto* Section = Mesh->GetProcMeshSection(0);
 				if (!Section || !Mesh->GetMaterial(0) || Mesh->GetMaterial(0)->GetMaterial()->GetFName() != TEXT("M_OrbitalStrata")
-					|| (BIdx == 2 && Section->ProcIndexBuffer.Num() != (Section->ProcVertexBuffer.Num() - 2) * 6))
+					|| Section->ProcIndexBuffer.Num() != (Section->ProcVertexBuffer.Num() - 2) * 6)
 				{
-					Fail(TEXT("Planet mesh topology or material invalid"));
+					Fail(TEXT("Glacier mesh topology or material invalid"));
 					return;
-				}
-				if (BIdx == 0)
-				{
-					if (!CheckBrokenCrust(World, *Body, *Mesh))
-					{
-						Fail(TEXT("Caldera crust topology, anchor, silhouette or flight lane failed"));
-						return;
-					}
-					if (!CheckCalderaShelves(*Body, *Mesh))
-					{
-						Fail(TEXT("Caldera shelf topology, collision or exposed depth failed"));
-						return;
-					}
-					++ValidPlanets;
-					continue;
 				}
 				double MaxR = 0.;
 				for (const auto& V : Section->ProcVertexBuffer)
 				{
 					MaxR = FMath::Max(MaxR, double(V.Position.Size()));
 				}
-				const FTransform PivotT = Body->Pivot->GetActorTransform();
+				const FTransform PivotT = GlacierBody->Pivot->GetActorTransform();
 				for (const FVector& LocalAxis : {FVector::UpVector, -FVector::UpVector, FVector::ForwardVector,
 					-FVector::ForwardVector, FVector::RightVector, -FVector::RightVector})
 				{
@@ -2516,29 +2622,111 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 					const FVector End = PivotT.GetLocation();
 					FHitResult Ground;
 					if (!Mesh->LineTraceComponent(Ground, Start, End, FCollisionQueryParams::DefaultQueryParam) ||
-						FMath::Abs(FVector::Dist(End, Ground.ImpactPoint) - Body->PrimaryZone->GetSurfaceRadiusAt(LocalAxis)) > 2.)
+						FMath::Abs(FVector::Dist(End, Ground.ImpactPoint) - GlacierBody->PrimaryZone->GetSurfaceRadiusAt(LocalAxis)) > 2.)
 					{
 						Fail(TEXT("Orbiting planet collider differs from height field"));
 						return;
 					}
 				}
-				++ValidPlanets;
+				++ValidGlacierMeshes;
+			}
+			if (ValidGlacierMeshes != 1)
+			{
+				Fail(FString::Printf(TEXT("Expected 1 validated Glacier collider, got %d"), ValidGlacierMeshes));
+				return;
 			}
 		}
-		if (ValidPlanets != 2)
+
+		// Position Hero on Caldera's borehole rim and throw a real seismic bomb into the hole.
+		const FOrbitalBodyRuntime* CalderaBody = StageActor->GetBody(0);
+		const UOrbitalCalderaFractureComponent* Fracture = StageActor->GetCalderaFracture();
+		if (!CalderaBody || !CalderaBody->PrimaryZone.IsValid() || !Fracture)
 		{
-			Fail(FString::Printf(TEXT("Expected 2 validated planet colliders, got %d"), ValidPlanets));
+			Fail(TEXT("Missing Caldera body or fracture component for bomb test"));
 			return;
 		}
-
-		// Land on Meridian outer ring
-		const AOrbitalGravityZone* OuterMeridian = MeridianBody->Zones[0].Get();
-		Hero->SetActorLocation(OuterMeridian->GetActorTransform().TransformPosition({0, OuterMeridian->GetRingOuterRadius() - 230, 0}),
-			false, nullptr, ETeleportType::TeleportPhysics);
-		Move->StopMovementImmediately();
-		Hero->RefreshOrbitalFrameAfterTeleport();
-		SmokePhase = 8;
+		{
+			const float VentSurfR = CalderaBody->PrimaryZone->GetSurfaceRadiusAt(OrbitalCalderaRift::VentDir);
+			const double Unit = double(CalderaBody->PrimaryZone->GetSurfaceRadius()) / OrbitalCalderaRift::ReferenceRadius;
+			FVector VX, VY;
+			OrbitalCalderaRift::VentDir.FindBestAxisVectors(VX, VY);
+			const FVector StandLocal = OrbitalCalderaRift::VentDir * (VentSurfR + 440.0 * Unit / 100.0) + VX * (7.5 * Unit);
+			const FVector StandWorld = CalderaBody->CurrTransform.TransformPosition(StandLocal);
+			Hero->SetActorLocation(StandWorld, false, nullptr, ETeleportType::TeleportPhysics);
+			Move->StopMovementImmediately();
+			Hero->RefreshOrbitalFrameAfterTeleport();
+			const FVector AimTarget = Fracture->GetVentPocketWorldLocation();
+			Hero->SetSmokeViewDirection((AimTarget - Hero->GetFirstPersonCameraComponent()->GetComponentLocation()).GetSafeNormal());
+			if (!Hero->ThrowSeismicBomb(true))
+			{
+				Fail(TEXT("Hero failed to throw seismic bomb into Caldera borehole"));
+				return;
+			}
+		}
+		SmokePhase = 70;
 		SmokePhaseTime = 0.f;
+		break;
+	}
+	case 70: // Wait for thrown seismic bomb to fall into borehole and trigger Detonating
+	{
+		UOrbitalCalderaFractureComponent* Fracture = StageActor->GetCalderaFracture();
+		if (!Fracture) { Fail(TEXT("Missing fracture component")); return; }
+		if (Fracture->GetState() == ECalderaFractureState::Detonating
+			|| Fracture->GetState() == ECalderaFractureState::Shattering
+			|| Fracture->GetState() == ECalderaFractureState::Shattered)
+		{
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Caldera intact & bomb PASS (latched in %.2fs)"), SmokePhaseTime);
+			SmokePhase = 71;
+			SmokePhaseTime = 0.f;
+			return;
+		}
+		if (SmokePhaseTime > 4.5f)
+		{
+			Fail(TEXT("Thrown seismic bomb did not latch in Caldera borehole"));
+		}
+		break;
+	}
+	case 71: // Wait through Detonating (1.8s) -> Shattering (3.4s) -> Shattered
+	{
+		static bool bSawShattering = false;
+		UOrbitalCalderaFractureComponent* Fracture = StageActor->GetCalderaFracture();
+		if (!Fracture) { Fail(TEXT("Missing fracture component")); return; }
+		if (Fracture->GetState() == ECalderaFractureState::Shattering)
+		{
+			bSawShattering = true;
+		}
+		if (Fracture->GetState() == ECalderaFractureState::Shattered)
+		{
+			const FOrbitalBodyRuntime* CalderaBody = StageActor->GetBody(0);
+			if (!bSawShattering)
+			{
+				UE_LOG(LogERWFC, Warning, TEXT("[Orbital] Caldera jumped past Shattering observation frame"));
+			}
+			bSawShattering = false;
+			if (!CheckCalderaFourLayerShattered(World, *CalderaBody, Fracture))
+			{
+				Fail(TEXT("Caldera 4-layer shattered topology, sightlines, or breach passages failed"));
+				return;
+			}
+			const FOrbitalBodyRuntime* MeridianBody = StageActor->GetBody(3);
+			if (!MeridianBody || MeridianBody->Zones.IsEmpty())
+			{
+				Fail(TEXT("Missing Meridian body after Caldera shatter test"));
+				return;
+			}
+			const AOrbitalGravityZone* OuterMeridian = MeridianBody->Zones[0].Get();
+			Hero->SetActorLocation(OuterMeridian->GetActorTransform().TransformPosition({0, OuterMeridian->GetRingOuterRadius() - 230, 0}),
+				false, nullptr, ETeleportType::TeleportPhysics);
+			Move->StopMovementImmediately();
+			Hero->RefreshOrbitalFrameAfterTeleport();
+			SmokePhase = 8;
+			SmokePhaseTime = 0.f;
+			return;
+		}
+		if (SmokePhaseTime > 7.5f)
+		{
+			Fail(FString::Printf(TEXT("Caldera did not reach Shattered state (state=%d)"), int32(Fracture->GetState())));
+		}
 		break;
 	}
 	case 8:

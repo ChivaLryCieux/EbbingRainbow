@@ -29,6 +29,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Orbital/OrbitalCharacter.h"
+#include "Orbital/OrbitalCalderaFracture.h"
 #include "Orbital/OrbitalCalderaRift.h"
 #include "Orbital/OrbitalCalderaShifter.h"
 #include "Orbital/OrbitalDetailGrid.h"
@@ -48,6 +49,7 @@
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalSkiff.h"
 #include "Orbital/OrbitalSolarSystem.h"
+#include "Orbital/OrbitalTerrainMesh.h"
 #include "Sanctum/SanctumEnemy.h"
 #include "Campaign/ERRelicDrop.h"
 #include "Sanctum/SanctumRifle.h"
@@ -541,6 +543,320 @@ namespace ER::OrbitalSmoke
 			return false;
 		}
 		return Firs > 7500 && FirVariants.Num() == 8 && Bushes > 1800 && BushVariants.Num() == 4 && MeadowTrees > 1500;
+	}
+
+	bool CheckCalderaIntact(UWorld* World, const FOrbitalBodyRuntime& Body, const UOrbitalCalderaFractureComponent* Fracture)
+	{
+		using namespace OrbitalCalderaRift;
+		if (!Fracture || !Body.Pivot || !Body.PrimaryZone.IsValid())
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Missing Caldera fracture component"));
+			return false;
+		}
+		if (Fracture->GetState() != ECalderaFractureState::Intact)
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Caldera expected Intact state at start, got %d"), int32(Fracture->GetState()));
+			return false;
+		}
+		UOrbitalTerrainMesh* IntactMesh = Fracture->GetIntactSurfaceMesh();
+		if (!IntactMesh || !IntactMesh->IsCollisionEnabled() || !IntactMesh->IsVisible())
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Caldera intact mesh missing, hidden, or non-colliding"));
+			return false;
+		}
+		if (!IntactMesh->GetMaterial(0) || !IntactMesh->GetMaterial(0)->GetMaterial()
+			|| IntactMesh->GetMaterial(0)->GetMaterial()->GetFName() != TEXT("M_OrbitalStrata"))
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Caldera intact mesh wrong material"));
+			return false;
+		}
+
+		// Ensure all shattered layers & core colliders are disabled while Intact.
+		for (UOrbitalTerrainMesh* P : Fracture->GetShell0Plates())
+			if (P && P->IsCollisionEnabled()) { UE_LOG(LogERWFC, Error, TEXT("[Orbital] Shell0 plate colliding while Intact")); return false; }
+		for (UOrbitalTerrainMesh* C : Fracture->GetShell1Clusters())
+			if (C && C->IsCollisionEnabled()) { UE_LOG(LogERWFC, Error, TEXT("[Orbital] Shell1 cluster colliding while Intact")); return false; }
+		for (UOrbitalTerrainMesh* C : Fracture->GetShell2Clusters())
+			if (C && C->IsCollisionEnabled()) { UE_LOG(LogERWFC, Error, TEXT("[Orbital] Shell2 cluster colliding while Intact")); return false; }
+		if (USceneComponent* CoreRoot = Fracture->GetCoreRoot())
+		{
+			TArray<USceneComponent*> CoreComps;
+			CoreRoot->GetChildrenComponents(true, CoreComps);
+			for (USceneComponent* Comp : CoreComps)
+			{
+				if (auto* Prim = Cast<UPrimitiveComponent>(Comp); Prim && Prim->IsCollisionEnabled())
+				{
+					UE_LOG(LogERWFC, Error, TEXT("[Orbital] Caldera core colliding while Intact"));
+					return false;
+				}
+			}
+		}
+
+		const FTransform T = Body.Pivot->GetActorTransform();
+		const double R = Body.PrimaryZone->GetSurfaceRadius();
+		const FVector O = T.GetLocation();
+		const double Unit = R / ReferenceRadius;
+		FCollisionQueryParams Params;
+		FHitResult Hit;
+
+		auto CheckAnchor = [&](const FVector& Dir, double MaxErrCm)
+		{
+			const bool bHit = IntactMesh->LineTraceComponent(Hit, T.TransformPosition(Dir * R * 1.6), O, Params);
+			const double Err = FMath::Abs(FVector::Distance(Hit.ImpactPoint, O) - Body.PrimaryZone->GetSurfaceRadiusAt(Dir));
+			if (!bHit || Err > MaxErrCm)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Caldera intact anchor %s hit=%d err=%.2fcm (max=%.1f)"), *Dir.ToString(), bHit ? 1 : 0, Err, MaxErrCm);
+				return false;
+			}
+			return true;
+		};
+		if (!CheckAnchor(-FVector::ForwardVector, 5.0) || !CheckAnchor(FVector::UpVector, 5.0)) return false;
+		// Diagonal monolith sites fall inside heightmap cube-sphere quads rather than exact grid vertices.
+		for (const FVector& M : MonolithDirs) if (!CheckAnchor(M, 60.0)) return false;
+
+		// Borehole depth check: center ray along VentDir must drop >= 32m below surface lip.
+		const double VentSurfR = Body.PrimaryZone->GetSurfaceRadiusAt(VentDir);
+		const bool bVentHit = IntactMesh->LineTraceComponent(Hit, T.TransformPosition(VentDir * (VentSurfR + 50.0 * Unit)), O, Params);
+		const double HitR = FVector::Distance(Hit.ImpactPoint, O);
+		const double DropM = (VentSurfR - HitR) / Unit;
+		if (!bVentHit || DropM < 32.0)
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Caldera borehole too shallow hit=%d drop=%.2fm"), bVentHit ? 1 : 0, DropM);
+			return false;
+		}
+
+		// Watertight check: 128 Fibonacci rays outside 12 deg of VentDir must all hit intact surface.
+		const double OuterCos = FMath::Cos(FMath::DegreesToRadians(12.0));
+		int32 Checked = 0, Misses = 0;
+		for (int32 I = 0; I < 128; ++I)
+		{
+			const double Z = 1.0 - (2.0 * I + 1.0) / 128.0;
+			const double XY = FMath::Sqrt(FMath::Max(0.0, 1.0 - Z * Z));
+			const FVector Dir(XY * FMath::Cos(2.3999632 * I), XY * FMath::Sin(2.3999632 * I), Z);
+			if ((Dir | VentDir) >= OuterCos) continue;
+			++Checked;
+			if (!IntactMesh->LineTraceComponent(Hit, T.TransformPosition(Dir * R * 1.7), O, Params))
+			{
+				++Misses;
+			}
+		}
+		if (Misses > 0)
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Caldera intact globe has %d/%d leaks outside vent"), Misses, Checked);
+			return false;
+		}
+
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Caldera intact PASS anchors=6 ventDrop=%.1fm watertight=%d/%d"), DropM, Checked, Checked);
+		return true;
+	}
+
+	bool CheckCalderaFourLayerShattered(UWorld* World, const FOrbitalBodyRuntime& Body, const UOrbitalCalderaFractureComponent* Fracture)
+	{
+		using namespace OrbitalCalderaRift;
+		if (!Fracture || !Body.Pivot || !Body.PrimaryZone.IsValid())
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Missing Caldera fracture component"));
+			return false;
+		}
+		if (Fracture->GetState() != ECalderaFractureState::Shattered)
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Caldera expected Shattered state, got %d"), int32(Fracture->GetState()));
+			return false;
+		}
+		if (UOrbitalTerrainMesh* Intact = Fracture->GetIntactSurfaceMesh())
+		{
+			if (Intact->IsCollisionEnabled() || Intact->IsVisible())
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Caldera intact mesh still active after shatter"));
+				return false;
+			}
+		}
+
+		TArray<UPrimitiveComponent*> Shell0Solids, Shell1Solids, Shell2Solids, CoreSolids;
+		int32 ActivePlugs = 0;
+		for (UOrbitalTerrainMesh* P : Fracture->GetShell0Plates())
+		{
+			if (!P) continue;
+			if (P->ComponentHasTag(BreachPlugTag))
+			{
+				if (P->IsCollisionEnabled() || P->IsVisible()) ++ActivePlugs;
+			}
+			else if (P->IsCollisionEnabled())
+			{
+				Shell0Solids.Add(P);
+			}
+		}
+		for (UOrbitalTerrainMesh* C : Fracture->GetShell1Clusters()) if (C && C->IsCollisionEnabled()) Shell1Solids.Add(C);
+		for (UOrbitalTerrainMesh* C : Fracture->GetShell2Clusters()) if (C && C->IsCollisionEnabled()) Shell2Solids.Add(C);
+		if (USceneComponent* CoreRoot = Fracture->GetCoreRoot())
+		{
+			TArray<USceneComponent*> CoreComps;
+			CoreRoot->GetChildrenComponents(true, CoreComps);
+			for (USceneComponent* Comp : CoreComps)
+			{
+				if (auto* Prim = Cast<UPrimitiveComponent>(Comp); Prim && Prim->ComponentHasTag(SolidTag) && Prim->IsCollisionEnabled())
+				{
+					CoreSolids.Add(Prim);
+				}
+			}
+		}
+		if (ActivePlugs != 0 || Shell0Solids.Num() != 25 || Shell1Solids.Num() != 4 || Shell2Solids.Num() != 3 || CoreSolids.IsEmpty())
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Caldera shattered counts invalid plugs=%d s0=%d s1=%d s2=%d core=%d"),
+				ActivePlugs, Shell0Solids.Num(), Shell1Solids.Num(), Shell2Solids.Num(), CoreSolids.Num());
+			return false;
+		}
+
+		const FTransform T = Body.Pivot->GetActorTransform();
+		const double R = Body.PrimaryZone->GetSurfaceRadius();
+		const double Unit = R / ReferenceRadius;
+		const FVector O = T.GetLocation();
+		FCollisionQueryParams Params;
+		FHitResult Hit;
+
+		// Verify local-space materials on all shell layers (zero WorldPosition).
+		auto CheckLocalMat = [](const UPrimitiveComponent* Comp, FName ExpectedBase)
+		{
+			const UMaterialInterface* Mat = Comp ? Comp->GetMaterial(0) : nullptr;
+			const UMaterial* Base = Mat ? Mat->GetMaterial() : nullptr;
+			return Base && Base->GetFName() == ExpectedBase;
+		};
+		for (const auto* P : Shell0Solids) if (!CheckLocalMat(P, TEXT("M_OrbitalStrata"))) return false;
+		for (const auto* C : Shell1Solids) if (!CheckLocalMat(C, TEXT("M_OrbitalStrata"))) return false;
+		for (const auto* C : Shell2Solids) if (!CheckLocalMat(C, TEXT("M_OrbitalStrata"))) return false;
+		for (const auto* K : CoreSolids) if (!CheckLocalMat(K, TEXT("M_OrbitalAshlar"))) return false;
+
+		// Verify all 6 anchors still hit Shell 0 within < 5cm.
+		auto CheckAnchorS0 = [&](const FVector& Dir)
+		{
+			double BestDist = TNumericLimits<double>::Max();
+			bool bAny = false;
+			const FVector Start = T.TransformPosition(Dir * R * 1.6);
+			for (UPrimitiveComponent* P : Shell0Solids)
+			{
+				if (P->LineTraceComponent(Hit, Start, O, Params))
+				{
+					BestDist = FMath::Min(BestDist, double(Hit.Distance));
+					bAny = true;
+				}
+			}
+			const double HitRad = FVector::Distance(Start, O) - BestDist;
+			const double Err = FMath::Abs(HitRad - Body.PrimaryZone->GetSurfaceRadiusAt(Dir));
+			if (!bAny || Err > 5.0)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Shattered Shell0 anchor %s hit=%d err=%.2fcm"), *Dir.ToString(), bAny ? 1 : 0, Err);
+				return false;
+			}
+			return true;
+		};
+		if (!CheckAnchorS0(-FVector::ForwardVector) || !CheckAnchorS0(FVector::UpVector)) return false;
+		for (const FVector& M : MonolithDirs) if (!CheckAnchorS0(M)) return false;
+
+		// Raycast first-hit classification across all 4 layers.
+		auto TraceFirstLayer = [&](const FVector& Start, const FVector& End) -> int32
+		{
+			double BestDist = TNumericLimits<double>::Max();
+			int32 BestLayer = -1;
+			auto TestGroup = [&](const TArray<UPrimitiveComponent*>& Group, int32 LayerIdx)
+			{
+				for (UPrimitiveComponent* Prim : Group)
+				{
+					if (Prim->LineTraceComponent(Hit, Start, End, Params) && Hit.Distance < BestDist)
+					{
+						BestDist = Hit.Distance;
+						BestLayer = LayerIdx;
+					}
+				}
+			};
+			TestGroup(Shell0Solids, 0);
+			TestGroup(Shell1Solids, 1);
+			TestGroup(Shell2Solids, 2);
+			TestGroup(CoreSolids, 3);
+			return BestLayer;
+		};
+
+		int32 LayerHits[4] = {};
+		for (int32 I = 0; I < 512; ++I)
+		{
+			const double Z = 1.0 - (2.0 * I + 1.0) / 512.0;
+			const double XY = FMath::Sqrt(FMath::Max(0.0, 1.0 - Z * Z));
+			const FVector Dir(XY * FMath::Cos(2.3999632 * I), XY * FMath::Sin(2.3999632 * I), Z);
+			const int32 L = TraceFirstLayer(T.TransformPosition(Dir * 450.0 * Unit), O);
+			if (L >= 0 && L < 4) ++LayerHits[L];
+			if (L == 3)
+			{
+				auto MinAngDeg = [&](const auto& Arr)
+				{
+					double Best = 180.0;
+					for (const FVector& B : Arr) Best = FMath::Min(Best, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Dir | B, -1.0, 1.0))));
+					return Best;
+				};
+				UE_LOG(LogERWFC, Warning, TEXT("[Orbital] Core leak ray #%d Dir=%s angL0=%.1f angL1=%.1f angL2=%.1f"),
+					I, *Dir.ToString(), MinAngDeg(Layer0Breaches), MinAngDeg(Layer1Breaches), MinAngDeg(Layer2Breaches));
+			}
+		}
+
+		// Additional 64 rays aimed directly at the 8 corners of the tilted Cube Core from outside.
+		int32 CornerCoreHits = 0;
+		for (int32 C = 0; C < 8; ++C)
+		{
+			const FVector CornerLocal(
+				(C & 1) ? HeartHalfSize : -HeartHalfSize,
+				(C & 2) ? HeartHalfSize : -HeartHalfSize,
+				(C & 4) ? HeartHalfSize : -HeartHalfSize);
+			const FVector CornerRot = Heart.RotateVector(CornerLocal * 0.92);
+			const FVector TargetWorld = T.TransformPosition(CornerRot * Unit);
+			for (int32 RIdx = 0; RIdx < 8; ++RIdx)
+			{
+				const double Z = 1.0 - (2.0 * RIdx + 1.0) / 8.0;
+				const double XY = FMath::Sqrt(FMath::Max(0.0, 1.0 - Z * Z));
+				const double Ang = 2.3999632 * (RIdx + C * 3);
+				const FVector Dir(XY * FMath::Cos(Ang), XY * FMath::Sin(Ang), Z);
+				const FVector StartWorld = T.TransformPosition(Dir * 450.0 * Unit);
+				if (TraceFirstLayer(StartWorld, TargetWorld) == 3)
+				{
+					++CornerCoreHits;
+				}
+			}
+		}
+
+		const int32 DirectCoreHits = LayerHits[3] + CornerCoreHits;
+		// Check navigable multi-layer breach passages via sphere sweeps.
+		int32 PassagesOk = 0;
+		auto CheckSweep = [&](const FVector& Dir, double FromM, double ToM, float SphereRadiusCm, const TCHAR* Name)
+		{
+			const FVector A = T.TransformPosition(Dir * FromM * Unit);
+			const FVector B = T.TransformPosition(Dir * ToM * Unit);
+			if (World->SweepTestByChannel(A, B, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(SphereRadiusCm)))
+			{
+				FHitResult BlockHit;
+				World->SweepSingleByChannel(BlockHit, A, B, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(SphereRadiusCm));
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Caldera passage %s blocked by %s.%s at dist=%.1f"),
+					Name, *GetNameSafe(BlockHit.GetActor()), *GetNameSafe(BlockHit.GetComponent()), BlockHit.Distance);
+				return false;
+			}
+			++PassagesOk;
+			return true;
+		};
+		for (int32 I = 0; I < int32(UE_ARRAY_COUNT(Layer0Breaches)); ++I)
+			if (!CheckSweep(Layer0Breaches[I], 360.0, 212.0, 300.0f, TEXT("L0"))) return false;
+		for (int32 I = 0; I < int32(UE_ARRAY_COUNT(Layer1Breaches)); ++I)
+			if (!CheckSweep(Layer1Breaches[I], 212.0, 148.0, 280.0f, TEXT("L1"))) return false;
+		for (int32 I = 0; I < int32(UE_ARRAY_COUNT(Layer2Breaches)); ++I)
+			if (!CheckSweep(Layer2Breaches[I], 148.0, 88.0, 260.0f, TEXT("L2"))) return false;
+
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Caldera 4-layer ray hits L0=%d L1=%d L2=%d L3=%d cornerL3=%d passages=%d/11"),
+			LayerHits[0], LayerHits[1], LayerHits[2], LayerHits[3], CornerCoreHits, PassagesOk);
+
+		if (DirectCoreHits != 0 || LayerHits[1] < 40 || LayerHits[0] < 200 || PassagesOk != 11)
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Caldera 4-layer check FAILED (directCoreLOS=%d L0=%d L1=%d passages=%d)"),
+				DirectCoreHits, LayerHits[0], LayerHits[1], PassagesOk);
+			return false;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Caldera 4-layer shatter PASS (directCoreLOS=0 L0=%d L1=%d L2=%d passages=11/11)"),
+			LayerHits[0], LayerHits[1], LayerHits[2]);
+		return true;
 	}
 
 	bool CheckCalderaShelves(const FOrbitalBodyRuntime& Body, UProceduralMeshComponent& Crust)

@@ -1,6 +1,7 @@
 #include "Orbital/OrbitalCalderaRift.h"
 
 #include "Orbital/OrbitalLocalISM.h"
+#include "Orbital/OrbitalTerrain.h"
 #include "Orbital/OrbitalTerrainMesh.h"
 #include "Core/ERLog.h"
 #include "Engine/CollisionProfile.h"
@@ -510,5 +511,258 @@ void Build(USceneComponent& Parent, float RadiusCm, bool bPreview)
 	Install(Tall, Rock, true);
 	Install(Wide, Rock, true);
 	Install(Slab, Rock, true);
+}
+
+void BuildIntactVentDetails(USceneComponent& Parent, const FOrbitalTerrain& Terrain, float RadiusCm, bool bPreview,
+	UMaterialInstanceDynamic** OutVentGlowMID)
+{
+	AActor* Owner = Parent.GetOwner();
+	const double Unit = double(RadiusCm) / ReferenceRadius;
+	const double VentH = double(Terrain.Offset(VentDir)) / Unit;
+	const double VentSurfaceR = ReferenceRadius + VentH;
+	const FTransform VentSite(FRotationMatrix::MakeFromZX(VentDir, FVector::ForwardVector).ToQuat(),
+		VentDir * (VentSurfaceR * Unit), FVector(Unit));
+
+	const EObjectFlags Flags = bPreview ? (RF_Transient | RF_DuplicateTransient | RF_TextExportTransient) : RF_Transient;
+	auto Install = [&](USceneComponent& TargetParent, const FTransform& LocalFrame, FBatch& Batch,
+		UMaterialInterface* Material, bool bBlocks, FName ExtraTag = NAME_None)
+	{
+		if (!Batch.Mesh || Batch.Parts.IsEmpty()) return;
+		auto* ISM = NewObject<UOrbitalLocalISM>(Owner, NAME_None, Flags);
+#if WITH_EDITORONLY_DATA
+		ISM->bIsEditorOnly = bPreview;
+#endif
+		ISM->ComponentTags.Add(TEXT("CalderaRift"));
+		ISM->ComponentTags.Add(VentTag);
+		if (!ExtraTag.IsNone()) ISM->ComponentTags.Add(ExtraTag);
+		if (bBlocks && !bPreview) ISM->ComponentTags.Add(SolidTag);
+		ISM->SetMobility(EComponentMobility::Movable);
+		ISM->SetupAttachment(&TargetParent);
+		ISM->SetStaticMesh(Batch.Mesh);
+		if (Material) ISM->SetMaterial(0, Material);
+		ISM->SetCanEverAffectNavigation(false);
+		ISM->SetGenerateOverlapEvents(false);
+		ISM->SetCollisionProfileName(bBlocks && !bPreview ? UCollisionProfile::BlockAll_ProfileName : UCollisionProfile::NoCollision_ProfileName);
+		ISM->SetAffectDistanceFieldLighting(false);
+		ISM->SetVisibleInRayTracing(false);
+		ISM->SetCastShadow(bBlocks);
+		for (FTransform& Part : Batch.Parts) Part = Part * LocalFrame;
+		ISM->AddInstances(Batch.Parts, false, false, false);
+		ISM->RegisterComponent();
+	};
+
+	UMaterialInterface* GlowBase = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalGlow.M_OrbitalGlow"));
+	UMaterialInstanceDynamic* VentGlow = GlowBase ? UMaterialInstanceDynamic::Create(GlowBase, Owner) : nullptr;
+	if (VentGlow)
+	{
+		VentGlow->SetVectorParameterValue(TEXT("ColorA"), FLinearColor(1.0f, 0.42f, 0.06f));
+		VentGlow->SetVectorParameterValue(TEXT("ColorB"), FLinearColor(0.75f, 0.14f, 0.01f));
+		VentGlow->SetScalarParameterValue(TEXT("EmissiveStrength"), 5.5f);
+		VentGlow->SetScalarParameterValue(TEXT("FlowSpeed"), 0.35f);
+	}
+	if (OutVentGlowMID) *OutVentGlowMID = VentGlow;
+
+	UMaterialInterface* RockBase = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/RockEnv_Pack/Instancials/Rock/MI_Rock_2.MI_Rock_2"));
+	UMaterialInstanceDynamic* RockMat = RockBase ? UMaterialInstanceDynamic::Create(RockBase, Owner) : nullptr;
+	if (RockMat) RockMat->SetScalarParameterValue(TEXT("Texture UV"), 5.f);
+
+	FBatch GlowPlug(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	FBatch GlowCracks(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	FBatch RimRocksA(TEXT("/Game/RockEnv_Pack/Meshes/Cliff_Rocks/SM_Cliff_Rock_3.SM_Cliff_Rock_3"));
+	FBatch RimRocksB(TEXT("/Game/RockEnv_Pack/Meshes/Cliff_Rocks/SM_Cliff_Rock_4.SM_Cliff_Rock_4"));
+
+	// Molten glowing floor pocket at the bottom of the borehole.
+	GlowPlug.Add({0.0, 0.0, -(VentDepthM - 0.5)}, {8.8, 8.8, 2.4});
+
+	// 8 vertical glowing magma fissure ribs lining the lower shaft wall.
+	for (int32 I = 0; I < 8; ++I)
+	{
+		const double A = UE_TWO_PI * double(I) / 8.0;
+		const FQuat Q(FVector::UpVector, A);
+		const FVector Pos(FMath::Cos(A) * 5.2, FMath::Sin(A) * 5.2, -24.0);
+		GlowCracks.Add(Pos, {0.42, 0.55, 22.0}, Q);
+	}
+
+	// 8 glowing radial hairline fissures on the crater rim & surrounding crust (clearly visible from orbit).
+	FRandomStream Rng(0x7E47);
+	for (int32 I = 0; I < 8; ++I)
+	{
+		const double BaseA = UE_TWO_PI * double(I) / 8.0 + Rng.FRandRange(-0.12f, 0.12f);
+		for (int32 Seg = 0; Seg < 3; ++Seg)
+		{
+			const double R0 = 8.2 + Seg * 5.4;
+			const double R1 = R0 + 5.8;
+			const double Ang = BaseA + Rng.FRandRange(-0.18f, 0.18f);
+			const double Rm = (R0 + R1) * 0.5;
+			const FVector Pos(FMath::Cos(Ang) * Rm, FMath::Sin(Ang) * Rm, 2.2 - Seg * 0.9);
+			const FQuat Q = FRotator(-6.0 + Seg * 1.5, FMath::RadiansToDegrees(Ang), 0.0).Quaternion();
+			GlowCracks.Add(Pos, {R1 - R0, 0.65 - Seg * 0.12, 0.75}, Q);
+		}
+	}
+
+	// 10 jagged basalt boulders framing the borehole lip (clear of the 6.8m opening!).
+	for (int32 I = 0; I < 10; ++I)
+	{
+		const double A = UE_TWO_PI * double(I) / 10.0 + Rng.FRandRange(-0.15f, 0.15f);
+		const double Dist = Rng.FRandRange(12.8f, 18.2f);
+		const double ScaleW = Rng.FRandRange(3.2f, 5.8f);
+		const double ScaleH = Rng.FRandRange(2.4f, 5.2f);
+		const FVector Pos(FMath::Cos(A) * Dist, FMath::Sin(A) * Dist, 1.4 + ScaleH * 0.15);
+		const FQuat Q = FRotator(Rng.FRandRange(-16.f, 16.f), FMath::RadiansToDegrees(A) + Rng.FRandRange(-45.f, 45.f), Rng.FRandRange(-18.f, 18.f)).Quaternion();
+		(I % 2 ? RimRocksA : RimRocksB).Add(Pos, {ScaleW, ScaleW * 0.78, ScaleH}, Q);
+	}
+
+	Install(Parent, VentSite, GlowPlug, VentGlow, false);
+	Install(Parent, VentSite, GlowCracks, VentGlow, false);
+	Install(Parent, VentSite, RimRocksA, RockMat, false);
+	Install(Parent, VentSite, RimRocksB, RockMat, false);
+}
+
+void BuildShatteredCoreAndDebris(USceneComponent& CoreParent, USceneComponent& DebrisParent, float RadiusCm, bool bPreview)
+{
+	AActor* Owner = CoreParent.GetOwner();
+	const double Unit = double(RadiusCm) / ReferenceRadius;
+	const FTransform PlanetScale(FQuat::Identity, FVector::ZeroVector, FVector(Unit));
+	const EObjectFlags Flags = bPreview ? (RF_Transient | RF_DuplicateTransient | RF_TextExportTransient) : RF_Transient;
+
+	auto Install = [&](USceneComponent& TargetParent, FBatch& Batch, UMaterialInterface* Material,
+		bool bBlocks, FName ExtraTag = NAME_None)
+	{
+		if (!Batch.Mesh || Batch.Parts.IsEmpty()) return;
+		auto* ISM = NewObject<UOrbitalLocalISM>(Owner, NAME_None, Flags);
+#if WITH_EDITORONLY_DATA
+		ISM->bIsEditorOnly = bPreview;
+#endif
+		ISM->ComponentTags.Add(TEXT("CalderaRift"));
+		if (!ExtraTag.IsNone()) ISM->ComponentTags.Add(ExtraTag);
+		if (bBlocks && !bPreview) ISM->ComponentTags.Add(SolidTag);
+		ISM->SetMobility(EComponentMobility::Movable);
+		ISM->SetupAttachment(&TargetParent);
+		ISM->SetStaticMesh(Batch.Mesh);
+		if (Material) ISM->SetMaterial(0, Material);
+		ISM->SetCanEverAffectNavigation(false);
+		ISM->SetGenerateOverlapEvents(false);
+		ISM->SetCollisionProfileName(bBlocks && !bPreview ? UCollisionProfile::BlockAll_ProfileName : UCollisionProfile::NoCollision_ProfileName);
+		ISM->SetAffectDistanceFieldLighting(false);
+		ISM->SetVisibleInRayTracing(false);
+		ISM->SetCastShadow(bBlocks);
+		for (FTransform& Part : Batch.Parts) Part = Part * PlanetScale;
+		ISM->AddInstances(Batch.Parts, false, false, false);
+		ISM->RegisterComponent();
+	};
+
+	auto Finish = [Owner](const TCHAR* Path)
+	{
+		auto* Base = LoadObject<UMaterialInterface>(nullptr, Path);
+		if (!Base) UE_LOG(LogERWFC, Error, TEXT("[Orbital] Missing Caldera finish %s"), Path);
+		return Base ? UMaterialInstanceDynamic::Create(Base, Owner) : nullptr;
+	};
+
+	auto* Stone = Finish(TEXT("/Game/Orbital/Materials/M_OrbitalAshlar.M_OrbitalAshlar"));
+	if (Stone) Stone->SetVectorParameterValue(TEXT("Tint"), FLinearColor(.055f, .047f, .046f));
+	auto* AmberGlow = Finish(TEXT("/Game/Orbital/Materials/M_OrbitalGlow.M_OrbitalGlow"));
+	if (AmberGlow)
+	{
+		AmberGlow->SetVectorParameterValue(TEXT("ColorA"), FLinearColor(1.f, .46f, .08f));
+		AmberGlow->SetVectorParameterValue(TEXT("ColorB"), FLinearColor(.58f, .19f, .02f));
+		AmberGlow->SetScalarParameterValue(TEXT("EmissiveStrength"), 3.6f);
+		AmberGlow->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f);
+	}
+	auto* BlueGlow = Finish(TEXT("/Game/Orbital/Materials/M_OrbitalGlow.M_OrbitalGlow"));
+	if (BlueGlow)
+	{
+		BlueGlow->SetVectorParameterValue(TEXT("ColorA"), FLinearColor(.42f, .72f, 1.f));
+		BlueGlow->SetVectorParameterValue(TEXT("ColorB"), FLinearColor(.14f, .34f, .82f));
+		BlueGlow->SetScalarParameterValue(TEXT("EmissiveStrength"), 3.8f);
+		BlueGlow->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f);
+	}
+	auto* Marble = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/Architecture/MI_Marble_1.MI_Marble_1"));
+	auto* Rock = Finish(TEXT("/Game/RockEnv_Pack/Instancials/Rock/MI_Rock_2.MI_Rock_2"));
+	if (Rock) Rock->SetScalarParameterValue(TEXT("Texture UV"), 5.f);
+
+	// 1. Layer 3: Tilted Monolith Cube Core at planet center (0,0,0).
+	FBatch CoreSolid, CoreInlay, CoreLamps;
+	CoreSolid.Add(FVector::ZeroVector, FVector(2.0 * HeartHalfSize), Heart);
+	const FVector Axes[] = {Heart.GetAxisX(), Heart.GetAxisY(), Heart.GetAxisZ()};
+	for (int32 Axis = 0; Axis < 3; ++Axis)
+	for (double Side : {-1., 1.})
+	{
+		const FQuat Q = FRotationMatrix::MakeFromZX(Axes[Axis] * Side, Axes[(Axis + 1) % 3]).ToQuat();
+		for (int32 J = 0; J < 4; ++J)
+		{
+			const FQuat Edge = Q * FQuat(FVector::UpVector, J * UE_HALF_PI);
+			CoreLamps.Add(Edge.RotateVector({0, 36, HeartHalfSize + 0.15}), {72, 1.1, 0.45}, Edge);
+			CoreInlay.Add(Edge.RotateVector({-17, 29, HeartHalfSize + 0.40}), {23, 3.0, 1.0}, Edge);
+		}
+	}
+	Install(CoreParent, CoreSolid, Stone, true, CoreTag);
+	Install(CoreParent, CoreInlay, Marble, false, CoreTag);
+	Install(CoreParent, CoreLamps, AmberGlow, false, CoreTag);
+
+	// 2. Ejected rock debris wakes around Layer 0 ruptures (strictly clear of anchors & breach flight lanes).
+	FBatch Tall(TEXT("/Game/RockEnv_Pack/Meshes/Cliff_Rocks/SM_Cliff_Rock_4.SM_Cliff_Rock_4"));
+	FBatch Wide(TEXT("/Game/RockEnv_Pack/Meshes/Cliff_Rocks/SM_Cliff_Rock_9.SM_Cliff_Rock_9"));
+	FBatch Slab(TEXT("/Game/RockEnv_Pack/Meshes/Cliff_Rocks/SM_Cliff_Rock_3.SM_Cliff_Rock_3"));
+	FBatch RimAmber, RimBlue;
+
+	const double AnchorCos = FMath::Cos(FMath::DegreesToRadians(18.0));
+	const double BreachCos = FMath::Cos(FMath::DegreesToRadians(14.0));
+	auto IsClearForDebris = [&](const FVector& Dir) -> bool
+	{
+		if ((Dir | (-FVector::ForwardVector)) > AnchorCos || (Dir | FVector::UpVector) > AnchorCos) return false;
+		for (const FVector& M : MonolithDirs) if ((Dir | M) > AnchorCos) return false;
+		for (const FVector& B : Layer0Breaches) if ((Dir | B) > BreachCos) return false;
+		return true;
+	};
+
+	FRandomStream Scatter(0xCA1D);
+	for (int32 K = 0; K < int32(UE_ARRAY_COUNT(Layer0Breaches)); ++K)
+	{
+		const FVector Out = Layer0Breaches[K];
+		FVector Along, Across;
+		Out.FindBestAxisVectors(Along, Across);
+		for (int32 J = 0; J < 16; ++J)
+		{
+			const double Ang = UE_TWO_PI * double(J) / 16.0 + Scatter.FRandRange(-0.2f, 0.2f);
+			const double ConeRad = FMath::DegreesToRadians(Scatter.FRandRange(18.f, 34.f));
+			const FVector Dir = (Out * FMath::Cos(ConeRad)
+				+ (Along * FMath::Cos(Ang) + Across * FMath::Sin(Ang)) * FMath::Sin(ConeRad)).GetSafeNormal();
+			if (!IsClearForDebris(Dir)) continue;
+			const double R = Scatter.FRandRange(298.f, 375.f);
+			const double Size = Scatter.FRandRange(11.f, 36.f) * (J % 4 == 0 ? 1.35 : 0.72);
+			const FQuat Q = FRotationMatrix::MakeFromZX(Dir, Along).ToQuat()
+				* FRotator(Scatter.FRandRange(-42.f, 42.f), K * 37. + J * 19., J * 43.).Quaternion();
+			(J % 3 == 0 ? Slab : (J % 2 ? Wide : Tall)).Add(Dir * R, {Size, Size * 0.68, Size * 0.50}, Q);
+		}
+	}
+
+	// Subtle wayfinding breach rim accents (18..24 deg off breach axis so the inner 16 deg tunnel is 100% open).
+	auto AddBreachRing = [&](const FVector& BreachAxis, double RadiusM, FBatch& GlowBatch, bool bWithTeeth)
+	{
+		FVector X, Y;
+		BreachAxis.FindBestAxisVectors(X, Y);
+		for (int32 I = 0; I < 6; ++I)
+		{
+			const double Ang = UE_TWO_PI * double(I) / 6.0 + 0.25;
+			const double Cone = FMath::DegreesToRadians(20.5);
+			const FVector Tangent = X * FMath::Cos(Ang) + Y * FMath::Sin(Ang);
+			const FVector Dir = (BreachAxis * FMath::Cos(Cone) + Tangent * FMath::Sin(Cone)).GetSafeNormal();
+			const FQuat Q = FRotationMatrix::MakeFromZX(Dir, BreachAxis ^ Tangent).ToQuat();
+			GlowBatch.Add(Dir * RadiusM, {10.5, 1.3, 1.1}, Q);
+			if (bWithTeeth && I % 2 == 0)
+			{
+				Tall.Add(Dir * (RadiusM - 4.0), {8.5, 7.0, 16.0},
+					Q * FRotator(14.0, I * 37.0, -8.0).Quaternion());
+			}
+		}
+	};
+	for (const FVector& B : Layer1Breaches) AddBreachRing(B, ShellRadii[1], RimAmber, true);
+	for (const FVector& B : Layer2Breaches) AddBreachRing(B, ShellRadii[2], RimBlue, false);
+
+	Install(DebrisParent, Tall, Rock, true);
+	Install(DebrisParent, Wide, Rock, true);
+	Install(DebrisParent, Slab, Rock, true);
+	Install(DebrisParent, RimAmber, AmberGlow, false);
+	Install(DebrisParent, RimBlue, BlueGlow, false);
 }
 }

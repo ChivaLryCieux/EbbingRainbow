@@ -1,5 +1,6 @@
 #include "Orbital/OrbitalHUD.h"
 #include "Campaign/ERInventorySubsystem.h"
+#include "Orbital/OrbitalCalderaFracture.h"
 #include "Orbital/OrbitalCharacter.h"
 #include "Orbital/OrbitalGameMode.h"
 #include "Orbital/OrbitalGravitySubsystem.h"
@@ -1250,6 +1251,49 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 	// 1. 世界空间标记：必须 bypass 面罩映射，否则会与真实世界位置错位
 	{
 		FVisorBypassScope Scope(this);
+
+		// Minimalist geometric beacon + [G] bomb keycap for Caldera's intact borehole (zero prose).
+		if (Stage)
+		{
+			if (const UOrbitalCalderaFractureComponent* Frac = Stage->GetCalderaFracture())
+			{
+				const ECalderaFractureState FState = Frac->GetState();
+				if (FState == ECalderaFractureState::Intact || FState == ECalderaFractureState::Detonating)
+				{
+					const FVector VentWorld = Frac->GetVentMouthWorldLocation();
+					const float DistToVent = FVector::Dist(Hero->GetActorLocation(), VentWorld);
+					if (DistToVent <= 120000.f || Hero->GetReferenceBodyIndex() == 0)
+					{
+						const FVector VentProj = Canvas->Project(VentWorld);
+						if (VentProj.Z > 0.f && VentProj.X > 16.f && VentProj.X < W - 16.f && VentProj.Y > 16.f && VentProj.Y < H - 16.f)
+						{
+							const float Pulse = (FState == ECalderaFractureState::Detonating)
+								? (1.0f + 0.45f * FMath::Sin(Frac->GetStateProgress() * UE_TWO_PI * 6.0f))
+								: 1.0f;
+							const FLinearColor VCol(1.0f, 0.50f, 0.08f, 0.92f);
+							DrawDiamond(VentProj.X, VentProj.Y, 10.f * S * Pulse, S, VCol, 1.5f * S, false);
+							DrawDiamond(VentProj.X, VentProj.Y, 5.f * S, S, VCol, 1.2f * S, FState == ECalderaFractureState::Detonating);
+							// Downward chevron pointing into the borehole
+							DrawShadowLine(VentProj.X - 6.f * S, VentProj.Y - 16.f * S, VentProj.X, VentProj.Y - 10.f * S, S, VCol, 1.4f * S);
+							DrawShadowLine(VentProj.X + 6.f * S, VentProj.Y - 16.f * S, VentProj.X, VentProj.Y - 10.f * S, S, VCol, 1.4f * S);
+						}
+					}
+
+					if (FState == ECalderaFractureState::Intact && !Hero->IsPiloting() && Frac->IsNearVentForPrompt(Hero->GetActorLocation()))
+					{
+						const float Y = CY + 60.f * S;
+						const FLinearColor BombCol(1.0f, 0.50f, 0.08f, 1.0f);
+						// Minimalist bomb diamond + downward drop chevron
+						DrawDiamond(CX, Y - 14.f * S, 6.5f * S, S, BombCol, 1.6f * S, false);
+						DrawShadowLine(CX, Y - 5.f * S, CX, Y + 5.f * S, S, BombCol, 1.5f * S);
+						DrawShadowLine(CX - 4.5f * S, Y + 1.f * S, CX, Y + 5.5f * S, S, BombCol, 1.5f * S);
+						DrawShadowLine(CX + 4.5f * S, Y + 1.f * S, CX, Y + 5.5f * S, S, BombCol, 1.5f * S);
+						DrawBoxOutline(CX - 12.f * S, Y + 11.f * S, 24.f * S, 24.f * S, S, OrbWhite, 1.4f * S);
+						DrawResonantText(TEXT("G"), CX, Y + 13.f * S, 15.f, S, OrbWhite, true);
+					}
+				}
+			}
+		}
 
 		// Minimalist [F] keycap + diamond spider emblem when beside the Reliquary entrance wake cube.
 		if (Stage && !Hero->IsPiloting() && Stage->CanWakeReliquaryBoss())

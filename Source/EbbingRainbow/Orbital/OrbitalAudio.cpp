@@ -84,6 +84,64 @@ void UOrbitalAudioSubsystem::SynthesizeAll()
 		}
 		FinalizePCM(Buf, Waveforms[static_cast<int32>(EOrbitalSFX::HullImpact)]);
 	}
+
+	// BombThrow: crisp mechanical eject + air whoosh
+	{
+		TArray<float> Buf = MakeFloatBuffer(0.22f);
+		float Ph = 0.f;
+		float LP = 0.f;
+		for (int32 I = 0; I < Buf.Num(); ++I)
+		{
+			const float T = float(I) / float(SampleRate);
+			const float Env = FMath::Min(1.f, T / 0.008f) * FMath::Exp(-T * 15.f);
+			const float Freq = FMath::Lerp(280.f, 95.f, FMath::Clamp(T / 0.16f, 0.f, 1.f));
+			Ph += 2.f * PI * Freq / float(SampleRate);
+			LP = FMath::Lerp(LP, Rng.FRandRange(-1.f, 1.f), 0.18f);
+			Buf[I] = (0.52f * FMath::Sin(Ph) + 0.38f * LP) * Env * 0.58f;
+		}
+		FinalizePCM(Buf, Waveforms[static_cast<int32>(EOrbitalSFX::BombThrow)]);
+	}
+
+	// SeismicRumble: deep sub-bass planetary groan during detonation countdown
+	{
+		TArray<float> Buf = MakeFloatBuffer(0.65f);
+		float Ph1 = 0.f, Ph2 = 0.f;
+		float LP = 0.f;
+		for (int32 I = 0; I < Buf.Num(); ++I)
+		{
+			const float T = float(I) / float(SampleRate);
+			const float Env = FMath::Min(1.f, T / 0.08f) * FMath::Exp(-T * 2.4f);
+			Ph1 += 2.f * PI * 38.f / float(SampleRate);
+			Ph2 += 2.f * PI * 57.f / float(SampleRate);
+			LP = FMath::Lerp(LP, Rng.FRandRange(-1.f, 1.f), 0.05f);
+			Buf[I] = (0.55f * FMath::Sin(Ph1) + 0.30f * FMath::Sin(Ph2) + 0.65f * LP) * Env * 0.72f;
+		}
+		FinalizePCM(Buf, Waveforms[static_cast<int32>(EOrbitalSFX::SeismicRumble)]);
+	}
+
+	// PlanetaryDetonation: huge sub-bass boom + cascading rock crackle
+	{
+		TArray<float> Buf = MakeFloatBuffer(1.65f);
+		float PhLow = 0.f;
+		float PhSub = 0.f;
+		float LP = 0.f;
+		for (int32 I = 0; I < Buf.Num(); ++I)
+		{
+			const float T = float(I) / float(SampleRate);
+			const float Attack = FMath::Min(1.f, T / 0.012f);
+			const float BoomEnv = Attack * FMath::Exp(-T * 2.1f);
+			const float NoiseEnv = Attack * FMath::Exp(-T * 3.2f);
+			const float Freq = FMath::Lerp(96.f, 26.f, FMath::Clamp(T / 0.65f, 0.f, 1.f));
+			PhLow += 2.f * PI * Freq / float(SampleRate);
+			PhSub += 2.f * PI * (Freq * 0.55f) / float(SampleRate);
+			LP = FMath::Lerp(LP, Rng.FRandRange(-1.f, 1.f), FMath::Lerp(0.35f, 0.06f, FMath::Clamp(T / 1.2f, 0.f, 1.f)));
+			const float Sample = 0.68f * FMath::Sin(PhLow) * BoomEnv
+				+ 0.42f * FMath::Sin(PhSub) * BoomEnv
+				+ 0.58f * LP * NoiseEnv;
+			Buf[I] = FMath::Clamp(Sample * 0.85f, -0.98f, 0.98f);
+		}
+		FinalizePCM(Buf, Waveforms[static_cast<int32>(EOrbitalSFX::PlanetaryDetonation)]);
+	}
 }
 
 void UOrbitalAudioSubsystem::PlayThrusterPulse(float Intensity, bool bBoost, bool bBrake)
@@ -109,4 +167,19 @@ void UOrbitalAudioSubsystem::PlayHullImpact(float Intensity)
 		FMath::Clamp(Clamped * 0.78f, 0.18f, 0.85f),
 		FMath::Lerp(0.85f, 1.15f, Clamped),
 		0.14f);
+}
+
+void UOrbitalAudioSubsystem::PlayBombThrow()
+{
+	PlayPCM2D(static_cast<int32>(EOrbitalSFX::BombThrow), 0.72f, 1.0f, 0.15f);
+}
+
+void UOrbitalAudioSubsystem::PlaySeismicRumble()
+{
+	PlayPCM2D(static_cast<int32>(EOrbitalSFX::SeismicRumble), 0.82f, 0.96f, 0.45f);
+}
+
+void UOrbitalAudioSubsystem::PlayPlanetaryDetonation()
+{
+	PlayPCM2D(static_cast<int32>(EOrbitalSFX::PlanetaryDetonation), 0.95f, 1.0f, 0.50f);
 }

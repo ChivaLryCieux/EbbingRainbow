@@ -14,6 +14,13 @@ class UStaticMeshComponent;
 
 EBBINGRAINBOW_API void ApplyOrbitalStrataMaterialParams(UMaterialInstanceDynamic* Surface, bool bIce);
 
+UENUM(BlueprintType)
+enum class ECalderaEditorPreviewMode : uint8
+{
+	Intact = 0,
+	Shattered
+};
+
 /**
  * Outliner-placeable orbital starfield skybox actor (renders identically in Editor Viewport and PIE/runtime).
  */
@@ -93,6 +100,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet")
 	bool bIceWorld = true;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (EditCondition = "!bIceWorld"))
+	ECalderaEditorPreviewMode CalderaPreviewMode = ECalderaEditorPreviewMode::Intact;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (ClampMin = "300.0"))
 	float SurfaceRadius = 4950.f;
 
@@ -140,6 +150,9 @@ public:
 	FOrbitalKeplerOrbit Orbit;
 
 private:
+	UPROPERTY(Transient)
+	TObjectPtr<USceneComponent> PreviewRoot;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UOrbitalTerrainMesh> PreviewTerrain;
 

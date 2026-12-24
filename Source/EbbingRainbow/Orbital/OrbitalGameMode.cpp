@@ -6,6 +6,7 @@
 #include "Campaign/ERNPCActor.h"
 #include "Campaign/ERRunSubsystem.h"
 #include "Orbital/OrbitalCharacter.h"
+#include "Orbital/OrbitalCalderaFracture.h"
 #include "Orbital/OrbitalCalderaRift.h"
 #include "Orbital/OrbitalGlacierSite.h"
 #include "Orbital/OrbitalGravitySubsystem.h"
@@ -363,6 +364,40 @@ void AOrbitalGameMode::ShowFrontEnd(APlayerController* PC, bool bFromPause)
 				DebugActions.Add(MoveTemp(Act));
 			}
 
+			// 5. Toggle Caldera borehole detonation / intact reset
+			{
+				UERHallHUD::FERFrontEndDebugAction Act;
+				Act.Id = TEXT("ToggleCalderaShatter");
+				Act.LabelProvider = [this]() -> FText
+				{
+					const UOrbitalCalderaFractureComponent* Frac = StageActor ? StageActor->GetCalderaFracture() : nullptr;
+					return (Frac && Frac->GetState() != ECalderaFractureState::Intact)
+						? INVTEXT("复原赤砾星")
+						: INVTEXT("引爆赤砾星");
+				};
+				Act.ActiveProvider = [this]() -> bool
+				{
+					const UOrbitalCalderaFractureComponent* Frac = StageActor ? StageActor->GetCalderaFracture() : nullptr;
+					return Frac && Frac->GetState() == ECalderaFractureState::Shattered;
+				};
+				Act.Action = [this]()
+				{
+					if (UOrbitalCalderaFractureComponent* Frac = StageActor ? StageActor->GetCalderaFracture() : nullptr)
+					{
+						if (Frac->GetState() == ECalderaFractureState::Intact)
+						{
+							Frac->TriggerDetonation(nullptr, false);
+						}
+						else
+						{
+							Frac->ResetToIntact();
+						}
+						EnterOrbitalFromFrontEnd();
+					}
+				};
+				DebugActions.Add(MoveTemp(Act));
+			}
+
 			FrontEndScreen->SetDebugActions(MoveTemp(DebugActions));
 		}
 #endif
@@ -549,12 +584,14 @@ void AOrbitalGameMode::SpawnOrbitalDrones(int32 Seed)
 		}
 	};
 
-	// Caldera A3 cross-layer drones near the moving slab and lower combat balcony.
+	// Caldera patrol drones orbiting above the intact borehole (outside terrain in both states).
 	if (const FOrbitalBodyRuntime* Caldera = StageActor->GetBody(0); Caldera && Caldera->PrimaryZone.IsValid())
 	{
-		const FTransform Site = OrbitalCalderaRift::Frame(Caldera->PrimaryZone->GetSurfaceRadius());
-		SpawnSiteDrone(0, Site.TransformPosition({12., -24., -33.}), 1400.f, EDroneKind::Concept, 0x51A1);
-		SpawnSiteDrone(0, Site.TransformPosition({-14., -22., -48.}), 1600.f, EDroneKind::SciFi, 0x51A2);
+		const double Radius = Caldera->PrimaryZone->GetSurfaceRadius();
+		FVector TangentA, TangentB;
+		OrbitalCalderaRift::VentDir.FindBestAxisVectors(TangentA, TangentB);
+		SpawnSiteDrone(0, OrbitalCalderaRift::VentDir * (Radius + 4800.0) + TangentA * 3200.0, 1800.f, EDroneKind::Concept, 0x51A1);
+		SpawnSiteDrone(0, OrbitalCalderaRift::VentDir * (Radius + 4800.0) - TangentA * 3200.0, 1800.f, EDroneKind::SciFi, 0x51A2);
 	}
 
 	// Glacier B3 patrol drones inside the sunken city plaza and ice plain ruin.

@@ -7,6 +7,7 @@
 
 class AOrbitalStageActor;
 class AOrbitalSkiff;
+class AOrbitalSeismicBomb;
 class UOrbitalJetpackComponent;
 class UOrbitalMovementComponent;
 class UOrbitalReferenceFrameComponent;
@@ -42,6 +43,7 @@ public:
 	void ToggleInertialDampeners();
 	void ToggleTargetLock();
 	void SetLockedTargetIndex(int32 InTargetIndex);
+	AOrbitalSeismicBomb* ThrowSeismicBomb(bool bBypassInputLock = false);
 	void RefreshOrbitalFrameAfterTeleport();
 	void PreMovementOrbitalStep(float DeltaSeconds);
 
@@ -94,6 +96,7 @@ protected:
 	virtual void UpdateMovementFeedback(float DeltaSeconds) override;
 
 private:
+	void OnThrowBombPressed();
 	void LeaveSeat(AOrbitalSkiff& Skiff);
 	void EnsureStageBinding();
 	void SyncCameraAndBodyTransform(bool bTeleport = false);
@@ -114,6 +117,7 @@ private:
 
 	float PendingMoveForward = 0.f;
 	float PendingMoveRight = 0.f;
+	float BombCooldown = 0.f;
 	bool bJumpHeld = false;
 	/** GFrameCounter of the last PreMovementOrbitalStep so the co-rotating carry runs exactly once per frame. */
 	uint64 LastOrbitalStepFrame = TNumericLimits<uint64>::Max();

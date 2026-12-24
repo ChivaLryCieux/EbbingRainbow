@@ -10,6 +10,7 @@
 #include "Orbital/OrbitalMovementComponent.h"
 #include "Orbital/OrbitalReferenceFrameComponent.h"
 #include "Orbital/OrbitalSceneBuilder.h"
+#include "Orbital/OrbitalSeismicBomb.h"
 #include "Orbital/OrbitalSkiff.h"
 #include "Orbital/OrbitalTargetingComponent.h"
 #include "Sanctum/SanctumRifle.h"
@@ -150,6 +151,7 @@ void AOrbitalCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCo
 	{
 		PlayerInputComponent->BindKey(EKeys::V, IE_Pressed, this, &AOrbitalCharacter::ToggleInertialDampeners);
 		PlayerInputComponent->BindKey(EKeys::K, IE_Pressed, this, &AOrbitalCharacter::RecallToStartBay);
+		PlayerInputComponent->BindKey(EKeys::G, IE_Pressed, this, &AOrbitalCharacter::OnThrowBombPressed);
 		PlayerInputComponent->BindKey(EKeys::T, IE_Pressed, this, &AOrbitalCharacter::ToggleTargetLock);
 		PlayerInputComponent->BindKey(EKeys::MiddleMouseButton, IE_Pressed, this, &AOrbitalCharacter::ToggleTargetLock);
 	}
@@ -306,6 +308,43 @@ void AOrbitalCharacter::SetLockedTargetIndex(int32 InTargetIndex)
 	Targeting->SetLockedTargetIndex(StageActor.Get(), InTargetIndex);
 }
 
+void AOrbitalCharacter::OnThrowBombPressed()
+{
+	ThrowSeismicBomb(false);
+}
+
+AOrbitalSeismicBomb* AOrbitalCharacter::ThrowSeismicBomb(bool bBypassInputLock)
+{
+	if (IsPiloting() || BombCooldown > 0.f) return nullptr;
+	if (!bBypassInputLock)
+	{
+		if (const APlayerController* PC = GetController<APlayerController>())
+		{
+			if (PC->bShowMouseCursor || PC->IsMoveInputIgnored()) return nullptr;
+		}
+	}
+	UWorld* World = GetWorld();
+	UCameraComponent* Cam = GetFirstPersonCameraComponent();
+	if (!World || !Cam) return nullptr;
+
+	EnsureStageBinding();
+	const FVector CamLoc = Cam->GetComponentLocation();
+	const FVector Fwd = GetViewQuat().GetForwardVector();
+	const FVector Up = GetViewQuat().GetUpVector();
+	const FVector SpawnLoc = CamLoc + Fwd * 90.0 - Up * 16.0;
+	const FVector BaseVel = GetOrbitalMovement() ? GetOrbitalMovement()->Velocity : FVector::ZeroVector;
+	const FVector RelVel = BaseVel + Fwd * 1550.0 + Up * 260.0;
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AOrbitalSeismicBomb* Bomb = World->SpawnActor<AOrbitalSeismicBomb>(SpawnLoc, GetViewQuat().Rotator(), Params);
+	if (!Bomb) return nullptr;
+
+	Bomb->Launch(StageActor.Get(), this, GetReferenceBodyIndex(), SpawnLoc, RelVel);
+	BombCooldown = 1.0f;
+	return Bomb;
+}
+
 float AOrbitalCharacter::GetDisplaySpeedCmPerSec() const
 {
 	const UOrbitalMovementComponent* Move = GetOrbitalMovement();
@@ -432,6 +471,7 @@ void AOrbitalCharacter::PreMovementOrbitalStep(float DeltaSeconds)
 
 void AOrbitalCharacter::Tick(float DeltaSeconds)
 {
+	BombCooldown = FMath::Max(0.f, BombCooldown - DeltaSeconds);
 	PreMovementOrbitalStep(DeltaSeconds);
 	Super::Tick(DeltaSeconds);
 	SyncCameraAndBodyTransform(false);

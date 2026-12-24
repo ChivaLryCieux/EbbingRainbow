@@ -153,7 +153,19 @@ FTransform FOrbitalKeplerOrbit::EvaluateTransform(double SimTimeSeconds, const F
 	if (OutAngularVelocity)
 	{
 		*OutAngularVelocity = BaseRot.RotateVector(SpinAxis) * SpinRate;
-		if (bAxialAttitude) *OutAngularVelocity += OrbitQ.GetAxisZ() * TangentRate;
+		if (bRadialAttitude)
+		{
+			const FVector RadialVec = Pos - StarCenter;
+			const double RadialLenSq = RadialVec.SizeSquared();
+			const double RadialRate = (RadialLenSq > 1.0)
+				? FVector::DotProduct(FVector::CrossProduct(RadialVec, Vel), OrbitQ.GetAxisZ()) / RadialLenSq
+				: 0.0;
+			*OutAngularVelocity += OrbitQ.GetAxisZ() * RadialRate;
+		}
+		else if (bProgradeAttitude)
+		{
+			*OutAngularVelocity += OrbitQ.GetAxisZ() * TangentRate;
+		}
 	}
 	const double SpinRad = FMath::Fmod(SpinRate * SimTimeSeconds, UE_DOUBLE_TWO_PI);
 	const FQuat SpinQ(SpinAxis, SpinRad);

@@ -14,6 +14,7 @@ class AOrbitalMonolithCube;
 struct FOrbitalGravitySample;
 class AOrbitalSunActor;
 class UMaterialInstanceDynamic;
+class UOrbitalCalderaFractureComponent;
 class UOrbitalCalderaShiftComponent;
 class UPointLightComponent;
 class USpotLightComponent;
@@ -56,6 +57,7 @@ public:
 	AOrbitalSunActor* GetSunActor() const { return SunActor.Get(); }
 	AOrbitalGravityZone* GetSunGravityZone() const { return SunGravityZone.Get(); }
 	const USpotLightComponent* GetCanopySun() const { return CanopySun; }
+	UOrbitalCalderaFractureComponent* GetCalderaFracture() const { return CalderaFracture.Get(); }
 	UOrbitalCalderaShiftComponent* GetCalderaShifter() const { return CalderaShifter.Get(); }
 	AOrbitalGlacierAtmosphere* GetGlacierAtmosphere() const { return GlacierAtmosphere.Get(); }
 #if !UE_BUILD_SHIPPING
@@ -119,6 +121,7 @@ private:
 	FOrbitalOasisTrial OasisTrial;
 
 	TWeakObjectPtr<UPointLightComponent> SolarKey;
+	TWeakObjectPtr<UOrbitalCalderaFractureComponent> CalderaFracture;
 	TWeakObjectPtr<UOrbitalCalderaShiftComponent> CalderaShifter;
 	TWeakObjectPtr<AOrbitalGlacierAtmosphere> GlacierAtmosphere;
 	UPROPERTY(Transient)

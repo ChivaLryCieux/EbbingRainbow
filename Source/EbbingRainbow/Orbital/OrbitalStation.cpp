@@ -1,4 +1,5 @@
 #include "Orbital/OrbitalBuilder.h"
+#include "Orbital/OrbitalCalderaFracture.h"
 #include "Orbital/OrbitalCalderaRift.h"
 #include "Orbital/OrbitalCalderaShifter.h"
 #include "Orbital/OrbitalEditableActors.h"
@@ -229,27 +230,12 @@ void FOrbitalBuilder::BuildOrbit1Caldera(int32 Seed)
 	Field->ConfigureSphereZone(Radius, OuterRadius, GravityScale, Priority, Label, Accent);
 	Field->GetTerrain().Load(*HeightFile, Relief, Radius);
 
-	auto* Mesh = NewObject<UOrbitalTerrainMesh>(Pivot);
-	Mesh->SetMobility(EComponentMobility::Movable);
-	Mesh->SetupAttachment(Pivot->GetRootComponent());
-	Mesh->SetRelativeLocation(FVector::ZeroVector);
-	Mesh->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
-	Mesh->SetCanEverAffectNavigation(false);
-	Field->GetTerrain().Build(*Mesh, Radius, Steps, false);
-	if (auto* Strata = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalStrata.M_OrbitalStrata")))
+	if (auto* Fracture = NewObject<UOrbitalCalderaFractureComponent>(Pivot, TEXT("CalderaFracture")))
 	{
-		auto* Surface = UMaterialInstanceDynamic::Create(Strata, Pivot);
-		ApplyOrbitalStrataMaterialParams(Surface, false);
-		Mesh->SetMaterial(0, Surface);
-	}
-	Mesh->RegisterComponent();
-	OrbitalCalderaRift::Build(*Pivot->GetRootComponent(), Radius, false);
-	if (auto* Shifter = NewObject<UOrbitalCalderaShiftComponent>(Pivot, TEXT("CalderaShifter")))
-	{
-		Shifter->SetupAttachment(Pivot->GetRootComponent());
-		Shifter->RegisterComponent();
-		Shifter->Initialize(*Pivot->GetRootComponent(), Radius);
-		Stage.CalderaShifter = Shifter;
+		Fracture->SetupAttachment(Pivot->GetRootComponent());
+		Fracture->RegisterComponent();
+		Fracture->Initialize(*Pivot->GetRootComponent(), Field->GetTerrain(), Radius, Steps);
+		Stage.CalderaFracture = Fracture;
 	}
 
 	for (int32 I = 0; I < ObsCount; ++I)

@@ -64,7 +64,6 @@ void UOrbitalJetpackComponent::UpdateThrustersAndFuel(
 	bool bJumpHeld,
 	float DeltaSeconds)
 {
-	const bool bWasRidingWell = bRidingCalderaWell;
 	bRidingCalderaWell = false;
 
 	const bool bInputBlocked = PC && (PC->bShowMouseCursor || PC->IsMoveInputIgnored());
@@ -213,20 +212,8 @@ void UOrbitalJetpackComponent::UpdateThrustersAndFuel(
 		{
 			if ((bJumpHeld || bSpaceHeld) && !bInputBlocked)
 			{
-				if (AOrbitalGravityZone* Zone = Owner.GetActiveZone(); Zone && Zone->GetTerrain().HasRift())
-				{
-					const FTransform Site = OrbitalCalderaRift::Frame(Zone->GetSurfaceRadius()) * Zone->GetActorTransform();
-					const FVector P = Site.InverseTransformPosition(Owner.GetActorLocation());
-					// Only transfer a rider to the landing. Jumping on the landing itself
-					// must not pull the character back towards the shaft.
-					if ((bWasRidingWell || P.Z < OrbitalCalderaRift::Vault.Z - 2.)
-						&& OrbitalCalderaRift::RideWell(P, Site, Move.Velocity, DeltaSeconds))
-					{
-						bRidingCalderaWell = true;
-						AirborneHoldTime = 0.f;
-						return;
-					}
-				}
+				// Legacy Caldera light-well hijack removed so jumps near or inside the borehole
+				// and multi-layer shattered caverns stay purely player-controlled.
 			}
 
 			bool bUsedFuel = false;

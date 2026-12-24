@@ -183,6 +183,17 @@ int32 AOrbitalPlanetActor::GetClampedSteps() const
 
 void AOrbitalPlanetActor::ConsumeForRuntime()
 {
+	if (PreviewRoot)
+	{
+		TArray<USceneComponent*> PreviewChildren;
+		PreviewRoot->GetChildrenComponents(true, PreviewChildren);
+		for (int32 I = PreviewChildren.Num() - 1; I >= 0; --I)
+		{
+			if (PreviewChildren[I]) PreviewChildren[I]->DestroyComponent();
+		}
+		PreviewRoot->DestroyComponent();
+		PreviewRoot = nullptr;
+	}
 	if (PreviewTerrain)
 	{
 		TArray<USceneComponent*> RiftBatches;
@@ -225,10 +236,10 @@ void AOrbitalPlanetActor::OnConstruction(const FTransform& Transform)
 	}
 
 	const int32 Steps = GetClampedSteps();
-	const FString Key = FString::Printf(TEXT("%s|%.1f|%.1f|%d|%d|%d|%.1f|%.1f|%s"),
-		*HeightFile, SurfaceRadius, Relief, Steps, bIceWorld ? 1 : 0,
+	const FString Key = FString::Printf(TEXT("%s|%.1f|%.1f|%d|%d|%d|%d|%.1f|%.1f|%s"),
+		*HeightFile, SurfaceRadius, Relief, Steps, bIceWorld ? 1 : 0, int32(CalderaPreviewMode),
 		bHasDustRing ? 1 : 0, DustRingInner * DustRingScale, GetLocalDustOuter(), *DustRingRotation.ToCompactString());
-	if (PreviewTerrain && BuiltPreviewKey == Key && (bHasDustRing == (PreviewDustRing != nullptr)))
+	if ((PreviewTerrain || PreviewRoot) && BuiltPreviewKey == Key && (bHasDustRing == (PreviewDustRing != nullptr)))
 	{
 		return;
 	}
@@ -237,55 +248,88 @@ void AOrbitalPlanetActor::OnConstruction(const FTransform& Transform)
 	BuiltPreviewKey = Key;
 
 	constexpr EObjectFlags PreviewFlags = RF_Transient | RF_DuplicateTransient | RF_TextExportTransient;
-	PreviewTerrain = NewObject<UOrbitalTerrainMesh>(this, NAME_None, PreviewFlags);
-#if WITH_EDITORONLY_DATA
-	PreviewTerrain->bIsEditorOnly = true;
-#endif
-	PreviewTerrain->SetupAttachment(RootComponent);
-	PreviewTerrain->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	PreviewTerrain->SetCanEverAffectNavigation(false);
-	PreviewTerrain->SetCastShadow(true);
 
-	FOrbitalTerrain Terrain;
-	Terrain.Load(*HeightFile, Relief, bIceWorld ? 0.f : SurfaceRadius);
-	Terrain.Build(*PreviewTerrain, SurfaceRadius, Steps, bIceWorld);
-	PreviewTerrain->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-
-	if (UMaterialInterface* Strata = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalStrata.M_OrbitalStrata")))
+	if (!bIceWorld && CalderaPreviewMode == ECalderaEditorPreviewMode::Shattered)
 	{
-		UMaterialInstanceDynamic* Surface = UMaterialInstanceDynamic::Create(Strata, this);
-		ApplyOrbitalStrataMaterialParams(Surface, bIceWorld);
-		PreviewTerrain->SetMaterial(0, Surface);
+		FOrbitalTerrain Terrain;
+		Terrain.Load(*HeightFile, Relief, SurfaceRadius);
+
+		PreviewRoot = NewObject<USceneComponent>(this, NAME_None, PreviewFlags);
+#if WITH_EDITORONLY_DATA
+		PreviewRoot->bIsEditorOnly = true;
+#endif
+		PreviewRoot->SetupAttachment(RootComponent);
+		PreviewRoot->RegisterComponent();
+
+		TArray<UOrbitalTerrainMesh*> DummyPlates, DummyS1, DummyS2;
+		TArray<OrbitalCalderaRift::FShell0PlateAnim> DummyAnim;
+		TArray<FVector> DummyD1, DummyD2;
+		OrbitalCalderaRift::BuildShell0Plates(Terrain, *PreviewRoot, SurfaceRadius, Steps, true, true, DummyPlates, DummyAnim);
+		OrbitalCalderaRift::BuildInnerShellClusters(1, *PreviewRoot, SurfaceRadius, true, DummyS1, DummyD1);
+		OrbitalCalderaRift::BuildInnerShellClusters(2, *PreviewRoot, SurfaceRadius, true, DummyS2, DummyD2);
+		OrbitalCalderaRift::BuildShatteredCoreAndDebris(*PreviewRoot, *PreviewRoot, SurfaceRadius, true);
 	}
-	PreviewTerrain->RegisterComponent();
-	if (!bIceWorld) OrbitalCalderaRift::Build(*PreviewTerrain, SurfaceRadius, true);
 	else
 	{
-		const float GroundRadius = SurfaceRadius + Terrain.Offset(OrbitalGlacierSite::SiteNormal);
-		OrbitalGlacierSite::Build(*PreviewTerrain, SurfaceRadius, GroundRadius, GravityOuterRadius, true);
-		if (UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")))
-		{
-			auto* CloudPreview = NewObject<UStaticMeshComponent>(this, NAME_None, PreviewFlags);
+		PreviewTerrain = NewObject<UOrbitalTerrainMesh>(this, NAME_None, PreviewFlags);
 #if WITH_EDITORONLY_DATA
-			CloudPreview->bIsEditorOnly = true;
+		PreviewTerrain->bIsEditorOnly = true;
 #endif
-			CloudPreview->ComponentTags.Add(TEXT("GlacierSite"));
-			CloudPreview->SetupAttachment(PreviewTerrain);
-			CloudPreview->SetMobility(EComponentMobility::Movable);
-			CloudPreview->SetStaticMesh(Sphere);
-			const float CloudR = SurfaceRadius * float(OrbitalGlacierSite::CloudPreviewRadiusM / OrbitalGlacierSite::ReferenceRadius);
-			CloudPreview->SetRelativeScale3D(FVector(CloudR / 50.f));
-			CloudPreview->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
-			CloudPreview->SetCanEverAffectNavigation(false);
-			CloudPreview->SetGenerateOverlapEvents(false);
-			CloudPreview->SetCastShadow(false);
-			UMaterialInterface* CloudMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/MI_GlacierCloudShell.MI_GlacierCloudShell"));
-			if (!CloudMat)
+		PreviewTerrain->SetupAttachment(RootComponent);
+		PreviewTerrain->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		PreviewTerrain->SetCanEverAffectNavigation(false);
+		PreviewTerrain->SetCastShadow(true);
+
+		FOrbitalTerrain Terrain;
+		Terrain.Load(*HeightFile, Relief, bIceWorld ? 0.f : SurfaceRadius);
+		Terrain.Build(*PreviewTerrain, SurfaceRadius, Steps, bIceWorld);
+		PreviewTerrain->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+		if (UMaterialInterface* Strata = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalStrata.M_OrbitalStrata")))
+		{
+			UMaterialInstanceDynamic* Surface = UMaterialInstanceDynamic::Create(Strata, this);
+			ApplyOrbitalStrataMaterialParams(Surface, bIceWorld);
+			PreviewTerrain->SetMaterial(0, Surface);
+		}
+		PreviewTerrain->RegisterComponent();
+		if (!bIceWorld)
+		{
+			PreviewRoot = NewObject<USceneComponent>(this, NAME_None, PreviewFlags);
+#if WITH_EDITORONLY_DATA
+			PreviewRoot->bIsEditorOnly = true;
+#endif
+			PreviewRoot->SetupAttachment(PreviewTerrain);
+			PreviewRoot->RegisterComponent();
+			OrbitalCalderaRift::BuildIntactVentDetails(*PreviewRoot, Terrain, SurfaceRadius, true);
+		}
+		else
+		{
+			const float GroundRadius = SurfaceRadius + Terrain.Offset(OrbitalGlacierSite::SiteNormal);
+			OrbitalGlacierSite::Build(*PreviewTerrain, SurfaceRadius, GroundRadius, GravityOuterRadius, true);
+			if (UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")))
 			{
-				CloudMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_GlacierCloudShell.M_GlacierCloudShell"));
+				auto* CloudPreview = NewObject<UStaticMeshComponent>(this, NAME_None, PreviewFlags);
+#if WITH_EDITORONLY_DATA
+				CloudPreview->bIsEditorOnly = true;
+#endif
+				CloudPreview->ComponentTags.Add(TEXT("GlacierSite"));
+				CloudPreview->SetupAttachment(PreviewTerrain);
+				CloudPreview->SetMobility(EComponentMobility::Movable);
+				CloudPreview->SetStaticMesh(Sphere);
+				const float CloudR = SurfaceRadius * float(OrbitalGlacierSite::CloudPreviewRadiusM / OrbitalGlacierSite::ReferenceRadius);
+				CloudPreview->SetRelativeScale3D(FVector(CloudR / 50.f));
+				CloudPreview->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+				CloudPreview->SetCanEverAffectNavigation(false);
+				CloudPreview->SetGenerateOverlapEvents(false);
+				CloudPreview->SetCastShadow(false);
+				UMaterialInterface* CloudMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/MI_GlacierCloudShell.MI_GlacierCloudShell"));
+				if (!CloudMat)
+				{
+					CloudMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_GlacierCloudShell.M_GlacierCloudShell"));
+				}
+				if (CloudMat) CloudPreview->SetMaterial(0, CloudMat);
+				CloudPreview->RegisterComponent();
 			}
-			if (CloudMat) CloudPreview->SetMaterial(0, CloudMat);
-			CloudPreview->RegisterComponent();
 		}
 	}
 

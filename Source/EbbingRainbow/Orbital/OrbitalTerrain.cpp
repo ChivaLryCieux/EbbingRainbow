@@ -48,7 +48,7 @@ void FOrbitalTerrain::Build(UOrbitalTerrainMesh& Mesh, float Radius, int32 Steps
 {
 	if (HasRift())
 	{
-		OrbitalCalderaRift::BuildCrust(*this, Mesh, Radius, Steps);
+		OrbitalCalderaRift::BuildIntactSurface(*this, Mesh, Radius, Steps);
 		return;
 	}
 	// Integer cube coordinates weld all twelve edges and eight corners before displacement.

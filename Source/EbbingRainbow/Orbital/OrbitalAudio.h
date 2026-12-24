@@ -10,6 +10,9 @@ enum class EOrbitalSFX : uint8
 	GravityEnter,
 	GravityExit,
 	HullImpact,
+	BombThrow,
+	SeismicRumble,
+	PlanetaryDetonation,
 	Count
 };
 
@@ -28,6 +31,9 @@ public:
 	void PlayGravityEnter();
 	void PlayGravityExit();
 	void PlayHullImpact(float Intensity);
+	void PlayBombThrow();
+	void PlaySeismicRumble();
+	void PlayPlanetaryDetonation();
 
 protected:
 	virtual int32 GetWaveformCount() const override { return static_cast<int32>(EOrbitalSFX::Count); }

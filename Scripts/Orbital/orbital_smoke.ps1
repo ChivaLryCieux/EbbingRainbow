@@ -2,6 +2,7 @@ param(
     [ValidateRange(15, 144)][int]$Fps = 60,
     [switch]$ScaleTest,
     [switch]$CalderaWalk,
+    [switch]$CalderaFractureTest,
     [switch]$GlacierTest,
     [switch]$GravityTest,
     [switch]$Profile,
@@ -25,9 +26,14 @@ if ($TrailStart) {
 }
 $extra = @()
 if ($CalderaWalk) {
-    if ($GlacierTest -or $GravityTest -or $ScaleTest -or $Profile -or $TrailStart -or $HallOffsetTest) { throw 'Use -CalderaWalk as a separate run.' }
+    if ($CalderaFractureTest -or $GlacierTest -or $GravityTest -or $ScaleTest -or $Profile -or $TrailStart -or $HallOffsetTest) { throw 'Use -CalderaWalk as a separate run.' }
     $name = "CalderaWalk_$Fps"
     $extra += '-CalderaWalk'
+}
+if ($CalderaFractureTest) {
+    if ($CalderaWalk -or $GlacierTest -or $GravityTest -or $ScaleTest -or $Profile -or $TrailStart -or $HallOffsetTest -or $FrontEndTest -or $ReliquaryOnly -or $OasisGameplayTest) { throw 'Use -CalderaFractureTest as a separate run.' }
+    $name = "CalderaFractureTest_$Fps"
+    $extra += '-CalderaFractureTest'
 }
 if ($GlacierTest) {
     if ($CalderaWalk -or $GravityTest -or $ScaleTest -or $Profile -or $TrailStart -or $HallOffsetTest) { throw 'Use -GlacierTest as a separate run.' }
@@ -73,6 +79,16 @@ if ($FrontEndTest) {
     if ($p.ExitCode -ne 0 -or !($lines -match 'Cosmos start \+ Esc pause Hall front-end PASS') -or
         ($lines -match 'Fatal error:|Ensure condition failed|LogERWFC: Error:|LogWindows: Error:')) {
         throw "Orbital front-end test failed. See $log"
+    }
+    return
+}
+if ($CalderaFractureTest) {
+    if ($p.ExitCode -ne 0 -or !($lines -match '\[Orbital\] Caldera intact PASS') -or
+        !($lines -match '\[Orbital\] Caldera intact & bomb PASS') -or
+        !($lines -match '\[Orbital\] Caldera 4-layer shatter PASS') -or
+        !($lines -match '\[Orbital\] Caldera fracture test PASS') -or
+        ($lines -match 'Fatal error:|Ensure condition failed|LogERWFC: Error:|LogWindows: Error:')) {
+        throw "Caldera fracture test failed. See $log"
     }
     return
 }
