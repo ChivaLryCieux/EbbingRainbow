@@ -2,8 +2,10 @@
 #include "Orbital/OrbitalGameMode.h"
 
 #if !UE_BUILD_SHIPPING
+#include "Campaign/ERProjectile.h"
 #include "Orbital/OrbitalCharacter.h"
 #include "Orbital/OrbitalGravityZone.h"
+#include "Orbital/OrbitalMovementComponent.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalSolarSystem.h"
 #include "Sanctum/SanctumRifle.h"
@@ -12,6 +14,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Core/ERLog.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "TimerManager.h"
 
@@ -25,6 +28,10 @@ struct FViewCheck
 	FTransform MeshHome = FTransform::Identity;
 	double MaxGripDrift = 0., MaxLeftDrift = 0., MaxReach = 0.;
 	bool bSawEmpty = false;
+	int32 CheckedLaunches = 0;
+	TWeakObjectPtr<ASanctumProjectile> FlightProbe;
+	FVector LaunchPosition = FVector::ZeroVector;
+	bool bVerifiedInertia = false;
 
 	void Tick(AOrbitalCharacter* Hero)
 	{
@@ -127,11 +134,83 @@ struct FViewCheck
 		}
 		else
 		{
+			// Forward speed alone exceeds Vesper's muzzle speed. Both transverse axes
+			// must also be inherited, even if the pilot stops immediately after firing.
+			const FVector Drift(12000., 6000., 8000.);
+			constexpr int32 GroundShots = 6;
 			if (Frame == AutoStart) Hero->DoStartFiring();
+			if (CheckedLaunches > GroundShots && !bVerifiedInertia)
+			{
+				ASanctumProjectile* Wave = FlightProbe.Get();
+				if (!Wave || !Wave->IsPoolActive()) return Fail(TEXT("Lost free-flight projectile"));
+				const FVector Measured = (Wave->GetActorLocation() - LaunchPosition) / Hero->GetWorld()->GetDeltaSeconds();
+				const FVector Relative = Wave->GetActorForwardVector() * Rifle->GetWeaponRow().ProjectileSpeed;
+				if (!(Measured - Drift).Equals(Relative, .1))
+					return Fail(TEXT("Vesper did not retain launch velocity after braking"));
+				bVerifiedInertia = true;
+				UE_LOG(LogERWFC, Log, TEXT("[View] Vesper inertia PASS drift=%.2f relative=%.2f m/s"),
+					Drift.Size() * .01, (Measured - Drift).Size() * .01);
+			}
+			if (CheckedLaunches <= GroundShots)
+			{
+				if (Rifle->GetBulletCount() < Rifle->GetMagazineSize() - CheckedLaunches)
+				{
+					const auto* Muzzle = CastChecked<USceneComponent>(Rifle->GetDefaultSubobjectByName(TEXT("MuzzlePoint")));
+					FMinimalViewInfo POV;
+					Hero->GetFirstPersonCameraComponent()->GetCameraView(0.f, POV);
+					const FVector Tip = POV.TransformWorldToFirstPerson(Muzzle->GetComponentLocation(), true);
+					double Miss = UE_DOUBLE_BIG_NUMBER;
+					for (TActorIterator<ASanctumProjectile> It(Hero->GetWorld()); It; ++It)
+					{
+						if (It->IsPoolActive() && It->IsFromPlayer())
+						{
+							const double Distance = FVector::Dist(It->GetActorLocation(), Tip);
+							if (Distance < Miss)
+							{
+								FlightProbe = *It;
+								Miss = Distance;
+							}
+						}
+					}
+					UE_LOG(LogERWFC, Log, TEXT("[View] launch=%d muzzle error=%.4f cm"), CheckedLaunches + 1, Miss);
+					if (Miss > .1) return Fail(TEXT("Shot detached from muzzle during orbital carry and turn"));
+					++CheckedLaunches;
+					if (CheckedLaunches == GroundShots)
+					{
+						// Leave the solar gravity field and all moving reference frames.
+						const auto* Stage = Hero->GetStageActor();
+						double Extent = Stage->GetSunActor()->GravityOuterRadius;
+						for (const FOrbitalBodyRuntime& Body : Stage->GetBodies())
+						{
+							const double Far = Body.Orbit.SemiMajorAxis * (1. + Body.Orbit.Eccentricity);
+							Extent = FMath::Max(Extent, Far + Body.CylinderHalfLength + Body.FrameCaptureRadius);
+						}
+						Hero->SetActorLocation(Stage->GetSunLocation() + FVector::UpVector * (Extent + 100000.),
+							false, nullptr, ETeleportType::TeleportPhysics);
+						Hero->SetSmokeViewDirection(FVector::ForwardVector);
+						if (!Hero->IsInZeroG() || Hero->GetReferenceBodyIndex() != INDEX_NONE)
+							return Fail(TEXT("Missing deep-space launch frame"));
+						Hero->GetOrbitalMovement()->SetInertialDampeners(false);
+						Hero->GetOrbitalMovement()->Velocity = Drift;
+					}
+					else if (CheckedLaunches > GroundShots)
+					{
+						LaunchPosition = FlightProbe->GetActorLocation();
+						Hero->GetOrbitalMovement()->StopMovementImmediately();
+					}
+				}
+				if (CheckedLaunches < GroundShots)
+				{
+					Hero->ApplyLookDelta(4.f, 0.f, 0.f);
+					Hero->AddMovementInput(Hero->GetBodyQuat().GetRightVector(), .5f);
+				}
+			}
 			if (Rifle->IsReloading() && Rifle->GetBulletCount() == 0) bSawEmpty = true;
 			if (bSawEmpty && !Rifle->IsReloading() && Rifle->GetBulletCount() == Rifle->GetMagazineSize() - 1)
 			{
 				Hero->DoStopFiring();
+				if (!bVerifiedInertia) return Fail(TEXT("Missing automatic fire launch checks"));
+				UE_LOG(LogERWFC, Log, TEXT("[View] Vesper moving muzzle PASS shots=%d"), CheckedLaunches);
 				UE_LOG(LogERWFC, Log, TEXT("[View] PASS three gravity frames, manual reload, empty reload and resume"));
 				FPlatformMisc::RequestExit(false);
 				return;

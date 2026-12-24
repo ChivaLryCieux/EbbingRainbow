@@ -15,6 +15,32 @@
 
 **按任务查阅**　[设计新枪](#单枪开发模板) · [首批数值](#首批三把与基准) · [制作资产](#从建模配方到-ue-资产) · [绑定动作](#动画声音与手感) · [配置攻击](#数值和攻击怎样接入) · [验证](#回归与验收)
 
+## 新增玩家枪械
+
+所有玩家枪械共用 [`ASanctumProjectileWeapon`](../Source/EbbingRainbow/Sanctum/SanctumProjectileWeapon.cpp)。普通新枪在 [DT_Weapons.csv](../Content/Weapons/Data/DT_Weapons.csv) 增加一行即可，现有 [`ASanctumRifle`](../Source/EbbingRainbow/Sanctum/SanctumRifle.cpp) 负责装配。新增专用持枪类时继承同一个基类，把 `MuzzlePoint` 挂在第一人称枪模上，通过表现回调更新模型、动画和灯光。输入统一调用 `StartFiring` 和 `StopFiring`，发射时序、扣弹、反冲和弹丸生成由基类负责。
+
+| 字段 | 填写方式 |
+|---|---|
+| `MuzzleX/Y/Z` | 主体网格局部空间的枪口锚点，单位厘米 |
+| `ProjectileStyle` | 默认填 `Standard`，选择紫色半月时填 `Crescent`。弹形与发射规则独立 |
+| `ProjectileSpeed` | 相对枪口的速度，单位厘米/秒。夕祷的 7800 对应 78 米/秒 |
+| `PelletCount`、`SpreadDeg`、`Damage` | 每次齐射的弹丸数、散布半角和每颗弹丸基础伤害。一次齐射消耗一发弹药 |
+| `bFullAuto`、`RefireRate` | 是否按住连射、两次发射的基础间隔（秒） |
+
+基类在 `TG_PostPhysics` 等待手臂动画完成，用 `TransformWorldToFirstPerson` 对齐枪模与场景视野。每次发射只采样一次枪口位置和后坐前的三维移动速度。开放空间额外叠加天体参考系速度，圣匣内的父级变换已经携带这部分运动。所有弹丸从下一帧开始积分，离膛后独立飞行。
+
+只改表时，在编辑器关闭后从工程根运行以下命令，同步打包使用的 DataTable 并验证。若改过 C++，先按开发流程完成全量构建。
+
+```powershell
+. ./Scripts/Common/_paths.ps1
+$Importer = Join-Path $Proj 'Scripts/Weapons/import_weapons.py'
+& $EditorCmdExe $UProject -run=pythonscript "-script=$Importer --catalog-only" -nullrhi -unattended -nop4
+& ./Scripts/Sanctum/sanctum_smoke.ps1 -Seed 1 -WeaponTest
+& ./Scripts/Orbital/view_smoke.ps1
+```
+
+武器烟测逐行检查移动射击、弹丸数量、散布、枪口位置和速度，并用临时 ID 测试多弹半月。轨道视角烟测检查公转中的连射和深空高速斜飞时的开火急停。
+
 ## 一把枪从哪里开始
 
 先写一句玩家会转述的话。例如「我在赤砾星等两块岩板合拢，拿到了那把等一拍就能把弹束收紧的枪」。然后定下三件事。
@@ -112,6 +138,7 @@
 [生成器](../Scripts/Weapons/reliquary.py)用毫米描述几何，沿空间路径放样。主体 `Body`、左右曲线侧板 `Relief_L` 和 `Relief_R`、独立转动部件共用握把原点。生成时检查各转动件与固定结构的相交情况，角度间隔 5°，并校验夕祷的三圈径向范围互不重叠。
 
 - [持枪逻辑](../Source/EbbingRainbow/Sanctum/SanctumRifle.cpp)让附件继承枪身变换，两套视角共用转角。夕祷的外、中、内环分别以 18、26、−36°/秒旋转。每次成功射击叠加转速，最高达待机的 8 倍，松手后按 0.32 秒的时间常数衰减。香炉的 `Turbine` 以 96°/秒旋转。修改轴心、轴向或转速后，需把 `anchors.json` 的 UE 参数同步到 `Spins` 表与武器烟测。
+- 夕祷每发射出一道紫色半月波。两翼随开火时的视角横向展开，约 65 毫秒后宽 90 cm。两翼只发光，命中仍由中心半径 10 cm 的球形扫掠判定。展开速度和倾角在[弹丸逻辑](../Source/EbbingRainbow/Campaign/ERProjectile.cpp)中调整。修改弧线、颜色或尾光后，在 UE 中运行[材质生成脚本](../Scripts/Weapons/build_vesper_wave.py)重建 `M_VesperWave`，无需重新导入枪模。
 - [导入器](../Scripts/Weapons/import_weapons.py)把晷针三块网格的 `Ion` 槽绑定至 `M_GnomonFlow`。用局部 X 和游戏时间计算脉冲，每隔 42 cm 一道，沿枪口方向每秒移动 52.5 cm。瞄点保持常亮。
 
 材质使用 [专用色板](../Art/Weapons/reliquary_palette.json) 和 10 cm 平铺局部 UV。要修改铸造纹理可运行 `python Scripts/Weapons/cast_grain.py`，然后重新生成和导入。
@@ -164,8 +191,8 @@ powershell -ExecutionPolicy Bypass -File Scripts/Weapons/build_weapons.ps1 -Impo
 | 建议来源 | 拥有的数据 | 谁使用 |
 |---|---|---|
 | `Art/Weapons/Recipes/<WeaponId>.json` | 母型、截面、部件 ID、材质、人工覆盖件及表现种子 | Blender 批处理 |
-| `DT_Weapons.csv` | 稳定 ID、名称、表现 ID、握姿、攻击配置、每枪伤害、间隔、弹匣、换弹、视角后坐、零重力冲量 | 公共武器目录 |
-| `DT_WeaponAttacks.csv` | 扳机模式、弹型、弹丸数、半角、速度、寿命、命中规则与可选固有能力 | 射击逻辑 |
+| `DT_Weapons.csv` | 稳定 ID、名称、网格、枪口、扳机模式、弹形、弹丸数、半角、弹速、单颗伤害、间隔、弹匣、换弹和视角后坐 | 公共武器目录与发射基类 |
+| `DT_WeaponAttacks.csv`（规划） | 未来的多攻击模式、寿命、命中规则与可选固有能力 | 射击逻辑 |
 | 生成的表现资产 | 网格软引用、锚点、活动件变换、材质实例、音画配置引用 | 持枪、掉落与预览 |
 | `DT_WeaponSources.csv` | 发现点 ID、武器 ID、宿主 ID、局部变换、解锁条件 | 天体和圣匣各自的生成器 |
 

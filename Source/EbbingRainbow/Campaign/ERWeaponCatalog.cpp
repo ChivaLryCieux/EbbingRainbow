@@ -205,17 +205,18 @@ void FERWeaponCatalog::InitDefaults()
 	}
 	{
 		FERWeaponRow Row;
-		Row.DisplayName = TEXT("第五暮星");
+		Row.DisplayName = TEXT("夕祷");
 		Row.Origin = TEXT("第五轨道");
 		Row.Kind = EERWeaponKind::Rifle;
 		Row.ShortDesc = TEXT("默认制式脉冲步枪（C++ 兜底条目，与 DT_Weapons.csv 同步）");
 		Row.MeshPaths = TEXT("/Game/Weapons/Generated/Fifth_Vesper/SM_Fifth_Vesper_Body.SM_Fifth_Vesper_Body");
 		Row.VisualRotYaw = 90.f;
-		Row.MuzzleX = 56.f; Row.MuzzleY = 0.f; Row.MuzzleZ = 10.f;
-		Row.Damage = 24.f; Row.PelletCount = 1; Row.RefireRate = 0.115f;
-		Row.MagazineSize = 30; Row.ReloadDuration = 1.65f; Row.SpreadDeg = 0.6f;
-		Row.bFullAuto = true; Row.ProjectileSpeed = 6800.f; Row.ViewKickPitch = -0.22f;
-		Row.bDefaultUnlocked = true; Row.SortOrder = 0;
+		Row.MuzzleX = 55.4f; Row.MuzzleY = 0.f; Row.MuzzleZ = 10.3f;
+		Row.Damage = 17.f; Row.PelletCount = 1; Row.RefireRate = 0.082f;
+		Row.MagazineSize = 36; Row.ReloadDuration = 1.85f; Row.SpreadDeg = 0.95f;
+		Row.bFullAuto = true; Row.ProjectileSpeed = 7800.f; Row.ViewKickPitch = -0.17f;
+		Row.ProjectileStyle = EERProjectileStyle::Crescent;
+		Row.bDefaultUnlocked = true; Row.SortOrder = 7;
 		AddWeapon(TEXT("Fifth_Vesper"), Row);
 	}
 }

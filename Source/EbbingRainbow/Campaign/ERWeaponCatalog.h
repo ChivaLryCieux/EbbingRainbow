@@ -12,6 +12,14 @@ enum class EERWeaponKind : uint8
 	LongGun
 };
 
+/** 只选择弹丸和枪口的外观。所有样式使用相同的发射时序和惯性。 */
+UENUM(BlueprintType)
+enum class EERProjectileStyle : uint8
+{
+	Standard,
+	Crescent
+};
+
 /** 武器元信息行 (对应 Content/Weapons/Data/DT_Weapons.csv) */
 USTRUCT(BlueprintType)
 struct EBBINGRAINBOW_API FERWeaponRow : public FTableRowBase
@@ -87,8 +95,12 @@ struct EBBINGRAINBOW_API FERWeaponRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon")
 	bool bFullAuto = true;
 
+	/** 相对枪口的速度（cm/s），不含角色和天体的速度。 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon")
 	float ProjectileSpeed = 6800.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon")
+	EERProjectileStyle ProjectileStyle = EERProjectileStyle::Standard;
 
 	/** 每发视角俯仰后坐 (控制器俯仰输入增量) */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon")

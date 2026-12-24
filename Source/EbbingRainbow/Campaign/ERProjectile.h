@@ -5,13 +5,23 @@
 #include "ERProjectile.generated.h"
 
 class USphereComponent;
+class UMaterialInterface;
+class UStaticMesh;
 class UStaticMeshComponent;
 
 enum class ESanctumRound : uint8
 {
 	Standard,
 	Pulse,
-	Tracer
+	Tracer,
+	Crescent
+};
+
+/** A post-physics muzzle already includes the current frame's movement and view rotation. */
+enum class EProjectileLaunch : uint8
+{
+	Immediate,
+	PostPhysicsMuzzle
 };
 
 /**
@@ -36,7 +46,8 @@ public:
 		float EmissiveStrength,
 		const FVector& VisualScale,
 		float InLifeSeconds,
-		ESanctumRound InRound = ESanctumRound::Standard);
+		ESanctumRound InRound = ESanctumRound::Standard,
+		EProjectileLaunch Launch = EProjectileLaunch::Immediate);
 
 	virtual void Tick(float DeltaSeconds) override;
 	void Deactivate();
@@ -56,6 +67,17 @@ private:
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> Visual;
 
+	UPROPERTY()
+	TObjectPtr<UStaticMesh> SphereMesh;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMesh> CrescentMesh;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> CrescentMaterial;
+
+	float CrescentAge = 0.f;
+	uint64 SkipMovementFrame = MAX_uint64;
 	TWeakObjectPtr<AActor> Shooter;
 	FVector Velocity = FVector::ZeroVector;
 	bool bActive = false;

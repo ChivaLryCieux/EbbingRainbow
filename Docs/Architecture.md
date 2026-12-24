@@ -56,6 +56,7 @@
 - 遗物目录：[`ERRelicCatalog`](../Source/EbbingRainbow/Campaign/ERRelicCatalog.h)
 - 奖励子系统：[`ERRewardSubsystem`](../Source/EbbingRainbow/Campaign/ERRewardSubsystem.h)
 - 公共控制器：[`ERLayerPlayerController`](../Source/EbbingRainbow/Campaign/ERLayerPlayerController.h)
+- 玩家枪械共用[发射基类](../Source/EbbingRainbow/Sanctum/SanctumProjectileWeapon.h)和[持枪表现](../Source/EbbingRainbow/Sanctum/SanctumRifle.h)。新枪按[武器开发指南](Design_WeaponPipeline.md#新增玩家枪械)接入。
 - 弹丸与复用池：[`ERProjectile`](../Source/EbbingRainbow/Campaign/ERProjectile.h) · [`ERProjectilePoolSubsystem`](../Source/EbbingRainbow/Campaign/ERProjectilePoolSubsystem.h)
 - 轨道角色与组件：[`OrbitalCharacter`](../Source/EbbingRainbow/Orbital/OrbitalCharacter.h) · [`OrbitalReferenceFrameComponent`](../Source/EbbingRainbow/Orbital/OrbitalReferenceFrameComponent.h) · [`OrbitalJetpackComponent`](../Source/EbbingRainbow/Orbital/OrbitalJetpackComponent.h) · [`OrbitalTargetingComponent`](../Source/EbbingRainbow/Orbital/OrbitalTargetingComponent.h)
 - 轨道场景：[`OrbitalSceneBuilder`](../Source/EbbingRainbow/Orbital/OrbitalSceneBuilder.h) · [`OrbitalTargetCore`](../Source/EbbingRainbow/Orbital/OrbitalTargetCore.h)

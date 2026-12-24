@@ -39,3 +39,5 @@
     圣殿房间和走廊必须拥有完整地坪、实体墙与顶盖；未用门洞以同厚墙体封闭，圆孔 / 顶槽接背室或挡板。主要行走面和掩体与装饰碰撞分离。详细尺寸、地标和回望验收见[圣殿空间设计](Design_TempleInterior.md)，Oasis 性能边界见[轨道重构设计](Orbital_Redesign.md)。
 
 13. **公转关卡材质必须使用局部采样**：随公转根移动的可见表面（建筑、圣匣室内、植被、特效），纹理、噪声、法线和风场禁止使用 `WorldPosition`，改用材质默认 UV 或 `LocalPosition(Primitive, ExcludeOffsets)`；`WorldAlignedTexture` 也要接入该局部坐标，法线则转到同一局部空间。公转速度可达数十米每秒（圣匣约 42 m/s、Oasis 约 57 m/s），世界坐标采样会表现为纹理高速流动或植被抖动。共享材质不能直接修改时，在 `/Game/Orbital/` 建局部化副本并在轨道路径逐槽替换（参考 `FSanctumBuilder` 的轨道材质开关与 `Scripts/Orbital/build_orbital_material.py`），并确认轨道烟测通过。详见[轨道运行架构](Orbital_Runtime.md#第五轨道的圣匣)。
+
+14. **新增玩家枪械** 统一使用 [ASanctumProjectileWeapon](../Source/EbbingRainbow/Sanctum/SanctumProjectileWeapon.h)。优先在 `DT_Weapons.csv` 加行，专用持枪类也继承该基类。弹形只控制表现，枪口对齐、开火时序、速度继承和整发结算由基类统一处理。接入步骤及烟测见[武器开发指南](Design_WeaponPipeline.md#新增玩家枪械)。

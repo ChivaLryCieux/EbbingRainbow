@@ -18,6 +18,14 @@ namespace
 {
 	constexpr TCHAR GProjectileGlowMatPath[] = TEXT("/Game/Voxel/Materials/M_Voxel_Glow.M_Voxel_Glow");
 	constexpr TCHAR GProjectileSphereMeshPath[] = TEXT("/Engine/BasicShapes/Sphere.Sphere");
+	constexpr float CrescentOpenTime = 0.065f;
+
+	FVector CrescentScale(float Age)
+	{
+		// Rise from a muzzle-sized flash to a 90 cm span in the first five metres.
+		const float T = FMath::SmoothStep(0.f, CrescentOpenTime, Age);
+		return FVector(0.78, 0.98, 1.0) * FMath::Lerp(0.14f, 1.f, T);
+	}
 }
 
 ASanctumProjectile::ASanctumProjectile()
@@ -37,10 +45,13 @@ ASanctumProjectile::ASanctumProjectile()
 	Visual->SetCanEverAffectNavigation(false);
 	Visual->SetCastShadow(false);
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereFinder(GProjectileSphereMeshPath);
-	if (SphereFinder.Succeeded())
-	{
-		Visual->SetStaticMesh(SphereFinder.Object);
-	}
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneFinder(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> WaveFinder(
+		TEXT("/Game/Weapons/Generated/Fifth_Vesper/M_VesperWave.M_VesperWave"));
+	SphereMesh = SphereFinder.Object;
+	CrescentMesh = PlaneFinder.Object;
+	CrescentMaterial = WaveFinder.Object;
+	Visual->SetStaticMesh(SphereMesh);
 }
 
 void ASanctumProjectile::InitProjectile(
@@ -53,7 +64,8 @@ void ASanctumProjectile::InitProjectile(
 	float EmissiveStrength,
 	const FVector& VisualScale,
 	float InLifeSeconds,
-	ESanctumRound InRound)
+	ESanctumRound InRound,
+	EProjectileLaunch Launch)
 {
 	Shooter = InShooter;
 	Round = InRound;
@@ -67,11 +79,22 @@ void ASanctumProjectile::InitProjectile(
 	SetActorHiddenInGame(false);
 	SetActorTickEnabled(true);
 	Collision->SetSphereRadius(Radius);
-	if (!Velocity.IsNearlyZero())
+	if (Round == ESanctumRound::Crescent && (!CrescentMesh || !CrescentMaterial))
+	{
+		Round = ESanctumRound::Standard;
+	}
+	// Preserve the muzzle direction for every weapon, independent of visual style.
+	const bool bFromMuzzle = Launch == EProjectileLaunch::PostPhysicsMuzzle;
+	SkipMovementFrame = bFromMuzzle ? GFrameCounter : MAX_uint64;
+	const bool bCrescent = Round == ESanctumRound::Crescent;
+	if (!bFromMuzzle && !Velocity.IsNearlyZero())
 	{
 		SetActorRotation(Velocity.Rotation());
 	}
-	Visual->SetRelativeScale3D(VisualScale);
+	CrescentAge = 0.f;
+	Visual->SetStaticMesh(bCrescent ? CrescentMesh : SphereMesh);
+	Visual->SetRelativeRotation(bCrescent ? FRotator(47., 0., 0.) : FRotator::ZeroRotator);
+	Visual->SetRelativeScale3D(bCrescent ? CrescentScale(0.f) : VisualScale);
 
 	UWorld* World = GetWorld();
 	if (AERLayerGameModeBase* GM = World ? World->GetAuthGameMode<AERLayerGameModeBase>() : nullptr)
@@ -84,7 +107,11 @@ void ASanctumProjectile::InitProjectile(
 		}
 		GM->OnProjectileActivated(this);
 	}
-	if (Round == ESanctumRound::Pulse)
+	if (bCrescent)
+	{
+		Visual->SetMaterial(0, CrescentMaterial);
+	}
+	else if (Round == ESanctumRound::Pulse)
 	{
 		UMaterialInterface* PulseMat = nullptr;
 		if (UERProjectilePoolSubsystem* Pool = UERProjectilePoolSubsystem::Get(World))
@@ -148,6 +175,12 @@ void ASanctumProjectile::Tick(float Dt)
 		return;
 	}
 
+	// Newly spawned actors can still tick late in the spawn frame. The muzzle already
+	// includes this frame's orbital displacement, so start integrating next frame.
+	if (SkipMovementFrame == GFrameCounter)
+	{
+		return;
+	}
 	Dt = FMath::Min(Dt, LifeRemaining);
 	LifeRemaining -= Dt;
 	if ((Round != ESanctumRound::Pulse && LifeRemaining <= 0.f) || Velocity.IsNearlyZero())
@@ -239,6 +272,11 @@ void ASanctumProjectile::Tick(float Dt)
 		return;
 	}
 
+	if (Round == ESanctumRound::Crescent && CrescentAge < CrescentOpenTime)
+	{
+		CrescentAge += Dt;
+		Visual->SetRelativeScale3D(CrescentScale(CrescentAge));
+	}
 	SetActorLocation(Next);
 }
 

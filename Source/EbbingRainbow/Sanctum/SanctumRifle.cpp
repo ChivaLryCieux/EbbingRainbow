@@ -1,52 +1,20 @@
 #include "Sanctum/SanctumRifle.h"
-#include "Campaign/ERLayerGameModeBase.h"
-#include "Campaign/ERProjectilePoolSubsystem.h"
-#include "Campaign/ERRunSubsystem.h"
-#include "Audio/ERCombatAudio.h"
 #include "Core/ERAssetCatalog.h"
 #include "Core/ERLog.h"
 #include "Sanctum/SanctumCharacter.h"
-#include "Sanctum/SanctumEnemy.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
-#include "Camera/CameraComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
-#include "Engine/World.h"
-#include "GameFramework/PlayerController.h"
 #include "UObject/ConstructorHelpers.h"
-
-namespace
-{
-FVector ApplyWeaponSpread(const FVector& Dir, float SpreadDeg)
-{
-	if (SpreadDeg <= 0.01f)
-	{
-		return Dir;
-	}
-	FVector Right = FVector::CrossProduct(Dir, FVector::UpVector);
-	if (!Right.Normalize())
-	{
-		Right = FVector::CrossProduct(Dir, FVector::ForwardVector).GetSafeNormal();
-	}
-	const FVector Up = FVector::CrossProduct(Right, Dir).GetSafeNormal();
-	const float Polar = FMath::DegreesToRadians(SpreadDeg) * FMath::Sqrt(FMath::FRand());
-	const float Azimuth = FMath::FRandRange(-PI, PI);
-	const FVector Tilt = Right * FMath::Cos(Azimuth) + Up * FMath::Sin(Azimuth);
-	return (Dir * FMath::Cos(Polar) + Tilt * FMath::Sin(Polar)).GetSafeNormal();
-}
-}
 
 ASanctumRifle::ASanctumRifle()
 {
-	PrimaryActorTick.bCanEverTick = true;
-	PrimaryActorTick.bStartWithTickEnabled = true;
-
 	FirstPersonPivot = CreateDefaultSubobject<USceneComponent>(TEXT("FirstPersonPivot"));
 	SetRootComponent(FirstPersonPivot);
 
@@ -72,7 +40,6 @@ ASanctumRifle::ASanctumRifle()
 	RifleThirdPersonMesh->SetRelativeLocationAndRotation(BaseRelLoc, BaseRelRot);
 
 	// Verified Rifle_1 barrel tip lies at local (0, -46.5, 20.5).
-	MuzzlePoint = CreateDefaultSubobject<USceneComponent>(TEXT("MuzzlePoint"));
 	MuzzlePoint->SetupAttachment(RifleFirstPersonMesh);
 	MuzzlePoint->SetRelativeLocation(FVector(0.f, -46.5f, 20.5f));
 
@@ -121,34 +88,8 @@ ASanctumRifle::ASanctumRifle()
 	}
 }
 
-void ASanctumRifle::BeginPlay()
+void ASanctumRifle::AttachWeapon(ASanctumCharacter* InOwner)
 {
-	Super::BeginPlay();
-	CurrentBullets = GetMagazineSize();
-}
-
-void ASanctumRifle::ApplyComputedStats(const FERComputedStats& Stats)
-{
-	const int32 PrevMax = GetMagazineSize();
-	MagazineBonus = FMath::Max(0, Stats.MagazineBonus);
-	const int32 NewMax = GetMagazineSize();
-	if (NewMax > PrevMax)
-	{
-		CurrentBullets += (NewMax - PrevMax);
-	}
-	CurrentBullets = FMath::Clamp(CurrentBullets, 0, NewMax);
-}
-
-void ASanctumRifle::InitWeapon(ASanctumCharacter* InOwner)
-{
-	OwnerCharacter = InOwner;
-	if (!InOwner)
-	{
-		return;
-	}
-	SetOwner(InOwner);
-	SetInstigator(InOwner);
-
 	const FAttachmentTransformRules AttachRule(EAttachmentRule::SnapToTarget, false);
 	if (USkeletalMeshComponent* FPMesh = InOwner->GetFirstPersonMesh())
 	{
@@ -175,37 +116,18 @@ void ASanctumRifle::InitWeapon(ASanctumCharacter* InOwner)
 	}
 }
 
-void ASanctumRifle::ApplyWeaponDefinition(FName WeaponId, const FERWeaponRow& Row)
+void ASanctumRifle::ApplyWeaponVisuals(FName WeaponId, const FERWeaponRow& Row)
 {
-	CurrentWeaponId = WeaponId;
-	CurrentWeaponRow = Row;
-
-	BaseMagazineSize = FMath::Max(1, Row.MagazineSize);
-	MagazineBonus = 0;
-	RefireRate = FMath::Max(0.02f, Row.RefireRate);
-	ReloadDuration = FMath::Max(0.1f, Row.ReloadDuration);
-	EffectiveReloadDuration = ReloadDuration;
-	DamagePerPellet = FMath::Max(0.f, Row.Damage);
-	PelletCount = FMath::Max(1, Row.PelletCount);
-	SpreadDeg = FMath::Max(0.f, Row.SpreadDeg);
-	bFullAuto = Row.bFullAuto;
-	ProjectileSpeed = FMath::Max(1.f, Row.ProjectileSpeed);
-	FiringRecoil = Row.ViewKickPitch;
-
-	bIsFiring = false;
-	bReloading = false;
-	ReloadElapsed = 0.f;
-	FireCooldown = 0.f;
+	MuzzleFlashLight->SetLightColor(Row.ProjectileStyle == EERProjectileStyle::Crescent
+		? FLinearColor(0.52f, 0.12f, 1.f) : FLinearColor(1.f, 0.88f, 0.62f));
+	MuzzleFlashTimer = 0.f;
+	MuzzleFlashLight->SetIntensity(0.f);
 	KickOffset = 0.f;
 	KickPitch = 0.f;
 	ReloadMontageID = INDEX_NONE;
 
 	BaseRelLoc = Row.GetVisualLocation();
 	BaseRelRot = Row.GetVisualRotation();
-	if (MuzzlePoint)
-	{
-		MuzzlePoint->SetRelativeLocation(Row.GetMuzzleLocal());
-	}
 
 	for (const TObjectPtr<UStaticMeshComponent>& Part : ExtraFPParts)
 	{
@@ -300,31 +222,6 @@ void ASanctumRifle::ApplyWeaponDefinition(FName WeaponId, const FERWeaponRow& Ro
 			}
 		}
 	}
-
-	CurrentBullets = GetMagazineSize();
-}
-
-float ASanctumRifle::GetReloadProgress() const
-{
-	if (!bReloading || EffectiveReloadDuration <= 0.f)
-	{
-		return 0.f;
-	}
-	return FMath::Clamp(ReloadElapsed / EffectiveReloadDuration, 0.f, 1.f);
-}
-
-void ASanctumRifle::StartFiring()
-{
-	bIsFiring = true;
-	if (!bReloading && FireCooldown <= 0.f)
-	{
-		FireShot();
-	}
-}
-
-void ASanctumRifle::StopFiring()
-{
-	bIsFiring = false;
 }
 
 void ASanctumRifle::DisableMuzzleLight()
@@ -332,26 +229,8 @@ void ASanctumRifle::DisableMuzzleLight()
 	MuzzleFlashLight->SetVisibility(false);
 }
 
-void ASanctumRifle::StartReload()
+void ASanctumRifle::PlayReload(float Duration)
 {
-	if (bReloading || CurrentBullets >= GetMagazineSize())
-	{
-		return;
-	}
-	bReloading = true;
-	ReloadElapsed = 0.f;
-	float ReloadMult = 1.f;
-	if (const UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
-	{
-		ReloadMult = RunSub->GetStats().ReloadSpeedMult;
-	}
-	EffectiveReloadDuration = FMath::Max(0.45f, ReloadDuration / FMath::Max(0.25f, ReloadMult));
-
-	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
-	{
-		Audio->PlaySFX2D(ESanctumSFX::RifleReloadStart, 0.78f);
-	}
-
 	if (ReloadAnim && OwnerCharacter.IsValid())
 	{
 		if (USkeletalMeshComponent* FPArms = OwnerCharacter->GetFirstPersonMesh())
@@ -361,11 +240,11 @@ void ASanctumRifle::StartReload()
 				// Use the slot actually evaluated by the first-person graph.
 				const FName Slot = FiringMontage && !FiringMontage->SlotAnimTracks.IsEmpty()
 					? FiringMontage->SlotAnimTracks[0].SlotName : FName(TEXT("DefaultSlot"));
-				FAlphaBlendArgs BlendIn(FMath::Min(.18f, EffectiveReloadDuration * .16f));
-				FAlphaBlendArgs BlendOut(FMath::Min(.24f, EffectiveReloadDuration * .20f));
+				FAlphaBlendArgs BlendIn(FMath::Min(.18f, Duration * .16f));
+				FAlphaBlendArgs BlendOut(FMath::Min(.24f, Duration * .20f));
 				BlendIn.BlendOption = BlendOut.BlendOption = EAlphaBlendOption::Cubic;
 				UAnimMontage* Montage = Anim->PlaySlotAnimationAsDynamicMontage_WithBlendArgs(ReloadAnim, Slot, BlendIn, BlendOut,
-					ReloadAnim->GetPlayLength() / EffectiveReloadDuration);
+					ReloadAnim->GetPlayLength() / Duration);
 				if (auto* Instance = Montage ? Anim->GetActiveInstanceForMontage(Montage) : nullptr)
 					ReloadMontageID = Instance->GetInstanceID();
 			}
@@ -398,118 +277,20 @@ void ASanctumRifle::UpdateReloadPose()
 	Arms->SetRelativeLocationAndRotation(Relative.GetLocation(), Relative.GetRotation());
 }
 
-void ASanctumRifle::FireShot()
+void ASanctumRifle::PlayShot(ASanctumCharacter* Hero)
 {
-	UWorld* World = GetWorld();
-	ASanctumCharacter* Hero = OwnerCharacter.Get();
-	if (!World || !Hero)
-	{
-		return;
-	}
-	if (bReloading)
-	{
-		return;
-	}
-	if (CurrentBullets <= 0)
-	{
-		StartReload();
-		return;
-	}
-
-	auto* GM = World->GetAuthGameMode<AERLayerGameModeBase>();
-	if (GM && !GM->IsCombatActive())
-	{
-		return;
-	}
-
-	float FireRateMult = 1.f;
-	// 注册表行伤害为每颗弹丸基础值；藏品棱镜的 +9 总加值以步枪基础 24 为原点均分到弹丸
-	float PerPelletDamage = DamagePerPellet;
-	if (const UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
-	{
-		const FERComputedStats& Stats = RunSub->GetStats();
-		FireRateMult = Stats.FireRateMult;
-		PerPelletDamage += (Stats.WeaponDamage - 24.f) / float(PelletCount);
-	}
-	PerPelletDamage = FMath::Max(0.f, PerPelletDamage);
-	FireCooldown = FMath::Max(0.055f, RefireRate / FMath::Max(0.25f, FireRateMult));
-
-	const FVector TargetLoc = Hero->GetWeaponTargetLocation();
-	const FVector MuzzleLoc = MuzzlePoint ? MuzzlePoint->GetComponentLocation() : GetActorLocation();
-	FVector AimDir = (TargetLoc - MuzzleLoc).GetSafeNormal();
-	if (FVector::DistSquared(MuzzleLoc, TargetLoc) < FMath::Square(120.f))
-	{
-		if (APlayerController* PC = World->GetFirstPlayerController())
-		{
-			FVector Eye;
-			FRotator EyeRot;
-			PC->GetPlayerViewPoint(Eye, EyeRot);
-			AimDir = EyeRot.Vector();
-		}
-	}
-
-	for (int32 Pellet = 0; Pellet < PelletCount; ++Pellet)
-	{
-		const FVector PelletDir = ApplyWeaponSpread(AimDir, SpreadDeg);
-		ASanctumProjectile* Bolt = nullptr;
-		if (UERProjectilePoolSubsystem* Pool = UERProjectilePoolSubsystem::Get(World))
-		{
-			Bolt = Pool->AcquireProjectile(MuzzleLoc, PelletDir.Rotation(), Hero);
-		}
-		if (!Bolt)
-		{
-			FActorSpawnParameters SpawnParams;
-			SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-			SpawnParams.Owner = Hero;
-			SpawnParams.Instigator = Hero;
-			Bolt = World->SpawnActor<ASanctumProjectile>(MuzzleLoc, PelletDir.Rotation(), SpawnParams);
-		}
-		if (Bolt)
-		{
-			Bolt->InitProjectile(
-				Hero,
-				true,
-				PelletDir * ProjectileSpeed + (GM && GM->GetCombatFrame() ? FVector::ZeroVector : Hero->GetProjectileInertialVelocity()),
-				PerPelletDamage,
-				10.f,
-				FLinearColor(1.f, 0.88f, 0.54f),
-				7.f,
-				FVector(0.48f, 0.08f, 0.08f),
-				3.5f);
-		}
-	}
-
 	Hero->PlayFiringMontage(FiringMontage);
-	Hero->AddWeaponRecoil(FiringRecoil);
 	KickOffset = FMath::Min(8.f, KickOffset + 4.5f);
 	KickPitch = FMath::Min(5.f, KickPitch + 2.4f);
 	if (MuzzleFlashLight->IsVisible()) MuzzleFlashTimer = 0.045f;
-
-	--CurrentBullets;
-	if (CurrentWeaponId == TEXT("Fifth_Vesper"))
+	if (GetWeaponId() == TEXT("Fifth_Vesper"))
 	{
 		OrbitBoost = FMath::Min(7.0, OrbitBoost + 3.5);
 	}
-	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
-	{
-		Audio->PlaySFX2D(ESanctumSFX::RifleShot, 0.72f, FMath::FRandRange(0.95f, 1.05f));
-	}
-
-	if (CurrentBullets <= 0)
-	{
-		StartReload();
-	}
 }
 
-void ASanctumRifle::Tick(float DeltaSeconds)
+void ASanctumRifle::UpdateWeaponPose(float DeltaSeconds)
 {
-	Super::Tick(DeltaSeconds);
-
-	if (FireCooldown > 0.f)
-	{
-		FireCooldown = FMath::Max(0.f, FireCooldown - DeltaSeconds);
-	}
-
 	if (MuzzleFlashTimer > 0.f)
 	{
 		MuzzleFlashTimer = FMath::Max(0.f, MuzzleFlashTimer - DeltaSeconds);
@@ -518,30 +299,6 @@ void ASanctumRifle::Tick(float DeltaSeconds)
 	else if (MuzzleFlashLight->Intensity > 0.f)
 	{
 		MuzzleFlashLight->SetIntensity(0.f);
-	}
-
-	if (bReloading)
-	{
-		ReloadElapsed += DeltaSeconds;
-
-		if (ReloadElapsed >= EffectiveReloadDuration)
-		{
-			bReloading = false;
-			ReloadElapsed = 0.f;
-			CurrentBullets = GetMagazineSize();
-			if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
-			{
-				Audio->PlaySFX2D(ESanctumSFX::RifleReloadDone, 0.82f);
-			}
-			if (bIsFiring && bFullAuto)
-			{
-				FireShot();
-			}
-		}
-	}
-	else if (bIsFiring && bFullAuto && FireCooldown <= 0.f)
-	{
-		FireShot();
 	}
 
 	if (!FMath::IsNearlyZero(KickOffset, 1e-4f) || !FMath::IsNearlyZero(KickPitch, 1e-4f))
@@ -556,10 +313,9 @@ void ASanctumRifle::Tick(float DeltaSeconds)
 		const FRotator FinalRot = BaseRelRot + FRotator(-KickPitch, 0.f, 0.f);
 		RifleFirstPersonMesh->SetRelativeLocationAndRotation(FinalLoc, FinalRot);
 	}
-	TickRotatingParts(DeltaSeconds);
 }
 
-void ASanctumRifle::TickRotatingParts(float DeltaSeconds)
+void ASanctumRifle::TickWeaponEffects(float DeltaSeconds)
 {
 	if (RotatingParts.IsEmpty())
 	{

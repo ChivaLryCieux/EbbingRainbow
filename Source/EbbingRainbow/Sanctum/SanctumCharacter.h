@@ -32,11 +32,13 @@ public:
 		AActor* DamageCauser) override;
 
 	void DoStartFiring();
+	virtual bool CanFireWeapon() const;
 	virtual void DoStopFiring() override;
 	virtual void DoReload() override;
 	virtual bool GetWeaponHUDState(bool& bOutReloading, float& OutReloadProgress, int32& OutBullets, int32& OutMagazineSize) const override;
 
 	FVector GetWeaponTargetLocation() const;
+	/** 只返回天体参考系速度，角色相对运动由发射基类另行叠加。 */
 	virtual FVector GetProjectileInertialVelocity() const { return FVector::ZeroVector; }
 	void PlayFiringMontage(UAnimMontage* Montage);
 	virtual void AddWeaponRecoil(float Recoil);
@@ -46,7 +48,6 @@ public:
 	virtual UERHealthComponent* GetHealthComponent() const override { return HealthComponent; }
 
 protected:
-	virtual bool CanFireWeapon() const;
 	float MaxAimDistance = 10000.0f;
 
 private:

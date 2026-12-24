@@ -291,6 +291,9 @@ def save_catalog():
 
 
 def main():
+    if "--catalog-only" in sys.argv:
+        save_catalog()
+        return
     only = sys.argv[sys.argv.index("--only")+1] if "--only" in sys.argv else None
     sets = {}
     y_votes = []

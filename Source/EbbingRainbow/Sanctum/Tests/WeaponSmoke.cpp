@@ -1,14 +1,19 @@
 #include "Campaign/Tests/ERSmokeDriverSubsystem.h"
 
 #if !UE_BUILD_SHIPPING
+#include "Campaign/ERProjectile.h"
+#include "Campaign/ERProjectilePoolSubsystem.h"
 #include "Campaign/ERWeaponCatalog.h"
 #include "Campaign/ERWeaponStation.h"
 #include "Campaign/ERWeaponSubsystem.h"
 #include "Core/ERLog.h"
+#include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInterface.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "InputKeyEventArgs.h"
 #include "Sanctum/SanctumCharacter.h"
@@ -87,9 +92,17 @@ void UERSmokeDriverSubsystem::TickWeaponSmoke(int32 Frame)
 			WeaponSmokeFail(FString::Printf(TEXT("catalog invalid count=%d err=%s"), Catalog.GetWeaponCount(), *Error));
 			return;
 		}
+		auto* Table = LoadObject<UDataTable>(nullptr, TEXT("/Game/Weapons/Data/DT_Weapons.DT_Weapons"));
 		for (int32 I = 0; I < Catalog.GetWeaponIds().Num(); ++I)
 		{
 			const FERWeaponRow& Row = Catalog.GetWeapons()[I];
+			const FName Id = Catalog.GetWeaponIds()[I];
+			const auto* Saved = Table ? Table->FindRow<FERWeaponRow>(Id, TEXT("WeaponSmoke")) : nullptr;
+			if (!Saved || Saved->ProjectileStyle != Row.ProjectileStyle || Saved->ProjectileSpeed != Row.ProjectileSpeed)
+			{
+				WeaponSmokeFail(FString::Printf(TEXT("projectile data not synced for %s"), *Id.ToString()));
+				return;
+			}
 			for (const FString& MeshPath : Row.GetMeshPathList())
 			{
 				if (!LoadObject<UStaticMesh>(nullptr, *MeshPath))
@@ -269,11 +282,89 @@ void UERSmokeDriverSubsystem::TickWeaponSmoke(int32 Frame)
 			WeaponSmokeFail(TEXT("slot-10 selection failed"));
 			return;
 		}
+		if (!WeaponSub->EquipWeapon(TEXT("Fifth_Vesper")))
+		{
+			WeaponSmokeFail(TEXT("vesper equip failed"));
+			return;
+		}
+		// Simulate a tap before the controller and movement finish updating this frame.
+		Hero->DoStartFiring();
+		Hero->DoStopFiring();
+		PC->SetControlRotation(FRotator(15., 65., 0.));
+		Hero->AddActorWorldOffset(FVector(0., 35., 0.));
 	}
-	else if (Frame >= 26 && Frame <= 28)
+	else if (Frame == 26 || Frame == 27)
 	{
-		const FName NewWeapons[] = { TEXT("Fifth_Vesper"), TEXT("Fifth_Gnomon"), TEXT("Fifth_Censer") };
-		const FName WeaponId = NewWeapons[Frame - 26];
+		ASanctumProjectile* Wave = nullptr;
+		for (TActorIterator<ASanctumProjectile> It(World); It; ++It)
+		{
+			if (It->IsPoolActive() && It->Shooter.Get() == Hero && It->Round == ESanctumRound::Crescent)
+			{
+				Wave = *It;
+				break;
+			}
+		}
+		UMaterialInterface* Mat = Wave ? Wave->Visual->GetMaterial(0) : nullptr;
+		if (!Mat || Mat->GetFName() != TEXT("M_VesperWave") || !Wave->Visual->GetStaticMesh() ||
+			Wave->Visual->GetStaticMesh()->GetFName() != TEXT("Plane") ||
+			Wave->Visual->GetRelativeRotation().IsNearlyZero() || Wave->Radius != 10.f)
+		{
+			WeaponSmokeFail(TEXT("vesper crescent binding or ballistics"));
+			return;
+		}
+		if (Frame == 26)
+		{
+			auto* Muzzle = CastChecked<USceneComponent>(Rifle->GetDefaultSubobjectByName(TEXT("MuzzlePoint")));
+			auto* Cam = Hero->GetFirstPersonCameraComponent();
+			const FTransform Eye = Cam->GetComponentTransform();
+			const FVector Tip = Eye.InverseTransformPosition(Muzzle->GetComponentLocation());
+			const double Zoom = FMath::Tan(FMath::DegreesToRadians(Cam->FieldOfView * .5)) /
+				FMath::Tan(FMath::DegreesToRadians(Cam->FirstPersonFieldOfView * .5));
+			// Even a newly spawned actor tick must not integrate orbital velocity twice.
+			Wave->Tick(World->GetDeltaSeconds());
+			const FVector Shot = Eye.InverseTransformPosition(Wave->GetActorLocation());
+			const FVector Aim = (Hero->GetWeaponTargetLocation() - Wave->GetActorLocation()).GetSafeNormal();
+			const FVector RelativeVelocity = Wave->Velocity - Hero->GetVelocity();
+			if (Rifle->GetBulletCount() != Rifle->GetMagazineSize() - 1 ||
+				Wave->Visual->GetRelativeScale3D().Y > .2 ||
+				!Shot.Equals(FVector(Tip.X, Tip.Y * Zoom, Tip.Z * Zoom), .1) ||
+				!FMath::IsNearlyEqual(RelativeVelocity.Size(), double(Rifle->GetWeaponRow().ProjectileSpeed), .1) ||
+				Aim.Dot(RelativeVelocity.GetSafeNormal()) < FMath::Cos(FMath::DegreesToRadians(Rifle->GetWeaponRow().SpreadDeg + .01)))
+			{
+				WeaponSmokeFail(FString::Printf(TEXT("vesper moving launch tip=%s shot=%s"), *Tip.ToString(), *Shot.ToString()));
+				return;
+			}
+			UE_LOG(LogERWFC, Log, TEXT("[Weapon] Vesper turn + strafe PASS tip=%s shot=%s"), *Tip.ToString(), *Shot.ToString());
+			Wave->SetActorLocation(FVector(0, 0, 90000));
+		}
+		else
+		{
+			const FVector Start = Wave->GetActorLocation();
+			Wave->Tick(.08f);
+			if (!Wave->IsPoolActive() || Wave->Visual->GetRelativeScale3D().Y < .9 ||
+				!Wave->GetActorLocation().Equals(Start + Wave->Velocity * .08f, .01))
+			{
+				WeaponSmokeFail(TEXT("vesper wave did not expand in flight"));
+				return;
+			}
+			Wave->Deactivate();
+			auto* Reused = UERProjectilePoolSubsystem::Get(World)->AcquireProjectile(Start, FRotator::ZeroRotator);
+			const FVector Scale(.48, .08, .08);
+			Reused->InitProjectile(Hero, true, FVector(6800, 0, 0), 10, 10, FLinearColor::White, 7, Scale, 1);
+			if (Reused != Wave || Reused->Visual->GetMaterial(0) == Mat ||
+				Reused->Visual->GetStaticMesh() != Reused->SphereMesh ||
+				!Reused->Visual->GetRelativeRotation().IsNearlyZero() || !Reused->Visual->GetRelativeScale3D().Equals(Scale))
+			{
+				WeaponSmokeFail(TEXT("vesper visuals leaked to a standard shot"));
+				return;
+			}
+			Reused->Deactivate();
+			UE_LOG(LogERWFC, Log, TEXT("[Weapon] Vesper crescent PASS material, expansion, flight and pool reset"));
+		}
+	}
+	if (Frame == 27 || Frame == 28)
+	{
+		const FName WeaponId = Frame == 27 ? TEXT("Fifth_Gnomon") : TEXT("Fifth_Censer");
 		if (!WeaponSub || !Rifle || !WeaponSub->EquipWeapon(WeaponId))
 		{
 			WeaponSmokeFail(TEXT("reliquary equip failed"));
@@ -297,15 +388,6 @@ void UERSmokeDriverSubsystem::TickWeaponSmoke(int32 Frame)
 				return;
 			}
 		}
-		const int32 Before = Rifle->GetBulletCount();
-		Rifle->StartFiring();
-		Rifle->StopFiring();
-		if (Rifle->GetBulletCount() != Before - 1)
-		{
-			WeaponSmokeFail(FString::Printf(TEXT("shot failed %s"), *WeaponId.ToString()));
-			return;
-		}
-		UE_LOG(LogERWFC, Log, TEXT("[Weapon] shot PASS %s ammo=%d"), *WeaponId.ToString(), Rifle->GetBulletCount());
 	}
 	else if (Frame == 29)
 	{
@@ -335,17 +417,74 @@ void UERSmokeDriverSubsystem::TickWeaponSmoke(int32 Frame)
 			Rifle->StopFiring();
 		}
 	}
-	else if (Frame == 32)
+	else if (Frame >= 32)
 	{
-		UE_LOG(LogERWFC, Log, TEXT("[Weapon] motion PASS turbine, flow bindings, idle orbits and shot boost in both views"));
-		UE_LOG(LogERWFC, Log, TEXT("[Weapon] Smoke PASS"));
-		FPlatformMisc::RequestExit(false);
-		return;
-	}
-	else if (Frame > 120)
-	{
-		WeaponSmokeFail(TEXT("timeout"));
-		return;
+		const int32 Index = Frame - 32;
+		if (Index == 0)
+		{
+			UE_LOG(LogERWFC, Log, TEXT("[Weapon] motion PASS turbine, flow bindings, idle orbits and shot boost in both views"));
+			// Clear flight path for testing every catalog entry under actual three-axis movement.
+			Hero->SetActorLocation(FVector(0, 0, 90000), false, nullptr, ETeleportType::TeleportPhysics);
+			Hero->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+		}
+		else
+		{
+			const auto& Row = Rifle->GetWeaponRow();
+			auto* Muzzle = CastChecked<USceneComponent>(Rifle->GetDefaultSubobjectByName(TEXT("MuzzlePoint")));
+			FMinimalViewInfo View;
+			Hero->GetFirstPersonCameraComponent()->GetCameraView(0.f, View);
+			const FVector Tip = View.TransformWorldToFirstPerson(Muzzle->GetComponentLocation(), true);
+			const FVector Aim = (Hero->GetWeaponTargetLocation() - Tip).GetSafeNormal();
+			const bool bCrescent = Row.ProjectileStyle == EERProjectileStyle::Crescent;
+			int32 Count = 0;
+			for (TActorIterator<ASanctumProjectile> It(World); It; ++It)
+			{
+				if (!It->IsPoolActive() || It->Shooter.Get() != Hero || It->SkipMovementFrame != GFrameCounter) continue;
+				It->Tick(World->GetDeltaSeconds());
+				const FVector Relative = It->Velocity - Hero->GetVelocity();
+				if (!It->GetActorLocation().Equals(Tip, .1) ||
+					!Relative.Equals(It->GetActorForwardVector() * Row.ProjectileSpeed, .1) ||
+					Aim.Dot(Relative.GetSafeNormal()) < FMath::Cos(FMath::DegreesToRadians(Row.SpreadDeg + .01)) ||
+					(It->Round == ESanctumRound::Crescent) != bCrescent)
+				{
+					WeaponSmokeFail(FString::Printf(TEXT("launch mismatch %s pellet=%d"), *Rifle->GetWeaponId().ToString(), Count));
+					return;
+				}
+				++Count;
+				It->Deactivate();
+			}
+			if (Count != Row.PelletCount || Rifle->GetBulletCount() != Rifle->GetMagazineSize() - 1 ||
+				Hero->GetVelocity().Size() < 1000.)
+			{
+				WeaponSmokeFail(FString::Printf(TEXT("moving tap %s pellets=%d"), *Rifle->GetWeaponId().ToString(), Count));
+				return;
+			}
+			UE_LOG(LogERWFC, Log, TEXT("[Weapon] shot PASS %s pellets=%d speed=%.0f"), *Rifle->GetWeaponId().ToString(), Count, Row.ProjectileSpeed);
+		}
+
+		if (Index < Catalog.GetWeaponCount())
+		{
+			Rifle->ApplyWeaponDefinition(Catalog.GetWeaponIds()[Index], Catalog.GetWeapons()[Index]);
+		}
+		else if (Index == Catalog.GetWeaponCount())
+		{
+			// An unknown ID and a different pellet count must work without weapon-specific code.
+			FERWeaponRow Probe = *Catalog.FindWeapon(TEXT("MaintPistol"));
+			Probe.ProjectileStyle = EERProjectileStyle::Crescent;
+			Probe.PelletCount = 4;
+			Probe.ProjectileSpeed = 9200.f;
+			Rifle->ApplyWeaponDefinition(TEXT("Smoke_NewWeapon"), Probe);
+		}
+		else
+		{
+			UE_LOG(LogERWFC, Log, TEXT("[Weapon] Smoke PASS"));
+			FPlatformMisc::RequestExit(false);
+			return;
+		}
+		Hero->DoStartFiring();
+		Hero->DoStopFiring();
+		PC->SetControlRotation(FRotator(10., Index * 13., 0.));
+		Hero->GetCharacterMovement()->Velocity = FVector(9000., 4800., 3200.);
 	}
 
 	World->GetTimerManager().SetTimerForNextTick(
