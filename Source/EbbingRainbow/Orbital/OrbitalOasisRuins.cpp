@@ -1,5 +1,6 @@
 #include "Orbital/OrbitalBuilder.h"
 #include "Orbital/OrbitalMeadowStreamer.h"
+#include "Orbital/OrbitalOasisGameplay.h"
 
 // Sites are in metres on each unrolled strip, in the clearings of PCG_Oasis.
 // Construct in hull space so no world position, orbit phase or gameplay seed enters the layout.
@@ -97,20 +98,20 @@ void FOrbitalBuilder::BuildOasisRuins(const UOrbitalMeadowStreamer& Meadow, FVec
 		}
 	};
 
-	// The first arch straddles the main trail. The western frame has fallen almost flat.
-	Gate(0, {278., -97.}, {305., 70.}, 108., 15., 8., false);
+	// Symmetrical monumental gateway framing the central-axis Orrery Boss and -X cylinder gate from the Hall.
+	Gate(0, {290., -92.}, {290., 92.}, 174., 15., 0., false);
 	Gate(0, {-432., 135.}, {-298., 171.}, 113., 17., -68., true);
 	Gate(1, {269., 8.}, {394., -38.}, 171., 17., 32., false);
 	Kit(Tetra, {0., 0., 10200.}, FVector(56.), FRotator(0., 23., 0.).Quaternion());
 	Gate(2, {-426., 29.}, {-221., -2.}, 139., 21., -23., true);
 
-	// A broken orrery seen face-on from the arrival clearing. Four separated corner
-	// tetrahedra preserve the triangular void at its centre even at a kilometre.
-	const FVector Foot = Ground(2, {294., -40.});
-	const FVector Eye = Foot + Inward(Foot) * 145.;
-	const FVector ToLanding = Ground(0, {0., -14.7}) - Eye;
-	Place(Eye, FRotationMatrix::MakeFromYX(ToLanding, X).ToQuat());
-	constexpr double Radius = 91.;
+	// Broken orrery centered on the Y=0 central axis facing the Hall doorway and -X cylinder gate.
+	// Four separated corner tetrahedra preserve the triangular void at its centre even at a kilometre.
+	FTransform EyeT;
+	FVector EyeInward;
+	OrbitalOasisLayout::ComputeOrreryPose(FVector::OneVector, EyeT, EyeInward);
+	Place(EyeT.GetLocation() * 0.01, EyeT.GetRotation());
+	constexpr double Radius = OrbitalOasisLayout::OrreryRingRadiusM;
 	constexpr int32 Sectors = 48;
 	const double Arc = UE_TWO_PI / Sectors;
 	for (int32 I = 0; I < Sectors; ++I)
@@ -156,6 +157,10 @@ void FOrbitalBuilder::BuildOasisRuins(const UOrbitalMeadowStreamer& Meadow, FVec
 		Block(Ivory, {0., 0., H + W * .23}, {W * .73, W * .73, W * .46});
 		Block(Amber, {0., 0., H + W * .5}, {W * .29, W * .29, W * .09});
 	};
+
+	// Symmetrical sentinel spires flanking the central-axis Orrery Boss.
+	Spire(0, {-170., -148.}, 78., 12., 0.);
+	Spire(0, {-170.,  148.}, 78., 12., 0.);
 
 	// Procession beneath the orrery, then a much lower echo across the landing strip.
 	Spire(2, {137., -103.}, 52., 11., 21.);

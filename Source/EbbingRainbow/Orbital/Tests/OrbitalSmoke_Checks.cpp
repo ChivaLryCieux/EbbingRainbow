@@ -337,6 +337,46 @@ namespace ER::OrbitalSmoke
 		if (!CheckOasisRuins(*Habitat) || !Habitat->HallBase.IsValid()) return false;
 		const FTransform Deck = Habitat->HallBase->GetActorTransform();
 		const FTransform Frame = Habitat->GetActorTransform();
+		const FTransform HallRel = Deck.GetRelativeTransform(Frame);
+		const FVector HallLocal = HallRel.GetLocation();
+		const FVector HallFwd = HallRel.GetUnitAxis(EAxis::X);
+		if (HallLocal.X < 75000.0 || FMath::Abs(HallLocal.Y) > 500.0 || HallFwd.X >= -0.99)
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis Hall not aligned on +X end facing -X: local=%s fwd=%s"),
+				*HallLocal.ToCompactString(), *HallFwd.ToCompactString());
+			return false;
+		}
+		const AOrbitalOasisBoss* AxialBoss = nullptr;
+		if (const AActor* OasisPivot = Habitat->GetAttachParentActor())
+		{
+			TArray<AActor*> PivotChildren;
+			OasisPivot->GetAttachedActors(PivotChildren);
+			for (const AActor* Child : PivotChildren)
+			{
+				if (const auto* B = Cast<AOrbitalOasisBoss>(Child))
+				{
+					AxialBoss = B;
+					break;
+				}
+			}
+		}
+		if (!AxialBoss)
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Missing Oasis Orrery Boss for central axis check"));
+			return false;
+		}
+		const FTransform BossRel = AxialBoss->GetActorTransform().GetRelativeTransform(Frame);
+		if (FMath::Abs(BossRel.GetLocation().Y) > 5.0
+			|| BossRel.GetLocation().X <= OrbitalOasisLayout::DoorLocalX
+			|| BossRel.GetLocation().X >= HallLocal.X
+			|| BossRel.GetUnitAxis(EAxis::Y).X <= 0.99)
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis Boss not aligned on central axis facing Hall: local=%s face=%s"),
+				*BossRel.GetLocation().ToCompactString(), *BossRel.GetUnitAxis(EAxis::Y).ToCompactString());
+			return false;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis central axis alignment PASS hall=%s boss=%s doorX=%.0f"),
+			*HallLocal.ToCompactString(), *BossRel.GetLocation().ToCompactString(), OrbitalOasisLayout::DoorLocalX);
 		const auto Local = [&](FVector P) { return Frame.TransformPosition(P); };
 		FOrbitalGravitySample Sample;
 		const FVector Mouth = Local({-109000, 0, 0});
@@ -374,6 +414,29 @@ namespace ER::OrbitalSmoke
 				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis sector %d material %s"), I, *GetNameSafe(Mat));
 				return false;
 			}
+		}
+		{
+			const FVector Out(0., 0., -1.);
+			const FVector Center(12345., 0., 0.);
+			for (const double HighR : {40000., 35000., 30000.})
+			{
+				if (!Gravity->SampleGravity(Local(Center + Out * HighR), Sample)
+					|| Sample.SourceZone.Get() != &Field
+					|| !Sample.GravityDir.Equals(Frame.TransformVectorNoScale(Out), .001)
+					|| Sample.GravityScale < 0.75f)
+				{
+					UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis high-altitude gravity check failed at R=%.0f (has=%d scale=%.3f)"),
+						HighR, Sample.bHasGravity ? 1 : 0, Sample.GravityScale);
+					return false;
+				}
+			}
+			if (Gravity->SampleGravity(Local(Center + Out * 12000.), Sample))
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis central 0G corridor lost at R=12000 (scale=%.3f)"), Sample.GravityScale);
+				return false;
+			}
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis expanded ring gravity PASS innerR=%.0f outerR=%.0f (400m/350m/300m gravity, 120m/axis 0G)"),
+				Field.GetRingInnerRadius(), Field.GetRingOuterRadius());
 		}
 		const auto ValidPlant = [&](const TCHAR* Name, const FTransform& Plant, double UpDotLimit = -.999)
 		{

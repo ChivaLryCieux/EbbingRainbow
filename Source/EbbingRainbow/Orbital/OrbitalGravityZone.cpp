@@ -336,7 +336,7 @@ bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbit
 		const float MaxOver = FMath::Max3(float(OverX), OverInner, OverOuter);
 
 		float EffectiveScale = GravityScale;
-		const float RampBand = FMath::Min(FMath::Max(100.f, RingOuterRadius - RingInnerRadius) * 0.18f, 600.f);
+		const float RampBand = FMath::Min(FMath::Max(100.f, RingOuterRadius - RingInnerRadius) * 0.18f, 2500.f);
 		if (MaxOver <= 0.f)
 		{
 			const float InnerFade = FMath::SmoothStep(0.f, RampBand, RadialDist - RingInnerRadius);

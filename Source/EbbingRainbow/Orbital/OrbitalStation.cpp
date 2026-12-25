@@ -325,15 +325,16 @@ void FOrbitalBuilder::BuildOrbit2Oasis(int32 Seed)
 		}
 	}
 
-	// Capture the outer 40 m cylinder band for radial walking; central axis stays 0G for airlock flight.
+	// Capture the outer 180 m cylinder band for radial walking, jumping, Hall roof and ruins;
+	// keep a 540 m-diameter central 0G corridor around the daylight truss and -X airlock mouth.
 	AOrbitalGravityZone* Field = Zone();
 	if (Field)
 	{
 		Field->Tags.Add(TEXT("Orbital_Oasis"));
 		Field->ConfigureRingZone(
-			41000. * Scale.Y,
-			45000. * Scale.Y,
-			88000. * Scale.X,
+			27000. * Scale.Y,
+			45400. * Scale.Y,
+			91000. * Scale.X,
 			0.80f,
 			5,
 			TEXT("奥尼尔生态筒"),

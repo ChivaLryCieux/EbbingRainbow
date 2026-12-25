@@ -2015,6 +2015,25 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			Fail(TEXT("Expected one level-placed Skiff"));
 			return;
 		}
+		if (!GHallStart)
+		{
+			if (const AOrbitalHabitat* Hab = Cast<AOrbitalHabitat>(Bodies[1].PrimaryActor.Get()); Hab && Hab->HallBase.IsValid())
+			{
+				const FTransform Deck = Hab->HallBase->GetActorTransform();
+				const FVector Up = Deck.GetUnitAxis(EAxis::Z);
+				FVector OutsideHall = Deck.TransformPosition({8600., 0., -400.});
+				FHitResult GroundHit;
+				if (World->LineTraceSingleByChannel(GroundHit,
+					Deck.TransformPosition({8600., 0., 600.}),
+					Deck.TransformPosition({8600., 0., -1400.}), ECC_Visibility))
+				{
+					OutsideHall = GroundHit.ImpactPoint + Up * (Hero->GetSimpleCollisionHalfHeight() + 8.f);
+				}
+				Hero->SetActorLocation(OutsideHall, false, nullptr, ETeleportType::TeleportPhysics);
+				Move->StopMovementImmediately();
+				Hero->RefreshOrbitalFrameAfterTeleport();
+			}
+		}
 		SmokePhase = GHallStart ? 50 : 51;
 		SmokePhaseTime = 0.f;
 		break;
@@ -2026,10 +2045,8 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		const auto* Habitat = CastChecked<AOrbitalHabitat>(Body->PrimaryActor.Get());
 		const FTransform Deck = Habitat->HallBase->GetActorTransform();
 		const FVector P = Deck.InverseTransformPosition(Hero->GetActorLocation());
-		constexpr double Goals[] = {4500., 8200., 4300., OrbitalHall::SpawnX, 4500., 8200.};
-		const FVector Goal = SmokePhase == 56 ?
-			Deck.InverseTransformPosition(Body->CurrTransform.TransformPosition({0., 1468., -44760.})) :
-			FVector(Goals[SmokePhase - 50], 0., 0.);
+		constexpr double Goals[] = {4500., 8200., 4300., OrbitalHall::SpawnX, 4500., 8200., 8600.};
+		const FVector Goal(Goals[SmokePhase - 50], 0., 0.);
 		const FVector Delta(Goal.X-P.X, Goal.Y-P.Y, 0.);
 		if (Move->IsInZeroG() || SmokePhaseTime > 18.0f)
 		{
@@ -2106,6 +2123,21 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			}
 			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis in-place jump landing drift %.2f cm (cam %.2f cm, peak air %.1f cm) PASS"),
 				Drift, CamDrift, GJumpMaxAirDrift);
+			if (Ship && FVector::Dist2D(Hero->GetActorLocation(), Ship->GetActorLocation()) > 3500.0)
+			{
+				const FTransform OasisT = Oasis->CurrTransform;
+				FVector TrailSpawn = OasisT.TransformPosition({0., 1468., -44760.});
+				FHitResult TrailHit;
+				if (World->LineTraceSingleByChannel(TrailHit,
+					OasisT.TransformPosition({0., 1468., -42200.}),
+					OasisT.TransformPosition({0., 1468., -45500.}), ECC_Visibility))
+				{
+					TrailSpawn = TrailHit.ImpactPoint + TrailHit.ImpactNormal * (Hero->GetSimpleCollisionHalfHeight() + 8.f);
+				}
+				Hero->SetActorLocation(TrailSpawn, false, nullptr, ETeleportType::TeleportPhysics);
+				Move->StopMovementImmediately();
+				Hero->RefreshOrbitalFrameAfterTeleport();
+			}
 			SmokePhase = 20;
 			SmokePhaseTime = 0.f;
 			break;

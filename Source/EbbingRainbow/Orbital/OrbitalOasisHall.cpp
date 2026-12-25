@@ -19,6 +19,15 @@ namespace
 	// Remove from the play-world copies only. The PCG asset and authored forest stay intact.
 	void ClearHallSite(AOrbitalHabitat& Habitat, const FTransform& Hall)
 	{
+		auto ShouldClearTree = [](const FVector& Local, double Margin)
+		{
+			if (OrbitalHall::InClearing(Local, Margin)) return true;
+			// Open axial forecourt vista in front of the Hall entrance (trees/shrubs only; meadow grass stays).
+			return FMath::Abs(Local.Z) <= 4000.
+				&& Local.X > OrbitalHall::Half
+				&& Local.X <= OrbitalHall::RampEnd + 8000.
+				&& FMath::Abs(Local.Y) <= 2200.;
+		};
 		TInlineComponentArray<UInstancedStaticMeshComponent*> Trees(&Habitat);
 		for (auto* Group : Trees)
 		{
@@ -27,7 +36,7 @@ namespace
 			{
 				FTransform T;
 				if (Group->GetInstanceTransform(I, T, true) &&
-					OrbitalHall::InClearing(Hall.InverseTransformPosition(T.GetLocation()), 700.))
+					ShouldClearTree(Hall.InverseTransformPosition(T.GetLocation()), 700.))
 					Remove.Add(I);
 			}
 			if (!Remove.IsEmpty()) Group->RemoveInstances(Remove, true);
@@ -41,7 +50,7 @@ namespace
 				const auto Id = Group->GetInstanceId(I);
 				FTransform T;
 				if (Group->GetInstanceTransform(Id, T, true) &&
-					OrbitalHall::InClearing(Hall.InverseTransformPosition(T.GetLocation()), 950.))
+					ShouldClearTree(Hall.InverseTransformPosition(T.GetLocation()), 950.))
 					Remove.Add(Id);
 			}
 			if (!Remove.IsEmpty()) Group->RemoveInstances(Remove);
@@ -250,6 +259,8 @@ void AOrbitalOasisHall::BuildShell()
 	constexpr double H = Half, Bottom = Threshold - 800., Mid = Bottom + H, Top = Mid + H;
 	constexpr double Skin = 240., Core = H - Skin;
 	Box(Basalt, {0., 0., Bottom + 345.}, {2*Core, 2*Core, 690.}, true);
+	// Deep foundation skirt seats the back wall solidly into the curved meadow end slope.
+	Box(Basalt, {0., 0., Bottom - 120.}, {2*H, 2*H, 240.}, true);
 	// A small overhang keeps the roof and wall caps from sharing visible planes.
 	Box(Ivory, {0., 0., Top - 116.}, {2*H+8., 2*H+8., 240.}, true);
 	for (int32 Face = 0; Face < 4; ++Face)

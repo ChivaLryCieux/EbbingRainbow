@@ -239,6 +239,7 @@ void AOrbitalHabitat::RebuildOasisEditorPreview()
 	if (Core) OasisPreviewComponents.Add(Core);
 	for (UStaticMeshComponent* T : Tetras) OasisPreviewComponents.Add(T);
 	for (UStaticMeshComponent* G : OrreryGlows) OasisPreviewComponents.Add(G);
+	OrbitalOasisLayout::BuildOrreryRingPreview(this, OrreryGroup, Mats, CoolWhiteMID, OasisPreviewComponents);
 #endif
 }
 

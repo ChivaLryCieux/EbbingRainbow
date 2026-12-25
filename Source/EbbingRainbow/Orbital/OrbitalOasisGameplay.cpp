@@ -22,6 +22,7 @@
 #include "Orbital/OrbitalCharacter.h"
 #include "Orbital/OrbitalGameMode.h"
 #include "Orbital/OrbitalHabitat.h"
+#include "Orbital/OrbitalLocalISM.h"
 #include "Orbital/OrbitalMeadowStreamer.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalSkiff.h"
@@ -130,7 +131,7 @@ namespace OrbitalOasisLayout
 	const TArray<FOasisPillarSite>& GetPillarSites()
 	{
 		static const TArray<FOasisPillarSite> Sites = {
-			// Strip 0 (arrival strip; keep clear of Hall (-96, 15), Skiff (12.5, 24), gates & spires)
+			// Strip 0 (central-axis strip; Hall at (+810, 0), Skiff at (12.5, 24), Orrery at (-170, 0))
 			{ 0, -560.0,  -70.0 },
 			{ 0, -230.0,  -90.0 },
 			{ 0,  130.0,  -40.0 },
@@ -140,7 +141,7 @@ namespace OrbitalOasisLayout
 			{ 1, -160.0,  -85.0 },
 			{ 1,  145.0,   70.0 },
 			{ 1,  510.0,   65.0 },
-			// Strip 2 (orrery strip; keep clear of orrery foot (294, -40) & procession spires)
+			// Strip 2 (procession spires strip)
 			{ 2, -560.0,  -70.0 },
 			{ 2,  -90.0,   95.0 },
 			{ 2,  130.0,  120.0 },
@@ -195,16 +196,12 @@ namespace OrbitalOasisLayout
 
 	void ComputeOrreryPose(const FVector& HullScale, FTransform& OutEyeTransform, FVector& OutInwardDir)
 	{
-		FVector FootCm, FootN;
-		UOrbitalMeadowStreamer::SampleSurfaceStatic(2, 294.0, -40.0, FootCm, FootN);
-		FVector LandingCm, LandingN;
-		UOrbitalMeadowStreamer::SampleSurfaceStatic(0, 0.0, -14.7, LandingCm, LandingN);
-		const FVector FootM = FootCm * 0.01;
-		const FVector Inward = CylinderInward(FootM);
-		const FVector EyeM = FootM + Inward * 145.0;
-		const FVector ToLanding = (LandingCm * 0.01) - EyeM;
-		const FQuat Rot = FRotationMatrix::MakeFromYX(ToLanding, FVector::ForwardVector).ToQuat();
-		OutEyeTransform = FTransform(Rot, EyeM * HullScale * 100.0, HullScale);
+		// Exact Y=0 central axis between Hall (+810 m) and the -X cylinder gate (-997 m).
+		// Local +Y faces Habitat +X (straight toward the Hall doorway); local +Z is Strip 0 inward normal.
+		const FVector EyeCm(OrreryLocalX, 0.0, OrreryLocalZ);
+		const FVector Inward = FVector::UpVector;
+		const FQuat Rot = FRotationMatrix::MakeFromYZ(FVector::ForwardVector, Inward).ToQuat();
+		OutEyeTransform = FTransform(Rot, EyeCm * HullScale, HullScale);
 		OutInwardDir = Inward;
 	}
 
@@ -545,6 +542,70 @@ namespace OrbitalOasisLayout
 			{
 				OutGlowMeshes.Add(InnerGlow);
 			}
+		}
+	}
+
+	void BuildOrreryRingPreview(
+		AActor* Owner,
+		USceneComponent* Parent,
+		const FOasisMaterials& Mats,
+		UMaterialInstanceDynamic* GlowMID,
+		TArray<TObjectPtr<USceneComponent>>& OutComponents)
+	{
+		UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		if (!Owner || !Parent || !Cube) return;
+
+		enum EFinish { Basalt, Gold, Ivory, Amber, Count };
+		TArray<FTransform> Parts[Count];
+		auto AddBox = [&](EFinish Finish, const FVector& CenterM, const FVector& SizeM, const FQuat& Q)
+		{
+			Parts[Finish].Add(FTransform(Q, CenterM * 100.0, SizeM));
+		};
+
+		constexpr double Radius = OrreryRingRadiusM;
+		constexpr int32 Sectors = 48;
+		const double Arc = UE_TWO_PI / Sectors;
+		for (int32 I = 0; I < Sectors; ++I)
+		{
+			if ((I >= 6 && I <= 10) || (I >= 26 && I <= 28) || I == 39) continue;
+			const FQuat Q(FVector::RightVector, I * Arc);
+			const FVector N = Q.RotateVector(FVector::UpVector);
+			const double Span = 2.0 * Radius * FMath::Tan(Arc * 0.5);
+			AddBox(Basalt, N * Radius, {Span, 8.0, 6.0}, Q);
+			AddBox(Gold, N * (Radius - 3.7), {Span * 0.95, 5.0, 1.45}, Q);
+			if (I % 3 == 0)
+			{
+				const double L = (I % 12 == 0) ? 18.0 : 7.0;
+				AddBox(Ivory, N * (Radius + L * 0.5), {5.0, 10.0, L}, Q);
+				AddBox(Amber, N * (Radius - 5.0), {1.4, 5.2, 1.4}, Q);
+			}
+		}
+
+		UMaterialInterface* GlowMat = GlowMID ? static_cast<UMaterialInterface*>(GlowMID) : Mats.GlowBase;
+		UMaterialInterface* Finishes[Count] = { Mats.Basalt, Mats.Gold, Mats.Ivory, GlowMat };
+		const EObjectFlags PreviewFlags = RF_Transient | RF_DuplicateTransient | RF_TextExportTransient;
+		for (int32 I = 0; I < Count; ++I)
+		{
+			if (Parts[I].IsEmpty() || !Finishes[I]) continue;
+			auto* Batch = NewObject<UOrbitalLocalISM>(Owner, NAME_None, PreviewFlags);
+			Batch->bIsEditorOnly = true;
+			Batch->SetupAttachment(Parent);
+			Batch->SetMobility(EComponentMobility::Movable);
+			Batch->SetStaticMesh(Cube);
+			Batch->SetMaterial(0, Finishes[I]);
+			Batch->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+			Batch->SetGenerateOverlapEvents(false);
+			Batch->SetCanEverAffectNavigation(false);
+			Batch->SetHiddenInGame(true);
+			Batch->SetCastShadow(I != Amber);
+			if (I == Amber)
+			{
+				Batch->SetAffectDistanceFieldLighting(false);
+				Batch->SetVisibleInRayTracing(false);
+			}
+			Batch->AddInstances(Parts[I], false, false, false);
+			Batch->RegisterComponent();
+			OutComponents.Add(Batch);
 		}
 	}
 }

@@ -71,6 +71,13 @@ namespace OrbitalOasisLayout
 	inline constexpr double DoorClearRadius = 8100.0;
 	inline constexpr double DoorOuterRadius = 9600.0;
 	inline constexpr double DoorThickness = 460.0;
+	inline constexpr double OrreryLocalX = -17000.0;
+	inline constexpr double OrreryLocalZ = -28000.0;
+	inline constexpr double OrreryRingRadiusM = 91.0;
+	inline constexpr double HallDefaultLocalX = 81000.0;
+	inline constexpr double HallDefaultLocalY = 0.0;
+	inline constexpr double HallDefaultLocalZ = -44080.0;
+	inline constexpr double HallDefaultLocalYaw = 180.0;
 	inline constexpr double BossLiftCm = 4500.0;
 	inline constexpr float PillarHoldDuration = 15.0f;
 	inline constexpr float PillarMaxIntegrity = 400.0f;
@@ -129,6 +136,13 @@ namespace OrbitalOasisLayout
 		TArray<UStaticMeshComponent*>& OutTetraMeshes,
 		TArray<UStaticMeshComponent*>& OutGlowMeshes,
 		UMaterialInstanceDynamic* GlowMID);
+
+	void BuildOrreryRingPreview(
+		AActor* Owner,
+		USceneComponent* Parent,
+		const FOasisMaterials& Mats,
+		UMaterialInstanceDynamic* GlowMID,
+		TArray<TObjectPtr<USceneComponent>>& OutComponents);
 }
 
 /**
