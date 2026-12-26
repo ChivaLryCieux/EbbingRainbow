@@ -61,6 +61,7 @@ $UE   = $env:UE_ROOT
 | :--- | :--- |
 | 了解玩法、试玩或键位 | [README.md](README.md) → [试玩指南](Docs/Gameplay_Sanctum.md) |
 | 修改公共底座或源码布局 | [架构与源码地图](Docs/Architecture.md) |
+| 新建或重做建筑外立面 | 遵循[曲线粗野主义](Docs/Design_CurvilinearBrutalism.md)，以 Oasis Hall 为首个标准样本，使用少量可调参数驱动连续曲面、透明玻璃与内凹裂隙 |
 | 修改圣殿空间、房型或数值 | [空间设计](Docs/Design_TempleInterior.md) · [数据总表](Docs/Sanctum_Catalog.md) |
 | 修改轨道运行或 Oasis | [运行架构](Docs/Orbital_Runtime.md) · [重构设计](Docs/Orbital_Redesign.md) |
 | 构建、测试、诊断、MCP / SteerAgents | [开发与自动化](Docs/Development.md) |

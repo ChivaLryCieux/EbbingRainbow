@@ -19,14 +19,49 @@ namespace OrbitalHall
 	inline constexpr double Cut = 3480.;
 	inline constexpr double SpawnX = -3400.;
 
-	inline bool InClearing(const FVector& Local, double Margin)
+}
+
+/** 曲线粗野主义 · 大厅外形。长度在面板中使用米，生成时转换为局部厘米。 */
+USTRUCT(BlueprintType)
+struct FOrbitalHallShape
+{
+	GENERATED_BODY()
+
+	/** 正面尖顶和背墙顶沿一起升降，门廊高度保持不变。 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shape", meta=(DisplayName="尖顶高度（米）", ClampMin="85", ClampMax="145", Delta="1"))
+	double SpireHeight = 110.;
+
+	/** 越大，翼墙离开尖顶后下降越快，塔身越纤细。 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shape", meta=(DisplayName="翼墙曲线指数", ClampMin="1.8", ClampMax="3.4", Delta="0.05"))
+	double WingExponent = 2.65;
+
+	/** 喇叭形天窗靠背墙一端的总宽度。 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shape", meta=(DisplayName="天窗尾宽（米）", ClampMin="16", ClampMax="44", Delta="0.5"))
+	double SkylightWidth = 31.;
+
+	/** 从背墙向前量。增加进深会缩短天窗，背墙位置不变。 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shape", meta=(DisplayName="背墙压顶进深（米）", ClampMin="5", ClampMax="15", Delta="0.5"))
+	double CrownDepth = 9.;
+
+	/** 四个墙脚沿局部两轴各自外伸的最大距离，植被净空同步变化。 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shape", meta=(DisplayName="墙脚外展（米）", ClampMin="6", ClampMax="18", Delta="0.5"))
+	double FootFlare = 12.;
+
+	bool operator==(const FOrbitalHallShape&) const = default;
+
+	bool InClearing(const FVector& Local, double Margin) const
 	{
+		using namespace OrbitalHall;
 		if (FMath::Abs(Local.Z) > 4000.) return false;
 		const double Y = FMath::Abs(Local.Y);
-		return (FMath::Abs(Local.X) <= Half + Margin && Y <= Half + Margin)
+		// The four spreading feet reach furthest at the corners. Preserve
+		// the narrower clearing near the central window and the ramp.
+		const double FlareCm = FootFlare*100.;
+		const double Reach = FMath::Max(480., FlareCm * FMath::Clamp((Y+Margin)/Half, .4, 1.));
+		return (FMath::Abs(Local.X) <= Half + Reach + Margin && Y <= Half + FlareCm + Margin)
 			|| (Local.X > Half && Local.X <= RampEnd + 1700. && Y <= 380. + Margin);
 	}
-}
+};
 
 /** A single editable base, parented to the habitat in the level. */
 UCLASS(Placeable)
@@ -42,6 +77,9 @@ public:
 	void PrepareForPlay(AOrbitalHabitat& Habitat);
 	bool GetSpawnPose(float CapsuleHalfHeight, FTransform& OutWorld) const;
 	bool GetGuideRobotSpawnPose(FTransform& OutWorld) const;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Hall")
+	FOrbitalHallShape Shape;
 
 	/** Place the arrow just above the intended floor, facing the exit. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Hall")
@@ -106,10 +144,15 @@ public:
 
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
+	virtual void PostEditUndo() override;
 #endif
 
 private:
 	void BuildShell();
+#if WITH_EDITOR
+	void RefreshShapePreview();
+	FOrbitalHallShape BuiltShape;
+#endif
 	void ApplyFinishes();
 	void UpdateGuideRobotPreview();
 

@@ -20,13 +20,18 @@
 
 ## Oasis 大厅基地
 
-在 `Lvl_Cosmos` 的世界大纲搜索 **大厅基地**。[`AOrbitalOasisHall`](../Source/EbbingRainbow/Orbital/OrbitalOasisHall.cpp) 是挂在 **Oasis | 奥尼尔生态筒** 下的关卡 Actor。选中后按 `F` 聚焦，切到局部坐标，用 `W` 移动、`E` 旋转。大厅、门廊、坡道和 88 m 外壳会一起移动。局部 +X 沿坡道朝外，+Z 朝筒轴。初始相对位置为 `(81000, 0, -44080)` cm、偏航 `180°`，坐落在陆带 0 的 `+X` 尽头，大门正对中轴线上的天球核心 Boss 与 `-X` 生态筒大门。保持父子关系，停玩后调整并保存关卡。坡道长度固定，移动后检查坡脚与地表的衔接。飞船泊位独立保留在原林径上。
+在 `Lvl_Cosmos` 的世界大纲搜索 **大厅基地**。[`AOrbitalOasisHall`](../Source/EbbingRainbow/Orbital/OrbitalOasisHall.cpp) 是挂在 **Oasis | 奥尼尔生态筒** 下的关卡 Actor。选中后按 `F` 聚焦，切到局部坐标，用 `W` 移动、`E` 旋转。大厅、门廊、坡道和曲面外壳会一起移动。局部 +X 沿坡道朝外，+Z 朝筒轴。初始相对位置为 `(81000, 0, -44080)` cm、偏航 `180°`，坐落在陆带 0 的 `+X` 尽头，大门正对中轴线上的天球核心 Boss 与 `-X` 生态筒大门。保持父子关系，停玩后调整并保存关卡。坡道长度固定，移动后检查坡脚与地表的衔接。飞船泊位独立保留在原林径上。
 
 | 调整内容 | 在细节面板中的位置 |
 | --- | --- |
+| 外形与曲率 | 选中 Actor，在 **Hall → Shape** 调整尖顶高度、翼墙曲线指数、天窗尾宽、背墙压顶进深和墙脚外展。详见[曲线粗野主义 · 标准样本 01](Design_CurvilinearBrutalism.md#标准样本-01-oasis-hall)。 |
 | 大厅局部照明 | 选中组件 `AtriumLight`（主厅）、`PortalLight`（门廊）、`CorridorLight`（走廊）、`GalleryLight`、`RearLight`、`WestLight` 或 `EastLight`，直接改位置、强度、颜色、衰减半径。室内网格使用光照通道 1。 |
 | 外墙和发光标记 | 选中 Actor，在 **Hall → Facade** 调整 `Stone Color`、`Glow Color`、`Glow Strength`。 |
 | 室内出生与召回 | 移动 `HomeMarker` 箭头到可行走地面上方约 1 m，转动箭头指定面朝方向。大厅或林地的开关保留在生态筒上，见[试玩指南](Gameplay_Sanctum.md#轨道关)。 |
+
+Hall 是**曲线粗野主义**的第一个标准样本。停玩后编辑 `Shape`，视口随参数变化重建外壳，尖顶与背墙保持等高。还原默认值可回到标准样本。要保留自己调整的外形，保存关卡里的 Actor 参数即可。加载预览无需重存地图。下方的 `-OasisHallVerify` 在内存中验证默认值、单项上下限和组合极值，并检查灯光覆盖值是否保留。
+
+主窗玻璃退入两侧倒角混凝土边柱后方 2.7–4.1 m。双面清水混凝土 `MI_HallPrecast` 继承 `M_OrbitalPrecast` 的局部投影，竖窗、侧窗和天窗使用无色透明的 `M_HallClearGlass`。材质可用 [build_hall_finishes.py](../Scripts/Orbital/build_hall_finishes.py) 在 Unreal Python 中重建。
 
 室内沿用离心重力。编辑器和游戏共用同一套局部几何，布局与灯光覆盖值保存在关卡内。开始游戏时按大厅当前位置清理建筑和坡道附近植被，未修改 PCG 源数据，所以编辑视口里仍可能看见树木穿入建筑。用 `place_oasis_hall.py` 可以在缺少实例的关卡放置大厅，已有实例保留微调结果。加 `-OasisHallVerify` 只回读验证，不保存。
 

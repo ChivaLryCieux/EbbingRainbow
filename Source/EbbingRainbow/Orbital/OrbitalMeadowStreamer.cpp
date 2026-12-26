@@ -759,7 +759,7 @@ void UOrbitalMeadowStreamer::GenerateCell(const FVarietyLayer& Layer, const FInt
 		const double Reach = 11000. * Deck.GetMaximumAxisScale();
 		if (FMath::Abs((X0 + TileSizeM*.5)*100. - Deck.GetLocation().X) > Reach + TileSizeM*50.) return;
 		for (int32 I = Transforms.Num() - 1; I >= FirstNew; --I)
-			if (OrbitalHall::InClearing(Deck.InverseTransformPosition(Transforms[I].GetLocation()), 50.))
+			if (Hall->Shape.InClearing(Deck.InverseTransformPosition(Transforms[I].GetLocation()), 50.))
 				Transforms.RemoveAtSwap(I, 1, EAllowShrinking::No);
 	}
 }

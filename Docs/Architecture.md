@@ -63,6 +63,10 @@
 
 ## 主线扩展约定
 
+### 参数化建筑外立面
+
+后续建筑遵循[曲线粗野主义](Design_CurvilinearBrutalism.md)。首个标准样本 [Oasis Hall](../Source/EbbingRainbow/Orbital/OrbitalOasisHall.cpp) 通过 `FOrbitalHallShape` 保存外形参数，`HallFacade::FShell` 在局部空间生成墙面、窗带与屋顶。外形变化只替换标有 `OasisHallShell` 的瞬态预览组件。编辑器与游戏共用几何，运行时依据同一组参数生成碰撞和植被净空。新建筑保留自己的功能边界与参数，不依赖 Hall 的门廊尺寸。
+
 ### 圣殿规划与建筑
 
 - `SanctumPlan` 通过双随机流确定性规划双路汇合的 7 / 9 / 11 室图并验证可达性，楼层拓扑与单室 `DetailSeed` 解耦。

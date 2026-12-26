@@ -446,7 +446,7 @@ namespace ER::OrbitalSmoke
 			const double Angle = FMath::Atan2(-P.Y, -P.Z);
 			if (FMath::Cos(3 * Angle) <= 0 || Radial.Size() < 43900 || Radial.Size() > 45030
 				|| (Radial.GetSafeNormal() | Up) > UpDotLimit ||
-				OrbitalHall::InClearing(Deck.InverseTransformPosition(Plant.GetLocation()), 0.))
+				Habitat->HallBase->Shape.InClearing(Deck.InverseTransformPosition(Plant.GetLocation()), 0.))
 			{
 				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis %s misplaced %s up=%s"), Name, *P.ToCompactString(), *Up.ToCompactString());
 				return false;

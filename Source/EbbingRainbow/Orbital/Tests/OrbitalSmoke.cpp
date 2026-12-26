@@ -1738,17 +1738,44 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			Fail(FString::Printf(TEXT("Wrong Hall/trail spawn %s"), *SpawnPoint.ToString()));
 			return;
 		}
-		for (FVector Normal : {FVector::ForwardVector, -FVector::ForwardVector, FVector::RightVector, -FVector::RightVector, FVector::UpVector})
+		// Probe the glass separately from the projecting piers and the high rear corners.
+		auto CheckShell = [&](FVector Start, FVector End, FName Tag)
 		{
-			const FVector Center(0., 0., 3650.);
 			FHitResult Hit;
-			if (!World->LineTraceSingleByChannel(Hit, Deck.TransformPosition(Center + Normal*5100.),
-				Deck.TransformPosition(Center + Normal*3800.), ECC_Pawn) || Hit.GetActor() != Hall)
+			if (!World->LineTraceSingleByChannel(Hit, Deck.TransformPosition(Start),
+				Deck.TransformPosition(End), ECC_Pawn) || Hit.GetActor() != Hall ||
+				!Hit.GetComponent() || !Hit.GetComponent()->ComponentHasTag(Tag))
 			{
-				Fail(TEXT("Missing Hall wall or roof collision"));
-				return;
+				Fail(FString::Printf(TEXT("Hall %s collision %s to %s hit %s"), *Tag.ToString(),
+					*Start.ToCompactString(), *End.ToCompactString(), *GetNameSafe(Hit.GetComponent())));
+				return false;
 			}
+			return true;
+		};
+		const double Peak = Hall->Shape.SpireHeight*100.;
+		const double CrownX = -OrbitalHall::Half + Hall->Shape.CrownDepth*100.;
+		const double MouthY = Hall->Shape.SkylightWidth*30.;
+		const double FootY = OrbitalHall::Half + Hall->Shape.FootFlare*23.;
+		const double PierZ = FMath::Lerp(OrbitalHall::Threshold+1200., Peak, .69);
+		for (double S : {-1., 1.})
+		{
+			if (!CheckShell({S*5100., 0., 3650.}, {S*3800., 0., 3650.}, TEXT("HallGlass")) ||
+				!CheckShell({0., S*5400., 1700.}, {0., S*3800., 1700.}, TEXT("HallVault")) ||
+				!CheckShell({0., S*2000., Peak+300.}, {0., S*2000., 2600.}, TEXT("HallVault")) ||
+				!CheckShell({4900., S*325., PierZ}, {4400., S*325., PierZ}, TEXT("HallVault")) ||
+				!CheckShell({-4800., S*4150., Peak-50.}, {-4350., S*4150., Peak-50.}, TEXT("HallVault"))) return;
+			// All four feet extend outside the former vertical wall planes.
+			if (!CheckShell({5600., S*FootY, 200.}, {4000., S*FootY, 200.}, TEXT("HallVault")) ||
+				!CheckShell({-6300., S*FootY, 200.}, {-4450., S*FootY, 200.}, TEXT("HallVault"))) return;
+			// Follow the aperture and the concrete return when the profile changes.
+			if (!CheckShell({3200., S*900., Peak+300.}, {3200., S*900., 2600.}, TEXT("HallVault")) ||
+				!CheckShell({CrownX+300., S*MouthY, Peak+300.}, {CrownX+300., S*MouthY, Peak-150.}, TEXT("HallGlass")) ||
+				!CheckShell({CrownX-100., S*3000., Peak+300.}, {CrownX-100., S*3000., Peak-50.}, TEXT("HallVault"))) return;
 		}
+		if (!CheckShell({-4200., 0., Peak+300.}, {-4200., 0., Peak-50.}, TEXT("HallVault")) ||
+			!CheckShell({4900., 0., PierZ}, {4100., 0., PierZ}, TEXT("HallGlass")) ||
+			!CheckShell({0., 0., Peak+300.}, {0., 0., Peak-150.}, TEXT("HallGlass")) ||
+			!CheckShell({3800., 0., Peak+300.}, {3800., 0., Peak-150.}, TEXT("HallGlass"))) return;
 		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis Hall shell and %s spawn PASS"), bStartInside ? TEXT("interior") : TEXT("trail"));
 		if (const UCameraComponent* Cam = Hero->GetFirstPersonCameraComponent())
 		{
@@ -1847,7 +1874,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 						const FVector Up = HabT.InverseTransformVectorNoScale(P.GetUnitAxis(EAxis::Z));
 						const double Ang = FMath::Atan2(-L.Y, -L.Z);
 						if (FMath::Cos(3 * Ang) <= 0 || Rad.Size() < 43900 || Rad.Size() > 45030 ||
-							(Rad.GetSafeNormal() | Up) > -.86 || OrbitalHall::InClearing(Deck.InverseTransformPosition(P.GetLocation()), 0.))
+							(Rad.GetSafeNormal() | Up) > -.86 || Hall->Shape.InClearing(Deck.InverseTransformPosition(P.GetLocation()), 0.))
 						{
 							Fail(FString::Printf(TEXT("Streamed meadow %s[%d] misplaced %s"), *CName, K, *L.ToCompactString()));
 							return;

@@ -98,7 +98,11 @@ python -m steeragents py (Resolve-Path Scripts/Audio/import_fifth_orbit.py).Path
 
 ## 美术与交互方向
 
-- **空间**：严格封闭的室内边界、可见且可抵达的地标、可回望的多层路线；远行看轮廓，交战读构造，近看有分形粗野主义细节。详见[圣殿空间设计](Docs/Design_TempleInterior.md)与[素材及构件登记](Docs/Sanctum_Art.md)。
+**建筑外立面统一采用[曲线粗野主义](Docs/Design_CurvilinearBrutalism.md)。** 曲线既是技法，也是关键元素。墙脚向外舒展，墙面向高处收束，洁白的清水混凝土之间嵌入透明玻璃。深凹的裂隙让光影勾出结构。在星球的黑色夜空下，连续曲面与巨大的尺度赋予建筑教堂般的神性。
+
+**Oasis Hall 是第一个标准样本。** 后续建筑用少量参数控制轮廓、曲率与开口，保留各自的用途和辨识度。在 `Lvl_Cosmos` 中选中「大厅基地」，展开 **Hall → Shape** 即可调形。参见[造型参数与验收](Docs/Design_CurvilinearBrutalism.md#标准样本-01-oasis-hall)。
+
+- **圣殿室内**：严格封闭的室内边界、可见且可抵达的地标、可回望的多层路线；远行看轮廓，交战读构造，近看有分形粗野主义细节。详见[圣殿空间设计](Docs/Design_TempleInterior.md)与[素材及构件登记](Docs/Sanctum_Art.md)。
 - **视听**：原创程序化 DSP 配乐与声景以 D Dorian 统一调性驱动分层混音，见[神性配乐系统](Docs/Audio_SacredMusic.md)；可选的厚涂手绘后处理见[Painterly 风格](Docs/PainterlyStyle.md)。
 - **UI/UX 与面罩式 HUD**：坚持「自解释的 UI/UX，使用图形而非文字」。实时 HUD 不写长句教学或播报，以几何图元、键帽、数字刻度、进度条与世界标记表达状态；轨道关采用 **C² 连续凹面视角面罩式 HUD**（白/灰单色规范、解析抗锯齿丝带、2× 超采样逐字形曲面文字、右上角正透视星图雷达）及受恒星（阑宿五）光照方向与遮挡驱动的**薄膜彩虹玻璃干涉特效**，原理与高清 HUD 制作工作流见[凹面面罩式 HUD 与彩虹干涉](Docs/Visor_HUD.md)。
 
@@ -151,6 +155,7 @@ flowchart TB
 | 查找全部现行文档 | **[文档中心](Docs/README.md)** |
 | 未来演进方向与分阶段路线图 | **[未来开发方向](Docs/Design_FutureDirection.md)** |
 | 核心主旨与世界观设定 | [设定集](Docs/设定集.md) |
+| 建筑外立面、参数化设计与首个标准样本 Oasis Hall | [曲线粗野主义](Docs/Design_CurvilinearBrutalism.md) |
 | 试玩、规则与完整键位 | [圣匣试玩与场景测试关卡指南](Docs/Gameplay_Sanctum.md) |
 | Arena 试验场与女王 Boss | [玩法、模型、烟测与已知边界](Docs/Arena_Boss.md) |
 | 枪械参数化建模、动画、攻击配置与星系拾取 | [星系武器开发指南](Docs/Design_WeaponPipeline.md) |

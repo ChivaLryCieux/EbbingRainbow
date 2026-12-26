@@ -21,7 +21,9 @@
 
 ---
 
-## 2. 空间站、离心环与卫星：分形粗野主义 + 透明玻璃
+## 2. 空间站、离心环与卫星
+
+新建及重做的建筑外立面采用[曲线粗野主义](Design_CurvilinearBrutalism.md)，以 [Oasis Hall](Orbital_Runtime.md#oasis-大厅基地) 为第一个标准样本。以下记录既有分形浮雕与空间站构件的实现，供近景细节和构件复用参考。
 
 1. **分形粗野主义浮雕引擎（`FOrbitalPanelField` in `OrbitalBuilder.cpp`）**：
    - 将 `Sanctum/` 箱庭的递归 BSP 步进体块语言（`Fill` → `Tile` → `Branch` 主脊/配重/折返肋/齿状碎块 + `Flutes` 垂直凹槽柱廊）推广至 3D 任意局部坐标系法向面（`PanelFace`、`PanelFlutes`）。

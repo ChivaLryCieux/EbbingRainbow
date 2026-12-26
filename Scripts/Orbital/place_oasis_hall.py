@@ -23,10 +23,66 @@ def check(hall, habitat):
     interiors = [m for m in meshes if m.static_mesh and m.static_mesh.get_name() == "SM_OasisHall"]
     assert len(interiors) == 1
     parts = sum(m.get_instance_count() for m in meshes if isinstance(m, ue.InstancedStaticMeshComponent))
-    assert parts > 1000
+    # Curved shell replaces the old cube relief. Check the actual preview
+    # surfaces and their finishes across construction reruns.
+    surfaces = hall.get_components_by_class(ue.ProceduralMeshComponent)
+    assert not any("HallLining" in map(str, m.get_editor_property("component_tags")) for m in surfaces)
+    for tag, finish in (("HallVault", "M_OrbitalPrecast"), ("HallGlass", "M_HallClearGlass")):
+        surface, = [m for m in surfaces if tag in map(str, m.get_editor_property("component_tags"))]
+        assert surface.get_editor_property("is_editor_only")
+        assert surface.get_attach_parent() == hall.root_component
+        assert surface.get_editor_property("mobility") == ue.ComponentMobility.MOVABLE
+        assert surface.get_num_sections() == 1
+        material = surface.get_material(0)
+        assert material.get_base_material().get_name() == finish
+        if tag == "HallGlass":
+            assert material.get_editor_property("blend_mode") == ue.BlendMode.BLEND_TRANSLUCENT
+            assert material.get_editor_property("two_sided")
+        else:
+            concrete = material.get_editor_property("parent")
+            assert concrete.get_name() == "MI_HallPrecast"
+            overrides = concrete.get_editor_property("base_property_overrides")
+            assert overrides.get_editor_property("override_two_sided") and overrides.get_editor_property("two_sided")
+    assert parts and all(m.get_editor_property("is_editor_only") for m in meshes
+                         if isinstance(m, ue.InstancedStaticMeshComponent))
     ue.log(f"[HallActor] lights={len(lights)} interiors={len(interiors)} parts={parts} "
            f"local={hall.root_component.get_editor_property('relative_location')} "
            f"rot={hall.root_component.get_editor_property('relative_rotation')}")
+
+
+def verify_shape(hall):
+    """Exercise the details panel in memory only, including the linked dimensions."""
+    fields = ("spire_height", "wing_exponent", "skylight_width", "crown_depth", "foot_flare")
+    defaults = (110., 2.65, 31., 9., 12.)
+    low, high = (85., 1.8, 16., 5., 6.), (145., 3.4, 44., 15., 18.)
+    original = hall.get_editor_property("shape").copy()
+    cases = [defaults, low, high]
+    for index in range(len(fields)):
+        for limit in (low, high):
+            cases.append(defaults[:index] + (limit[index],) + defaults[index+1:])
+    for values in cases:
+        shape = ue.OrbitalHallShape()
+        for field, value in zip(fields, values):
+            shape.set_editor_property(field, value)
+        hall.set_editor_property("shape", shape)
+        components = hall.get_components_by_class(ue.ProceduralMeshComponent)
+        assert len(components) == 2, "Duplicate Hall previews"
+        geometry = {str(c.get_editor_property("component_tags")[0]):
+                    ue.ProceduralMeshLibrary.get_section_from_procedural_mesh(c, 0)[0]
+                    for c in components}
+        vault, glass = geometry["HallVault"], geometry["HallGlass"]
+        height, exponent, width, depth, flare = values
+        peak = height * 100
+        assert abs(max(p.z for p in vault) - peak) < .1, values
+        assert abs(max(p.y for p in vault) - (4400 + flare*100)) < .1, values
+        # Sample the front shoulder halfway between the pier and the eave.
+        shoulder = 2650 + (peak-2650)*(.5**exponent) + 1100*(.5**7)
+        assert any(p.x > 3400 and abs(p.z-shoulder) < .1 for p in vault), values
+        mouth = [p for p in glass if abs(p.z-(peak-100)) < .1]
+        assert abs(min(p.x for p in mouth) - (depth*100-4400)) < .1, values
+        assert abs(max(p.y for p in mouth) - width*50) < .1, values
+    hall.set_editor_property("shape", original)
+    ue.log(f"[HallActor] shape PASS cases={len(cases)}")
 
 
 def run():
@@ -75,6 +131,7 @@ def run():
         before = light.get_editor_property("intensity")
         light.set_intensity(before + 1.5)
         hall.set_editor_property("glow_strength", 0.8)
+        verify_shape(hall)
         assert abs(light.get_editor_property("intensity") - before - 1.5) < .01
         check(hall, habitat)
     ue.log("[HallActor] PASS " + hall.get_path_name())

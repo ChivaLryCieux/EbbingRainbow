@@ -1,6 +1,8 @@
 #include "Orbital/OrbitalOasisHall.h"
 #include "Campaign/ERNPCActor.h"
 #include "Orbital/OrbitalLocalISM.h"
+#include "Orbital/OrbitalTerrainMesh.h"
+#include "Engine/World.h"
 #include "Components/ArrowComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Orbital/OrbitalHabitat.h"
@@ -16,12 +18,14 @@
 
 namespace
 {
+	const FName HallShellTag(TEXT("OasisHallShell"));
+
 	// Remove from the play-world copies only. The PCG asset and authored forest stay intact.
-	void ClearHallSite(AOrbitalHabitat& Habitat, const FTransform& Hall)
+	void ClearHallSite(AOrbitalHabitat& Habitat, const FTransform& Hall, const FOrbitalHallShape& Shape)
 	{
-		auto ShouldClearTree = [](const FVector& Local, double Margin)
+		auto ShouldClearTree = [&Shape](const FVector& Local, double Margin)
 		{
-			if (OrbitalHall::InClearing(Local, Margin)) return true;
+			if (Shape.InClearing(Local, Margin)) return true;
 			// Open axial forecourt vista in front of the Hall entrance (trees/shrubs only; meadow grass stays).
 			return FMath::Abs(Local.Z) <= 4000.
 				&& Local.X > OrbitalHall::Half
@@ -123,14 +127,35 @@ void AOrbitalOasisHall::PostRegisterAllComponents()
 void AOrbitalOasisHall::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
+#if WITH_EDITOR
+	RefreshShapePreview();
+#endif
 	ApplyFinishes();
 	UpdateGuideRobotPreview();
 }
 
 #if WITH_EDITOR
+void AOrbitalOasisHall::RefreshShapePreview()
+{
+	if (!Interior || !GetWorld() || GetWorld()->IsGameWorld() || Shape == BuiltShape) return;
+	// Leave the interior, custom light transforms, home marker and NPC intact.
+	TInlineComponentArray<UPrimitiveComponent*> Parts(this);
+	for (auto* Part : Parts)
+		if (Part->ComponentHasTag(HallShellTag)) Part->DestroyComponent();
+	BuildShell();
+	ApplyFinishes();
+}
+
+void AOrbitalOasisHall::PostEditUndo()
+{
+	Super::PostEditUndo();
+	RefreshShapePreview();
+}
+
 void AOrbitalOasisHall::PostEditChangeProperty(FPropertyChangedEvent& Event)
 {
 	Super::PostEditChangeProperty(Event);
+	RefreshShapePreview();
 	UpdateGuideRobotPreview();
 }
 #endif
@@ -228,7 +253,7 @@ void AOrbitalOasisHall::PrepareForPlay(AOrbitalHabitat& Habitat)
 	// The game mode traces the deck before the editor's pre-play compilation barrier.
 	FStaticMeshCompilingManager::Get().FinishCompilation({Interior->GetStaticMesh()});
 #endif
-	ClearHallSite(Habitat, GetActorTransform());
+	ClearHallSite(Habitat, GetActorTransform(), Shape);
 }
 
 bool AOrbitalOasisHall::GetSpawnPose(float CapsuleHalfHeight, FTransform& OutWorld) const
@@ -243,104 +268,402 @@ bool AOrbitalOasisHall::GetSpawnPose(float CapsuleHalfHeight, FTransform& OutWor
 	return true;
 }
 
+namespace HallFacade
+{
+	// The parameter across a wing runs from the central lancet to the eave.
+	// Along runs from the entrance to the apse. All dimensions are local cm.
+	constexpr int32 Across = 48, Along = 48;
+	constexpr double Sill = OrbitalHall::Threshold + 1200.;
+	constexpr double Foot = OrbitalHall::Threshold - 1300.;
+	constexpr double RearReveal = 160.;
+	constexpr double FrontCorner = 4010.;
+	constexpr double GlassInset = 100.;
+	// End the skylight on a complete row of the vault. The remaining rows
+	// form the solid horizontal return across the full width of the apse.
+	constexpr int32 LightRows = Along - 6;
+	constexpr double CrownStart = double(LightRows)/Along;
+
+	// Share vertices inside a patch for smooth shading. Separate patches give
+	// the formwork a crisp edge at the eaves, reveals and window sills.
+	struct FSurface
+	{
+		TArray<FVector> Points, Normals;
+		TArray<int32> Indices;
+		TArray<FProcMeshTangent> Tangents;
+
+		template<class F>
+		void Patch(int32 Columns, int32 Rows, double Orientation, F Sample)
+		{
+			const int32 Start = Points.Num(), Stride = Columns + 1;
+			for (int32 J = 0; J <= Rows; ++J)
+			for (int32 I = 0; I <= Columns; ++I)
+			{
+				const int32 A = Points.Add(Sample(double(I)/Columns, double(J)/Rows));
+				if (I && J)
+				{
+					const int32 B = A-Stride-1, C = A-Stride, D = A-1;
+					if (Orientation > 0.) Indices.Append({B, A, C, B, D, A});
+					else Indices.Append({B, C, A, B, A, D});
+				}
+			}
+			for (int32 J = 0; J <= Rows; ++J)
+			for (int32 I = 0; I <= Columns; ++I)
+			{
+				const int32 K = Start + J*Stride + I;
+				const FVector U = Points[K+(I<Columns)] - Points[K-(I>0)];
+				const FVector V = Points[K+(J<Rows ? Stride : 0)] - Points[K-(J>0 ? Stride : 0)];
+				Normals.Add((U ^ V).GetSafeNormal() * Orientation);
+				Tangents.Emplace(U.GetSafeNormal(), Orientation < 0.);
+			}
+		}
+
+		void Install(AActor& Owner, FName Tag, UMaterialInterface* Material, bool bPreview, bool bGlass = false) const
+		{
+			auto* Mesh = NewObject<UOrbitalTerrainMesh>(&Owner, NAME_None,
+				RF_Transient | RF_DuplicateTransient | RF_TextExportTransient);
+#if WITH_EDITORONLY_DATA
+			Mesh->bIsEditorOnly = bPreview;
+#endif
+			Mesh->ComponentTags.Add(Tag);
+			Mesh->ComponentTags.Add(HallShellTag);
+			Mesh->SetupAttachment(Owner.GetRootComponent());
+			Mesh->SetMobility(EComponentMobility::Movable);
+			Mesh->SetCanEverAffectNavigation(false);
+			Mesh->SetGenerateOverlapEvents(false);
+			Mesh->SetCastShadow(!bGlass);
+			if (bGlass)
+			{
+				Mesh->SetAffectDistanceFieldLighting(false);
+				Mesh->SetVisibleInRayTracing(false);
+			}
+			Mesh->SetCollisionProfileName(bPreview ? UCollisionProfile::NoCollision_ProfileName : UCollisionProfile::BlockAll_ProfileName);
+			if (!bPreview) Mesh->IdentifySurface(Points, Indices);
+			Mesh->bUseComplexAsSimpleCollision = true;
+			Mesh->bUseAsyncCooking = false;
+			Mesh->CreateMeshSection_LinearColor(0, Points, Indices, Normals, {}, {}, Tangents, !bPreview, false);
+			Mesh->SetMaterial(0, Material);
+			Mesh->RegisterComponent();
+		}
+	};
+
+	struct FShell
+	{
+		FSurface Concrete, Glass;
+
+		explicit FShell(const FOrbitalHallShape& Shape)
+			: Peak(Shape.SpireHeight*100.), WingExponent(Shape.WingExponent),
+			  CrownDepth(Shape.CrownDepth*100.), MouthHalfWidth(Shape.SkylightWidth*50.),
+			  FlareCm(Shape.FootFlare*100.) {}
+
+		const double Peak, WingExponent, CrownDepth, MouthHalfWidth, FlareCm;
+
+		double Rise(double Z) const
+		{
+			return FMath::Clamp((Z-Sill)/(Peak-Sill), 0., 1.);
+		}
+
+		// The jambs meet the existing 12 m portal exactly, then lean back and
+		// narrow to a 1.9 m opening. The rear slit has parallel edges.
+		FVector Window(bool bFront, double Z) const
+		{
+			const double T = Rise(Z);
+			return bFront ? FVector(4450.-350.*T, 600.-505.*T, Z)
+				: FVector(-OrbitalHall::Half + RearReveal, 95., Z);
+		}
+
+		FVector Gable(bool bFront, double T, double Z) const
+		{
+			const double W = FMath::Pow(T, 1.55);
+			FVector Edge = Window(bFront, Z);
+			if (!bFront)
+				return {-OrbitalHall::Half, FMath::Lerp(Edge.Y, OrbitalHall::Half, W), Z};
+			// Leave the width of the two projecting piers out of the wing skins.
+			Edge.Y += FMath::Lerp(158., 88., Rise(Z));
+			Edge.X += 235.*(1.-Rise(Z));
+			return {FMath::Lerp(Edge.X, FrontCorner, W) - 480.*FMath::Sin(UE_PI*W),
+				FMath::Lerp(Edge.Y, OrbitalHall::Half, W), Z};
+		}
+
+		// Use the same deformation on both faces of each arris, the glass band
+		// and its mullions. Keep the central entrance and rear slit plumb.
+		FVector Flare(FVector P) const
+		{
+			using namespace OrbitalHall;
+			const double W = FMath::Clamp((FMath::Abs(P.Y)-800.)/(Half-800.), 0., 1.);
+			const double D = FMath::Clamp((FrontCorner-P.X)/(FrontCorner+Half), 0., 1.);
+			const double Shoulder = FMath::Lerp(3750., Peak, D*D);
+			const double Fall = FMath::Clamp((Shoulder-P.Z)/(Shoulder+800.), 0., 1.);
+			const double Spread = FlareCm * FMath::Pow(W, 1.5) * FMath::Pow(Fall, 2.4);
+			P.X += Spread * (1.-2.*D);
+			P.Y += FMath::Sign(P.Y) * Spread * (1.-D*(1.-D));
+			return P;
+		}
+
+		double Height(double T, double D) const
+		{
+			// Tangent to the broad rear crown, with the steepest sweep two
+			// thirds of the way back rather than at the very last row.
+			const double Q = FMath::Min(D/CrownStart, 1.);
+			const double Shoulder = 2650. + (Peak-2650.)*FMath::Pow(1.-T, WingExponent);
+			return FMath::Lerp(Shoulder, Peak, Q*Q*Q*(4.-3.*Q))
+				+ 1100.*FMath::Pow(1.-Q, 5.)*FMath::Pow(T, 7.);
+		}
+
+		FVector Vault(double T, double D) const
+		{
+			using namespace OrbitalHall;
+			// The widening mouth displaces the whole cross-section. The outer
+			// edge remains common to the roof and the longitudinal wall.
+			const double Q = FMath::Min(D/CrownStart, 1.);
+			const double W = FMath::Pow(T, 1.55);
+			const FVector Front = Gable(true, T, Height(T, 0.));
+			const double Throat = Gable(true, 0., Peak).Y;
+			const double Bell = .12*Q + .34*Q*Q + .54*FMath::Pow(Q, 5.);
+			const double Edge = FMath::Lerp(Throat, MouthHalfWidth, Bell);
+			const double X = FMath::Lerp(Front.X, CrownDepth-Half, Q)
+				- CrownDepth*FMath::Max(0., (D-CrownStart)/(1.-CrownStart));
+			const double Y = FMath::Lerp(Edge, Half, W)
+				+ (1.-Q)*(Front.Y-FMath::Lerp(Throat, Half, W))
+				- 380.*FMath::Square(FMath::Sin(UE_PI*Q))*T*T;
+			return {X, Y, Height(T, D)};
+		}
+
+		// Each pier has a deep inner return, two chamfers and an exposed
+		// outer flank. Its back edge meets the wing, including the slot.
+		void FrontPier(double S, double Bottom, double Top, double Inset)
+		{
+			auto Profile = [&](double Z, int32 Corner)
+			{
+				const FVector Pane = Window(true, Z);
+				const FVector Wing = Gable(true, 0., Z);
+				const double Nose = Pane.X + FMath::Lerp(410., 270., Rise(Z));
+				constexpr double Bevel = 18.;
+				switch (Corner)
+				{
+				case 0: return FVector(Bottom < Sill ? OrbitalHall::Half : Pane.X, S*Pane.Y, Z);
+				case 1: return FVector(Nose-Bevel, S*Pane.Y, Z);
+				case 2: return FVector(Nose, S*(Pane.Y+Bevel), Z);
+				case 3: return FVector(Nose, S*(Wing.Y-Bevel), Z);
+				case 4: return FVector(Nose-Bevel, S*Wing.Y, Z);
+				default: return FVector(Wing.X*(1.-Inset), S*Wing.Y, Z);
+				}
+			};
+			for (int32 I = 0; I < 5; ++I)
+				Concrete.Patch(1, 1, S, [=](double U, double V)
+				{
+					return Profile(FMath::Lerp(Bottom, Top, V), I + int32(U));
+				});
+			if (Top == Peak)
+			{
+				Concrete.Patch(3, 1, -S, [&](double U, double V)
+				{
+					FVector P = Profile(Peak, 1 + FMath::RoundToInt(3.*U));
+					if (V == 0.) P.X = Window(true, Peak).X;
+					return P;
+				});
+			}
+		}
+
+		// Wrap one recessed ribbon around the four walls. Each reveal
+		// returns into the glass plane, including the turns at the corners.
+		template<class F, class G>
+		void Wall(int32 Steps, double Facing, F Point, G Heights, bool bEnd)
+		{
+			auto Row = [&](double U, int32 Level, double Depth)
+			{
+				const FVector H = Heights(U); // lower reveal, upper reveal, roof
+				const double Z = Level < 0 ? Foot : Level == 0 ? FMath::Min(Sill, H.X*.75) : H[Level-1];
+				FVector P = Point(U, Z);
+				P.X *= 1.-Depth;
+				P.Y *= 1.-Depth*(bEnd ? U : 1.);
+				return P;
+			};
+			auto Strip = [&](FSurface& Surface, int32 Low, int32 High, double From, double To)
+			{
+				// Identical vertical knots at all four corners prevent cracks
+				// after bending. The side ribbon drops below the entrance sill.
+				const int32 Rows = Low == High ? 1 : High == 3 ? 32 : High == 2 ? 4 : 12;
+				Surface.Patch(Steps, Rows, Facing, [&](double U, double V)
+				{
+					return Flare(FMath::Lerp(Row(U, Low, From), Row(U, High, To), V));
+				});
+			};
+			Strip(Concrete, -1, 0, 0., 0.);
+			Strip(Concrete, 0, 1, 0., 0.);
+			Strip(Concrete, 1, 1, 0., .03);
+			Strip(Glass, 1, 2, .02, .02);
+			Strip(Concrete, 2, 2, .03, 0.);
+			Strip(Concrete, 2, 3, 0., 0.);
+		}
+	};
+}
+
 void AOrbitalOasisHall::BuildShell()
 {
 	using namespace OrbitalHall;
+	using namespace HallFacade;
 	enum EFinish { Ivory, Basalt, Gold, Amber, Count };
 	TArray<FTransform> Parts[Count][2];
-	FTransform Frame = FTransform::Identity;
 	auto Box = [&](EFinish Finish, FVector P, FVector Size, bool bSolid = false, FQuat Q = FQuat::Identity)
 	{
-		Parts[Finish][bSolid].Add(FTransform(Q, P, Size*.01) * Frame);
+		Parts[Finish][bSolid].Emplace(Q, P, Size*.01);
+	};
+	auto Bar = [&](EFinish Finish, FVector A, FVector B, double Width)
+	{
+		Box(Finish, (A+B)*.5, {(B-A).Size()+1., Width, Width}, false, FRotationMatrix::MakeFromX(B-A).ToQuat());
 	};
 
-	// Each facade has an uninterrupted structural back. Its large recesses hold
-	// two orders of stone relief, with no tiny collision edges on the walls.
-	constexpr double H = Half, Bottom = Threshold - 800., Mid = Bottom + H, Top = Mid + H;
-	constexpr double Skin = 240., Core = H - Skin;
-	Box(Basalt, {0., 0., Bottom + 345.}, {2*Core, 2*Core, 690.}, true);
-	// Deep foundation skirt seats the back wall solidly into the curved meadow end slope.
-	Box(Basalt, {0., 0., Bottom - 120.}, {2*H, 2*H, 240.}, true);
-	// A small overhang keeps the roof and wall caps from sharing visible planes.
-	Box(Ivory, {0., 0., Top - 116.}, {2*H+8., 2*H+8., 240.}, true);
-	for (int32 Face = 0; Face < 4; ++Face)
-	{
-		Frame = FTransform(FRotator(0., Face * 90., 0.), {0., 0., Mid});
-		if (Face == 0)
-		{
-			// Leave a real 12 m square opening above the continuous plinth.
-			for (double S : {-1., 1.})
-				Box(Basalt, {Core - 100., S*2380., 0.}, {200., 3560., 2*H}, true);
-			Box(Basalt, {Core - 100., 0., 1000.}, {200., 1200., 6800.}, true);
-			Box(Basalt, {Core - 100., 0., -4000.}, {200., 1200., 800.}, true);
-		}
-		else Box(Basalt, {Core - 100., 0., 0.}, {200., 2*Core, 2*H}, true);
+	constexpr double H = Half;
+#if WITH_EDITOR
+	BuiltShape = Shape;
+#endif
+	FShell Shell(Shape);
+	const double Peak = Shell.Peak;
+	const double RearHead = Peak - 550.;
+	Box(Basalt, {0., 0., (Foot-65.)*.5}, {7400., 7400., -65.-Foot}, true);
+	Box(Basalt, {(Cut+H)*.5, 0., (Foot+Threshold-140.)*.5}, {H-Cut, 1200., Threshold-140.-Foot}, true);
 
-		for (double S : {-1., 1.})
+	// Twin concrete sails over the intact interior, separated by a skylight.
+	for (double S : {-1., 1.})
+	{
+		const FVector Mirror(1., S, 1.);
+		Shell.Concrete.Patch(Across, Along, S, [&](double T, double D) { return Shell.Flare(Shell.Vault(T, D))*Mirror; });
+		auto Side = [&](double D, double Z)
 		{
-			Box(Ivory, {H - 120., S*(Face%2 ? 4080. : 4200.), 0.}, {240., Face%2 ? 160. : 400., 2*H}, true);
-			Box(Gold, {H - 16., S*3990., 0.}, {18., 20., 8000.});
-		}
-		Box(Ivory, {H - 120., 0., 4200.}, {240., 8000., 400.}, true);
-		// The centre of each 3x3 grid is a shadow well with a gold reveal.
-		auto Relief = [&](auto&& Self, double X, double Y, double Z, double Span, int32 Depth) -> void
-		{
-			const double Cell = Span / 3., Rise = Span * .14;
-			for (int32 U = -1; U <= 1; ++U)
-			for (int32 V = -1; V <= 1; ++V)
-			{
-				const double A = Y + Cell*U, B = Z + Cell*V;
-				if (!U && !V)
-				{
-					Box(Gold, {X+4., A, B}, {8., Cell*.95, Cell*.95});
-					Box(Basalt, {X+9., A, B}, {6., Cell*.85, Cell*.85});
-					if (Depth) Box(Amber, {X+14., A, B}, {5., Cell*.075, Cell*.36});
-				}
-				else if (Depth && U*V)
-					Self(Self, X, A, B, Cell*.98, Depth-1);
-				else
-					Box(Ivory, {X+Rise*.5, A, B}, {Rise, Cell*.97, Cell*.97}, Depth > 0);
-			}
+			FVector P = Shell.Vault(1., D)*Mirror;
+			P.Z = Z;
+			return P;
 		};
-		for (int32 U = -2; U <= 2; ++U)
-		for (int32 V = -2; V <= 2; ++V)
+		auto SideHeights = [&](double D)
 		{
-			if (Face == 0 && U == 0) continue;
-			Relief(Relief, Core, U*1600., V*1600., 1570., 1);
+			const double Bow = FMath::Square(FMath::Sin(UE_PI*D));
+			return FVector(1990.-1510.*Bow, 2040.-910.*Bow, Shell.Height(1., D));
+		};
+		Shell.Wall(Along, S, Side, SideHeights, false);
+		for (int32 I = 1; I < Along; ++I)
+		{
+			const double D = double(I)/Along;
+			const FVector Heights = SideHeights(D);
+			const FVector Inset(.984, .984, 1.);
+			Bar(Gold, Shell.Flare(Side(D, Heights.X)*Inset), Shell.Flare(Side(D, Heights.Y)*Inset), I%4 ? 9. : 22.);
 		}
-		if (Face == 0)
+
+		for (bool bFront : {true, false})
 		{
-			// A single gold axis and suspended diamond distinguish the return path
-			// from the other three faces, even from the opposite side of the cylinder.
-			for (double S : {-1., 1.})
+			const double Sign = bFront ? 1. : -1.;
+			Shell.Wall(Across, S*Sign,
+				[&](double T, double Z) { return Shell.Gable(bFront, T, Z)*Mirror; },
+				[&](double T)
+				{
+					const double W = FMath::Pow(T, 1.55);
+					return FVector(2440.-450.*W, 2570.-530.*W, Shell.Height(T, bFront ? 0. : 1.));
+				}, true);
+
+			auto Reveal = [&](double Bottom, double Top, double Inset)
 			{
-				Box(Ivory, {Core+85., S*725., 800.}, {170., 110., 6400.}, true);
-				Box(Gold, {Core+90., S*658., 800.}, {160., 24., 6400.});
-				Box(Amber, {Core+22., S*42., 800.}, {42., 12., 6000.});
-			}
-			const FQuat Diamond(FVector::ForwardVector, UE_PI*.25);
-			Box(Gold, {Core+58., 0., 0.}, {36., 910., 910.}, false, Diamond);
-			Box(Basalt, {Core+106., 0., 0.}, {60., 855., 855.}, true, Diamond);
-			Box(Ivory, {Core+155., 0., 0.}, {38., 530., 530.});
-			Box(Gold, {Core+186., 0., 0.}, {24., 355., 355.}, false, Diamond);
-			Box(Amber, {Core+206., 0., 0.}, {16., 84., 84.}, false, Diamond);
+				if (bFront)
+				{
+					Shell.FrontPier(S, Bottom, Top, Inset);
+					return;
+				}
+				Shell.Concrete.Patch(1, 1, S, [&](double U, double V)
+				{
+					FVector P = Shell.Window(false, FMath::Lerp(Bottom, Top, V))*Mirror;
+					P.X = FMath::Lerp(-H*(1.-Inset), P.X, U);
+					return P;
+				});
+			};
+			Reveal(Foot, Sill, 0.);
+			Reveal(Sill, 2440., 0.);
+			Reveal(2440., 2570., .03);
+			Reveal(2570., bFront ? Peak : RearHead, 0.);
 		}
 	}
-	Frame = FTransform::Identity;
-	// Repeat the negative space of the facade in shallow inlays on the orbital approach.
-	auto Crown = [&](auto&& Self, double X, double Y, double Span, int32 Depth) -> void
+
+	// Clear glazing with an unobstructed view through the high nave.
+	for (bool bFront : {true, false})
 	{
-		const double D = Span / 3.;
-		Box(Gold, {X, Y, Top+5.}, {D, D, 2.});
-		Box(Basalt, {X, Y, Top+7.}, {D*.89, D*.89, 2.});
-		if (!Depth) return;
-		Box(Ivory, {X, Y, Top+9.}, {D*.54, D*.54, 2.});
-		Box(Amber, {X, Y, Top+11.}, {D*.04, D*.25, 2.});
-		for (int32 U = -1; U <= 1; ++U)
-		for (int32 V = -1; V <= 1; ++V)
-			if (U || V) Self(Self, X+D*U, Y+D*V, D, Depth-1);
+		const double Sign = bFront ? 1. : -1.;
+		const double Base = bFront ? Sill : Foot, Top = bFront ? Peak : RearHead;
+		auto Pane = [&](double U, double V)
+		{
+			FVector P = Shell.Window(bFront, FMath::Lerp(Base, Top, V));
+			P.Y *= 2.*U-1.;
+			return P;
+		};
+		Shell.Glass.Patch(1, 1, Sign, Pane);
+		if (!bFront)
+		{
+			// Return the top of the rear light into a continuous square parapet.
+			Shell.Concrete.Patch(1, 1, 1., [&](double U, double V)
+			{
+				return Pane(U, 1.) - FVector(RearReveal*(1.-V), 0., 0.);
+			});
+			Shell.Concrete.Patch(1, 1, -1., [&](double U, double V)
+			{
+				return Pane(U, 1.) + FVector(-RearReveal, 0., V*(Peak-RearHead));
+			});
+			for (int32 I = 1; I < 18; ++I)
+				Bar(Gold, Pane(0., I/18.), Pane(1., I/18.), 10.);
+			continue;
+		}
+
+		// Fine bronze glazing bars and a diminishing chain of diamond tracery.
+		auto FramePoint = [&](double U, double V) { return Pane(U,V)+FVector(Sign*18., 0., 0.); };
+		for (double U : {.03, .25, .5, .75, .97})
+			Bar(Gold, FramePoint(U, 0.), FramePoint(U, 1.), U == .5 ? 18. : 10.);
+		constexpr int32 Lights = 9;
+		for (int32 I = 0; I < Lights; ++I)
+		{
+			auto Level = [&](double Index) { return 1.-FMath::Pow(1.-Index/Lights, 1.45); };
+			const double A = Level(I), B = Level(I+1), Mid = (A+B)*.5;
+			Bar(Gold, FramePoint(0., A), FramePoint(1., A), 14.);
+			for (double U : {.03, .97})
+			{
+				const FVector Lift(Sign*28., 0., 0.);
+				const FVector Node = FramePoint(U, Mid)+Lift;
+				Bar(Ivory, FramePoint(.5, A)+Lift, Node, 25.);
+				Bar(Ivory, Node, FramePoint(.5, B)+Lift, 25.);
+			}
+		}
+		Bar(Amber, FramePoint(.5, .01)+FVector(Sign*12., 0., 0.),
+			FramePoint(.5, .99)+FVector(Sign*12., 0., 0.), 6.);
+	}
+	// Cut the fan of clear glass into the crown. Its two cheeks and the
+	// transverse returns close the metre-deep recess on all four sides.
+	auto Ridge = [&](double U, double D)
+	{
+		FVector P = Shell.Vault(0., D);
+		P.Y *= 2.*U-1.;
+		return P;
 	};
-	Crown(Crown, 0., 0., 8100., 2);
+	auto Skylight = [&](double U, double V)
+	{
+		return Ridge(U, V*CrownStart) - FVector(0., 0., GlassInset);
+	};
+	Shell.Glass.Patch(1, LightRows, 1., Skylight);
+	for (double Edge : {0., 1.})
+	{
+		Shell.Concrete.Patch(LightRows, 1, 1.-2.*Edge, [&](double U, double V)
+		{
+			return Skylight(Edge, U) + FVector(0., 0., V*GlassInset);
+		});
+		Shell.Concrete.Patch(1, 1, 2.*Edge-1., [&](double U, double V)
+		{
+			return Skylight(U, Edge) + FVector(0., 0., V*GlassInset);
+		});
+	}
+	Shell.Concrete.Patch(1, Along-LightRows, 1., [&](double U, double V)
+	{
+		return Ridge(U, FMath::Lerp(CrownStart, 1., V));
+	});
+	for (int32 I = 1; I < LightRows; I += 2)
+		Bar(Gold, Skylight(0., double(I)/LightRows), Skylight(1., double(I)/LightRows), 16.);
+
+	// Projecting portal head under the central window.
+	Box(Ivory, {H+230., 0., Sill+48.}, {460., 1200., 96.}, true);
+	Box(Gold, {H+462., 0., Sill+8.}, {9., 1200., 16.});
+	Box(Amber, {H+468., 0., Sill+8.}, {4., 1140., 4.});
 
 	// Match the authored floor to the centimetre. Close the upper passage and
 	// step the jambs out from 4.8 m at the cut to 12 m at the mouth.
@@ -376,9 +699,10 @@ void AOrbitalOasisHall::BuildShell()
 			Box(Amber, Start+Run*(I*.1)+FVector(0., S*350., 0.)+Slope.GetUpVector()*36., {70., 12., 4.}, false, Slope);
 	}
 
+	const bool bPreview = GetWorld() && !GetWorld()->IsGameWorld();
 	auto* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	const TCHAR* Paths[Count] = {
-		TEXT("/Game/Orbital/Materials/M_OrbitalPrecast.M_OrbitalPrecast"),
+		TEXT("/Game/Orbital/Materials/MI_HallPrecast.MI_HallPrecast"),
 		TEXT("/Game/Orbital/Materials/M_OrbitalAshlar.M_OrbitalAshlar"),
 		TEXT("/Game/Orbital/Materials/M_OrbitalInlay.M_OrbitalInlay"),
 		TEXT("/Game/Orbital/Materials/M_OrbitalGlow.M_OrbitalGlow")
@@ -387,7 +711,11 @@ void AOrbitalOasisHall::BuildShell()
 	{
 		auto* Material = UMaterialInstanceDynamic::Create(LoadObject<UMaterialInterface>(nullptr, Paths[I]), this);
 		if (!ensure(Material)) continue;
-		if (I == Ivory) Stone = Material;
+		if (I == Ivory)
+		{
+			Stone = Material;
+			Shell.Concrete.Install(*this, TEXT("HallVault"), Material, bPreview);
+		}
 		if (I == Amber) Glow = Material;
 		if (I == Gold) Material->SetVectorParameterValue(TEXT("Tint"), FLinearColor(.56f, .37f, .16f));
 		if (I == Basalt)
@@ -399,7 +727,11 @@ void AOrbitalOasisHall::BuildShell()
 		{
 			const auto& Instances = Parts[I][bSolid];
 			if (Instances.IsEmpty()) continue;
-			auto* Batch = NewObject<UOrbitalLocalISM>(this, NAME_None, RF_Transient | RF_DuplicateTransient);
+			auto* Batch = NewObject<UOrbitalLocalISM>(this, NAME_None, RF_Transient | RF_DuplicateTransient | RF_TextExportTransient);
+#if WITH_EDITORONLY_DATA
+			Batch->bIsEditorOnly = bPreview;
+#endif
+			Batch->ComponentTags.Add(HallShellTag);
 			Batch->SetupAttachment(RootComponent);
 			Batch->SetMobility(EComponentMobility::Movable);
 			Batch->SetStaticMesh(Cube);
@@ -417,4 +749,6 @@ void AOrbitalOasisHall::BuildShell()
 			Batch->RegisterComponent();
 		}
 	}
+	auto* Glass = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_HallClearGlass.M_HallClearGlass"));
+	if (ensure(Glass)) Shell.Glass.Install(*this, TEXT("HallGlass"), Glass, bPreview, true);
 }
