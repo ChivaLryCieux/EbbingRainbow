@@ -387,6 +387,7 @@ void AOrbitalHUD::DrawSolarOrrery(
 {
 	if (!Stage || !Hero) return;
 
+	const bool bPiloting = Hero->IsPiloting();
 	const FVector SunLoc = Stage->GetSunLocation();
 	const TArray<FOrbitalBodyRuntime>& Bodies = Stage->GetBodies();
 
@@ -463,7 +464,7 @@ void AOrbitalHUD::DrawSolarOrrery(
 	const double SunRadius = Stage->GetSunActor() ? Stage->GetSunActor()->SunRadius : 0.0;
 	const float SunR = FMath::Max(bFullMap ? 9.f * S : 4.5f * S, float(SunRadius * Scale));
 	VP.Diamond(FVector2D(CenterX, CenterY), SunR, OrbWhite, 1.4f * S, true, true);
-	if (Hero->GetLockedTargetIndex() == Bodies.Num())
+	if (bPiloting && Hero->GetLockedTargetIndex() == Bodies.Num())
 	{
 		DrawBrackets(CenterX, CenterY, SunR + 5.f * S, 4.f * S, 1.5f * S);
 	}
@@ -513,7 +514,7 @@ void AOrbitalHUD::DrawSolarOrrery(
 			VP.Diamond(Pos, IconR * 0.45f, OrbWhite, 1.2f * S, true, true);
 		}
 
-		if (Hero->GetLockedTargetIndex() == I)
+		if (bPiloting && Hero->GetLockedTargetIndex() == I)
 		{
 			DrawBrackets(Pos.X, Pos.Y, IconR + 5.f * S, 4.f * S, 1.5f * S);
 		}
@@ -537,8 +538,11 @@ void AOrbitalHUD::DrawSolarOrrery(
 				const float CX = Pos.X + (C - (ActiveCores - 1) * 0.5f) * 9.f * S;
 				VP.Diamond(FVector2D(CX, Pos.Y - IconR - 8.f * S), 3.2f * S, OrbWhite, 1.2f * S, true, true);
 			}
-			DrawResonantText(FormatSpaceDistance(FVector::Dist(Hero->GetActorLocation(), Body.CurrTransform.GetLocation())),
-				Pos.X, Pos.Y + IconR + 5.f * S, 11.f, S, OrbWhite, true, true);
+			if (bPiloting)
+			{
+				DrawResonantText(FormatSpaceDistance(FVector::Dist(Hero->GetActorLocation(), Body.CurrTransform.GetLocation())),
+					Pos.X, Pos.Y + IconR + 5.f * S, 11.f, S, OrbWhite, true, true);
+			}
 		}
 	}
 
@@ -1523,8 +1527,8 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 			}
 		}
 
-		// 3D Orbital Waypoints & Target Lock-On Telemetry
-		if (Stage && Hero->GetFirstPersonCameraComponent())
+		// Flight navigation only. A suit in zero G can still have a locked target.
+		if (Hero->IsPiloting() && Stage && Hero->GetFirstPersonCameraComponent())
 		{
 			const FVector HeroLoc = Hero->GetActorLocation();
 			const FTransform CamView = Hero->GetFirstPersonCameraComponent()->GetComponentTransform();

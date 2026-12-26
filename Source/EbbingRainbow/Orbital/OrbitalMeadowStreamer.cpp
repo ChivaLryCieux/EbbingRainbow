@@ -1,6 +1,7 @@
 #include "Orbital/OrbitalMeadowStreamer.h"
 #include "Orbital/OrbitalLocalISM.h"
 #include "Orbital/OrbitalHabitat.h"
+#include "Orbital/OrbitalOasisGameplay.h"
 #include "Orbital/OrbitalOasisHall.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -692,6 +693,10 @@ void UOrbitalMeadowStreamer::GenerateCell(const FVarietyLayer& Layer, const FInt
 				{
 					continue;
 				}
+				if (Strip == 0 && OrbitalOasisLayout::IsInsideLandingPadSolidMeters(X, Y))
+				{
+					continue;
+				}
 				const double PathDist = DistanceToPathMeters(X, Y);
 				if (PathDist < 0.45)
 				{
@@ -713,7 +718,8 @@ void UOrbitalMeadowStreamer::GenerateCell(const FVarietyLayer& Layer, const FInt
 					{
 						const double ExtraX = FMath::Clamp(X + (Rng.FRand() - 0.5) * CellStep * 0.85, -XLimit, XLimit);
 						const double ExtraY = FMath::Clamp(Y + (Rng.FRand() - 0.5) * CellStep * 0.85, -YLimit, YLimit);
-						if (DistanceToPathMeters(ExtraX, ExtraY) >= 0.45)
+						if (DistanceToPathMeters(ExtraX, ExtraY) >= 0.45
+							&& !(Strip == 0 && OrbitalOasisLayout::IsInsideLandingPadSolidMeters(ExtraX, ExtraY)))
 						{
 							FVector Pos, Up;
 							SampleSurface(Strip, ExtraX, ExtraY, Pos, Up);
@@ -740,7 +746,8 @@ void UOrbitalMeadowStreamer::GenerateCell(const FVarietyLayer& Layer, const FInt
 		{
 			const double X = X0 + double(Rng.FRand()) * double(TileSizeM);
 			const double Y = Y0 + double(Rng.FRand()) * double(TileSizeM);
-			if (FMath::Abs(X) > XLimit || FMath::Abs(Y) > YLimit || DistanceToPathMeters(X, Y) < 0.45)
+			if (FMath::Abs(X) > XLimit || FMath::Abs(Y) > YLimit || DistanceToPathMeters(X, Y) < 0.45
+				|| (Strip == 0 && OrbitalOasisLayout::IsInsideLandingPadSolidMeters(X, Y)))
 			{
 				continue;
 			}

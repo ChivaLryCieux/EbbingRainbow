@@ -38,8 +38,8 @@
 4. **Oasis 植被局部风场（`/Game/Orbital/Foliage`，`Scripts/Orbital/build_orbital_foliage_wind.py`）**：
    - 草花的颜色噪声与风场分开采样。`MI_OrbitalGroundCover` 开启了 `Enable Color Variation Noise?`。在 `M_OrbitalFoliage` 的 `WorldAlignedTexture` 上，位置接筒体局部坐标并排除顶点风偏移，投影法线接插值后转入局部空间的顶点法线。两个引脚留空会让颜色斑块随公转扫过草叶。只迁移这两个引脚可给第 4.3 步加 `-FoliageColorOnly`，无需重建植被实例。
    - 原版植被风（`SimpleGrassWind` / `MF_Tree_Wind` / `MTL_MWAM_CoverFoliage_MASTER`）以**绝对世界坐标**采样风场噪声；空间站以约 57 m/s 公转时采样点逐帧跳变，树叶与草会高频抖动。
-   - 脚本把整条风链复制到 `/Game/Orbital/Foliage`：`MF_OrbitalGrassWind`（副本内 2 个 `WorldPosition` 节点替换为 `LocalPosition(Primitive, ExcludeOffsets)`，在站体局部空间采样）、`MF_OrbitalTreeWind` → `M_OrbitalFoliage` → `MI_OrbitalTreeLeaves` / `MI_OrbitalBushLeaves` / `MI_OrbitalGroundCover`、`MTL_OrbitalCoverFoliage` → `MI_OrbitalGrass`，原始共享资产保持不变。
-   - 运行时 `AOrbitalHabitat::EnsureMovableHierarchy()` 将 PCG 林地/灌木 ISM 与 `UOrbitalMeadowStreamer` 流式草花槽位中的 `M_Foliage` / `MTL_MWAM_CoverFoliage_MASTER` 实例替换为上述轨道实例；若轨道材质缺失则回退为关闭 WPO 以避免抖动。`OrbitalSmoke` 的 `CheckOasis` 会断言植被 ISM 不再使用世界坐标风材质。
+   - 脚本把整条风链复制到 `/Game/Orbital/Foliage`：`MF_OrbitalGrassWind`（副本内 2 个 `WorldPosition` 节点替换为 `LocalPosition(Primitive, ExcludeOffsets)`，在站体局部空间采样）、`MF_OrbitalTreeWind` → `M_OrbitalFoliage` → `MI_OrbitalTreeLeaves` / `MI_OrbitalBushLeaves` / `MI_OrbitalGroundCover`、`MTL_OrbitalCoverFoliage` → `MI_OrbitalGrass`，并同步在 `/Game/Orbital/Foliage/Megaplant/` 建立 PVE Megaplant 的局部化副本（`MF_OrbitalMegaNoiseMask` 用 `LocalPosition(Primitive)` 替换 `WorldPosition`，`MF_OrbitalMegaInstanceRandom` 用 `TransformPosition(INSTANCE→LOCAL)` 替换 `ObjectPositionWS`/`ObjectPivotPoint`，`MA_OrbitalMegaTrees` 在叶簇分支通过 `SetMaterialAttributes` 接入基于 `LocalPosition(Primitive)` + 局部 `UV0` 的轻微树冠风动，12 个 `MI_Orbital_*` 重挂父材质），原始共享资产保持不变。
+   - 运行时 `AOrbitalHabitat::EnsureMovableHierarchy()` 将 PCG 林地/灌木 ISM 与 Megaplant `UInstancedSkinnedMeshComponent` 以及 `UOrbitalMeadowStreamer` 流式草花槽位中的 `M_Foliage` / `MTL_MWAM_CoverFoliage_MASTER` / `MA_Foliage_Trees` 实例替换为上述轨道实例；若轨道材质缺失则回退为关闭 WPO 以避免抖动。`OrbitalSmoke` 的 `CheckOasis` 会断言植被 ISM 与 Megaplant 蒙皮批次均不再使用世界坐标材质。
    - 重建：`UnrealEditor-Cmd.exe EbbingRainbow.uproject -run=pythonscript -script=Scripts/Orbital/build_orbital_foliage_wind.py -AllowCommandletRendering -RenderOffScreen -AgentMode -nop4 -nosound -unattended -nosplash -nopause`（需渲染，不能 `-nullrhi`）。替换函数调用必须走 `MaterialExpressionMaterialFunctionCall.SetMaterialFunction()` 并在替换前后按引脚名快照/恢复连线（直接改 `material_function` 属性会让缓存的 `FunctionInputs` 失去绑定，只有完整重载时才以 `Missing function input` 暴露）；追加 `-FoliageVerifyOnly` 可在新进程中从磁盘重载并校验引脚与重编译（报告 `Saved/OrbitalFoliageVerify.txt`）。
 
 ---
@@ -56,7 +56,7 @@
 | :--- | :--- | :--- | :--- |
 | **层 1 · 近景满密度几何草花** | `0 – 96 m`（细草 `0 – 54 m`） | `UOrbitalMeadowStreamer` 以 `14 m` 确定性分块实时读取 `Lvl_Woodland` 的 `LGT_MWAM_Grass`（`SM_Grass_01..07` + `SM_Flower_01..03`）并叠加 `SM_MWAM_GrassA..D` | 恢复 `Lvl_Woodland` 100% 满密度；野花按多倍频噪声聚合成生态漂移与路边花带；无阴影/RT/DF/NavMesh；WPO 禁用距离 `26–36 m`；`Nanite` 设为 `PRESERVE_AREA` |
 | **层 2 · 中/远景簇状 LOD 代理** | 中 `68 – 205 m` / 远 `155 m – 全筒`（观察者在筒内时） | `28 m` / `44 m` 分块生成 `1.35–2.20×` 与 `2.35–3.60×` 放大草簇及野花群落 | 远景层不按相机半径取块，筒内始终铺满三条陆带，只在 `155–205 m` 从层 1 淡入、不做外圈淡出；实例裁剪距离 `10–12 km`，出筒后才清零。完全关闭 WPO、阴影、RT/DF 与 NavMesh；`PRESERVE_AREA` 防止草叶随距离抽稀变秃，无缝衔接远景地表 |
-| **层 3 · 持久宏观林地与灌木（`PCG_Oasis`）** | 树木 `0 – 2,600 m` / 灌木 `0 – 750 m` | 全部 8 种冷杉 `SM_Fir_Tree_01..08`（`8,430` 株）+ 5 种 Megaplant 乔木 / 21 变体（`2,346` 株：雪松 533 / 扁柏 576 / 黑桤木 414 / 银杏 414 / 吉野樱 409）+ 4 种 `SM_Bush_01/03/06/08`（`2,057` 株）+ 开花虎杖 `Shrub_Japanese_Knotweed_01`（`531` 株） | 树木裁剪距离拉至 `2200–2600 m`，覆盖整筒 `1.98 km` 对角线；冷杉与灌木开启 **UE 5.9 Nanite `VOXELIZE`**（与 Megaplant 一致），彻底解决 900 m 对面筒壁冷杉抽稀“消失”的问题；保留出生点、飞船停机坪与登机通道净空 |
+| **层 3 · 持久宏观林地与灌木（`PCG_Oasis`）** | 树木 `0 – 2,600 m` / 灌木 `0 – 750 m` | 降密均衡后的 **6,169 株**乔木（6 大树种近似 1/6 均匀分布，域扭曲拉丁方 ~70 m 生态林群）：8 种冷杉 `SM_Fir_Tree_01..08`（`1,081` 株）+ 5 种 Megaplant 乔木 / 20 成熟带叶变体（`5,088` 株：雪松 1,113 / 扁柏 940 / 黑桤木 983 / 银杏 1,091 / 吉野樱 961）+ 4 种 `SM_Bush_01/03/06/08`（`1,441` 株）+ 开花虎杖 `Shrub_Japanese_Knotweed_01`（`527` 株） | 乔木总量较旧版（10,776 株）降低约 43% 以减轻动态 VSM 阴影与 Nanite 簇开销；树木裁剪距离 `2200–2600 m` 覆盖整筒 `1.98 km` 对角线；冷杉、灌木与 Megaplant 全部使用 Nanite `VOXELIZE` / Assemblies + 局部空间轻风动（`26–30 m` 截断 WPO）；保留出生点、飞船停机坪、登机通道与 12 座能量柱净空 |
 | **层 4 · 远景草甸（`M_OasisMeadow`）** | `45 – 2,000 m`（全筒覆盖） | 保留 `5.2 m / 19 m / 83 m` 贴图、土径和动态粗糙度。在 `45–205 m` 淡入连续的冷暖草坡和白、金、粉紫花带。 | 三片陆地共用 UV，用筒体局部位置错开色带，路径仍按原 UV 采样。避免用 `floor` 或二值阈值画花簇，隔筒看会露出米级方格。 |
 
 ### 3.3 同源曲面采样与零漂移流式架构（`OrbitalMeadowStreamer`）
@@ -101,13 +101,13 @@
 
 ### 3.7 筒内遗迹与视线
 
-进入 PIE 后，[`BuildOasisRuins`](../Source/EbbingRainbow/Orbital/OrbitalOasisRuins.cpp) 在公转根上与卫星共用 ISM 批次。静态关卡视口只显示已保存的筒体和植被。选址使用 `SampleSurface(陆带, 轴向米数, 弧长米数)`，对应 `oasis_surface.py` 的展开坐标。地基沿径向，倾门绕两柱脚连线旋转。柱芯、基座、门楣和桥梁主体带碰撞，浮雕、悬雕和断环只做装饰。
+进入 PIE 后，[`BuildOasisRuins`](../Source/EbbingRainbow/Orbital/OrbitalOasisRuins.cpp) 在公转根上与卫星共用 ISM 批次；编辑器视口中由 `AOrbitalHabitat::RebuildOasisEditorPreview()` 复用同一份几何生成瞬态预览组件（主绿道停机坪、巨构门框、尖塔、天球断环、12 座能量柱与六瓣大门）。选址使用 `SampleSurface(陆带, 轴向米数, 弧长米数)`，对应 `oasis_surface.py` 的展开坐标。绿道以玩家从 Hall 面向 `-X` 大门为正方向定义：Strip 0 为**主绿道**，Strip 2（`+Y`）为**左绿道**，Strip 1（`-Y`）为**右绿道**。
 
 | 观察位置 | 主要轮廓 |
 | --- | --- |
-| Hall 大门沿 −X 中轴 | 对称抬高的 `Gate(0)`（跨度 184 m、门楣高 174 m）框住 `Y = 0` 中轴上的天球核心 Boss 与 91 m 断环（`X = -170 m, Z = -280 m`，两侧对称 `Spire` 护卫），直指远端 `X = -997 m` 的生态筒大门。 |
-| 出生区/中段沿 +X、−Y | 陆带 1 的斜门内悬有四面体，另一端是中段坍塌的长廊。 |
-| 出生区/中段沿 +X、+Y | 陆带 2 的分形柱群与仪式塔林保留在上方陆带。 |
+| 主绿道（Strip 0）中轴沿 −X | **三地标对称序列**：大厅基地（`X = +600 m`）↔ 完整巨构门框 `Gate 1`（`+300 m`，跨度 184 m、高 172 m）↔ 中央**破败粗野主义停机坪 + 初始 Skiff**（`X = 0 m`，机头正对 `-X`）↔ 断裂拱顶巨构门框 `Gate 2`（`-300 m`，跨度 188 m、高 168 m）↔ 正四面体天球 Boss 与 91 m 断环（`X = -600 m, Z = -280 m`，两侧 `±155 m` 对称护卫尖塔）→ 远端 `X = -997 m` 六瓣大门；两侧侧翼尖塔与 4 座能量柱均匀交错于各段区间，彼此保持 `>= 135 m` 净距。 |
+| 右绿道（Strip 1，`-Y`） | 斜门内悬四面体与中段坍塌长廊。 |
+| 左绿道（Strip 2，`+Y`） | 分形柱群与仪式塔林。 |
 
 调整点位时复核树木、道路和登机区净空。几何改动只需构建 C++，改草甸着色只执行 4.1，无需重烘 PCG 或重存关卡。
 

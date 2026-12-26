@@ -24,6 +24,7 @@ from _project_paths import PROJECT_ROOT
 
 REPORT = PROJECT_ROOT / 'Saved' / 'OrbitalFoliageBuild.txt'
 DEST = '/Game/Orbital/Foliage'
+MEGA_DEST = DEST + '/Megaplant'
 
 SRC = {
     'wind': '/Engine/Functions/Engine_MaterialFunctions01/WorldPositionOffset/SimpleGrassWind',
@@ -45,6 +46,57 @@ DST = {
     'cover': DEST + '/MTL_OrbitalCoverFoliage',
     'grass': DEST + '/MI_OrbitalGrass',
 }
+
+MEGA_SRC = {
+    'noise': '/ProceduralVegetationEditor/SampleAssets/Materials/MaterialFunctions/MF_NoiseMask',
+    'inst_rand': '/ProceduralVegetationEditor/SampleAssets/Materials/MaterialFunctions/MF_PerInstanceActorRandom',
+    'attrs': '/ProceduralVegetationEditor/SampleAssets/Materials/MaterialFunctions/MF_MegaPlantAttributes',
+    'disp': '/ProceduralVegetationEditor/SampleAssets/Materials/MaterialFunctions/MF_Displacement',
+    'trunk': '/ProceduralVegetationEditor/SampleAssets/Materials/MaterialFunctions/MF_DefaultLit_Trunk',
+    'base_color': '/ProceduralVegetationEditor/SampleAssets/Materials/MaterialFunctions/MF_adjustTwoSidedBaseColor',
+    'health': '/ProceduralVegetationEditor/SampleAssets/Materials/MaterialFunctions/MF_HealthSeason',
+    'leaves': '/ProceduralVegetationEditor/SampleAssets/Materials/MaterialFunctions/MF_TwoSided_Leaves',
+    'master': '/ProceduralVegetationEditor/SampleAssets/Materials/MasterMaterials/MA_Foliage_Trees',
+}
+MEGA_DST = {
+    'noise': MEGA_DEST + '/MF_OrbitalMegaNoiseMask',
+    'inst_rand': MEGA_DEST + '/MF_OrbitalMegaInstanceRandom',
+    'attrs': MEGA_DEST + '/MF_OrbitalMegaPlantAttributes',
+    'disp': MEGA_DEST + '/MF_OrbitalMegaDisplacement',
+    'trunk': MEGA_DEST + '/MF_OrbitalMegaTrunk',
+    'base_color': MEGA_DEST + '/MF_OrbitalMegaBaseColor',
+    'health': MEGA_DEST + '/MF_OrbitalMegaHealthSeason',
+    'leaves': MEGA_DEST + '/MF_OrbitalMegaLeaves',
+    'master': MEGA_DEST + '/MA_OrbitalMegaTrees',
+}
+
+# (src_path, dst_name, enable_canopy_wind, amplitude_cm, fade_end_cm)
+MEGA_MIS = [
+    ('/Game/Megaplant_Library/Tree_Himalayan_Cedar/Materials/MI_Himalayan_Cedar_01_Bark',
+     'MI_Orbital_Himalayan_Cedar_01_Bark', False, 0.0, 2600.0),
+    ('/Game/Megaplant_Library/Tree_Himalayan_Cedar/Materials/MI_Himalayan_Cedar_01_Foliage',
+     'MI_Orbital_Himalayan_Cedar_01_Foliage', True, 1.25, 2600.0),
+    ('/Game/Megaplant_Library/Tree_Japanese_Cypress/Materials/MI_Japanese_Cypress_Bark_01',
+     'MI_Orbital_Japanese_Cypress_Bark_01', False, 0.0, 2600.0),
+    ('/Game/Megaplant_Library/Tree_Japanese_Cypress/Materials/MI_Japanese_Cypress_Decorations_01',
+     'MI_Orbital_Japanese_Cypress_Decorations_01', False, 0.0, 2600.0),
+    ('/Game/Megaplant_Library/Tree_Japanese_Cypress/Materials/MI_Japanese_Cypress_Foliage_01',
+     'MI_Orbital_Japanese_Cypress_Foliage_01', True, 1.15, 2600.0),
+    ('/Game/Megaplant_Library/Tree_Black_Alder/Materials/MI_Black_Alder_Bark_01',
+     'MI_Orbital_Black_Alder_Bark_01', False, 0.0, 2600.0),
+    ('/Game/Megaplant_Library/Tree_Black_Alder/Materials/MI_Black_Alder_Foliage_01',
+     'MI_Orbital_Black_Alder_Foliage_01', True, 1.35, 2600.0),
+    ('/Game/Megaplant_Library/Tree_Ginkgo/Materials/MI_Ginkgo_Bark_01',
+     'MI_Orbital_Ginkgo_Bark_01', False, 0.0, 2600.0),
+    ('/Game/Megaplant_Library/Tree_Ginkgo/Materials/MI_Ginkgo_Foliage_01',
+     'MI_Orbital_Ginkgo_Foliage_01', True, 1.35, 2600.0),
+    ('/Game/Megaplant_Library/Tree_Yoshino_Cherry/Materials/MI_Yoshino_Cherry_01_Bark',
+     'MI_Orbital_Yoshino_Cherry_01_Bark', False, 0.0, 2600.0),
+    ('/Game/Megaplant_Library/Tree_Yoshino_Cherry/Materials/MI_Yoshino_Cherry_01_Foliage',
+     'MI_Orbital_Yoshino_Cherry_01_Foliage', True, 1.40, 2600.0),
+    ('/Game/Megaplant_Library/Shrub_Japanese_Knotweed/Materials/MI_Japanese_Knotweed_01_Foliage',
+     'MI_Orbital_Japanese_Knotweed_01_Foliage', True, 0.85, 2200.0),
+]
 
 lib = ue.EditorAssetLibrary
 mel = ue.MaterialEditingLibrary
@@ -71,10 +123,17 @@ def enum_member(type_name, *names):
     return None
 
 
-def duplicate(key):
-    src, dst = SRC[key], DST[key]
+def clean_assets(paths):
+    for p in paths:
+        if lib.does_asset_exist(p):
+            lib.delete_asset(p)
+    ue.SystemLibrary.collect_garbage()
+
+
+def duplicate_asset_path(src, dst):
     if lib.does_asset_exist(dst):
         lib.delete_asset(dst)
+        ue.SystemLibrary.collect_garbage()
     src_obj = ue.load_asset(src)
     if not src_obj:
         raise RuntimeError(f'cannot load source {src}')
@@ -86,6 +145,10 @@ def duplicate(key):
         raise RuntimeError(f'load failed: {dst}')
     log(f'duplicate {src} -> {dst}')
     return obj
+
+
+def duplicate(key):
+    return duplicate_asset_path(SRC[key], DST[key])
 
 
 def call_targets(owner, is_func):
@@ -148,9 +211,11 @@ def swap_function_calls(owner, is_func, old_name, new_fn):
         new_outs = [str(x) for x in mel.get_material_expression_output_names(e)]
         for consumer, pin, old_out in outgoing:
             mel.disconnect_material_expressions(consumer, pin)
-            if not mel.connect_material_expressions(e, 'Result', consumer, pin):
+            preferred = old_out if (old_out and old_out in new_outs) else (
+                'Result' if 'Result' in new_outs else (new_outs[0] if new_outs else ''))
+            if not mel.connect_material_expressions(e, preferred, consumer, pin):
                 if not (old_out and mel.connect_material_expressions(e, old_out, consumer, pin)):
-                    raise RuntimeError(f'restore output failed {owner.get_name()}.{e.get_name()}.Result -> {consumer.get_name()}.{pin} (outs={new_outs})')
+                    raise RuntimeError(f'restore output failed {owner.get_name()}.{e.get_name()}.{preferred} -> {consumer.get_name()}.{pin} (outs={new_outs})')
         changed += 1
         log(f'  swapped {e.get_name()}: {old_name} -> {new_fn.get_name()} inputs={len(incoming)} outputs={len(outgoing)}')
     log(f'swap calls in {owner.get_name()}: {old_name} -> {new_fn.get_name()} x{changed}')
@@ -343,54 +408,293 @@ def verify_meadow_fade(mat):
 
 
 CANOPY_SWITCH = 'Oasis Gentle Canopy'
+CANOPY_WIND_CODE = """
+float f = 1. - smoothstep(600., FadeEndCm, RangeCm);
+float3 p = HullCm * .01;
+float phase = dot(p, float3(.41, .33, .27));
+float uvFlutter = sin(ClockSec * 2.15 + dot(UV0, float2(6.283185, 4.712389)) + phase * 1.3);
+float sway = .68 * sin(ClockSec * .86 + phase)
+           + .22 * sin(ClockSec * 1.71 + dot(p, float3(2.2, -1.3, 1.7)))
+           + .10 * uvFlutter;
+float crossSway = .24 * sin(ClockSec * 1.29 - phase) + .08 * uvFlutter;
+return f * AmplitudeCm * float3(sway, crossSway, .10 * sway);
+"""
+
+
+def build_gentle_canopy_expr(mat, x, y, default_amplitude=1.0, default_fade_end=2200.0):
+    """Build station-local + local-UV0 gentle canopy breeze transformed from Local to World space."""
+    def node(cls, dx, dy, **props):
+        e = mel.create_material_expression(mat, cls, x + dx, y + dy)
+        for k, v in props.items():
+            e.set_editor_property(k, v)
+        return e
+
+    local = node(ue.MaterialExpressionLocalPosition, 0, -720,
+                 local_origin=ue.LocalPositionOrigin.PRIMITIVE,
+                 included_offsets=ue.PositionIncludedOffsets.EXCLUDE_OFFSETS)
+    uv0 = node(ue.MaterialExpressionTextureCoordinate, 0, -580, coordinate_index=0)
+    distance = node(ue.MaterialExpressionDistance, 220, -450)
+    assert mel.connect_material_expressions(
+        node(ue.MaterialExpressionWorldPosition, -40, -490,
+             world_position_shader_offset=ue.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS),
+        '', distance, 'A')
+    assert mel.connect_material_expressions(
+        node(ue.MaterialExpressionCameraPositionWS, -40, -320),
+        '', distance, 'B')
+    sources = dict(
+        HullCm=local,
+        UV0=uv0,
+        RangeCm=distance,
+        ClockSec=node(ue.MaterialExpressionTime, 200, -280),
+        AmplitudeCm=node(ue.MaterialExpressionScalarParameter, 200, -140,
+                         parameter_name='CanopyAmplitudeCm', default_value=default_amplitude),
+        FadeEndCm=node(ue.MaterialExpressionScalarParameter, 200, -10,
+                       parameter_name='CanopyFadeEndCm', default_value=default_fade_end),
+    )
+    pins = []
+    for name in sources:
+        pin = ue.CustomInput()
+        pin.set_editor_property('input_name', name)
+        pins.append(pin)
+    wind = node(ue.MaterialExpressionCustom, 520, -420, code=CANOPY_WIND_CODE, inputs=pins,
+                description=CANOPY_SWITCH, output_type=ue.CustomMaterialOutputType.CMOT_FLOAT3)
+    for name, expr in sources.items():
+        assert mel.connect_material_expressions(expr, '', wind, name), name
+    # Transform the habitat-local breeze vector into World Space so sway rotates rigidly with Oasis.
+    to_world = node(ue.MaterialExpressionTransform, 760, -420,
+                    transform_source_type=ue.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_LOCAL,
+                    transform_type=ue.MaterialVectorCoordTransform.TRANSFORM_WORLD)
+    assert mel.connect_material_expressions(wind, '', to_world, '')
+    return to_world
 
 
 def canopy_wind(mat):
     """Bypass the stock tree Wind function entirely, including its world-space sway."""
     prop = ue.MaterialProperty.MP_WORLD_POSITION_OFFSET
     original = mel.get_material_property_input_node(mat, prop)
-    code = """
-float f = 1. - smoothstep(600., 2200., RangeCm);
-float3 p = HullCm * .01;
-float phase = dot(p, float3(.41,.33,.27));
-float sway = .72 * sin(ClockSec * .86 + phase)
-           + .23 * sin(ClockSec * 1.71 + dot(p,float3(2.2,-1.3,1.7)));
-return f * AmplitudeCm * float3(sway, .16*sin(ClockSec*1.29-phase), .09*sway);
-"""
+    old_switch = None
     if isinstance(original, ue.MaterialExpressionStaticSwitchParameter) and str(original.get_editor_property('parameter_name')) == CANOPY_SWITCH:
-        wind, = [n for n in mel.get_inputs_for_material_expression(mat, original) if isinstance(n, ue.MaterialExpressionCustom)]
-        wind.set_editor_property('code', code)
-        return
+        old_switch = original
+        ins = list(mel.get_inputs_for_material_expression(mat, original))
+        original = ins[1] if len(ins) > 1 and ins[1] else original
     x = original.get_editor_property('material_expression_editor_x')
     y = original.get_editor_property('material_expression_editor_y')
-    def node(cls, dx, dy, **props):
-        e = mel.create_material_expression(mat, cls, x+dx, y+dy)
-        for k, v in props.items():
-            e.set_editor_property(k, v)
-        return e
-    local = node(ue.MaterialExpressionLocalPosition, 200, -720,
-                 local_origin=ue.LocalPositionOrigin.PRIMITIVE, included_offsets=ue.PositionIncludedOffsets.EXCLUDE_OFFSETS)
-    distance = node(ue.MaterialExpressionDistance, 220, -470)
-    assert mel.connect_material_expressions(node(ue.MaterialExpressionWorldPosition, -40, -490,
-        world_position_shader_offset=ue.WorldPositionIncludedOffsets.WPT_EXCLUDE_ALL_SHADER_OFFSETS), '', distance, 'A')
-    assert mel.connect_material_expressions(node(ue.MaterialExpressionCameraPositionWS, -40, -320), '', distance, 'B')
-    sources = dict(HullCm=local, RangeCm=distance, ClockSec=node(ue.MaterialExpressionTime, 200, -300),
-                   AmplitudeCm=node(ue.MaterialExpressionScalarParameter, 200, -155,
-                                    parameter_name='CanopyAmplitudeCm', default_value=.8))
-    pins = []
-    for name in sources:
-        pin = ue.CustomInput()
-        pin.set_editor_property('input_name', name)
-        pins.append(pin)
-    wind = node(ue.MaterialExpressionCustom, 520, -425, code=code, inputs=pins,
-                description=CANOPY_SWITCH, output_type=ue.CustomMaterialOutputType.CMOT_FLOAT3)
-    for name, expr in sources.items():
-        assert mel.connect_material_expressions(expr, '', wind, name)
-    switch = node(ue.MaterialExpressionStaticSwitchParameter, 850, -150, parameter_name=CANOPY_SWITCH, default_value=False)
+    wind_ws = build_gentle_canopy_expr(mat, x + 200, y, default_amplitude=1.0, default_fade_end=2200.0)
+    switch = mel.create_material_expression(mat, ue.MaterialExpressionStaticSwitchParameter, x + 1150, y - 150)
+    switch.set_editor_property('parameter_name', CANOPY_SWITCH)
+    switch.set_editor_property('default_value', False)
     names = list(map(str, mel.get_material_expression_input_names(switch)))
-    assert mel.connect_material_expressions(wind, '', switch, names[0]), names
+    assert mel.connect_material_expressions(wind_ws, '', switch, names[0]), names
     assert mel.connect_material_expressions(original, '', switch, names[1]), names
     assert mel.connect_material_property(switch, '', prop)
+    if old_switch is not None:
+        mel.delete_material_expression(mat, old_switch)
+
+
+def localize_mega_instance_random(func):
+    """Replace ObjectPositionWS/ObjectPivotPoint in MF_PerInstanceActorRandom with rigid station-local instance origin."""
+    exprs = list(mel.get_material_function_expressions(func))
+    obj_pos_nodes = [e for e in exprs if e.get_class().get_name() == 'MaterialExpressionObjectPositionWS']
+    pivot_calls = [e for e, fn in call_targets(func, True) if fn and fn.get_name() == 'ObjectPivotPoint']
+    if not obj_pos_nodes:
+        raise RuntimeError('MF_OrbitalMegaInstanceRandom copy has no ObjectPositionWS node')
+
+    # Instance origin (0,0,0) in INSTANCE space transformed to LOCAL (Primitive/Habitat) space:
+    # constant across all vertices of a given tree, unique per tree, and 100% invariant to orbit!
+    zero = mel.create_material_expression_in_function(func, ue.MaterialExpressionConstant3Vector, -1400, -120)
+    zero.set_editor_property('constant', ue.LinearColor(0.0, 0.0, 0.0, 1.0))
+    inst_origin_local = mel.create_material_expression_in_function(func, ue.MaterialExpressionTransformPosition, -1140, -120)
+    inst_origin_local.set_editor_property('transform_source_type', ue.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_INSTANCE)
+    inst_origin_local.set_editor_property('transform_type', ue.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_LOCAL)
+    inst_origin_local.set_editor_property('desc', 'Station-local tree instance pivot (orbit invariant)')
+    assert mel.connect_material_expressions(zero, '', inst_origin_local, '')
+
+    rewired = 0
+    for e in exprs:
+        if e in obj_pos_nodes or e in pivot_calls:
+            continue
+        try:
+            srcs = list(mel.get_inputs_for_material_function_expression(func, e))
+            names = list(mel.get_material_expression_input_names(e))
+        except Exception:
+            continue
+        for idx, src in enumerate(srcs):
+            if (src in obj_pos_nodes or src in pivot_calls) and idx < len(names):
+                pin = str(names[idx])
+                assert mel.disconnect_material_expressions(e, pin), (e.get_name(), pin)
+                assert mel.connect_material_expressions(inst_origin_local, '', e, pin), (e.get_name(), pin)
+                rewired += 1
+
+    for dead in obj_pos_nodes + pivot_calls:
+        mel.delete_material_expression_in_function(func, dead)
+    mel.update_material_function(func)
+    log(f'localize {func.get_name()}: rewired={rewired} removed_obj_pos={len(obj_pos_nodes)} removed_pivot={len(pivot_calls)}')
+    assert rewired >= 1, 'no ObjectPositionWS consumer rewired in MF_OrbitalMegaInstanceRandom'
+    return rewired
+
+
+def build_megaplant_materials():
+    """Build orbit-safe local-space copies of the PVE Megaplant shader chain with gentle local-UV canopy wind."""
+    log('=== build orbital megaplant materials ===')
+    # Delete leaves-to-roots so no in-memory reference blocks re-duplication.
+    clean_assets(
+        [MEGA_DEST + '/' + row[1] for row in MEGA_MIS]
+        + [MEGA_DST[k] for k in ('master', 'leaves', 'health', 'base_color', 'trunk', 'disp', 'attrs', 'inst_rand', 'noise')]
+    )
+
+    noise = duplicate_asset_path(MEGA_SRC['noise'], MEGA_DST['noise'])
+    localize_wind_function(noise)
+    save(noise)
+
+    inst_rand = duplicate_asset_path(MEGA_SRC['inst_rand'], MEGA_DST['inst_rand'])
+    localize_mega_instance_random(inst_rand)
+    save(inst_rand)
+
+    attrs = duplicate_asset_path(MEGA_SRC['attrs'], MEGA_DST['attrs'])
+    swap_function_calls(attrs, True, 'MF_NoiseMask', noise)
+    mel.update_material_function(attrs)
+    save(attrs)
+
+    disp = duplicate_asset_path(MEGA_SRC['disp'], MEGA_DST['disp'])
+    swap_function_calls(disp, True, 'MF_MegaPlantAttributes', attrs)
+    mel.update_material_function(disp)
+    save(disp)
+
+    trunk = duplicate_asset_path(MEGA_SRC['trunk'], MEGA_DST['trunk'])
+    swap_function_calls(trunk, True, 'MF_Displacement', disp)
+    mel.update_material_function(trunk)
+    save(trunk)
+
+    base_color = duplicate_asset_path(MEGA_SRC['base_color'], MEGA_DST['base_color'])
+    swap_function_calls(base_color, True, 'MF_NoiseMask', noise)
+    mel.update_material_function(base_color)
+    save(base_color)
+
+    health = duplicate_asset_path(MEGA_SRC['health'], MEGA_DST['health'])
+    swap_function_calls(health, True, 'MF_PerInstanceActorRandom', inst_rand)
+    mel.update_material_function(health)
+    save(health)
+
+    leaves = duplicate_asset_path(MEGA_SRC['leaves'], MEGA_DST['leaves'])
+    swap_function_calls(leaves, True, 'MF_adjustTwoSidedBaseColor', base_color)
+    swap_function_calls(leaves, True, 'MF_HealthSeason', health)
+    mel.update_material_function(leaves)
+    save(leaves)
+
+    master = duplicate_asset_path(MEGA_SRC['master'], MEGA_DST['master'])
+    swap_function_calls(master, False, 'MF_DefaultLit_Trunk', trunk)
+    swap_function_calls(master, False, 'MF_TwoSided_Leaves', leaves)
+
+    # Wire gentle station-local + local-UV0 canopy wind into the Leaves branch only (trunks stay rigid).
+    trunk_switch = mel.get_material_property_input_node(master, ue.MaterialProperty.MP_MATERIAL_ATTRIBUTES)
+    assert isinstance(trunk_switch, ue.MaterialExpressionStaticSwitchParameter), f'unexpected root {trunk_switch}'
+    sw_names = [str(n) for n in mel.get_material_expression_input_names(trunk_switch)]
+    sw_ins = list(mel.get_inputs_for_material_expression(master, trunk_switch))
+    leaves_call = sw_ins[1]
+    assert leaves_call is not None, 'missing Leaves branch input on DefaultLit Trunk switch'
+
+    lx = leaves_call.get_editor_property('material_expression_editor_x')
+    ly = leaves_call.get_editor_property('material_expression_editor_y')
+
+    wind_ws = build_gentle_canopy_expr(master, lx - 100, ly + 420, default_amplitude=1.25, default_fade_end=2600.0)
+    set_ma = mel.create_material_expression(master, ue.MaterialExpressionSetMaterialAttributes, lx + 380, ly + 120)
+    # MP_WorldPositionOffset attribute GUID from MaterialAttributeDefinitionMap.cpp (32-digit EGuidFormats::Digits)
+    wpo_guid = ue.Guid()
+    wpo_guid.import_text('F905F895D5814314916D24348C40CE9E')
+    set_ma.set_editor_property('attribute_set_types', [wpo_guid])
+    set_in_names = [str(n) for n in mel.get_material_expression_input_names(set_ma)]
+    log(f'  SetMaterialAttributes pins: {set_in_names}')
+    assert len(set_in_names) >= 2 and set_in_names[1] not in ('Missing', '丢失', ''), \
+        f'SetMaterialAttributes WPO GUID did not resolve: {set_in_names}'
+    assert mel.connect_material_expressions(leaves_call, 'Material Attributes', set_ma, set_in_names[0])
+    assert mel.connect_material_expressions(wind_ws, '', set_ma, set_in_names[1])
+
+    canopy_sw = mel.create_material_expression(master, ue.MaterialExpressionStaticSwitchParameter, lx + 640, ly + 80)
+    canopy_sw.set_editor_property('parameter_name', CANOPY_SWITCH)
+    canopy_sw.set_editor_property('default_value', False)
+    csw_names = [str(n) for n in mel.get_material_expression_input_names(canopy_sw)]
+    assert mel.connect_material_expressions(set_ma, '', canopy_sw, csw_names[0])
+    assert mel.connect_material_expressions(leaves_call, 'Material Attributes', canopy_sw, csw_names[1])
+
+    mel.disconnect_material_expressions(trunk_switch, sw_names[1])
+    assert mel.connect_material_expressions(canopy_sw, '', trunk_switch, sw_names[1])
+
+    for flag in ('used_with_nanite', 'used_with_voxels', 'used_with_skeletal_mesh', 'used_with_instanced_static_meshes'):
+        try:
+            master.set_editor_property(flag, True)
+        except Exception as exc:
+            log(f'  skip flag {flag} on MA_OrbitalMegaTrees: {exc}')
+    try:
+        master.set_editor_property('max_world_position_offset_displacement', 4.0)
+    except Exception as exc:
+        log(f'  skip max_world_position_offset_displacement: {exc}')
+    recompile(master)
+    save(master)
+
+    for src_mi, dst_name, enable_wind, amp_cm, fade_end_cm in MEGA_MIS:
+        dst_path = MEGA_DEST + '/' + dst_name
+        mi = duplicate_asset_path(src_mi, dst_path)
+        reparent(mi, master)
+        if enable_wind:
+            activate_canopy(mi)
+            set_scalar(mi, 'CanopyAmplitudeCm', amp_cm)
+            set_scalar(mi, 'CanopyFadeEndCm', fade_end_cm)
+        else:
+            mel.set_material_instance_static_switch_parameter_value(mi, CANOPY_SWITCH, False)
+            mel.update_material_instance(mi)
+        save(mi)
+
+
+def verify_megaplant_materials():
+    log('=== verify orbital megaplant materials ===')
+    noise = ue.load_asset(MEGA_DST['noise'])
+    n_exprs = list(mel.get_material_function_expressions(noise))
+    assert not any(e.get_class().get_name() == 'MaterialExpressionWorldPosition' for e in n_exprs), 'MF_OrbitalMegaNoiseMask still has WorldPosition'
+    assert any(e.get_class().get_name() == 'MaterialExpressionLocalPosition' for e in n_exprs), 'MF_OrbitalMegaNoiseMask missing LocalPosition'
+
+    inst_rand = ue.load_asset(MEGA_DST['inst_rand'])
+    r_exprs = list(mel.get_material_function_expressions(inst_rand))
+    assert not any(e.get_class().get_name() == 'MaterialExpressionObjectPositionWS' for e in r_exprs), 'MF_OrbitalMegaInstanceRandom still has ObjectPositionWS'
+    assert not any(fn and fn.get_name() == 'ObjectPivotPoint' for _, fn in call_targets(inst_rand, True)), 'MF_OrbitalMegaInstanceRandom still calls ObjectPivotPoint'
+    tp_nodes = [e for e in r_exprs if isinstance(e, ue.MaterialExpressionTransformPosition)]
+    assert tp_nodes, 'MF_OrbitalMegaInstanceRandom missing TransformPosition'
+    assert tp_nodes[0].get_editor_property('transform_source_type') == ue.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_INSTANCE
+    assert tp_nodes[0].get_editor_property('transform_type') == ue.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_LOCAL
+
+    for key, forbidden in (
+        ('attrs', ('MF_NoiseMask',)),
+        ('disp', ('MF_MegaPlantAttributes',)),
+        ('trunk', ('MF_Displacement',)),
+        ('base_color', ('MF_NoiseMask',)),
+        ('health', ('MF_PerInstanceActorRandom',)),
+        ('leaves', ('MF_adjustTwoSidedBaseColor', 'MF_HealthSeason')),
+    ):
+        fn = ue.load_asset(MEGA_DST[key])
+        for _, sub in call_targets(fn, True):
+            assert not (sub and sub.get_name() in forbidden), f'{key} still calls stock {sub.get_name()}'
+
+    master = ue.load_asset(MEGA_DST['master'])
+    for _, sub in call_targets(master, False):
+        assert not (sub and sub.get_name() in ('MF_DefaultLit_Trunk', 'MF_TwoSided_Leaves')), f'MA_OrbitalMegaTrees still calls stock {sub.get_name()}'
+    set_mas = [e for e in mel.get_material_expressions(master) if isinstance(e, ue.MaterialExpressionSetMaterialAttributes)]
+    assert len(set_mas) == 1, f'expected 1 SetMaterialAttributes on MA_OrbitalMegaTrees, got {len(set_mas)}'
+    set_pins = [str(n) for n in mel.get_material_expression_input_names(set_mas[0])]
+    set_ins = list(mel.get_inputs_for_material_expression(master, set_mas[0]))
+    assert len(set_pins) == 2 and set_pins[1] not in ('Missing', '丢失', '') and all(set_ins), \
+        f'MA_OrbitalMegaTrees SetMaterialAttributes invalid pins={set_pins} ins={set_ins}'
+    log(f'  MA_OrbitalMegaTrees SetMaterialAttributes verified: pins={set_pins}')
+    recompile(master)
+
+    for _, dst_name, enable_wind, amp_cm, fade_end_cm in MEGA_MIS:
+        mi = ue.load_asset(MEGA_DEST + '/' + dst_name)
+        assert mi, f'missing {dst_name}'
+        parent = mi.get_editor_property('parent')
+        assert parent and parent.get_name() == 'MA_OrbitalMegaTrees', f'{dst_name} wrong parent {parent}'
+        assert bool(switch_value(mi, CANOPY_SWITCH)) == enable_wind, f'{dst_name} canopy switch mismatch'
+        if enable_wind:
+            got_amp = mel.get_material_instance_scalar_parameter_value(mi, 'CanopyAmplitudeCm')
+            assert 0. < got_amp <= 2.5, f'{dst_name} unexpected amp {got_amp}'
+    log('PASS orbital megaplant materials (zero WorldPosition/ObjectPositionWS, local-UV canopy wind)')
 
 
 def activate_canopy(mi):
@@ -441,6 +745,7 @@ def save(obj):
 
 def build():
     log('=== build orbital foliage wind ===')
+    clean_assets([DST[k] for k in ('grass', 'cover', 'bushleaves', 'groundcover', 'leaves', 'foliage', 'treewind', 'wind')])
 
     wind = duplicate('wind')
     localize_wind_function(wind)
@@ -468,6 +773,8 @@ def build():
     leaves = duplicate('leaves')
     reparent(leaves, foliage)
     activate_canopy(leaves)
+    set_scalar(leaves, 'CanopyAmplitudeCm', 1.0)
+    set_scalar(leaves, 'CanopyFadeEndCm', 2200.0)
     save(leaves)
 
     # Level 2's LandscapeGrassType (LGT_MWAM_Grass) scatters Fisherman's Cabin SM_Grass_01..07 and
@@ -489,6 +796,8 @@ def build():
         if bush_parent_name == 'M_Foliage':
             reparent(bushleaves, foliage)
             activate_canopy(bushleaves)
+            set_scalar(bushleaves, 'CanopyAmplitudeCm', 0.8)
+            set_scalar(bushleaves, 'CanopyFadeEndCm', 2200.0)
         save(bushleaves)
     else:
         log('WARNING: MI_Bush_Leaves source missing, skipping MI_OrbitalBushLeaves')
@@ -506,6 +815,8 @@ def build():
     set_scalar(grass, 'MW_WindIntensity', 0.7)
     set_scalar(grass, 'MW_WindSpeed', 1.2)
     save(grass)
+
+    build_megaplant_materials()
 
 
 def verify():
@@ -529,15 +840,19 @@ def verify():
     verify_ground_color(foliage)
     output = mel.get_material_property_input_node(foliage, ue.MaterialProperty.MP_WORLD_POSITION_OFFSET)
     assert str(output.get_editor_property('parameter_name')) == CANOPY_SWITCH
-    gentle, grass = mel.get_inputs_for_material_expression(foliage, output)
-    assert isinstance(gentle, ue.MaterialExpressionCustom) and grass
-    phase, distance, clock, amplitude = mel.get_inputs_for_material_expression(foliage, gentle)
+    gentle_ws, grass = mel.get_inputs_for_material_expression(foliage, output)
+    assert isinstance(gentle_ws, ue.MaterialExpressionTransform) and grass
+    gentle, = mel.get_inputs_for_material_expression(foliage, gentle_ws)
+    assert isinstance(gentle, ue.MaterialExpressionCustom)
+    phase, uv0, distance, clock, amplitude, fade_end = mel.get_inputs_for_material_expression(foliage, gentle)
     assert phase.get_editor_property('local_origin') == ue.LocalPositionOrigin.PRIMITIVE
     assert phase.get_editor_property('included_offsets') == ue.PositionIncludedOffsets.EXCLUDE_OFFSETS
+    assert isinstance(uv0, ue.MaterialExpressionTextureCoordinate)
     assert isinstance(distance, ue.MaterialExpressionDistance) and isinstance(clock, ue.MaterialExpressionTime)
     assert str(amplitude.get_editor_property('parameter_name')) == 'CanopyAmplitudeCm'
+    assert str(fade_end.get_editor_property('parameter_name')) == 'CanopyFadeEndCm'
     assert not switch_value(ue.load_asset(DST['groundcover']), CANOPY_SWITCH)
-    ue.log('[Oasis] PASS canopy phase anchored to primitive, separate ground cover path')
+    ue.log('[Oasis] PASS canopy phase anchored to primitive + UV0, separate ground cover path')
     cover = ue.load_asset(DST['cover'])
     for e, fn2 in call_targets(foliage, False):
         assert not (fn2 and fn2.get_name() in ('SimpleGrassWind', 'MF_Tree_Wind')), \
@@ -566,7 +881,7 @@ def verify():
                 log(f'  switch {sw} = {v}')
         if key in ('leaves', 'bushleaves'):
             assert switch_value(mi, CANOPY_SWITCH)
-            assert 0. < mel.get_material_instance_scalar_parameter_value(mi, 'CanopyAmplitudeCm') <= 1.
+            assert 0. < mel.get_material_instance_scalar_parameter_value(mi, 'CanopyAmplitudeCm') <= 2.0
         elif key == 'grass':
             assert switch_value(mi, 'MW_[x]_UseWind') is True
             intensity = mel.get_material_instance_scalar_parameter_value(mi, 'MW_WindIntensity')
@@ -581,6 +896,7 @@ def verify():
             log(f'  wind: WindWeight (S)={weight} Leaf Wind Speed={speed}')
             assert weight >= 0.35 and speed >= 0.6, 'ground cover wind amplitude/speed not boosted'
 
+    verify_megaplant_materials()
     log('=== DONE ===')
 
 
@@ -656,17 +972,24 @@ def patch_ground_color():
 
 
 def main():
-    if '-OasisCanopyOnly' in ue.SystemLibrary.get_command_line():
+    flags = ue.SystemLibrary.get_command_line()
+    if '-OasisMegaOnly' in flags:
+        build_megaplant_materials()
+        verify_megaplant_materials()
+        ue.log('[Oasis] PASS megaplant orbital materials')
+    elif '-OasisCanopyOnly' in flags:
         mat = ue.load_asset(DST['foliage'])
         canopy_wind(mat)
         recompile(mat)
         save(mat)
-        for key in ('leaves', 'bushleaves'):
+        for key, amp in (('leaves', 1.0), ('bushleaves', 0.8)):
             mi = ue.load_asset(DST[key])
             activate_canopy(mi)
+            set_scalar(mi, 'CanopyAmplitudeCm', amp)
+            set_scalar(mi, 'CanopyFadeEndCm', 2200.0)
             save(mi)
         ue.log('[Oasis] PASS gentle canopy wind')
-    elif '-OasisFadeOnly' in ue.SystemLibrary.get_command_line():
+    elif '-OasisFadeOnly' in flags:
         for key in ('foliage', 'cover'):
             mat = ue.load_asset(DST[key])
             meadow_fade(mat)
@@ -674,13 +997,13 @@ def main():
             recompile(mat)
             save(mat)
             ue.log('[Oasis] Transition mask saved ' + mat.get_name())
-    elif '-FoliageColorOnly' in ue.SystemLibrary.get_command_line():
+    elif '-FoliageColorOnly' in flags:
         patch_ground_color()
-    elif '-FoliageDumpGraph' in ue.SystemLibrary.get_command_line():
+    elif '-FoliageDumpGraph' in flags:
         dump_wind_params()
         dump_graph(DST['wind'])
         dump_graph(DST['treewind'])
-    elif '-FoliageVerifyOnly' in ue.SystemLibrary.get_command_line():
+    elif '-FoliageVerifyOnly' in flags:
         verify()
     else:
         build()

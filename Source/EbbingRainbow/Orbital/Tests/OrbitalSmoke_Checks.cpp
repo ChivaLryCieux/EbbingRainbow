@@ -70,11 +70,12 @@ namespace ER::OrbitalSmoke
 			const auto* Glass = Part->GetMaterial(Slot);
 			if (!Glass || !Glass->IsTwoSided() || Glass->GetBlendMode() != BLEND_Translucent ||
 				Part->GetCollisionEnabled() != ECollisionEnabled::NoCollision || !Part->IsVisible()) return false;
-			const FVector P = Part->GetRelativeLocation();
 			const double Side = Part->GetRelativeScale3D().Y;
-			if (Expected == ECanopyPose::Closed && !P.IsNearlyZero(.01)) return false;
-			if (Expected == ECanopyPose::Sliding && !(P.X < 0 && P.X > -204)) return false;
-			if (Expected == ECanopyPose::Stowed && !P.Equals(FVector(-204,-93*Side,-58),.01)) return false;
+			const FQuat Pose = Part->GetRelativeRotation().Quaternion();
+			if (!Part->GetRelativeLocation().IsNearlyZero(.01)) return false;
+			if (Expected == ECanopyPose::Closed && !Pose.IsIdentity(.001)) return false;
+			if (Expected == ECanopyPose::Sliding && !(Pose.GetAngle() > 0 && Pose.GetAngle() < FMath::DegreesToRadians(91.))) return false;
+			if (Expected == ECanopyPose::Stowed && !Pose.Equals(FRotator(91,0,0).Quaternion(),.001)) return false;
 			if (Side < 0) bRight = true;
 			else bLeft = true;
 		}
@@ -340,9 +341,10 @@ namespace ER::OrbitalSmoke
 		const FTransform HallRel = Deck.GetRelativeTransform(Frame);
 		const FVector HallLocal = HallRel.GetLocation();
 		const FVector HallFwd = HallRel.GetUnitAxis(EAxis::X);
-		if (HallLocal.X < 75000.0 || FMath::Abs(HallLocal.Y) > 500.0 || HallFwd.X >= -0.99)
+		if (FMath::Abs(HallLocal.X - OrbitalOasisLayout::HallDefaultLocalX) > 6000.0
+			|| FMath::Abs(HallLocal.Y) > 500.0 || HallFwd.X >= -0.99)
 		{
-			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis Hall not aligned on +X end facing -X: local=%s fwd=%s"),
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis Hall not aligned near +600m facing -X: local=%s fwd=%s"),
 				*HallLocal.ToCompactString(), *HallFwd.ToCompactString());
 			return false;
 		}
@@ -367,11 +369,12 @@ namespace ER::OrbitalSmoke
 		}
 		const FTransform BossRel = AxialBoss->GetActorTransform().GetRelativeTransform(Frame);
 		if (FMath::Abs(BossRel.GetLocation().Y) > 5.0
+			|| FMath::Abs(BossRel.GetLocation().X - OrbitalOasisLayout::OrreryLocalX) > 500.0
 			|| BossRel.GetLocation().X <= OrbitalOasisLayout::DoorLocalX
 			|| BossRel.GetLocation().X >= HallLocal.X
 			|| BossRel.GetUnitAxis(EAxis::Y).X <= 0.99)
 		{
-			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis Boss not aligned on central axis facing Hall: local=%s face=%s"),
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis Boss not aligned symmetrically on central axis facing Hall: local=%s face=%s"),
 				*BossRel.GetLocation().ToCompactString(), *BossRel.GetUnitAxis(EAxis::Y).ToCompactString());
 			return false;
 		}
@@ -559,6 +562,25 @@ namespace ER::OrbitalSmoke
 					Group->bVisibleInRayTracing ? 1 : 0);
 				return false;
 			}
+			const int32 ExpectedMegaWpoDist = (Which == 5) ? 2600 : 3000;
+			if (Count && Group->GetWorldPositionOffsetDisableDistance() != ExpectedMegaWpoDist)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis Megaplant %s unexpected WPO disable distance %d (expected %d)"),
+					*Name, Group->GetWorldPositionOffsetDisableDistance(), ExpectedMegaWpoDist);
+				return false;
+			}
+			for (int32 Slot = 0; Slot < Group->GetNumMaterials(); ++Slot)
+			{
+				const UMaterialInterface* SlotMat = Group->GetMaterial(Slot);
+				const UMaterial* BaseMat = SlotMat ? SlotMat->GetMaterial() : nullptr;
+				const FName BaseName = BaseMat ? BaseMat->GetFName() : NAME_None;
+				if (BaseName == TEXT("MA_Foliage_Trees"))
+				{
+					UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis Megaplant %s slot %d still uses stock world-space material %s"),
+						*Name, Slot, *BaseName.ToString());
+					return false;
+				}
+			}
 			const double UpLimit = (Which == 5) ? -.86 : -.999;
 			for (int32 Index = 0; Index < Count; ++Index)
 			{
@@ -573,15 +595,24 @@ namespace ER::OrbitalSmoke
 		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis sectors=6 firs=%d (%d vars) bushes=%d (%d vars) mega=%d [cedar=%d cypress=%d alder=%d ginkgo=%d cherry=%d knotweed=%d]"),
 			Firs, FirVariants.Num(), Bushes, BushVariants.Num(), MeadowTrees,
 			Species[0], Species[1], Species[2], Species[3], Species[4], Species[5]);
+		int32 MinSpecies = Firs;
+		int32 MaxSpecies = Firs;
 		for (int32 I = 0; I < 5; ++I)
 		{
-			if (Species[I] < 180)
+			if (Species[I] < 700)
 			{
 				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis species %s has only %d instances"), SpeciesKeys[I], Species[I]);
 				return false;
 			}
+			MinSpecies = FMath::Min(MinSpecies, Species[I]);
+			MaxSpecies = FMath::Max(MaxSpecies, Species[I]);
 		}
-		if (Species[5] < 150)
+		if (MaxSpecies > MinSpecies * 2)
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis tree species imbalanced: min=%d max=%d"), MinSpecies, MaxSpecies);
+			return false;
+		}
+		if (Species[5] < 200)
 		{
 			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis Knotweed shrub has only %d instances"), Species[5]);
 			return false;
@@ -605,7 +636,8 @@ namespace ER::OrbitalSmoke
 			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Oasis missing UOrbitalMeadowStreamer"));
 			return false;
 		}
-		return Firs > 7500 && FirVariants.Num() == 8 && Bushes > 1800 && BushVariants.Num() == 4 && MeadowTrees > 1500;
+		return Firs >= 750 && Firs <= 1800 && FirVariants.Num() == 8 && Bushes >= 1100 && BushVariants.Num() == 4
+			&& MeadowTrees >= 3800 && (Firs + MeadowTrees) <= 7800;
 	}
 
 	bool CheckCalderaIntact(UWorld* World, const FOrbitalBodyRuntime& Body, const UOrbitalCalderaFractureComponent* Fracture)

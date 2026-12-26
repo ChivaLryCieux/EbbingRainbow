@@ -94,26 +94,29 @@ return lerp(grassR,.94,path);
 # instances from PCG_Oasis.uasset / Lvl_Cosmos.umap while jumping local grass & flower density ~20x.
 #
 # PCG_Oasis owns the persistent macro vegetation across the 2.49M m2 cylinder:
-#   - ALL 8 Fir tree variants (SM_Fir_Tree_01..08) as the conifer ISM matrix
-#   - ALL 5 Megaplant tree species (Cedar, Cypress, Alder, Ginkgo, Yoshino Cherry — 21 variants)
+#   - Reduced, performance-friendly total density (~6,150 trees) with uniform 6-species distribution:
+#     * ALL 8 Fir tree variants (SM_Fir_Tree_01..08) as the conifer ISM matrix (~1/6)
+#     * ALL 5 Megaplant tree species (Cedar, Cypress, Alder, Ginkgo, Yoshino Cherry — 20 leafy variants, ~5/6)
 #   - Understory woodland bushes (SM_Bush_01, 03, 06, 08) as static ISM
 #   - Flowering Megaplant shrubs (Shrub_Japanese_Knotweed_01 A/D/F/G) in sunlit glades & borders
+TREE_SPECIES = ('Fir', 'Cedar', 'Cypress', 'Alder', 'Ginkgo', 'Cherry')
+
 MEGA_SPECIES = [
     dict(key='Cedar', folder='Tree_Himalayan_Cedar', name='Tree_Himalayan_Cedar_01',
          variants=(('A', 4), ('B', 4), ('C', 3), ('D', 2), ('E', 2)),
-         scale=(.95, 1.38), gate=.30),
+         scale=(.92, 1.32)),
     dict(key='Cypress', folder='Tree_Japanese_Cypress', name='Tree_Japanese_Cypress_01',
-         variants=(('A', 3), ('B', 4), ('F', 3), ('C', 3), ('D', 2), ('G', 2)),
-         scale=(.74, 1.05), gate=.30),
+         variants=(('A', 3), ('B', 4), ('C', 4), ('D', 3)),
+         scale=(.72, 1.02)),
     dict(key='Alder', folder='Tree_Black_Alder', name='Tree_Black_Alder_01',
-         variants=(('A', 5), ('B', 4), ('C', 4), ('D', 5)),
-         scale=(.95, 1.32), gate=.26),
+         variants=(('A', 4), ('B', 4), ('C', 4), ('D', 4)),
+         scale=(.95, 1.30)),
     dict(key='Ginkgo', folder='Tree_Ginkgo', name='Tree_Ginkgo_01',
          variants=(('A', 4), ('B', 4), ('C', 3), ('D', 2)),
-         scale=(1.12, 1.62), gate=.26),
+         scale=(1.12, 1.58)),
     dict(key='Cherry', folder='Tree_Yoshino_Cherry', name='Tree_Yoshino_Cherry_01',
-         variants=(('A', 3), ('B', 2)),
-         scale=(1.55, 2.35), gate=.26),
+         variants=(('A', 5), ('B', 4), ('C', 2)),
+         scale=(1.42, 2.05)),
 ]
 
 MEGA_SHRUBS = [
@@ -122,18 +125,40 @@ MEGA_SHRUBS = [
          scale=(.90, 1.45)),
 ]
 
+# Mirror OrbitalOasisLayout::GetPillarSites() so baked trees stay clear of all 12 energy pillars.
+PILLAR_SITES = (
+    (0, -455.0,  95.0), (0, -165.0, -90.0), (0, 165.0,  90.0), (0, 455.0, -95.0),
+    (1, -580.0,  75.0), (1, -160.0, -85.0), (1, 145.0,  70.0), (1, 510.0,  65.0),
+    (2, -560.0, -70.0), (2,  -90.0,  95.0), (2, 130.0, 120.0), (2, 530.0,  80.0),
+)
+
+# Mirror Strip 0 monumental gate piers & flanking spires from OrbitalOasisRuins.cpp.
+STRIP0_MONUMENT_FOOTINGS = (
+    (300.0, -92.0, 18.0), (300.0, 92.0, 18.0),
+    (-300.0, -94.0, 18.0), (-300.0, 94.0, 18.0),
+    (755.0, -148.0, 15.0), (430.0, 168.0, 15.0), (165.0, -162.0, 15.0),
+    (-165.0, 164.0, 15.0), (-435.0, -168.0, 15.0),
+    (-600.0, -155.0, 15.0), (-600.0, 155.0, 15.0), (-765.0, 152.0, 15.0),
+)
+
 
 def in_spawn_clearing(strip, x, y):
-    """Keep the Oasis player spawn bay, parked skiff pad, and boarding walk unobstructed."""
-    if strip != 0:
-        return False
-    # Spawn ~(0, 14.68), Skiff ~(12.5, 24.0) in metres.
-    if hypot(x - 0.0, y - 14.7) < 14.0:
-        return True
-    if hypot(x - 12.5, y - 24.0) < 15.0:
-        return True
-    if -4.0 <= x <= 18.0 and 10.0 <= y <= 28.0:
-        return True
+    """Keep the Ruined Landing Pad, Hall footprint, Strip 0 monuments, and pillar sites unobstructed."""
+    if strip == 0:
+        # Central Ruined Landing Pad (0, 0), +-X ramps, and Skiff wingspan clearance.
+        if hypot(x, y) < 38.0:
+            return True
+        if -44.0 <= x <= 36.0 and abs(y) <= 24.0:
+            return True
+        # Relocated Hall Base (+600, 0) + flared corners + forecourt approach.
+        if 505.0 <= x <= 670.0 and abs(y) <= 68.0:
+            return True
+        for mx, my, rad in STRIP0_MONUMENT_FOOTINGS:
+            if hypot(x - mx, y - my) < rad:
+                return True
+    for ps, px, py in PILLAR_SITES:
+        if ps == strip and hypot(x - px, y - py) < 12.0:
+            return True
     return False
 
 
@@ -144,21 +169,18 @@ def mega_entries(spec):
             for suffix, weight in spec['variants']]
 
 
-def species_at(strip, x, y):
-    """Coherent ~50-100 m species groves on the unrolled cylinder (no RNG, stable across rebuilds)."""
-    grove = (sin(.022*x + .011*y + strip*2.1) + .62*cos(.031*x - .019*y + strip*.9)
-             + .38*sin(.052*y - .041*x + strip*1.4)) / 2.
-    if grove > .44:
-        return 'Cedar'
-    if grove > .20:
-        return 'Cypress'
-    if grove > .01:
-        return 'Alder'
-    if grove > -.17:
-        return 'Ginkgo'
-    if grove > -.36:
-        return 'Cherry'
-    return 'Fir'
+def species_at(strip, x, y, rng):
+    """Organic ~70 m domain-warped Latin-square groves: coherent woodland patches with even 6-species balance."""
+    wx = x + 22.0 * sin(0.017 * y + strip * 1.7) + 12.0 * cos(0.029 * x - 0.021 * y)
+    wy = y + 22.0 * cos(0.015 * x + strip * 2.3) + 12.0 * sin(0.025 * y + 0.013 * x)
+    # Soft boundary dither so neighbouring groves mingle naturally instead of hard grid seams.
+    wx += rng.uniform(-12.0, 12.0)
+    wy += rng.uniform(-12.0, 12.0)
+    gx = int((wx + 1200.0) // 70.0)
+    gy = int((wy + 400.0) // 70.0)
+    row_perm = (0, 2, 4, 1, 3, 5)
+    idx = (gx + row_perm[gy % 6] + strip * 2) % 6
+    return TREE_SPECIES[idx]
 
 
 def safe_set(obj, prop, value):
@@ -305,28 +327,28 @@ def point(strip, x, y, size, rng, sink=18., up=None, spin=None):
 
 
 def tree_points():
-    """Yield (species, PCGPoint): all 8 fir variants plus richer coherent groves of five Megaplant species."""
+    """Yield (species, PCGPoint): lighter ~6,150-tree woodland evenly balanced across Fir + 5 Megaplant species."""
     rng = Random(818)
-    gates = {spec['key']: spec['gate'] for spec in MEGA_SPECIES}
     ranges = {spec['key']: spec['scale'] for spec in MEGA_SPECIES}
+    half_w = RADIUS * SECTOR * 0.5 - 8.0
     for strip in range(3):
-        for i in range(-85, 86):
-            for j in range(-21, 22):
-                x, y = 10*i + rng.uniform(-4, 4), 10*j + rng.uniform(-4, 4)
-                if in_spawn_clearing(strip, x, y):
+        for i in range(-65, 66):
+            for j in range(-17, 18):
+                x = 13.5 * i + rng.uniform(-5.4, 5.4)
+                y = 13.5 * j + rng.uniform(-5.4, 5.4)
+                if abs(x) > HALF - 12.0 or abs(y) > half_w or in_spawn_clearing(strip, x, y):
                     continue
                 mass = sin(.029*x + .036*y + strip*2) + .69*cos(.017*x - .056*y) + .38*sin(.12*y - .078*x)
-                if distance_to_path(x, y) < 6 or (mass < -.14 and rng.random() > .065):
+                if distance_to_path(x, y) < 6.5 or (mass < -.10 and rng.random() > .055):
                     continue
-                species = species_at(strip, x, y)
-                # Showcase cherry & ginkgo specimens gracefully around the central spawn vista ring.
-                if strip == 0 and 18.0 < hypot(x, y - 15.0) < 75.0 and rng.random() < 0.35:
-                    species = 'Cherry' if rng.random() < 0.52 else 'Ginkgo'
-                if species == 'Fir' or rng.random() >= gates[species]:
-                    species = 'Fir'
-                    size = rng.uniform(1.12, 2.15) * (1.22 if mass > 1 else 1)
+                species = species_at(strip, x, y, rng)
+                # Frame the central spawn vista ring with varied Megaplant specimens.
+                if strip == 0 and 18.0 < hypot(x, y - 15.0) < 75.0 and rng.random() < 0.25:
+                    species = rng.choice(('Cherry', 'Ginkgo', 'Cedar', 'Alder'))
+                if species == 'Fir':
+                    size = rng.uniform(1.10, 1.95) * (1.16 if mass > 1 else 1)
                 else:
-                    size = rng.uniform(*ranges[species]) * (1.14 if mass > 1 else 1)
+                    size = rng.uniform(*ranges[species]) * (1.12 if mass > 1 else 1)
                 yield species, point(strip, x, y, size, rng, 18.)
 
 
@@ -335,10 +357,10 @@ def bush_points():
     rng = Random(919)
     width = RADIUS * SECTOR * .5 - 8.0
     for strip in range(3):
-        for i in range(-58, 59):
-            for j in range(-15, 16):
-                x = 15.0 * i + rng.uniform(-6.0, 6.0)
-                y = 15.0 * j + rng.uniform(-6.0, 6.0)
+        for i in range(-51, 52):
+            for j in range(-13, 14):
+                x = 17.0 * i + rng.uniform(-6.8, 6.8)
+                y = 17.0 * j + rng.uniform(-6.8, 6.8)
                 if abs(x) > HALF - 10 or abs(y) > width or in_spawn_clearing(strip, x, y):
                     continue
                 pdist = distance_to_path(x, y)
@@ -347,11 +369,11 @@ def bush_points():
                 mass = sin(.029*x + .036*y + strip*2) + .69*cos(.017*x - .056*y) + .38*sin(.12*y - .078*x)
                 edge_band = (-0.35 <= mass <= 0.65)
                 near_path = (2.2 <= pdist <= 11.0)
-                prob = 0.58 if (edge_band and near_path) else (0.34 if edge_band else (0.28 if near_path else 0.08))
+                prob = 0.56 if (edge_band and near_path) else (0.32 if edge_band else (0.26 if near_path else 0.07))
                 if rng.random() > prob:
                     continue
                 up = surface_up(strip, x, y)
-                size = rng.uniform(0.80, 1.55)
+                size = rng.uniform(0.80, 1.50)
                 yield point(strip, x, y, size, rng, 8., up=up)
 
 
@@ -482,7 +504,7 @@ def make_graph():
     static_branch(buckets['Fir'], 0,
                   [('/Game/Fishermans_Cabin/Meshes/Foliage/Tree/SM_Fir_Tree_0'+str(i),w)
                    for i,w in ((1,2),(2,2),(3,3),(4,2),(5,3),(6,4),(7,2),(8,2))],
-                  True, (220000, 260000), 'fir', wpo_disable=7500)
+                  True, (220000, 260000), 'fir', wpo_disable=2600)
     y = 440
     for spec in MEGA_SPECIES:
         skinned_branch(buckets[spec['key']], y, spec, cast_shadow=True, cull=(220000, 260000))
@@ -494,7 +516,7 @@ def make_graph():
     static_branch(bushes, y,
                   [('/Game/Fishermans_Cabin/Meshes/Foliage/Bush/SM_Bush_0'+str(i), w)
                    for i, w in ((1, 3), (3, 3), (6, 2), (8, 3))],
-                  False, (50000, 75000), 'bush', wpo_disable=5000)
+                  False, (50000, 75000), 'bush', wpo_disable=2600)
     y += 360
 
     # Flowering Megaplant understory shrubs (lighter variants A/D/F/G).

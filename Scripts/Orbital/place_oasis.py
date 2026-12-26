@@ -53,6 +53,22 @@ def place():
                 except Exception as exc:
                     ue.log(f'[Oasis] skip optional prop {prop}: {exc}')
 
+            orbital_tree_leaves = ue.load_asset('/Game/Orbital/Foliage/MI_OrbitalTreeLeaves')
+            orbital_bush_leaves = ue.load_asset('/Game/Orbital/Foliage/MI_OrbitalBushLeaves')
+            mega_mat_map = {}
+            for name in (
+                'MI_Himalayan_Cedar_01_Bark', 'MI_Himalayan_Cedar_01_Foliage',
+                'MI_Japanese_Cypress_Bark_01', 'MI_Japanese_Cypress_Decorations_01', 'MI_Japanese_Cypress_Foliage_01',
+                'MI_Black_Alder_Bark_01', 'MI_Black_Alder_Foliage_01',
+                'MI_Ginkgo_Bark_01', 'MI_Ginkgo_Foliage_01',
+                'MI_Yoshino_Cherry_01_Bark', 'MI_Yoshino_Cherry_01_Foliage',
+                'MI_Japanese_Knotweed_01_Foliage',
+            ):
+                dst_name = name.replace('MI_', 'MI_Orbital_', 1)
+                mi = ue.load_asset(f'/Game/Orbital/Foliage/Megaplant/{dst_name}')
+                if mi:
+                    mega_mat_map[name] = mi
+
             counts = {}
             for c in station.get_components_by_class(ue.InstancedStaticMeshComponent):
                 asset = c.get_editor_property('static_mesh')
@@ -62,6 +78,15 @@ def place():
                 safe_set(c, 'affect_distance_field_lighting', False)
                 safe_set(c, 'visible_in_ray_tracing', False)
                 safe_set(c, 'generate_overlap_events', False)
+                safe_set(c, 'use_conservative_bounds', True)
+                safe_set(c, 'world_position_offset_disable_distance', 2600)
+                for slot in range(c.get_num_materials()):
+                    mat = c.get_material(slot)
+                    mname = mat.get_name() if mat else ''
+                    if mname == 'MI_Tree_Leaves' and orbital_tree_leaves:
+                        c.set_material(slot, orbital_tree_leaves)
+                    elif mname == 'MI_Bush_Leaves' and orbital_bush_leaves:
+                        c.set_material(slot, orbital_bush_leaves)
                 key = asset.get_name()
                 counts[key] = counts.get(key,0)+c.get_instance_count()
             skinned = {}
@@ -74,15 +99,29 @@ def place():
                 safe_set(c, 'visible_in_ray_tracing', False)
                 safe_set(c, 'generate_overlap_events', False)
                 key = asset.get_name()
+                is_shrub = 'Shrub_' in key
+                safe_set(c, 'evaluate_world_position_offset', True)
+                safe_set(c, 'world_position_offset_disable_distance', 2600 if is_shrub else 3000)
+                for slot in range(c.get_num_materials()):
+                    mat = c.get_material(slot)
+                    mname = mat.get_name() if mat else ''
+                    if mname in mega_mat_map:
+                        c.set_material(slot, mega_mat_map[mname])
                 skinned[key] = skinned.get(key,0)+c.get_instance_count()
             ue.log(f'[Oasis] PCG output {counts}')
             ue.log(f'[Oasis] PCG skinned output {skinned} total={sum(skinned.values())}')
-            assert sum(v for k,v in counts.items() if 'Fir_Tree' in k) > 7500, counts
-            assert sum(v for k,v in counts.items() if k.startswith('SM_Bush_')) > 1800, counts
+            fir_total = sum(v for k,v in counts.items() if 'Fir_Tree' in k)
+            bush_total = sum(v for k,v in counts.items() if k.startswith('SM_Bush_'))
+            assert 750 <= fir_total <= 1800, counts
+            assert bush_total >= 1100, counts
+            species_totals = [fir_total]
             for prefix in ('Tree_Himalayan_Cedar', 'Tree_Japanese_Cypress', 'Tree_Black_Alder',
                            'Tree_Ginkgo', 'Tree_Yoshino_Cherry'):
-                assert sum(v for k,v in skinned.items() if k.startswith(prefix)) > 180, prefix
-            assert sum(v for k,v in skinned.items() if k.startswith('Shrub_Japanese_Knotweed')) > 150, skinned
+                st = sum(v for k,v in skinned.items() if k.startswith(prefix))
+                assert st >= 700, (prefix, st, skinned)
+                species_totals.append(st)
+            assert max(species_totals) <= min(species_totals) * 2, species_totals
+            assert sum(v for k,v in skinned.items() if k.startswith('Shrub_Japanese_Knotweed')) >= 200, skinned
             assert ue.get_editor_subsystem(ue.UnrealEditorSubsystem).get_editor_world().get_path_name().split('.')[0] == LEVEL
             writable(LEVEL,'.umap')
             assert levels.save_current_level()

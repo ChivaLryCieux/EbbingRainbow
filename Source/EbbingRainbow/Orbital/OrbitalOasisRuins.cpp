@@ -1,6 +1,363 @@
 #include "Orbital/OrbitalBuilder.h"
+#include "Orbital/OrbitalLocalISM.h"
 #include "Orbital/OrbitalMeadowStreamer.h"
 #include "Orbital/OrbitalOasisGameplay.h"
+#include "Engine/CollisionProfile.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
+
+namespace
+{
+	enum class ERuinMat : uint8 { Ivory = 0, Basalt, Gold, Amber, Count };
+
+	struct FGateSpec
+	{
+		int32 Strip;
+		FVector2D A;
+		FVector2D B;
+		double Height;
+		double Width;
+		double RollDeg;
+		bool bBroken;
+	};
+
+	struct FSpireSpec
+	{
+		int32 Strip;
+		FVector2D Site;
+		double Height;
+		double Width;
+		double YawDeg;
+	};
+
+	// Main Greenway (Strip 0, forward = -X):
+	//   +600 m : Hall Base
+	//   +300 m : Monumental Gate 1 (midpoint Hall <-> Landing Pad)
+	//      0 m : Ruined Brutalist Landing Pad + Skiff (facing -X)
+	//   -300 m : Broken-Keystone Gate 2 (midpoint Landing Pad <-> Orrery Boss)
+	//   -600 m : Orrery Boss + Broken Ring + flanking Sentinel Spires
+	const FGateSpec GStrip0Gates[] = {
+		{ 0, { 300., -92.}, { 300.,  92.}, 172., 15., 0., false },
+		{ 0, {-300., -94.}, {-300.,  94.}, 168., 15., 0., true  },
+	};
+
+	const FSpireSpec GStrip0Spires[] = {
+		// Outer rear sentinel (behind Hall, well clear of +600m)
+		{ 0, { 755., -148.}, 76., 13., -18. },
+		// Span A flanking spires (evenly staggered between Hall +600m, Gate 1 +300m, and Pad 0m)
+		{ 0, { 430.,  168.}, 68., 12.,  24. },
+		{ 0, { 165., -162.}, 64., 11., -32. },
+		// Span B flanking spires (evenly staggered between Pad 0m, Gate 2 -300m, and Boss -600m)
+		{ 0, {-165.,  164.}, 66., 11.,  18. },
+		{ 0, {-435., -168.}, 74., 12., -22. },
+		// Symmetrical sentinel spires flanking the central-axis Orrery Boss (-600m)
+		{ 0, {-600., -155.}, 80., 12.,   0. },
+		{ 0, {-600.,  155.}, 80., 12.,   0. },
+		// Outer front sentinel (past Boss toward -X gate)
+		{ 0, {-765.,  152.}, 84., 14.,  28. },
+	};
+
+	/**
+	 * Shared geometry for the central Ruined Brutalist Landing Pad at (0, 0, LandingPadDeckLocalZ).
+	 * Called by both FOrbitalBuilder::BuildOasisRuins (PIE) and OrbitalOasisLayout::BuildOasisRuinsPreview (Editor).
+	 * Emits boxes in Habitat local coordinates (cm) via Emit(Finish, CenterCm, SizeCm, Rotation, bSolid).
+	 */
+	template <typename EmitFn>
+	void EmitRuinedLandingPad(const FVector& HullScale, EmitFn&& Emit)
+	{
+		const FVector PadOriginM(
+			OrbitalOasisLayout::LandingPadLocalX * 0.01,
+			OrbitalOasisLayout::LandingPadLocalY * 0.01,
+			OrbitalOasisLayout::LandingPadDeckLocalZ * 0.01);
+
+		auto PadBox = [&](ERuinMat Mat, FVector RelCenterM, FVector SizeM, bool bSolid = false, FRotator Rot = FRotator::ZeroRotator)
+		{
+			const FVector PosCm = (PadOriginM + RelCenterM) * HullScale * 100.0;
+			const FVector SizeCm = SizeM * HullScale * 100.0;
+			Emit(Mat, PosCm, SizeCm, Rot.Quaternion(), bSolid);
+		};
+
+		// 1. Intact walkable Basalt core apron (28 m x 28 m, top flush at Z=0, buried to -6.4 m -> Radius <= 45120 cm)
+		PadBox(ERuinMat::Basalt, {0., 0., -3.2}, {28.0, 28.0, 6.4}, true);
+		// Stepped outer Ivory foundation skirt along +-Y flanks (leaves +-X ramps open)
+		for (double S : {-1., 1.})
+		{
+			PadBox(ERuinMat::Ivory, {0., S * 14.8, -3.35}, {26.4, 2.2, 6.1}, true);
+			PadBox(ERuinMat::Basalt, {0., S * 15.8, -4.1}, {24.0, 1.4, 4.6}, false);
+		}
+
+		// 2. Walkable axial access ramps (solid collision, smooth entry from Hall +X and Boss/Gate -X)
+		// +X Ramp (toward Hall): X=+14..+30 m, drops Z=0..-2.2 m (~7.8 deg slope into rising meadow)
+		{
+			const FVector Start(14.0, 0., 0.), End(30.0, 0., -2.2);
+			const FVector Run = End - Start;
+			const FQuat Slope = FRotationMatrix::MakeFromXY(Run, FVector::RightVector).ToQuat();
+			const FVector Mid = (Start + End) * 0.5 - Slope.GetUpVector() * 1.1;
+			Emit(ERuinMat::Ivory, (PadOriginM + Mid) * HullScale * 100.0,
+				FVector(Run.Size(), 12.0, 2.2) * HullScale * 100.0, Slope, true);
+			for (double S : {-1., 1.})
+			{
+				const FVector Curb = (Start + End) * 0.5 + FVector(0., S * 6.25, 0.28);
+				Emit(ERuinMat::Basalt, (PadOriginM + Curb) * HullScale * 100.0,
+					FVector(Run.Size() * 0.94, 0.7, 0.9) * HullScale * 100.0, Slope, false);
+			}
+		}
+		// -X Ramp (toward Boss & Oasis Gate): X=-14..-38 m, drops Z=0..-6.2 m (~14.5 deg slope into lower meadow)
+		{
+			const FVector Start(-14.0, 0., 0.), End(-38.0, 0., -6.2);
+			const FVector Run = End - Start;
+			const FQuat Slope = FRotationMatrix::MakeFromXY(Run, -FVector::RightVector).ToQuat();
+			const FVector Mid = (Start + End) * 0.5 - Slope.GetUpVector() * 1.1;
+			Emit(ERuinMat::Ivory, (PadOriginM + Mid) * HullScale * 100.0,
+				FVector(Run.Size(), 12.0, 2.2) * HullScale * 100.0, Slope, true);
+			for (double S : {-1., 1.})
+			{
+				const FVector Curb = (Start + End) * 0.5 + FVector(0., S * 6.25, 0.28);
+				Emit(ERuinMat::Basalt, (PadOriginM + Curb) * HullScale * 100.0,
+					FVector(Run.Size() * 0.94, 0.7, 0.9) * HullScale * 100.0, Slope, false);
+			}
+		}
+
+		// 3. Flush runway & Skiff bay markings (Gold inlays + weathered partial Amber guide strips pointing -X)
+		// Central -X runway line (segmented/weathered)
+		PadBox(ERuinMat::Gold, { 9.2, 0., 0.02}, {4.2, 0.36, 0.04});
+		PadBox(ERuinMat::Gold, {-9.2, 0., 0.02}, {4.2, 0.36, 0.04});
+		// Forward alignment chevrons pointing -X toward Boss & Gate
+		for (double CX : {-10.8, -7.8, 10.2})
+		{
+			for (double S : {-1., 1.})
+			{
+				PadBox(ERuinMat::Gold, {CX, S * 1.55, 0.02}, {2.6, 0.34, 0.04}, false, FRotator(0., S * 38., 0.));
+			}
+		}
+		// Octagonal/square Skiff parking frame (16 m x 16 m, with intentional weathered missing segments)
+		PadBox(ERuinMat::Gold, { 0.,  8.2, 0.02}, {13.6, 0.32, 0.04});
+		PadBox(ERuinMat::Gold, { 1.4, -8.2, 0.02}, {10.4, 0.32, 0.04}); // broken gap near -X/-Y corner
+		PadBox(ERuinMat::Gold, { 8.2,  0., 0.02}, {0.32, 11.2, 0.04});
+		PadBox(ERuinMat::Gold, {-8.2,  1.2, 0.02}, {0.32,  9.0, 0.04});
+		// Corner tie-down bollards (outside Skiff 11.1m wingspan & 8.8m length)
+		for (double SX : {-1., 1.})
+		{
+			for (double SY : {-1., 1.})
+			{
+				PadBox(ERuinMat::Ivory, {SX * 11.8, SY * 11.8, 0.28}, {1.3, 1.3, 0.56});
+				// 3 intact dim Amber corner beacons, 1 dead/shattered (-X, -Y)
+				if (!(SX < 0. && SY < 0.))
+				{
+					PadBox(ERuinMat::Amber, {SX * 11.8, SY * 11.8, 0.59}, {0.72, 0.16, 0.06});
+				}
+			}
+		}
+
+		// 4. Weathered fractured outer slabs & sunken rubble (non-solid decor, grass grows through cracks)
+		PadBox(ERuinMat::Ivory, { 16.5,  13.2, -1.65}, {6.4, 5.2, 2.2}, false, FRotator( 7.5,  11., -9.0));
+		PadBox(ERuinMat::Ivory, { 17.8, -12.8, -1.45}, {5.6, 4.8, 2.0}, false, FRotator(-6.0, -14.,  8.5));
+		PadBox(ERuinMat::Ivory, {-16.8,  13.8, -2.55}, {6.8, 5.4, 2.4}, false, FRotator(-11.,  -8., 10.5));
+		PadBox(ERuinMat::Ivory, {-17.4, -13.6, -2.85}, {5.8, 4.6, 2.2}, false, FRotator( 13.,  16.,-12.0));
+		PadBox(ERuinMat::Basalt, {-13.5, -16.8, -2.2}, {7.2, 2.8, 1.8}, false, FRotator(-8.0,  22., -6.5));
+		PadBox(ERuinMat::Ivory,  { 11.0,  17.4, -1.9}, {6.5, 3.2, 1.6}, false, FRotator( 6.0, -19.,  7.0));
+
+		// 5. Broken blast-deflector parapet walls along +-Y flanks (strictly at |Y| >= 15.2m, clear of Skiff)
+		// +Y flank (Left side facing -X): two stepped concrete blast walls with central collapse gap
+		PadBox(ERuinMat::Ivory,  {  7.8,  15.3, 1.45}, {7.4, 1.15, 2.9});
+		PadBox(ERuinMat::Basalt, {  7.8,  15.3, 2.95}, {7.6, 1.35, 0.32});
+		PadBox(ERuinMat::Ivory,  { -8.4,  15.3, 1.15}, {6.2, 1.15, 2.3}, false, FRotator(0., 0., -3.5));
+		// -Y flank (Right side): shorter shattered wall & toppled block
+		PadBox(ERuinMat::Ivory,  {  8.6, -15.3, 1.10}, {5.8, 1.15, 2.2}, false, FRotator(0., 0.,  4.5));
+		PadBox(ERuinMat::Ivory,  { -6.5, -15.9, 0.55}, {4.8, 1.25, 1.5}, false, FRotator(14., -12., 28.));
+
+		// 6. Left Flank (+Y): Weathered Brutalist Flight Control Pylon (~16.5 m tall)
+		{
+			const double PX = 2.0, PY = 18.2;
+			PadBox(ERuinMat::Basalt, {PX, PY, -1.8}, {5.8, 5.4, 6.2});
+			PadBox(ERuinMat::Ivory,  {PX, PY,  4.8}, {4.4, 3.8, 11.2});
+			PadBox(ERuinMat::Basalt, {PX, PY, 12.2}, {3.2, 2.8,  5.2});
+			// Stepped fractal ribs & gold horizontal collar bands
+			PadBox(ERuinMat::Gold,   {PX, PY,  6.4}, {4.65, 4.05, 0.28});
+			PadBox(ERuinMat::Gold,   {PX, PY, 10.6}, {3.55, 3.15, 0.24});
+			PadBox(ERuinMat::Ivory,  {PX - 1.6, PY - 0.6, 13.6}, {4.2, 1.4, 1.1}, false, FRotator(6., -4., -8.)); // bent broken radar arm
+			PadBox(ERuinMat::Ivory,  {PX + 1.8, PY,  8.4}, {1.6, 4.6, 6.8});
+			// Vertical dim amber beacon facing the pad
+			PadBox(ERuinMat::Amber,  {PX, PY - 1.96, 8.8}, {0.28, 0.14, 5.4});
+		}
+
+		// 7. Right Flank (-Y): Snapped Twin Pylon Stump (~7.5 m) + Fallen Slab in Meadow
+		{
+			const double PX = -2.0, PY = -18.2;
+			PadBox(ERuinMat::Basalt, {PX, PY, -2.0}, {5.6, 5.2, 6.0});
+			PadBox(ERuinMat::Ivory,  {PX, PY,  2.8}, {4.2, 3.6, 6.2}, false, FRotator(-2., 0., 3.5));
+			PadBox(ERuinMat::Basalt, {PX + 0.6, PY, 6.2}, {2.4, 2.2, 2.1}, false, FRotator(-11., 8., 14.)); // jagged snapped crown
+			PadBox(ERuinMat::Gold,   {PX, PY,  4.4}, {4.4, 3.8, 0.26}, false, FRotator(-2., 0., 3.5));
+			// Collapsed upper tower section resting obliquely in the outer grass
+			PadBox(ERuinMat::Ivory,  {PX - 4.8, PY - 5.4, -1.6}, {8.2, 3.2, 2.8}, false, FRotator(16., -28., 22.));
+			PadBox(ERuinMat::Basalt, {PX - 8.4, PY - 7.2, -2.6}, {3.6, 2.6, 1.9}, false, FRotator(21., -18., -15.));
+		}
+	}
+
+	/** Emit a lightweight simplified Gate or Spire silhouette (used for Editor transient preview). */
+	template <typename EmitFn>
+	void EmitSimpleGatePreview(const FGateSpec& G, const FVector& HullScale, EmitFn&& Emit)
+	{
+		auto GroundM = [](int32 Strip, FVector2D Site)
+		{
+			FVector P, N;
+			UOrbitalMeadowStreamer::SampleSurfaceStatic(Strip, Site.X, Site.Y, P, N);
+			return P * 0.01;
+		};
+		auto Inward = [](FVector P) { return FVector(0., -P.Y, -P.Z).GetSafeNormal(); };
+		const FVector X = FVector::ForwardVector, Y = FVector::RightVector, Z = FVector::UpVector;
+
+		const FVector L = GroundM(G.Strip, G.A), R = GroundM(G.Strip, G.B);
+		const FVector Mid = (L + R) * 0.5;
+		const double Half = (R - L).Size() * 0.5;
+		const FTransform Frame(
+			FRotationMatrix::MakeFromXZ(R - L, Inward(Mid)).ToQuat() * FQuat(X, FMath::DegreesToRadians(G.RollDeg)),
+			Mid * HullScale * 100.0,
+			HullScale);
+
+		auto Block = [&](ERuinMat Mat, FVector CenterM, FVector SizeM, FQuat Q = FQuat::Identity)
+		{
+			const FTransform T = FTransform(Q, CenterM * 100.0, FVector::OneVector) * Frame;
+			Emit(Mat, T.GetLocation(), SizeM * HullScale * 100.0, T.GetRotation(), false);
+		};
+
+		const double W = G.Width;
+		for (double S : {-1., 1.})
+		{
+			const bool bRuin = G.bBroken && S > 0.;
+			const double Top = bRuin ? G.Height * 0.58 : G.Height;
+			// Plinth + Pier shaft + Gold collar
+			Block(ERuinMat::Basalt, {S * Half, 0., 4.0}, {W * 1.35, W * 1.35, 13.0});
+			Block(ERuinMat::Ivory,  {S * Half, 0., (Top + 5.0) * 0.5}, {W, W, Top - 5.0});
+			Block(ERuinMat::Gold,   {S * Half, 0., 8.1}, {W * 1.07, W * 1.07, 0.35});
+			// Lintel head
+			const double Reach = G.bBroken ? Half * (bRuin ? 0.42 : 1.13) : Half;
+			const FVector Head(S * (Half - Reach * 0.5 + 0.38 * W), 0., Top);
+			const double Width = Reach + W * 0.76;
+			Block(ERuinMat::Ivory,  Head, {Width, W * 1.24, W * 1.12});
+			Block(ERuinMat::Basalt, Head + Z * (0.64 * W), {Width, W, W * 0.17});
+			Block(ERuinMat::Gold,   Head - Z * (0.58 * W), {Width, W * 0.82, W * 0.06});
+		}
+	}
+
+	template <typename EmitFn>
+	void EmitSimpleSpirePreview(const FSpireSpec& Sp, const FVector& HullScale, EmitFn&& Emit)
+	{
+		FVector P, N;
+		UOrbitalMeadowStreamer::SampleSurfaceStatic(Sp.Strip, Sp.Site.X, Sp.Site.Y, P, N);
+		const FVector PM = P * 0.01;
+		const FVector Up(0., -PM.Y, -PM.Z);
+		const FTransform Frame(
+			FRotationMatrix::MakeFromZX(Up.GetSafeNormal(), FVector::ForwardVector).ToQuat()
+				* FQuat(FVector::UpVector, FMath::DegreesToRadians(Sp.YawDeg)),
+			PM * HullScale * 100.0,
+			HullScale);
+
+		auto Block = [&](ERuinMat Mat, FVector CenterM, FVector SizeM)
+		{
+			const FTransform T = FTransform(FQuat::Identity, CenterM * 100.0, FVector::OneVector) * Frame;
+			Emit(Mat, T.GetLocation(), SizeM * HullScale * 100.0, T.GetRotation(), false);
+		};
+
+		const double H = Sp.Height, W = Sp.Width;
+		Block(ERuinMat::Basalt, {0., 0., 4.0}, {W * 1.35, W * 1.35, 13.0});
+		Block(ERuinMat::Basalt, {0., 0., (H + 5.0) * 0.5}, {W, W, H - 5.0});
+		Block(ERuinMat::Gold,   {0., 0., 8.1}, {W * 1.07, W * 1.07, 0.35});
+		for (double S : {-1., 1.})
+		{
+			double U = 0., Top = H, Width = W;
+			for (int32 I = 0; I < 3; ++I)
+			{
+				const double Parent = Width;
+				Width *= 0.64;
+				U += S * (Parent + Width) * 0.49;
+				Top *= S > 0. ? 0.84 : 0.73;
+				const double L = Top * 0.63;
+				Block(ERuinMat::Ivory, {U, 0., Top - L * 0.5}, {Width, Width, L});
+				Block(ERuinMat::Gold,  {U, 0., Top}, {Width * 1.03, Width * 1.03, Width * 0.1});
+				Block(ERuinMat::Ivory, {U, 0., Top + Width * 0.47}, {Width * 0.61, Width * 0.65, Width * 0.84});
+			}
+		}
+		Block(ERuinMat::Ivory, {0., 0., H + W * 0.23}, {W * 0.73, W * 0.73, W * 0.46});
+		Block(ERuinMat::Amber, {0., 0., H + W * 0.50}, {W * 0.29, W * 0.29, W * 0.09});
+	}
+}
+
+namespace OrbitalOasisLayout
+{
+	bool IsInsideLandingPadSolidMeters(double XMeters, double YMeters)
+	{
+		const double AbsX = FMath::Abs(XMeters);
+		const double AbsY = FMath::Abs(YMeters);
+		// Intact core concrete apron (28 m x 28 m)
+		if (AbsX <= LandingPadCoreHalfM + 0.4 && AbsY <= LandingPadCoreHalfM + 0.4)
+		{
+			return true;
+		}
+		// Walkable +X ramp (toward Hall) and -X ramp (toward Boss/Gate)
+		if (AbsY <= 6.3 && ((XMeters >= LandingPadCoreHalfM && XMeters <= 29.0)
+			|| (XMeters <= -LandingPadCoreHalfM && XMeters >= -36.0)))
+		{
+			return true;
+		}
+		return false;
+	}
+
+	void BuildOasisRuinsPreview(
+		AActor* Owner,
+		USceneComponent* Parent,
+		const FOasisMaterials& Mats,
+		UMaterialInstanceDynamic* GlowMID,
+		TArray<TObjectPtr<USceneComponent>>& OutComponents)
+	{
+		UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		if (!Owner || !Parent || !Cube) return;
+
+		constexpr int32 MatCount = static_cast<int32>(ERuinMat::Count);
+		TArray<FTransform> Parts[MatCount];
+		auto Emit = [&](ERuinMat Mat, const FVector& CenterCm, const FVector& SizeCm, const FQuat& Rot, bool /*bSolid*/)
+		{
+			Parts[static_cast<int32>(Mat)].Emplace(Rot, CenterCm, SizeCm * 0.01);
+		};
+
+		EmitRuinedLandingPad(FVector::OneVector, Emit);
+		for (const FGateSpec& G : GStrip0Gates)
+		{
+			EmitSimpleGatePreview(G, FVector::OneVector, Emit);
+		}
+		for (const FSpireSpec& Sp : GStrip0Spires)
+		{
+			EmitSimpleSpirePreview(Sp, FVector::OneVector, Emit);
+		}
+
+		UMaterialInterface* GlowMat = GlowMID ? static_cast<UMaterialInterface*>(GlowMID) : Mats.GlowBase;
+		UMaterialInterface* Finishes[MatCount] = { Mats.Ivory, Mats.Basalt, Mats.Gold, GlowMat };
+		const EObjectFlags PreviewFlags = RF_Transient | RF_DuplicateTransient | RF_TextExportTransient;
+		for (int32 I = 0; I < MatCount; ++I)
+		{
+			if (Parts[I].IsEmpty() || !Finishes[I]) continue;
+			auto* Batch = NewObject<UOrbitalLocalISM>(Owner, NAME_None, PreviewFlags);
+			Batch->bIsEditorOnly = true;
+			Batch->SetupAttachment(Parent);
+			Batch->SetMobility(EComponentMobility::Movable);
+			Batch->SetStaticMesh(Cube);
+			Batch->SetMaterial(0, Finishes[I]);
+			Batch->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+			Batch->SetGenerateOverlapEvents(false);
+			Batch->SetCanEverAffectNavigation(false);
+			Batch->SetHiddenInGame(true);
+			Batch->SetCastShadow(I != static_cast<int32>(ERuinMat::Amber));
+			if (I == static_cast<int32>(ERuinMat::Amber))
+			{
+				Batch->SetAffectDistanceFieldLighting(false);
+				Batch->SetVisibleInRayTracing(false);
+			}
+			Batch->AddInstances(Parts[I], false, false, false);
+			Batch->RegisterComponent();
+			OutComponents.Add(Batch);
+		}
+	}
+}
 
 // Sites are in metres on each unrolled strip, in the clearings of PCG_Oasis.
 // Construct in hull space so no world position, orbit phase or gameplay seed enters the layout.
@@ -24,6 +381,19 @@ void FOrbitalBuilder::BuildOasisRuins(const UOrbitalMeadowStreamer& Meadow, FVec
 	{
 		Box(Finish, Center * 100., Size * 100., bSolid, Q);
 	};
+
+	// Central Main Greenway landmark (0, 0): Ruined Brutalist Landing Pad where the player's Skiff sits facing -X.
+	{
+		Frame = FTransform::Identity;
+		EmitRuinedLandingPad(HullScale, [&](ERuinMat Mat, const FVector& CenterCm, const FVector& SizeCm, const FQuat& Rot, bool bSolid)
+		{
+			const EFinish Finish = (Mat == ERuinMat::Ivory) ? Ivory
+				: (Mat == ERuinMat::Basalt) ? Basalt
+				: (Mat == ERuinMat::Gold) ? Gold
+				: Amber;
+			Box(Finish, CenterCm, SizeCm, bSolid, Rot);
+		});
+	}
 
 	// Recessed dark spine, a pair of stepped stone leaves and a narrow metal joint.
 	// Only the continuous structural cores block movement. All relief shares the parent finish.
@@ -98,15 +468,17 @@ void FOrbitalBuilder::BuildOasisRuins(const UOrbitalMeadowStreamer& Meadow, FVec
 		}
 	};
 
-	// Symmetrical monumental gateway framing the central-axis Orrery Boss and -X cylinder gate from the Hall.
-	Gate(0, {290., -92.}, {290., 92.}, 174., 15., 0., false);
-	Gate(0, {-432., 135.}, {-298., 171.}, 113., 17., -68., true);
+	// Main Greenway (Strip 0): monumental gates evenly positioned between Hall (+600m), Pad (0m), and Boss (-600m).
+	for (const FGateSpec& G : GStrip0Gates)
+	{
+		Gate(G.Strip, G.A, G.B, G.Height, G.Width, G.RollDeg, G.bBroken);
+	}
+	// Right Greenway (Strip 1) & Left Greenway (Strip 2) monumental gates
 	Gate(1, {269., 8.}, {394., -38.}, 171., 17., 32., false);
 	Kit(Tetra, {0., 0., 10200.}, FVector(56.), FRotator(0., 23., 0.).Quaternion());
 	Gate(2, {-426., 29.}, {-221., -2.}, 139., 21., -23., true);
 
-	// Broken orrery centered on the Y=0 central axis facing the Hall doorway and -X cylinder gate.
-	// Four separated corner tetrahedra preserve the triangular void at its centre even at a kilometre.
+	// Broken orrery centered on the Y=0 central axis at -600m (symmetrical with Hall at +600m).
 	FTransform EyeT;
 	FVector EyeInward;
 	OrbitalOasisLayout::ComputeOrreryPose(FVector::OneVector, EyeT, EyeInward);
@@ -129,8 +501,6 @@ void FOrbitalBuilder::BuildOasisRuins(const UOrbitalMeadowStreamer& Meadow, FVec
 			Block(Amber, N * (Radius - 5.), {1.4, 5.2, 1.4}, false, Q);
 		}
 	}
-	// The 4 corner tetrahedra and central fractal core are owned by AOrbitalOasisBoss
-	// so they animate, glow, lift, and fire lasers without duplicating static instances.
 
 	// Stepped, branching organ pipes. Each smaller pair grows out of the shoulder
 	// of the previous tier. Keep a single collision spine down to the grass.
@@ -158,19 +528,18 @@ void FOrbitalBuilder::BuildOasisRuins(const UOrbitalMeadowStreamer& Meadow, FVec
 		Block(Amber, {0., 0., H + W * .5}, {W * .29, W * .29, W * .09});
 	};
 
-	// Symmetrical sentinel spires flanking the central-axis Orrery Boss.
-	Spire(0, {-170., -148.}, 78., 12., 0.);
-	Spire(0, {-170.,  148.}, 78., 12., 0.);
+	// Main Greenway (Strip 0) evenly-spaced flanking & sentinel spires
+	for (const FSpireSpec& Sp : GStrip0Spires)
+	{
+		Spire(Sp.Strip, Sp.Site, Sp.Height, Sp.Width, Sp.YawDeg);
+	}
 
-	// Procession beneath the orrery, then a much lower echo across the landing strip.
+	// Left Greenway (Strip 2) & Right Greenway (Strip 1) spires
 	Spire(2, {137., -103.}, 52., 11., 21.);
 	Spire(2, {199., 11.}, 98., 15., -34.);
 	Spire(2, {294., -40.}, 57., 13., 15.);
 	Spire(2, {418., -139.}, 126., 16., -25.);
 	Spire(2, {694., -37.}, 74., 12., 36.);
-	Spire(0, {233., 121.}, 42., 9., 59.);
-	Spire(0, {337., 193.}, 72., 13., -15.);
-	Spire(0, {-687., 171.}, 86., 15., -36.);
 	Spire(1, {68., -133.}, 68., 12., 13.);
 	Spire(1, {-735., 150.}, 89., 14., 23.);
 
@@ -211,5 +580,4 @@ void FOrbitalBuilder::BuildOasisRuins(const UOrbitalMeadowStreamer& Meadow, FVec
 	Gallery(1, {{-492., -70.}, {-357., 53.}, {-289., 107.}, {-215., 74.}, {-117., 155.}, {-55., 152.}}, 73.);
 	Gallery(1, {{647., -110.}, {707., -137.}, {745., -2.}}, 51.);
 	Gallery(2, {{-713., 52.}, {-689., 176.}}, 58.);
-	Gallery(0, {{626., 129.}, {735., -115.}}, 69.);
 }

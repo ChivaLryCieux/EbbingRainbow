@@ -71,13 +71,24 @@ namespace OrbitalOasisLayout
 	inline constexpr double DoorClearRadius = 8100.0;
 	inline constexpr double DoorOuterRadius = 9600.0;
 	inline constexpr double DoorThickness = 460.0;
-	inline constexpr double OrreryLocalX = -17000.0;
+	// Greenway naming (standing at Hall facing the -X cylinder gate):
+	//   Strip 0      : Main Greenway (主绿道), forward = -X
+	//   Strip 1 (-Y) : Right Greenway (右绿道)
+	//   Strip 2 (+Y) : Left Greenway (左绿道)
+	inline constexpr double OrreryLocalX = -60000.0;
 	inline constexpr double OrreryLocalZ = -28000.0;
 	inline constexpr double OrreryRingRadiusM = 91.0;
-	inline constexpr double HallDefaultLocalX = 81000.0;
+	inline constexpr double HallDefaultLocalX = 60000.0;
 	inline constexpr double HallDefaultLocalY = 0.0;
-	inline constexpr double HallDefaultLocalZ = -44080.0;
+	inline constexpr double HallDefaultLocalZ = -44350.0;
 	inline constexpr double HallDefaultLocalYaw = 180.0;
+	inline constexpr double LandingPadLocalX = 0.0;
+	inline constexpr double LandingPadLocalY = 0.0;
+	inline constexpr double LandingPadDeckLocalZ = -44440.0;
+	inline constexpr double LandingPadCoreHalfM = 14.0;
+	inline constexpr double SkiffDefaultLocalZ = LandingPadDeckLocalZ + 142.0 * 1.2 + 4.0; // -44265.6 cm
+	inline constexpr double SkiffDefaultLocalYaw = 180.0; // Nose facing -X toward Boss & Oasis Gate
+	inline constexpr double PadSpawnLocalX = 1250.0; // 12.5 m behind Skiff on flat rear apron
 	inline constexpr double BossLiftCm = 4500.0;
 	inline constexpr float PillarHoldDuration = 15.0f;
 	inline constexpr float PillarMaxIntegrity = 400.0f;
@@ -143,6 +154,17 @@ namespace OrbitalOasisLayout
 		const FOasisMaterials& Mats,
 		UMaterialInstanceDynamic* GlowMID,
 		TArray<TObjectPtr<USceneComponent>>& OutComponents);
+
+	/** Editor-only transient preview matching BuildOasisRuins (Ruined Landing Pad + Main Greenway monuments). */
+	void BuildOasisRuinsPreview(
+		AActor* Owner,
+		USceneComponent* Parent,
+		const FOasisMaterials& Mats,
+		UMaterialInstanceDynamic* GlowMID,
+		TArray<TObjectPtr<USceneComponent>>& OutComponents);
+
+	/** Returns true if a Strip-0 meadow point (in meters) lies under the solid core slab or ramps of the Ruined Landing Pad. */
+	bool IsInsideLandingPadSolidMeters(double XMeters, double YMeters);
 }
 
 /**

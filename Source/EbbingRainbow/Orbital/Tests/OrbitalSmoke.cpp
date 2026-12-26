@@ -1731,7 +1731,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		GHallStart = bStartInside;
 		const FTransform Deck = Hall->GetActorTransform();
 		const FVector SpawnPoint = bStartInside ? Deck.InverseTransformPosition(Hero->GetActorLocation()) : GSmokeInitHeroRelOasis;
-		const FVector Expected = bStartInside ? Hall->HomeMarker->GetRelativeLocation() : FVector(0., 1468., 0.);
+		const FVector Expected = bStartInside ? Hall->HomeMarker->GetRelativeLocation() : FVector(OrbitalOasisLayout::PadSpawnLocalX, 0., 0.);
 		if (FVector::Dist2D(SpawnPoint, Expected) > 75. || (bStartInside &&
 			Move->CurrentFloor.HitResult.GetActor() != Hall))
 		{
@@ -2153,11 +2153,11 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			if (Ship && FVector::Dist2D(Hero->GetActorLocation(), Ship->GetActorLocation()) > 3500.0)
 			{
 				const FTransform OasisT = Oasis->CurrTransform;
-				FVector TrailSpawn = OasisT.TransformPosition({0., 1468., -44760.});
+				FVector TrailSpawn = OasisT.TransformPosition({OrbitalOasisLayout::PadSpawnLocalX, 0., OrbitalOasisLayout::LandingPadDeckLocalZ + 100.});
 				FHitResult TrailHit;
 				if (World->LineTraceSingleByChannel(TrailHit,
-					OasisT.TransformPosition({0., 1468., -42200.}),
-					OasisT.TransformPosition({0., 1468., -45500.}), ECC_Visibility))
+					OasisT.TransformPosition({OrbitalOasisLayout::PadSpawnLocalX, 0., -42200.}),
+					OasisT.TransformPosition({OrbitalOasisLayout::PadSpawnLocalX, 0., -45500.}), ECC_Visibility))
 				{
 					TrailSpawn = TrailHit.ImpactPoint + TrailHit.ImpactNormal * (Hero->GetSimpleCollisionHalfHeight() + 8.f);
 				}
@@ -2177,7 +2177,8 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		}
 		break;
 	}
-	case 20: // Walk from spawn up the aft stair. Verify Skiff is locked until repaired with 10 parts, then board.
+	case 20: // Repair from the original trail approach.
+	case 28: // Walk in from the tips of the forward horns to board.
 	{
 		if (Ship->CanRepair(*Hero))
 		{
@@ -2203,6 +2204,23 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		}
 		if (Ship->CanBoard(*Hero))
 		{
+			if (SmokePhase == 20)
+			{
+				Hero->SetActorLocation(Ship->GetActorTransform().TransformPosition(FVector(395,0,-40)),
+					false, nullptr, ETeleportType::TeleportPhysics);
+				Move->StopMovementImmediately();
+				Hero->RefreshOrbitalFrameAfterTeleport();
+				SmokePhase = 28;
+				SmokePhaseTime = 0.f;
+				break;
+			}
+			const FVector BoardingPoint = Ship->GetActorTransform().InverseTransformPosition(Hero->GetActorLocation());
+			if (BoardingPoint.X < 120 || BoardingPoint.X > 250 || BoardingPoint.Z >= 0)
+			{
+				Fail(TEXT("Expected boarding on foot in front of the visor"));
+				return;
+			}
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff nose boarding lane PASS %s"), *BoardingPoint.ToString());
 			Key(EKeys::F,true);
 			SmokePhase = 21;
 			SmokePhaseTime = 0.f;
@@ -2210,7 +2228,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		}
 		if (SmokePhaseTime > 7.f)
 		{
-			Fail(FString::Printf(TEXT("Boarding stair blocked at %s"),
+			Fail(FString::Printf(TEXT("Boarding lane blocked at %s"),
 				*Ship->GetActorTransform().InverseTransformPosition(Hero->GetActorLocation()).ToString()));
 			return;
 		}
@@ -2289,6 +2307,29 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 	{
 		if (SmokePhaseTime < .54f) break;
 		const auto* Eye = Hero->GetFirstPersonCameraComponent();
+		TInlineComponentArray<UStaticMeshComponent*> SkiffParts(Ship);
+		int32 PortMask = 0;
+		for (const UStaticMeshComponent* Part : SkiffParts)
+		{
+			if (!Part->GetName().StartsWith(TEXT("Exhaust")) || !Part->IsVisible()) continue;
+			const FVector P = Part->GetRelativeLocation();
+			if (FMath::IsNearlyEqual(P.X, -331., .1) && FMath::IsNearlyEqual(FMath::Abs(P.Y), 210., .1)
+				&& FMath::IsNearlyEqual(FMath::Abs(P.Z), 66., .1))
+			{
+				PortMask |= 1 << ((P.Y > 0 ? 1 : 0) + (P.Z > 0 ? 2 : 0));
+			}
+		}
+		if (PortMask != 15)
+		{
+			for (const UStaticMeshComponent* Part : SkiffParts)
+			{
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] %s visible=%d local=%s"), *Part->GetName(),
+					Part->IsVisible() ? 1 : 0, *Part->GetRelativeLocation().ToString());
+			}
+			Fail(FString::Printf(TEXT("Skiff boost missing a wing plume (mask=%d)"), PortMask));
+			return;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff four wing jets PASS"));
 		const auto* Seat = Ship->FindComponentByClass<UArrowComponent>();
 		const FQuat LocalQ = StageActor->GetBody(1)->CurrTransform.GetRotation().Inverse() * Ship->GetActorQuat();
 		if (!Eye || !Seat || !Eye->GetComponentQuat().Equals(Ship->GetActorQuat(),.0001) ||
@@ -2342,10 +2383,10 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		if (SmokePhaseTime < .74f) break;
 		if (!CheckCanopy(*Ship, ECanopyPose::Stowed) || Ship->FindComponentByClass<UPoseableMeshComponent>())
 		{
-			Fail(TEXT("Skiff canopy did not retract clear of the stair"));
+			Fail(TEXT("Skiff canopy did not retract above the seat"));
 			return;
 		}
-		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff sliding canopy close + retract PASS"));
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff rotating canopy close + retract PASS"));
 		Key(EKeys::K,true);
 		SmokePhase = 26;
 		SmokePhaseTime = 0.f;

@@ -131,17 +131,18 @@ namespace OrbitalOasisLayout
 	const TArray<FOasisPillarSite>& GetPillarSites()
 	{
 		static const TArray<FOasisPillarSite> Sites = {
-			// Strip 0 (central-axis strip; Hall at (+810, 0), Skiff at (12.5, 24), Orrery at (-170, 0))
-			{ 0, -560.0,  -70.0 },
-			{ 0, -230.0,  -90.0 },
-			{ 0,  130.0,  -40.0 },
-			{ 0,  490.0,   40.0 },
-			// Strip 1
+			// Strip 0 (Main Greenway: Hall at +600m, Ruined Landing Pad + Skiff at 0m, Orrery Boss at -600m;
+			//          Gates at +-300m. Pillars sit cleanly in the four open quadrants between landmarks.)
+			{ 0, -455.0,   95.0 },
+			{ 0, -165.0,  -90.0 },
+			{ 0,  165.0,   90.0 },
+			{ 0,  455.0,  -95.0 },
+			// Strip 1 (Right Greenway, Y < 0)
 			{ 1, -580.0,   75.0 },
 			{ 1, -160.0,  -85.0 },
 			{ 1,  145.0,   70.0 },
 			{ 1,  510.0,   65.0 },
-			// Strip 2 (procession spires strip)
+			// Strip 2 (Left Greenway, Y > 0)
 			{ 2, -560.0,  -70.0 },
 			{ 2,  -90.0,   95.0 },
 			{ 2,  130.0,  120.0 },
@@ -196,8 +197,8 @@ namespace OrbitalOasisLayout
 
 	void ComputeOrreryPose(const FVector& HullScale, FTransform& OutEyeTransform, FVector& OutInwardDir)
 	{
-		// Exact Y=0 central axis between Hall (+810 m) and the -X cylinder gate (-997 m).
-		// Local +Y faces Habitat +X (straight toward the Hall doorway); local +Z is Strip 0 inward normal.
+		// Exact Y=0 central axis symmetrically opposite Hall (+600 m) at -600 m, ahead of the -X cylinder gate (-997 m).
+		// Local +Y faces Habitat +X (straight toward the Landing Pad & Hall doorway); local +Z is Strip 0 inward normal.
 		const FVector EyeCm(OrreryLocalX, 0.0, OrreryLocalZ);
 		const FVector Inward = FVector::UpVector;
 		const FQuat Rot = FRotationMatrix::MakeFromYZ(FVector::ForwardVector, Inward).ToQuat();

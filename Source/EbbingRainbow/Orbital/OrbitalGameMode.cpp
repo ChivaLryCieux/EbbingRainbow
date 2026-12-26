@@ -104,16 +104,16 @@ void AOrbitalGameMode::StartPlay()
 			if (AActor* OasisPivot = OasisBody->Pivot.Get())
 			{
 				const FTransform OasisT = OasisPivot->GetActorTransform();
-				FVector LocalSpawn(0.f, 1468.f, -44760.f);
+				FVector LocalSpawn(OrbitalOasisLayout::PadSpawnLocalX, 0.f, OrbitalOasisLayout::LandingPadDeckLocalZ + 100.f);
 				FHitResult FloorHit;
-				const FVector TraceStart = OasisT.TransformPosition(FVector(0.f, 1468.f, -42200.f));
-				const FVector TraceEnd = OasisT.TransformPosition(FVector(0.f, 1468.f, -45500.f));
+				const FVector TraceStart = OasisT.TransformPosition(FVector(OrbitalOasisLayout::PadSpawnLocalX, 0.f, -42200.f));
+				const FVector TraceEnd = OasisT.TransformPosition(FVector(OrbitalOasisLayout::PadSpawnLocalX, 0.f, -45500.f));
 				if (World->LineTraceSingleByChannel(FloorHit, TraceStart, TraceEnd, ECC_Visibility))
 				{
 					const float HalfH = Hero->GetSimpleCollisionHalfHeight();
 					LocalSpawn = OasisT.InverseTransformPosition(FloorHit.ImpactPoint + FloorHit.ImpactNormal * (HalfH + 8.f));
 				}
-				FQuat LocalFacing = FQuat::Identity;
+				FQuat LocalFacing = FRotator(0.f, 180.f, 0.f).Quaternion();
 				if (const auto* Habitat = Cast<AOrbitalHabitat>(OasisBody->PrimaryActor.Get()))
 				{
 					const bool bHall = UGameplayStatics::GetIntOption(OptionsString, TEXT("HallBase"), Habitat->bStartInHall ? 1 : 0) != 0;

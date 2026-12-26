@@ -96,7 +96,7 @@ def run():
     all_actors = actors.get_all_level_actors()
     habitat, = [a for a in all_actors if isinstance(a, ue.OrbitalHabitat)]
     halls = [a for a in all_actors if isinstance(a, ue.OrbitalOasisHall)]
-    target_loc = ue.Vector(81000, 0, -44080)
+    target_loc = ue.Vector(60000, 0, -44350)
     target_rot = ue.Rotator(pitch=0, yaw=180, roll=0)
     if not halls and not verify:
         hall = actors.spawn_actor_from_class(ue.OrbitalOasisHall, habitat.get_actor_location(),

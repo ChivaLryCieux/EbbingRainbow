@@ -26,30 +26,28 @@ namespace
 
 	constexpr float CanopySeconds = .74f;
 
-	// Stepped envelope of the flying wing, including the landing skids.
+	// The visor rotates about Y inside the same radius in every pose.
+	// Keep the nose and tail channels clear between the four swept horns.
 	const FSkiffSection Sections[] = {
-		{{-30,0,-50}, {380,83,92}},
-		{{-70,144,-53}, {338,65,89}}, {{-70,-144,-53}, {338,65,89}},
-		{{-116,284,-47}, {256,79,33}}, {{-116,-284,-47}, {256,79,33}},
-		{{-192,425,-42}, {176,66,28}}, {{-192,-425,-42}, {176,66,28}},
-		{{-270,576,-30}, {123,87,25}}, {{-270,-576,-30}, {123,87,25}},
-		{{-60,0,46}, {57,66,47}}
+		{{-40,0,-9}, {109,53,133}}, // landing shoes
+		{{0,0,0}, {128,114,128}}, // cockpit and visor
+		{{-214,0,0}, {91,89,100}},
+		{{-14,105,0}, {370,41,127}}, {{-14,-105,0}, {370,41,127}},
+		{{17,194,0}, {218,50,122}}, {{17,-194,0}, {218,50,122}},
+		{{14,297,0}, {157,55,102}}, {{14,-297,0}, {157,55,102}},
+		{{4,406,0}, {101,57,74}}, {{4,-406,0}, {101,57,74}}
 	};
 
-	// Track the moving glass in both flight queries without blocking the pilot on foot.
-	auto FlightSections(const TArray<TObjectPtr<UStaticMeshComponent>>& Canopy)
+	const FVector ExhaustPorts[] = {
+		{-201,-210,66}, {-201,210,66}, {-201,-210,-66}, {-201,210,-66}
+	};
+
+	bool AtAccessLane(const FVector& P)
 	{
-		TArray<FSkiffSection, TInlineAllocator<UE_ARRAY_COUNT(Sections) + 2>> Result;
-		Result.Append(Sections, UE_ARRAY_COUNT(Sections));
-		for (const UStaticMeshComponent* Pane : Canopy)
-		{
-			if (const UStaticMesh* Mesh = Pane->GetStaticMesh())
-			{
-				const FBox Box = Mesh->GetBoundingBox().TransformBy(Pane->GetRelativeTransform());
-				Result.Add({Box.GetCenter(), Box.GetExtent()});
-			}
-		}
-		return Result;
+		// Reach the open cockpit from ground level. Preserve the original
+		// approach from the Oasis trail between the aft horns as well.
+		return FMath::Abs(P.Y) <= 87 && P.Z >= -115 && P.Z <= 100 &&
+			((P.X >= 80 && P.X <= 247) || (P.X >= -405 && P.X <= -120));
 	}
 }
 
@@ -298,8 +296,8 @@ AOrbitalSkiff::AOrbitalSkiff()
 	UpdateCanopyPose();
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cone(TEXT("/Engine/BasicShapes/Cone.Cone"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Heat(TEXT("/Game/Orbital/Meridian/MI_Meridian_Beacon.MI_Meridian_Beacon"));
-	for (int32 I = 0; I < 2; ++I)
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Heat(TEXT("/Game/Orbital/Skiff/MI_SkiffBeacon.MI_SkiffBeacon"));
+	for (int32 I = 0; I < static_cast<int32>(UE_ARRAY_COUNT(ExhaustPorts)); ++I)
 	{
 		auto* Jet = CreateDefaultSubobject<UStaticMeshComponent>(*FString::Printf(TEXT("Exhaust%d"), I));
 		Jet->SetupAttachment(Hull);
@@ -310,7 +308,7 @@ AOrbitalSkiff::AOrbitalSkiff()
 		Jet->SetCastShadow(false);
 		Jet->SetRelativeRotation(FRotator(90, 0, 0));
 		Jet->SetVisibility(false);
-		Jets.Add(Jet);
+		WingJets.Add(Jet);
 	}
 }
 
@@ -337,15 +335,12 @@ void AOrbitalSkiff::Tick(float DeltaSeconds)
 
 void AOrbitalSkiff::UpdateCanopyPose()
 {
-	// Separate before clearing the headrest, then sink into the engine shoulders.
-	// A single reversible travel coordinate keeps rapid F presses continuous.
-	const float Slide = FMath::SmoothStep(0.f, .92f, CanopyTravel);
-	const float Split = FMath::SmoothStep(0.f, .56f, CanopyTravel);
-	const float Lift = FMath::SmoothStep(0.f, .27f, CanopyTravel);
-	const float Stow = FMath::SmoothStep(.67f, 1.f, CanopyTravel);
-	for (int32 I = 0; I < Canopy.Num(); ++I)
+	// Both mirrored halves turn about the same bearing. A single travel
+	// coordinate also lets a second F reverse a partial opening smoothly.
+	const FRotator Pose(91.f * FMath::SmoothStep(0.f, 1.f, CanopyTravel), 0.f, 0.f);
+	for (UStaticMeshComponent* Pane : Canopy)
 	{
-		Canopy[I]->SetRelativeLocation(FVector(-204.f * Slide, (I ? 93.f : -93.f) * Split, 22.f * Lift - 80.f * Stow));
+		Pane->SetRelativeLocationAndRotation(FVector::ZeroVector, Pose);
 	}
 }
 
@@ -399,15 +394,15 @@ void AOrbitalSkiff::Park(AActor* Host)
 bool AOrbitalSkiff::CanBoard(const AOrbitalCharacter& Hero) const
 {
 	const FVector P = GetActorTransform().InverseTransformPosition(Hero.GetActorLocation());
-	return bRepaired && HasHull() && bOpening && !Hero.IsPiloting() && P.X >= -130 && P.X <= 100 &&
-		FMath::Abs(P.Y) <= 108 && P.Z >= -18 && P.Z <= 215;
+	const bool bAtSeat = P.X >= -130 && P.X <= 100 && FMath::Abs(P.Y) <= 108 && P.Z >= -18 && P.Z <= 215;
+	return bRepaired && HasHull() && bOpening && !Hero.IsPiloting() && (bAtSeat || AtAccessLane(P));
 }
 
 bool AOrbitalSkiff::CanRepair(const AOrbitalCharacter& Hero) const
 {
 	const FVector P = GetActorTransform().InverseTransformPosition(Hero.GetActorLocation());
-	return !bRepaired && HasHull() && !Hero.IsPiloting() && P.X >= -280 && P.X <= 220 &&
-		FMath::Abs(P.Y) <= 220 && P.Z >= -100 && P.Z <= 260;
+	const bool bNearHull = P.X >= -280 && P.X <= 220 && FMath::Abs(P.Y) <= 220 && P.Z >= -100 && P.Z <= 260;
+	return !bRepaired && HasHull() && !Hero.IsPiloting() && (bNearHull || AtAccessLane(P));
 }
 
 void AOrbitalSkiff::SetRepaired(bool bInRepaired)
@@ -488,7 +483,7 @@ bool AOrbitalSkiff::FindExit(const AOrbitalCharacter& Hero, FVector& OutPosition
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(SkiffExit), false, &Hero);
 	Params.AddIgnoredActor(this);
 	const FCollisionShape Capsule = FCollisionShape::MakeCapsule(Hero.GetSimpleCollisionRadius()+2.f, Hero.GetSimpleCollisionHalfHeight()+2.f);
-	for (const FVector& Local : {FVector(0,0,198), FVector(0,140,154), FVector(0,-140,154), FVector(193,0,100)})
+	for (const FVector& Local : {FVector(192,0,-34), FVector(242,0,25), FVector(0,0,230), FVector(0,155,230), FVector(0,-155,230)})
 	{
 		const FVector Target = GetActorTransform().TransformPosition(Local);
 		if (!GetWorld()->SweepTestByChannel(GetActorLocation(), Target, GetActorQuat(), ECC_Pawn, Capsule, Params)
@@ -510,7 +505,7 @@ bool AOrbitalSkiff::AllowsAttitude(const FQuat& Rotation) const
 		Params.AddIgnoredActor(ParentPawn);
 	}
 	const FTransform Pose(Rotation, GetActorLocation(), GetActorScale3D());
-	for (const auto& Section : FlightSections(Canopy))
+	for (const auto& Section : Sections)
 	{
 		const FVector P = Pose.TransformPosition(Section.Offset);
 		const auto Box = FCollisionShape::MakeBox(Section.Half * Pose.GetScale3D().GetAbs());
@@ -557,7 +552,6 @@ void AOrbitalSkiff::ResolveFlightTravel(
 		}
 	}
 
-	const auto HullSections = FlightSections(Canopy);
 	const FTransform ActorT = GetActorTransform();
 	const FQuat Rot = GetActorQuat();
 	const FVector AbsScale = GetActorScale3D().GetAbs();
@@ -570,7 +564,7 @@ void AOrbitalSkiff::ResolveFlightTravel(
 			return false;
 		}
 		bool bAnyHit = false;
-		for (const auto& Section : HullSections)
+		for (const auto& Section : Sections)
 		{
 			const FVector P = ActorT.TransformPosition(Section.Offset) + Offset;
 			FHitResult Hit;
@@ -711,7 +705,7 @@ bool AOrbitalSkiff::IsNearWalkableSurface(const FVector& GravityDir, float MaxDi
 	const FTransform ActorT = GetActorTransform();
 	const FQuat Rot = GetActorQuat();
 	const FVector AbsScale = GetActorScale3D().GetAbs();
-	for (const auto& Section : FlightSections(Canopy))
+	for (const auto& Section : Sections)
 	{
 		const FVector P = ActorT.TransformPosition(Section.Offset);
 		FHitResult Hit;
@@ -754,13 +748,13 @@ bool AOrbitalSkiff::IsSimulatingUnpiloted() const
 void AOrbitalSkiff::SetJets(const FVector& Thrust, bool bBoost)
 {
 	const float Length = bBoost ? 260.f : 110.f;
-	for (int32 I = 0; I < Jets.Num(); ++I)
+	for (int32 I = 0; I < WingJets.Num(); ++I)
 	{
-		Jets[I]->SetVisibility(Thrust.X > .01);
+		WingJets[I]->SetVisibility(Thrust.X > .01);
 		if (Thrust.X > .01)
 		{
-			Jets[I]->SetRelativeScale3D(FVector(.17f, .80f, Length/100.f));
-			Jets[I]->SetRelativeLocation(FVector(-404.f-Length*.5f, I ? 162.f : -162.f, -39.f));
+			WingJets[I]->SetRelativeScale3D(FVector(.28f, .36f, Length/100.f));
+			WingJets[I]->SetRelativeLocation(ExhaustPorts[I] - FVector::ForwardVector * (Length * .5f));
 		}
 	}
 }

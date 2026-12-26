@@ -54,8 +54,8 @@ private:
 	bool bSimulating = false;
 };
 
-/** A single-seat flying wing. The seat is the origin, with +X down the nose.
- * Parked, the deck itself can be walked on. In flight the pilot movement component
+/** Four swept wings around a single seat. +X points down the boarding lane.
+ * In flight the pilot movement component
  * carries the hull and sweeps its full span in the existing orbital frame. */
 UCLASS(Placeable)
 class EBBINGRAINBOW_API AOrbitalSkiff : public AActor
@@ -121,8 +121,9 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<UStaticMeshComponent>> Canopy;
 
-	UPROPERTY()
-	TArray<TObjectPtr<UStaticMeshComponent>> Jets;
+	/** Constructor order matches ExhaustPorts. Never load a saved two-engine list from an older level. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> WingJets;
 
 	UPROPERTY(VisibleAnywhere, Category="Skiff")
 	TObjectPtr<UOrbitalSkiffPhysicsComponent> PhysicsComp;

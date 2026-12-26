@@ -8,6 +8,7 @@
 #include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -227,7 +228,7 @@ void AOrbitalHabitat::RebuildOasisEditorPreview()
 		for (UStaticMeshComponent* G : PillarGlows) OasisPreviewComponents.Add(G);
 	}
 
-	// 3. Orrery boss preview at exact Eye pose on Strip 2
+	// 3. Orrery boss preview at exact Eye pose on Main Greenway (-600 m)
 	FTransform EyeT;
 	FVector InwardDir;
 	OrbitalOasisLayout::ComputeOrreryPose(FVector::OneVector, EyeT, InwardDir);
@@ -240,6 +241,18 @@ void AOrbitalHabitat::RebuildOasisEditorPreview()
 	for (UStaticMeshComponent* T : Tetras) OasisPreviewComponents.Add(T);
 	for (UStaticMeshComponent* G : OrreryGlows) OasisPreviewComponents.Add(G);
 	OrbitalOasisLayout::BuildOrreryRingPreview(this, OrreryGroup, Mats, CoolWhiteMID, OasisPreviewComponents);
+
+	// 4. Ruined Landing Pad (0 m) + Main Greenway monumental gates & spires preview (shared geometry with PIE)
+	UMaterialInstanceDynamic* AmberMID = nullptr;
+	if (Mats.GlowBase)
+	{
+		AmberMID = UMaterialInstanceDynamic::Create(Mats.GlowBase, GetTransientPackage());
+		AmberMID->SetVectorParameterValue(TEXT("ColorA"), FLinearColor(1.00f, 0.56f, 0.12f));
+		AmberMID->SetVectorParameterValue(TEXT("ColorB"), FLinearColor(0.82f, 0.34f, 0.04f));
+		AmberMID->SetScalarParameterValue(TEXT("EmissiveStrength"), 3.2f);
+		AmberMID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f);
+	}
+	OrbitalOasisLayout::BuildOasisRuinsPreview(this, GetRootComponent(), Mats, AmberMID ? AmberMID : CoolWhiteMID, OasisPreviewComponents);
 #endif
 }
 
@@ -372,6 +385,34 @@ void AOrbitalHabitat::EnsureMovableHierarchy()
 	UMaterialInterface* OrbitalGroundCover = Cast<UMaterialInterface>(
 		FSoftObjectPath(TEXT("/Game/Orbital/Foliage/MI_OrbitalGroundCover.MI_OrbitalGroundCover")).TryLoad());
 
+	// Orbit-safe Megaplant copies (LocalPosition noise + station-local instance pivot + gentle local-UV canopy wind).
+	TMap<FName, UMaterialInterface*> OrbitalMegaMaterials;
+	static const TCHAR* MegaOriginalNames[] = {
+		TEXT("MI_Himalayan_Cedar_01_Bark"),
+		TEXT("MI_Himalayan_Cedar_01_Foliage"),
+		TEXT("MI_Japanese_Cypress_Bark_01"),
+		TEXT("MI_Japanese_Cypress_Decorations_01"),
+		TEXT("MI_Japanese_Cypress_Foliage_01"),
+		TEXT("MI_Black_Alder_Bark_01"),
+		TEXT("MI_Black_Alder_Foliage_01"),
+		TEXT("MI_Ginkgo_Bark_01"),
+		TEXT("MI_Ginkgo_Foliage_01"),
+		TEXT("MI_Yoshino_Cherry_01_Bark"),
+		TEXT("MI_Yoshino_Cherry_01_Foliage"),
+		TEXT("MI_Japanese_Knotweed_01_Foliage"),
+	};
+	for (const TCHAR* OrigName : MegaOriginalNames)
+	{
+		FString OrbitalName(OrigName);
+		OrbitalName.RemoveFromStart(TEXT("MI_"));
+		OrbitalName = TEXT("MI_Orbital_") + OrbitalName;
+		const FString AssetPath = FString::Printf(TEXT("/Game/Orbital/Foliage/Megaplant/%s.%s"), *OrbitalName, *OrbitalName);
+		if (UMaterialInterface* Loaded = Cast<UMaterialInterface>(FSoftObjectPath(AssetPath).TryLoad()))
+		{
+			OrbitalMegaMaterials.Add(FName(OrigName), Loaded);
+		}
+	}
+
 	USceneComponent* Root = GetStaticMeshComponent();
 	TInlineComponentArray<USceneComponent*> Comps(this);
 	for (USceneComponent* Comp : Comps)
@@ -415,6 +456,25 @@ void AOrbitalHabitat::EnsureMovableHierarchy()
 				// Cylinder diagonal is ~1.98 km: keep 100% of trees visible everywhere inside Oasis, cull in deep space.
 				SkinnedFoliage->SetCullDistances(220000, 260000);
 			}
+			bool bLocalMegaWind = false;
+			const int32 NumMegaSlots = SkinnedFoliage->GetNumMaterials();
+			for (int32 Slot = 0; Slot < NumMegaSlots; ++Slot)
+			{
+				UMaterialInterface* SlotMat = SkinnedFoliage->GetMaterial(Slot);
+				if (!SlotMat) continue;
+				if (UMaterialInterface* const* Found = OrbitalMegaMaterials.Find(SlotMat->GetFName()))
+				{
+					SkinnedFoliage->SetMaterial(Slot, *Found);
+					SlotMat = *Found;
+				}
+				const UMaterial* Base = SlotMat->GetMaterial();
+				if (Base && Base->GetFName() == TEXT("MA_OrbitalMegaTrees"))
+				{
+					bLocalMegaWind = true;
+				}
+			}
+			SkinnedFoliage->SetEvaluateWorldPositionOffset(bLocalMegaWind);
+			SkinnedFoliage->SetWorldPositionOffsetDisableDistance(bSkShrub ? 2600 : 3000);
 			continue;
 		}
 

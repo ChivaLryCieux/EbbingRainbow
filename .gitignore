@@ -105,6 +105,11 @@ Content/Fab/Sci-fi_Interior_20/*_Roughness.uasset
 Content/Fab/Sci-fi_Interior_20/*_Metallic.uasset
 Content/Fab/Sci-fi_Interior_20/*_Emissive.uasset
 
+# Megaplant Library (2.03 GB, incl. >100MB Nanite assembly branches) — download the 6 Megaplant packs from Fab
+# (Tree_Himalayan_Cedar, Tree_Japanese_Cypress, Tree_Black_Alder, Tree_Ginkgo, Tree_Yoshino_Cherry, Shrub_Japanese_Knotweed)
+# and run Scripts/Orbital/place_oasis.py if Lvl_Cosmos was saved on a machine without them.
+Content/Megaplant_Library/
+
 # Partially-used asset packs (whitelist only referenced assets)
 Content/AdvancedRealisticGlass/**
 !Content/AdvancedRealisticGlass/**/
