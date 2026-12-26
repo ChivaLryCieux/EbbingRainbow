@@ -2,7 +2,7 @@
 
 唯一开发主线：**UE 5.9 太空 FPS + RPG 游戏**，玩法参考《元气骑士》《雨中冒险 2》《星际拓荒》，当前核心关卡是 `Lvl_Cosmos`。`Lvl_Woodland`、`Lvl_Sanctum` 是场景测试关卡，不属于核心关卡流程；其中 `Lvl_Sanctum` 与轨道圣匣共用 `ASanctumEncounter`、生成器和视觉装配。核心代码位于 `Campaign/`、`Sanctum/`、`Orbital/`，画风参考《Blackshard》。
 
-旧战棋、军事指挥、搜打撤、卡牌解谜与股价系统均已停止迭代。`Docs/Deprecated/` 和 `Source/EbbingRainbow/Legacy/`（已通过 `SkipSourceDirectories` 退出编译与 UHT，仅作源码备份）仅供复用参考，**不得把其中的旧流程、旧待办或旧操作方式当作当前需求**。项目入口见 [README.md](README.md)，旧案边界见[归档索引](Docs/Deprecated/README.md)。
+项目早期尝试过多种玩法原型，均已归档；**不得把旧文档或旧原型流程当作当前需求**。`Source/EbbingRainbow/Legacy/`（已通过 `SkipSourceDirectories` 退出编译与 UHT，仅作源码备份）目前仅保留两项等待后续实装的参考模块：**Relic 遗物围棋卡牌解谜**（`Legacy/RelicDeck/`、`Legacy/UI/RelicDeck/`）与**风声音效**（`Legacy/WindAudio/`）。项目入口见 [README.md](README.md)，归档边界见[归档索引](Docs/Deprecated/README.md)。
 
 ## 1. 路径与构建
 
@@ -50,7 +50,7 @@ $UE   = $env:UE_ROOT
 4. 楼层规划流、室内 `DetailSeed`、事件与表现随机流保持解耦；不得因修改装饰改变主路或掉落结果。建筑扩展和公共子系统职责见[架构与源码地图](Docs/Architecture.md)。
 5. `Lvl_Sanctum` 初始化脚本只在首次建图时使用 [`Scripts/Sanctum/create_sanctum.py`](Scripts/Sanctum/create_sanctum.py)；复制 `.umap` 必须使用编辑器 `duplicate_asset`。
 6. 字符串或软引用目录加入 `DirectoriesToAlwaysCook`，`OpenLevel` 地图加入 `MapsToCook`。调试命令 / CVar 用 `#if !UE_BUILD_SHIPPING` 或 `ECVF_Cheat` 隔离，测试放 `Tests/`。
-7. **UI/UX 铁律**：实时 HUD 禁止长句说明、操作教学框与播报；状态、交互和方向使用几何图元、键帽、刻度、进度条、色彩及世界空间标记表达。
+7. **UI/UX 铁律**：**除非当前任务就是在改 UI 或用户明确要求，禁止自作主张往 HUD 里加东西。** 实时 HUD 禁止长句说明、操作教学框与播报；状态、交互和方向使用几何图元、键帽、刻度、进度条、色彩及世界空间标记表达。
 8. **关卡新增内容预览约束**：往关卡里新增视觉或结构内容时，至少要提供仅编辑器可见的瞬态预览组件（`RF_Transient | RF_DuplicateTransient | RF_TextExportTransient` 且 `bIsEditorOnly = true`），与运行时共用同一份几何数据与材质资产，确保编辑器视口预览与 PIE 一致且不弄脏 `.umap`；**只有用户明确要求做成 Actor 以便手动调整时**，才做成关卡中可摆放的持久化 Actor。
 9. **公转关卡材质铁律**：随公转移动的可见表面，纹理、噪声、法线和风场必须使用局部 UV 或 `LocalPosition(Primitive)` 采样，禁止 `WorldPosition`；共享材质不改原件，在 `/Game/Orbital/` 建局部化副本并在轨道路径逐槽替换。详见[编码规范](Docs/Coding_Guidelines.md)。
 10. 其余 UE 5.9 API、Slate / UMG、动画绑定与 Python 资产脚本避坑项见[编码规范](Docs/Coding_Guidelines.md)。

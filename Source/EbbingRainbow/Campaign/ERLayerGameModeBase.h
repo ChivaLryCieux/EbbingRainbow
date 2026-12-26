@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Audio/ERSacredMusicSubsystem.h"
 #include "GameFramework/GameModeBase.h"
 #include "InputCoreTypes.h"
 #include "ERLayerGameModeBase.generated.h"
@@ -24,7 +25,7 @@ enum class EERLayerMusicTheme : uint8
  * 零 Sanctum/ 或 Orbital/ 具体实现反向依赖。
  */
 UCLASS(Abstract)
-class EBBINGRAINBOW_API AERLayerGameModeBase : public AGameModeBase
+class EBBINGRAINBOW_API AERLayerGameModeBase : public AGameModeBase, public IERSacredMusicProvider
 {
 	GENERATED_BODY()
 
@@ -48,6 +49,21 @@ public:
 	virtual EERLayerMusicTheme GetMusicTheme() const { return EERLayerMusicTheme::Sanctum; }
 	virtual float GetMusicThreatIntensity() const;
 	virtual float GetMusicObjectiveIntensity() const { return 0.f; }
+
+	//~ Begin IERSacredMusicProvider
+	virtual EERSacredMusicScene GetSacredMusicScene() const override
+	{
+		switch (GetMusicTheme())
+		{
+		case EERLayerMusicTheme::Nature:  return EERSacredMusicScene::Nature;
+		case EERLayerMusicTheme::Orbital: return EERSacredMusicScene::Orbital;
+		default:                          return EERSacredMusicScene::Sanctum;
+		}
+	}
+	virtual float GetSacredMusicThreatIntensity() const override { return GetMusicThreatIntensity(); }
+	virtual float GetSacredMusicObjectiveIntensity() const override { return GetMusicObjectiveIntensity(); }
+	virtual bool IsSacredMusicInSubSanctum() const override { return GetSanctum() != nullptr; }
+	//~ End IERSacredMusicProvider
 
 	// Enemy abstraction hooks (implemented by concrete layer GameModes)
 	virtual void DestroyAllEnemies() {}

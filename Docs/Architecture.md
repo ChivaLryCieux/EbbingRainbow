@@ -47,7 +47,7 @@
 | `Rendering/` | `PainterlyStyleSubsystem` |
 | `Environment/` | 动态气象与光影 `LegionWeather`（沿用的基础设施名称，不表示恢复军团玩法） |
 | `UI/` | 公共界面层 `Common/`（含 `ERMuralPool`）、`Primitives/`、`Motion/`、`Visor/`（凹面面罩投影与高清抗锯齿绘制器）、`FrontEnd/`（`Lvl_Cosmos` 标题/暂停前端 `ERHallHUD`、`ERHallButton`，使用 `/Game/UI/Hall` 的 `WBP_HallHUD` 资产；动作由宿主通过回调注入，不依赖 Legacy） |
-| `Legacy/` | 已归档原型代码（含迁回的 `Legacy/Hall/SanctumDispatch*` 与 `SanctumCharacterSelect*`）；通过 `EbbingRainbow.Build.cs` 的 `SkipSourceDirectories` 排除出编译与 UHT，仅作源码备份。活跃模块禁止 `#include "Legacy/..."`，详见[旧案索引](Deprecated/README.md) |
+| `Legacy/` | 等待后续实装的源码备份，目前仅保留 **Relic 遗物围棋卡牌解谜**（`Legacy/RelicDeck/`、`Legacy/UI/RelicDeck/`）与**风声音效**（`Legacy/WindAudio/`）；通过 `EbbingRainbow.Build.cs` 的 `SkipSourceDirectories` 排除出编译与 UHT。活跃模块禁止 `#include "Legacy/..."`，详见[归档索引](Deprecated/README.md) |
 
 关键入口：
 

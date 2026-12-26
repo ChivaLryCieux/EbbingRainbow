@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "UObject/Interface.h"
 #include "ERSacredMusicSubsystem.generated.h"
 
 class UAudioComponent;
@@ -24,6 +25,27 @@ enum class EERSacredMusicScene : uint8
 	Route,
 	Arena,
 	Default
+};
+
+UINTERFACE(MinimalAPI)
+class UERSacredMusicProvider : public UInterface
+{
+	GENERATED_BODY()
+};
+
+/**
+ * 玩法层向 UERSacredMusicSubsystem 提供配乐情景与战斗态势的只读协议，
+ * 避免 Audio/ 反向 #include Campaign/。
+ */
+class EBBINGRAINBOW_API IERSacredMusicProvider
+{
+	GENERATED_BODY()
+
+public:
+	virtual EERSacredMusicScene GetSacredMusicScene() const = 0;
+	virtual float GetSacredMusicThreatIntensity() const = 0;
+	virtual float GetSacredMusicObjectiveIntensity() const = 0;
+	virtual bool IsSacredMusicInSubSanctum() const { return false; }
 };
 
 /**

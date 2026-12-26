@@ -1,6 +1,6 @@
 # 《虹不我与》文档中心
 
-本目录只存放**当前太空 FPS + RPG 主线**的设计、实现与运维资料。已经停止迭代的旧玩法统一放在 [Deprecated/](Deprecated/README.md)，其中的“当前”“待办”“主线”等表述均以其历史开发时点为准。
+本目录只存放**当前太空 FPS + RPG 主线**的设计、实现与运维资料。项目早期尝试过多种玩法原型，历史文档归档在 [Deprecated/](Deprecated/README.md)，均不属于当前主线待办。
 
 ## 从这里开始
 
@@ -44,11 +44,10 @@
 | [Painterly 厚涂手绘风格](PainterlyStyle.md) | 屏幕空间后处理、参数、材质生成与量化验证 |
 | [凹面面罩式 HUD 与彩虹干涉](Visor_HUD.md) | C² 凹面投影、雷达正透视、解析抗锯齿与 2× 曲面文字、薄膜干涉特效与高清 HUD 工作流 |
 
-## 历史资料
+## 历史归档与待实装参考
 
-- **[旧案归档索引](Deprecated/README.md)**：归档范围与详细文档入口。
-- [早期原型总档案](Deprecated/Legacy_Prototypes.md)：4 个局内原型、1 个局外系统、旧 UI 规范与旧案烟测。
-- 旧 C++ 位于 `Source/EbbingRainbow/Legacy/`，已通过 `SkipSourceDirectories` 退出编译与 UHT，仅作源码备份；现行 `Sanctum/` 与 `Orbital/` 禁止依赖它。
+- **[归档索引](Deprecated/README.md)**：历史原型归档说明与待实装参考入口。
+- `Source/EbbingRainbow/Legacy/` 已通过 `SkipSourceDirectories` 退出编译与 UHT，目前仅保留两项等待后续实装的参考模块：**Relic 遗物围棋卡牌解谜**（`Legacy/RelicDeck/`、`Legacy/UI/RelicDeck/`）与**风声音效**（`Legacy/WindAudio/`）；活跃模块禁止直接 `#include "Legacy/..."`。
 
 ## 文档维护约定
 

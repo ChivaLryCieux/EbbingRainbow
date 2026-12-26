@@ -2,7 +2,7 @@
 
 > **UE 5.9 太空开放世界 FPS + RPG 游戏**：《虹不我与》是以太空为舞台的第一人称射击与角色扮演游戏，当前核心关卡为 `Lvl_Cosmos`，视觉参考《Blackshard》的清水混凝土巨构、高反差黑白空间与克制的虹彩点缀。未来演进方向参考《泰拉瑞亚》，围绕**永久成长的随机化太空开放世界**持续扩展：引入模块化科幻吸附建造、更多地表 FPS 与驾驶 Skiff 迎战的巨型太空 Boss、多样化武器/饰品流派及可入驻基地的 NPC 系统，详见[未来开发方向](Docs/Design_FutureDirection.md)。
 
-旧代码保留在 `Source/EbbingRainbow/Legacy/`（已通过 `SkipSourceDirectories` 退出编译，仅作源码备份），旧文档见[归档索引](Docs/Deprecated/README.md)与[早期原型总档案](Docs/Deprecated/Legacy_Prototypes.md)，均不属于当前玩法或开发待办。
+项目早期尝试过多种玩法原型，均已归档（见[归档索引](Docs/Deprecated/README.md)）。当前 `Source/EbbingRainbow/Legacy/`（已通过 `SkipSourceDirectories` 退出编译，仅作源码备份）仅保留两项等待后续实装的参考模块：**Relic 遗物围棋卡牌解谜**（`Legacy/RelicDeck/`、`Legacy/UI/RelicDeck/`）与**风声音效**（`Legacy/WindAudio/`）。
 
 ## 快速开始
 
@@ -146,7 +146,7 @@ flowchart TB
 | `Arena/` | 独立 Boss 试验场：`AArenaGameMode`、运行时 `AArenaChamber`、蛛形机械「女王」`AQueenBoss`、`UArenaEffectsPoolSubsystem`（池化导弹/预警环/冲击波）、无人机与 `AArenaHUD` |
 | `Core/`、`Audio/`、`Rendering/`、`Environment/`、`UI/` | 日志/碰撞/资源目录、进程级程序化音频池与神性配乐、事件驱动后处理、动态气象、帧合批面罩绘制器（`ERVisor::FBatch`）与公共界面图元 |
 
-`EbbingRainbow.Build.cs` 只挂模块根 `EbbingRainbow`，所有 `#include` 使用模块相对路径。`Sanctum/` 与 `Orbital/` 不依赖 `Legacy/`；`Legacy/` 仅作源码备份，已通过 `SkipSourceDirectories` 退出编译与 UHT。完整源码地图与扩展约定见[架构与源码地图](Docs/Architecture.md)。
+`EbbingRainbow.Build.cs` 只挂模块根 `EbbingRainbow`，所有 `#include` 使用模块相对路径。活跃代码不依赖 `Legacy/`；`Legacy/` 已通过 `SkipSourceDirectories` 退出编译与 UHT，目前仅保留等待后续实装的 **Relic 遗物围棋卡牌解谜** 与 **风声音效** 备份。完整源码地图与扩展约定见[架构与源码地图](Docs/Architecture.md)。
 
 ## 文档导航
 
@@ -166,7 +166,7 @@ flowchart TB
 | 克隆、构建、烟测、MCP / SteerAgents | [开发与自动化](Docs/Development.md) |
 | UE 5.9 编码约束与避坑 | [编码规范](Docs/Coding_Guidelines.md) |
 | Agent 工作约束 | [AGENTS.md](AGENTS.md) |
-| 已停止迭代的历史原型 | **[旧案归档](Docs/Deprecated/README.md)**（仅供复用参考） |
+| 历史归档与待实装参考 | **[归档索引](Docs/Deprecated/README.md)**（含 Relic 遗物解谜与风声音效说明） |
 
 ## 版权与合规
 

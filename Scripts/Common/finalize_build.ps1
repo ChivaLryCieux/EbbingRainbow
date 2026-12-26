@@ -81,6 +81,15 @@ if ($editors.Count -gt 0) {
     Write-Host '[finalize] 编辑器未运行，直接构建'
 }
 
+# ---- 1.5) 单向 include 边界检查 ----
+Write-Host '[finalize] 检查单向 #include 边界…'
+& python "$PSScriptRoot\check_include_boundaries.py"
+if ($LASTEXITCODE -ne 0) {
+    Write-Host '[finalize] include 边界检查未通过，已中止构建。'
+    Open-Editor
+    exit 1
+}
+
 # ---- 2) 全量构建 ----
 Write-Host '[finalize] 全量构建 EbbingRainbowEditor Win64 Development …'
 & $BuildBat EbbingRainbowEditor Win64 Development "-Project=$UProject" -WaitMutex 2>&1 | Tee-Object -FilePath $BuildLog | Select-Object -Last 25 | Out-Host

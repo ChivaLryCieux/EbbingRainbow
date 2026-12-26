@@ -14,7 +14,6 @@ public class EbbingRainbow : ModuleRules
 			"Engine",
 			"InputCore",
 			"EnhancedInput",
-			"AIModule",
 			"UMG",
 			"Slate",
 			"AssetRegistry",
@@ -25,30 +24,11 @@ public class EbbingRainbow : ModuleRules
 			// UERUISettings (UDeveloperSettings)
 			"DeveloperSettings",
 			"ProceduralMeshComponent",
-			"Niagara",
 			// 出击部署接驳屏: 轮询 Landscape 草皮实例数判定植被构筑完成度
 			"Landscape",
 			"Foliage",
-			// 技能系统 2.0: 标签容器 (技能/状态/反应表的语义标识)
-			"GameplayTags",
-			"PhysicsCore",
-			"CableComponent",
-			"SpinePlugin"
+			"PhysicsCore"
 		});
-
-		// =========================================================================
-		// 实验性 AI 战术指挥模块总开关 (毕业设计实验点; 正式上线改为 false 即可一键剥离)
-		// =========================================================================
-		bool bEnableExperimentalAI = true;
-		PublicDefinitions.Add("ER_WITH_AI_COMMAND=" + (bEnableExperimentalAI ? "1" : "0"));
-		if (bEnableExperimentalAI)
-		{
-			PublicDependencyModuleNames.AddRange(new string[] {
-				"HTTP",
-				"Json",
-				"JsonUtilities"
-			});
-		}
 
 		PrivateDependencyModuleNames.Add("PCG");
 

@@ -3,7 +3,6 @@
 #include "Audio/ERSacredMusicSubsystem.h"
 
 #include "AudioDevice.h"
-#include "Campaign/ERLayerGameModeBase.h"
 #include "Components/AudioComponent.h"
 #include "Core/ERAssetCatalog.h"
 #include "Core/ERLog.h"
@@ -224,14 +223,9 @@ EERSacredMusicScene UERSacredMusicSubsystem::DetectScene(UWorld& InWorld) const
 
 	if (const AGameModeBase* GM = InWorld.GetAuthGameMode())
 	{
-		if (const AERLayerGameModeBase* LayerGM = Cast<AERLayerGameModeBase>(GM))
+		if (const IERSacredMusicProvider* Provider = Cast<IERSacredMusicProvider>(GM))
 		{
-			switch (LayerGM->GetMusicTheme())
-			{
-			case EERLayerMusicTheme::Nature:  return EERSacredMusicScene::Nature;
-			case EERLayerMusicTheme::Orbital: return EERSacredMusicScene::Orbital;
-			default:                          return EERSacredMusicScene::Sanctum;
-			}
+			return Provider->GetSacredMusicScene();
 		}
 		const FString GMName = GM->GetClass()->GetName();
 		if (GMName.Contains(TEXT("Hall")))
@@ -433,14 +427,14 @@ void UERSacredMusicSubsystem::Tick(float DeltaTime)
 
 void UERSacredMusicSubsystem::UpdateLayerState(UWorld& World, float DeltaTime)
 {
-	const AERLayerGameModeBase* GM = World.GetAuthGameMode<AERLayerGameModeBase>();
-	if (!GM)
+	const IERSacredMusicProvider* Provider = Cast<IERSacredMusicProvider>(World.GetAuthGameMode());
+	if (!Provider)
 	{
 		return;
 	}
 
-	const float AutoThreat = GM->GetMusicThreatIntensity();
-	const float AutoExtract = GM->GetMusicObjectiveIntensity();
+	const float AutoThreat = Provider->GetSacredMusicThreatIntensity();
+	const float AutoExtract = Provider->GetSacredMusicObjectiveIntensity();
 
 	const float DesiredThreat = (DebugThreatOverride >= 0.0f) ? FMath::Clamp(DebugThreatOverride, 0.0f, 1.0f) : AutoThreat;
 	const float DesiredExtract = (DebugExtractOverride >= 0.0f) ? FMath::Clamp(DebugExtractOverride, 0.0f, 1.0f) : AutoExtract;
@@ -450,14 +444,14 @@ void UERSacredMusicSubsystem::UpdateLayerState(UWorld& World, float DeltaTime)
 	TargetThreatVol = ThreatIntensity * 0.62f;
 	TargetExtractVol = ExtractIntensity * 0.72f;
 
-	switch (GM->GetMusicTheme())
+	switch (Provider->GetSacredMusicScene())
 	{
-	case EERLayerMusicTheme::Nature:
+	case EERSacredMusicScene::Nature:
 		TargetDroneVol = FMath::Lerp(0.36f, 0.50f, ThreatIntensity);
 		TargetWindVol = FMath::Lerp(0.24f, 0.14f, ThreatIntensity);
 		break;
-	case EERLayerMusicTheme::Orbital:
-		if (const bool bExplore = FifthOrbitAsset && !GM->GetSanctum(); bExplore != bPlayFifthOrbit)
+	case EERSacredMusicScene::Orbital:
+		if (const bool bExplore = FifthOrbitAsset && !Provider->IsSacredMusicInSubSanctum(); bExplore != bPlayFifthOrbit)
 		{
 			bPlayFifthOrbit = bExplore;
 			UE_LOG(LogERAudio, Log, TEXT("[ERMusic] orbital mix=%s"), bExplore ? TEXT("FifthOrbit") : TEXT("Sacred"));

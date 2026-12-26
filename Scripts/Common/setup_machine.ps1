@@ -99,7 +99,6 @@ if (-not $junctionOk) {
 # 4. Compiled Binaries
 $binChecks = @(
     @{ Label = "Game DLL";        Path = (Join-Path $Proj "Binaries\Win64\UnrealEditor-EbbingRainbow.dll") },
-    @{ Label = "SpinePlugin DLL"; Path = (Join-Path $Proj "Plugins\SpinePlugin\Binaries\Win64\UnrealEditor-SpinePlugin.dll") },
     @{ Label = "SteerAgents DLL"; Path = (Join-Path $Proj "Plugins\SteerAgents\Binaries\Win64\UnrealEditor-SteerAgents.dll") }
 )
 foreach ($b in $binChecks) {

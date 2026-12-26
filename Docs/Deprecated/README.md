@@ -1,8 +1,12 @@
-# 旧玩法与历史设计归档
+# 历史归档与待实装参考
 
-> **本目录不属于当前开发主线。** 当前《虹不我与》是基于 UE 5.9 的**太空 FPS + RPG 游戏**（玩法参考《元气骑士》《雨中冒险 2》《星际拓荒》，当前核心关卡为 `Lvl_Cosmos`），现行入口见[项目 README](../../README.md)与[文档中心](../README.md)。本目录文档只用于历史对照、资产寻找和技术复用；文中的“当前主线”“下一步”“当前操作”描述的是当时原型，不代表现行功能或待办。
+> **本目录不属于当前开发主线。** 当前《虹不我与》是基于 UE 5.9 的**太空 FPS + RPG 游戏**（核心关卡为 `Lvl_Cosmos`），现行入口见[项目 README](../../README.md)与[文档中心](../README.md)。项目早期尝试过多种玩法原型，相关历史资料均归档于此，不代表现行功能或待办。
 
-旧案 C++ 代码统一保留在 `Source/EbbingRainbow/Legacy/`，已通过 `EbbingRainbow.Build.cs` 的 `SkipSourceDirectories` 退出编译与 UHT，仅作源码备份。复用算法或资产时在现行 `Campaign/`、`Sanctum/`、`Orbital/` 中实现，不恢复旧玩法依赖；`Sanctum/` 与 `Orbital/` 禁止 `#include "Legacy/..."`。
+`Source/EbbingRainbow/Legacy/` 已大幅清理并通过 `EbbingRainbow.Build.cs` 的 `SkipSourceDirectories` 退出编译与 UHT，当前仅保留两项等待后续实装的参考模块：
+- **Relic 遗物围棋卡牌解谜**：`Legacy/RelicDeck/` 与 `Legacy/UI/RelicDeck/`（设计文档见 [Relic 围棋卡牌解谜](Gameplay_RelicDeck.md)）
+- **风声音效与动态风场声景**：`Legacy/WindAudio/WindSoundscapeSubsystem.{h,cpp}`（配套风声音频资产暂存于 `Content/Audio/Recycle/`）
+
+其余旧玩法源码与旧关卡 `.umap` 均已删除。后续实装时在现行 `Campaign/`、`Sanctum/`、`Orbital/`、`Audio/` 中重构接入，不直接 `#include "Legacy/..."`。
 
 ## 总览与历史规划
 
