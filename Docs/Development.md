@@ -13,7 +13,7 @@
 2. `EbbingRainbow.uproject` 启用了外部插件 `SteerAgents`，通过目录联接挂载到 `Plugins/SteerAgents`，插件本体未随仓提交。新机器可先把它克隆到工程根目录或同级父目录，再运行初始化脚本。不使用编辑器自动化时，可在 `.uproject` 中临时将其设为 `"Enabled": false`。
 3. 第三方 `SpinePlugin` 源码与资产已随仓提交于 `Plugins/SpinePlugin/`，随 UE 5.9 编译。
 4. `Sci-fi Interior 20` 的 45 张 8K 贴图未入库；需要重建 `/Game/Orbital/Oasis/SM_OasisHall` 的材质外观时再补齐，不影响直接启动核心关卡 `Lvl_Cosmos` 和 `Lvl_Sanctum` 圣匣场景测试关卡。
-5. `Content/Megaplant_Library/`（约 2.03 GB，含 6 套 Fab Megaplant 资产：`Tree_Himalayan_Cedar`、`Tree_Japanese_Cypress`、`Tree_Black_Alder`、`Tree_Ginkgo`、`Tree_Yoshino_Cherry`、`Shrub_Japanese_Knotweed`）已排除在 Git 外，新机器/协作者请从 Fab 或团队共享盘补齐该目录；避免在缺少该目录的机器上保存 `Lvl_Cosmos.umap`，若不慎清空树木引用，在完整目录机器上重跑 [`Scripts/Orbital/place_oasis.py`](../Scripts/Orbital/place_oasis.py) 即可一键恢复。
+5. `Content/Megaplant_Library/`（约 2.03 GB，含 6 套 Fab Megaplant 资产：`Tree_Himalayan_Cedar`、`Tree_Japanese_Cypress`、`Tree_Black_Alder`、`Tree_Ginkgo`、`Tree_Yoshino_Cherry`、`Shrub_Japanese_Knotweed`）已排除在 Git 外，新机器/协作者请从 Fab 或团队共享盘补齐该目录；避免在缺少该目录的机器上保存 `Lvl_Cosmos.umap`，若不慎清空树木引用，在完整目录机器上重跑 [`Scripts/Orbital/place_oasis.py`](../Scripts/Orbital/place_oasis.py) 即可一键恢复。为防止 16 GB 内存机器首次加载 `Lvl_Cosmos` 时并发编译 Megaplant `DynamicWind` 骨骼数据导致 OOM，`Config/DefaultEngine.ini` 已默认限制 `Editor.AsyncDynamicWindMeshBoneDataCompilationMaxConcurrency=1` 与 `Memory.MemoryForDynamicWindMeshBoneDataCompile=1024`。
 
 ## 2. 路径与新机器初始化
 

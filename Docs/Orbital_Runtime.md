@@ -12,11 +12,11 @@
 
 ## 摆放单人飞船
 
-在 `Lvl_Cosmos` 世界大纲里搜索 **Skiff | 单人飞船**。选中 **Oasis | 奥尼尔生态筒** 下的这艘船，按 `F` 聚焦，切到局部坐标，用 `W` 移动、`E` 旋转，保存关卡。机头朝局部 +X，前后两对翼尖之间各留一条步行通道。摆放时让底部支脚贴近地面，翼尖与建筑、树木保持间距。初始等比缩放为 1.2，翼展约 11.1 米，机长约 8.8 米。
+在 `Lvl_Cosmos` 世界大纲里搜索 **Skiff | 单人飞船**。选中 **Oasis | 奥尼尔生态筒** 下的这艘船，按 `F` 聚焦，切到局部坐标，用 `W` 移动、`E` 旋转，保存关卡。机头朝局部 +X，前后两对翼尖之间各留一条步行通道。默认停泊在主绿道中央破败停机坪正中 `(0, 0, -44265.6)` cm、偏航 `180°`，机头正对 `-X` 生态筒大门与天球 Boss。摆放时让底部支脚贴近地面，翼尖与建筑、树木保持间距。初始等比缩放为 1.2，翼展约 11.1 米，机长约 8.8 米。
 
 游戏直接读取关卡里的 [`AOrbitalSkiff`](../Source/EbbingRainbow/Orbital/OrbitalSkiff.cpp)，保留一个实例即可。按 `K` 会回到开局记录的相对位置、朝向和缩放。选中 `PilotEye` 箭头可微调驾驶视点的位置。弧形玻璃罩停放时绕横轴向后翻起，按 `F` 入座后自动合拢。外部视角能看到主角坐在驾驶席上，第一人称隐藏自身模型。
 
-用 [Blender 脚本](../Scripts/Orbital/model_skiff.py) 生成四片曲翼、中央座舱和半幅舱罩，再运行 [UE 导入脚本](../Scripts/Orbital/import_skiff.py) 更新模型与专用材质。玻璃罩沿局部 Y 镜像装配，两半共用座舱原点作为转轴。调整翼形或喷口时需同步检查 `OrbitalSkiff.cpp` 的 `Sections` 和 `ExhaustPorts`。仅在关卡缺少飞船时才需要运行[放置脚本](../Scripts/Orbital/place_skiff.py)，加 `-SkiffVerify` 可只读检查。
+用 [Blender 脚本](../Scripts/Orbital/model_skiff.py) 生成四片曲翼、中央座舱和半幅舱罩，再运行 [UE 导入脚本](../Scripts/Orbital/import_skiff.py) 更新模型与专用材质。玻璃罩沿局部 Y 镜像装配，两半共用座舱原点作为转轴。调整翼形或喷口时需同步检查 `OrbitalSkiff.cpp` 的 `Sections` 和 `ExhaustPorts`。仅在关卡缺少飞船时才需要运行[放置脚本](../Scripts/Orbital/place_skiff.py)，加 `-SkiffRelocate` 可将已有飞船归位到停机坪默认位姿并保存，加 `-SkiffVerify` 可只读检查。
 
 ## Oasis 大厅基地
 
@@ -33,7 +33,7 @@ Hall 是**曲线粗野主义**的第一个标准样本。停玩后编辑 `Shape`
 
 主窗玻璃退入两侧倒角混凝土边柱后方 2.7–4.1 m。双面清水混凝土 `MI_HallPrecast` 继承 `M_OrbitalPrecast` 的局部投影，竖窗、侧窗和天窗使用无色透明的 `M_HallClearGlass`。材质可用 [build_hall_finishes.py](../Scripts/Orbital/build_hall_finishes.py) 在 Unreal Python 中重建。
 
-室内沿用离心重力。编辑器和游戏共用同一套局部几何，布局与灯光覆盖值保存在关卡内。开始游戏时按大厅当前位置清理建筑和坡道附近植被，未修改 PCG 源数据，所以编辑视口里仍可能看见树木穿入建筑。用 `place_oasis_hall.py` 可以在缺少实例的关卡放置大厅，已有实例保留微调结果。加 `-OasisHallVerify` 只回读验证，不保存。
+室内沿用离心重力。编辑器和游戏共用同一套局部几何，布局与灯光覆盖值保存在关卡内。`PCG_Oasis` 源数据已为默认大厅位（`+600 m`）、中央停机坪、巨构门框基座、侧翼尖塔与 12 座能量柱预留净空；若在关卡中手动移动大厅，开始游戏时仍会按大厅当前位置动态清理建筑和坡道附近植被。用 `place_oasis_hall.py` 可以在缺少实例的关卡放置大厅，已有实例默认保留微调结果；加 `-OasisHallRelocate` 可将其迁回默认坐标并保存，加 `-OasisHallVerify` 只回读验证。
 
 内饰副本 `/Game/Orbital/Oasis/SM_OasisHall` 保留 `Sci_fi_interior_20` 材质槽和复杂碰撞。走廊在模型局部 Y = −3480 cm 处截断，门廊接下层，门楣封上层。源模型与旧大厅玩法保持独立，旧玩法代码仅在 `Source/EbbingRainbow/Legacy/` 归档。新机器要还原材质外观，需在 `Content/Fab/Sci-fi_Interior_20` 装好原始 Fab 贴图。只在更新源模型时重建副本，改动切面或地坪后同步检查 [OrbitalOasisHall.h](../Source/EbbingRainbow/Orbital/OrbitalOasisHall.h)。
 
@@ -143,4 +143,4 @@ $Place = Join-Path $Proj 'Scripts/Orbital/place_oasis_hall.py'
 
 ## 已知待办
 
-- **Oasis 近景树叶**。`MI_OrbitalTreeLeaves`、`MI_OrbitalBushLeaves` 与 `/Game/Orbital/Foliage/Megaplant/MI_Orbital_*_Foliage` 均启用 `Oasis Gentle Canopy` 静态开关，完全使用站体局部坐标 `LocalPosition(Primitive, ExcludeOffsets)` 与局部 `UV0` 驱动轻微树冠风动（经 `Local -> World` 变换随筒体刚性旋转），并在 `22–26 m` 平滑衰减至 0；组件在 `26 m`（冷杉/灌木/虎杖）或 `30 m`（Megaplant 乔木）关闭 WPO。草花保留自己的局部风。
+- **Oasis 近景树叶风动实机精调**。`MI_OrbitalTreeLeaves`、`MI_OrbitalBushLeaves` 与 `/Game/Orbital/Foliage/Megaplant/MI_Orbital_*_Foliage` 已全部切换至站体局部坐标 `LocalPosition(Primitive, ExcludeOffsets)` 与局部 `UV0` 驱动轻微树冠风动（经 `Local -> World` 变换随筒体刚性旋转，并在 `22–26 m` 平滑衰减至 0；组件在 `26 m`（冷杉/灌木/虎杖）或 `30 m`（Megaplant 乔木）关闭 WPO）；后续仅需按实机观感微调风幅与频率。草花保留自己的局部风。

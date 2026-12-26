@@ -503,7 +503,12 @@ void UOrbitalReferenceFrameComponent::UpdateOrientation(
 		if (AOrbitalSkiff* Ship = Owner.GetPilotedSkiff())
 		{
 			const UOrbitalMovementComponent* Move = Owner.GetOrbitalMovement();
-			if (Move && Move->IsSkiffGrounded() && !Owner.IsThrusterActive()
+			if (Move && Ship->IsSpinning())
+			{
+				ViewQuat = Ship->AdvanceImpactSpin(ViewQuat, DeltaSeconds, Move->IsSkiffGrounded(),
+					Move->AreInertialDampenersEnabled() || Owner.IsThrusterActive() || RecentLookInputTime > 0.f || !FMath::IsNearlyZero(RollInput));
+			}
+			if (Move && !Ship->IsSpinning() && Move->IsSkiffGrounded() && !Owner.IsThrusterActive()
 				&& FMath::IsNearlyZero(RollInput) && FMath::IsNearlyZero(RollAngularVel, 0.5f)
 				&& RecentLookInputTime <= 0.f)
 			{

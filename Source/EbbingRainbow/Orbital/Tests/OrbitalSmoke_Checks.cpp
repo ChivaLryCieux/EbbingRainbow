@@ -68,14 +68,15 @@ namespace ER::OrbitalSmoke
 			const int32 Slot = Part->GetMaterialIndex(TEXT("Glazing"));
 			if (Slot == INDEX_NONE) continue;
 			const auto* Glass = Part->GetMaterial(Slot);
-			if (!Glass || !Glass->IsTwoSided() || Glass->GetBlendMode() != BLEND_Translucent ||
+			if (!Glass || Glass->IsTwoSided() || Glass->GetBlendMode() != BLEND_Translucent ||
 				Part->GetCollisionEnabled() != ECollisionEnabled::NoCollision || !Part->IsVisible()) return false;
 			const double Side = Part->GetRelativeScale3D().Y;
 			const FQuat Pose = Part->GetRelativeRotation().Quaternion();
-			if (!Part->GetRelativeLocation().IsNearlyZero(.01)) return false;
+			const FVector Pivot(-19.2,0.,12.);
+			if (!(Part->GetRelativeLocation() + Pose.RotateVector(Pivot)).Equals(Pivot,.01)) return false;
 			if (Expected == ECanopyPose::Closed && !Pose.IsIdentity(.001)) return false;
-			if (Expected == ECanopyPose::Sliding && !(Pose.GetAngle() > 0 && Pose.GetAngle() < FMath::DegreesToRadians(91.))) return false;
-			if (Expected == ECanopyPose::Stowed && !Pose.Equals(FRotator(91,0,0).Quaternion(),.001)) return false;
+			if (Expected == ECanopyPose::Sliding && !(Pose.GetAngle() > 0 && Pose.GetAngle() < FMath::DegreesToRadians(64.))) return false;
+			if (Expected == ECanopyPose::Stowed && !Pose.Equals(FRotator(64,0,0).Quaternion(),.001)) return false;
 			if (Side < 0) bRight = true;
 			else bLeft = true;
 		}

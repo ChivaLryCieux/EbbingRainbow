@@ -13,6 +13,9 @@ enum class EOrbitalSFX : uint8
 	BombThrow,
 	SeismicRumble,
 	PlanetaryDetonation,
+	SkidA,
+	SkidB,
+	SkidC,
 	Count
 };
 
@@ -31,11 +34,14 @@ public:
 	void PlayGravityEnter();
 	void PlayGravityExit();
 	void PlayHullImpact(float Intensity);
+	void PlaySkid(const FVector& Contact, float Strength, bool bInside);
 	void PlayBombThrow();
 	void PlaySeismicRumble();
 	void PlayPlanetaryDetonation();
 
 protected:
+	virtual bool WantsSpatialAttenuation() const override { return true; }
+	int32 NextSkid = 0;
 	virtual int32 GetWaveformCount() const override { return static_cast<int32>(EOrbitalSFX::Count); }
 	virtual void SynthesizeAll() override;
 };

@@ -184,7 +184,7 @@ bool AOrbitalCharacter::CanFireWeapon() const
 void AOrbitalCharacter::LeaveSeat(AOrbitalSkiff& Skiff)
 {
 	AOrbitalStageActor* Stage = StageActor.Get();
-	Skiff.Park(Stage ? Stage->GetBodyHostActor(GetReferenceBodyIndex()) : nullptr);
+	Skiff.Park(Stage && IsReferenceCoRotating() ? Stage->GetBodyHostActor(GetReferenceBodyIndex()) : nullptr);
 	PilotedSkiff.Reset();
 	GetFirstPersonCameraComponent()->SetRelativeLocation(StandingCameraOffset);
 	SetActorHiddenInGame(false);
@@ -211,22 +211,19 @@ bool AOrbitalCharacter::TogglePilot(AOrbitalSkiff& Skiff)
 		const FQuat PilotView = GetViewQuat();
 		const int32 RefIdx = GetReferenceBodyIndex();
 		const bool bCoRot = IsReferenceCoRotating();
-		const FVector GravDir = GetActiveGravityDir();
-		const bool bClampParked = !GravDir.IsNearlyZero()
-			? (Skiff.IsNearWalkableSurface(GravDir, 280.f) && ShipVel.Size() <= 180.f)
-			: (ShipVel.Size() <= 40.f);
-
+		// Hand the hull its current frame and velocity even at a standstill.
+		// Only sustained physical support can put it to sleep.
 		LeaveSeat(Skiff);
-		if (!bClampParked)
-		{
-			Skiff.BeginUnpilotedFlight(StageActor.Get(), RefIdx, bCoRot, ShipVel);
-		}
+		Skiff.BeginUnpilotedFlight(StageActor.Get(), RefIdx, bCoRot, ShipVel, GetActiveZone());
 		SetActorLocation(Exit, false, nullptr, ETeleportType::TeleportPhysics);
 		RefreshOrbitalFrameAfterTeleport();
 		ReferenceFrame->RestoreViewAfterDisembark(PilotView);
-		if (!bClampParked && !ShipVel.IsNearlyZero())
+		Move->Velocity = ShipVel;
+		if (const AOrbitalStageActor* Stage = StageActor.Get())
 		{
-			Move->Velocity = ShipVel;
+			// The exit point can be on the other side of a capture boundary.
+			Move->Velocity += Stage->GetBodyVelocityAt(RefIdx, Skiff.GetActorLocation(), bCoRot)
+				- Stage->GetBodyVelocityAt(GetReferenceBodyIndex(), Exit, IsReferenceCoRotating());
 		}
 	}
 	else
@@ -522,6 +519,10 @@ void AOrbitalCharacter::SyncCameraAndBodyTransform(bool bTeleport)
 	SetActorRotation(GetBodyQuat(), TeleportMode);
 	if (UCameraComponent* Cam = GetFirstPersonCameraComponent())
 	{
+		if (const auto* Ship = GetPilotedSkiff())
+		{
+			Cam->SetRelativeLocation(Ship->GetPilotEyeOffset() + GetOrbitalMovement()->GetSkiffSeatOffset());
+		}
 		Cam->SetWorldRotation(GetViewQuat(), false, nullptr, TeleportMode);
 	}
 	if (APlayerController* PC = GetController<APlayerController>())

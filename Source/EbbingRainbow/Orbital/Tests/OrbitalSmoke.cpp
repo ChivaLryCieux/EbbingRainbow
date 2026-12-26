@@ -17,6 +17,7 @@
 #include "EngineUtils.h"
 #include "Components/PointLightComponent.h"
 #include "Components/ArrowComponent.h"
+#include "Components/BoxComponent.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -55,6 +56,7 @@
 #include "Orbital/OrbitalReferenceFrameComponent.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalSkiff.h"
+#include "Orbital/OrbitalSkiffTrail.h"
 #include "Orbital/OrbitalSolarSystem.h"
 #include "Orbital/OrbitalTerrainMesh.h"
 #include "Sanctum/SanctumEnemy.h"
@@ -420,8 +422,9 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		static uint32 GCapSerialBefore = 0;
 		static float GSkiffStartDist = 0.f;
 		static float GSkiffStartTangential = 0.f;
-		static float GSkiffBounceMinAlt = 0.f;
-		static float GSkiffBouncePeakVel = 0.f;
+		static float GSkiffMinAlt = 0.f;
+		static float GSkiffPeakRebound = 0.f;
+		static double GSeatStroke = 0.;
 		static FVector GSkiffTestGravityDir = -FVector::UpVector;
 		static FVector GUnpilotedStartLocal = FVector::ZeroVector;
 		static float GUnpilotedStartDist = 0.f;
@@ -429,7 +432,10 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 
 		const FTransform CalderaT = Caldera->CurrTransform;
 		const FVector PadLocalDir = -FVector::ForwardVector;
-		const float PadSurfaceR = CalderaZone->GetSurfaceRadiusAt(PadLocalDir);
+		// The observatory core blocks the centre of the terrain landing axis.
+		// For ship tests use a level deck on the same moving gravity body.
+		constexpr float DeckHeight = 1200.f;
+		const float PadSurfaceR = CalderaZone->GetSurfaceRadiusAt(PadLocalDir) + (SmokePhase >= 3 ? DeckHeight : 0.f);
 		const FVector PadWorldUp = CalderaT.TransformVectorNoScale(PadLocalDir).GetSafeNormal();
 		const FVector PadWorldBase = CalderaT.TransformPosition(PadLocalDir * PadSurfaceR);
 
@@ -565,12 +571,18 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 					PitchDeg, RollAlignDot);
 
 				// Board Skiff for piloted gravity & physics checks
+				auto* Deck = NewObject<UBoxComponent>(Caldera->Pivot.Get(), NAME_None, RF_Transient);
+				Deck->SetupAttachment(Caldera->Pivot->GetRootComponent());
+				Deck->InitBoxExtent(FVector(40.,3500.,3500.));
+				Deck->SetRelativeLocation(PadLocalDir * (PadSurfaceR + DeckHeight - 40.));
+				Deck->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+				Deck->RegisterComponent();
 				Ship->SetRepaired(true);
 				Hero->SetActorLocation(Ship->GetActorLocation() + FVector(0, 0, 50), false, nullptr, ETeleportType::TeleportPhysics);
 				if (!Hero->TogglePilot(*Ship)) { Fail(TEXT("Could not board Skiff for GravityTest")); return; }
 				// Ensure dampeners OFF
 				if (Hero->AreDampenersEnabled()) Hero->ToggleInertialDampeners();
-				const FVector HoverPos = PadWorldBase + PadWorldUp * 800.f;
+				const FVector HoverPos = PadWorldBase + PadWorldUp * (DeckHeight + 800.f);
 				Hero->SetActorLocation(HoverPos, false, nullptr, ETeleportType::TeleportPhysics);
 				Move->StopMovementImmediately();
 				Hero->RefreshOrbitalFrameAfterTeleport();
@@ -612,7 +624,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Piloted Skiff gravity fall PASS (v=%.0f cm/s, scale=%.2fG, fwd=%.2fdeg)"),
 					DownSpeed, Hero->GetActiveGravityScale(), FwdDeg);
 
-				// Hard impact bounce & no-tunnel check
+				// Hard landing: no rebound or tunnelling even on the impact frame.
 				const FVector HorizFwd = FVector::VectorPlaneProject(FVector::RightVector, PadWorldUp).GetSafeNormal();
 				const FVector HorizRight = FVector::CrossProduct(PadWorldUp, HorizFwd).GetSafeNormal();
 				const FQuat FlatQ = FMatrix(HorizFwd, HorizRight, PadWorldUp, FVector::ZeroVector).ToQuat().GetNormalized();
@@ -620,17 +632,20 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				Hero->SetActorLocation(PadWorldBase + PadWorldUp * 250.f, false, nullptr, ETeleportType::TeleportPhysics);
 				Hero->RefreshOrbitalFrameAfterTeleport();
 				Move->Velocity = -PadWorldUp * 850.f;
-				GSkiffBounceMinAlt = 10000.f;
-				GSkiffBouncePeakVel = 850.f;
+				GSkiffMinAlt = 10000.f;
+				GSkiffPeakRebound = 0.f;
+				GSeatStroke = 0.;
 				SmokePhase = 4;
 				SmokePhaseTime = 0.f;
 			}
 			return;
 		}
-		if (SmokePhase == 4) // Hard impact bounce / dissipation, then tangential skid friction
+		if (SmokePhase == 4)
 		{
 			const float Alt = FVector::Dist(Hero->GetActorLocation(), CalderaT.GetLocation()) - PadSurfaceR;
-			GSkiffBounceMinAlt = FMath::Min(GSkiffBounceMinAlt, Alt);
+			GSkiffMinAlt = FMath::Min(GSkiffMinAlt, Alt);
+			GSkiffPeakRebound = FMath::Max(GSkiffPeakRebound, float(Move->Velocity | PadWorldUp));
+			GSeatStroke = FMath::Max(GSeatStroke, Move->GetSkiffSeatOffset().Size());
 			if (Alt < -40.f)
 			{
 				Fail(FString::Printf(TEXT("Skiff tunneled below Caldera pad surface: alt=%.1fcm"), Alt));
@@ -638,13 +653,13 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			}
 			if (SmokePhaseTime >= 0.6f)
 			{
-				if (Move->Velocity.Size() >= GSkiffBouncePeakVel * 0.90f)
+				if (Move->Velocity.Size() > 25. || GSkiffPeakRebound > 10.f || GSeatStroke < .2 || GSeatStroke > 2.81)
 				{
-					Fail(FString::Printf(TEXT("Skiff impact did not dissipate velocity: %.1f"), Move->Velocity.Size()));
+					Fail(FString::Printf(TEXT("Skiff landing speed=%.1f rebound=%.1f seat=%.2f"), Move->Velocity.Size(), GSkiffPeakRebound, GSeatStroke));
 					return;
 				}
-				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff impact bounce/dissipation PASS (minAlt=%.1fcm endSpeed=%.0fcm/s)"),
-					GSkiffBounceMinAlt, Move->Velocity.Size());
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff inelastic landing PASS (minAlt=%.1fcm peakRebound=%.1fcm/s seat=%.2fcm)"),
+					GSkiffMinAlt, GSkiffPeakRebound, GSeatStroke);
 
 				// Tangential skid friction check while touching pad
 				const FVector HorizFwd = FVector::VectorPlaneProject(FVector::RightVector, PadWorldUp).GetSafeNormal();
@@ -657,6 +672,16 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		}
 		if (SmokePhase == 5) // Verify landing skid friction slows tangential slide
 		{
+			if (SmokePhaseTime > .15f && SmokePhaseTime < .25f)
+			{
+				const auto* Trail = Ship->FindComponentByClass<UOrbitalSkiffTrail>();
+				if (!Trail || !Trail->IsVisible() || !Trail->IsComponentTickEnabled() || Trail->GetNumSections() != 1
+					|| !Trail->GetMaterial(0) || Trail->GetMaterial(0)->GetName() != TEXT("M_SkiffContact"))
+				{
+					Fail(TEXT("Skiff contact trail not active during slide"));
+					return;
+				}
+			}
 			if (SmokePhaseTime >= 1.2f)
 			{
 				const FVector Tangential = FVector::VectorPlaneProject(Move->Velocity, PadWorldUp);
@@ -720,7 +745,92 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				}
 				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff deep-space 1 km/s speed cap PASS (speed=%.0f cm/s)"), Speed);
 
-				// Disembark mid-air at 12m above pad -> unpiloted Skiff MUST fall under gravity!
+				// Strike a thin wall at an angle in empty space. Its normal must
+				// absorb the hit without reversing motion or blocking the slide.
+				auto* Wall = NewObject<UBoxComponent>(StageActor, NAME_None, RF_Transient);
+				Wall->InitBoxExtent(FVector(10., 3000., 3000.));
+				Wall->SetWorldLocation(Ship->GetActorLocation() + FVector(1250., 0., 0.));
+				Wall->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+				Wall->RegisterComponent();
+				FVector V(20000., 8000., -1200.);
+				FVector Step = V * .1;
+				FSkiffContactResult Hit;
+				Ship->ResolveFlightTravel(Step, V, FVector::DownVector, 980.f, .1f, false, Hit);
+				if (!Hit.bHit || Hit.bGrounded || FMath::Abs(V.X) > 1. || V.Y < 500. || V.Y >= 8000.
+					|| V.Z >= 0. || Step.X >= 1250. || Step.Y >= 795.)
+				{
+					Fail(FString::Printf(TEXT("Skiff wall response V=%s step=%s"), *V.ToString(), *Step.ToString()));
+					return;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff wall scrape PASS (V=%s)"), *V.ToString());
+
+				// A narrow pillar catches only one outer wing. Mirror it, then
+				// span both wings: the latter must not favour the first sweep.
+				auto Strike = [&](double Side)
+				{
+					Wall->SetBoxExtent(FVector(10., Side == 0. ? 1000. : 36., 1200.));
+					Wall->SetWorldLocationAndRotation(Ship->GetActorTransform().TransformPosition({800., Side * 405., 0.}), Ship->GetActorQuat());
+					FVector SpeedIn = Ship->GetActorQuat().RotateVector({2400.,0.,-1200.});
+					FVector Travel = SpeedIn * .55;
+					FSkiffContactResult Result;
+					Ship->ResolveFlightTravel(Travel, SpeedIn, FVector::ZeroVector, 0.f, .55f, false, Result);
+					return Result;
+				};
+				const auto Left = Strike(-1.);
+				const auto Right = Strike(1.);
+				const auto Center = Strike(0.);
+				Wall->DestroyComponent();
+				if (Left.AngularImpulse.Z > -.4 || Right.AngularImpulse.Z < .4
+					|| Left.AngularImpulse.X > -.1 || Right.AngularImpulse.X < .1
+					|| !Center.bHit || !Center.AngularImpulse.IsNearlyZero(.01))
+				{
+					Fail(FString::Printf(TEXT("Wing torque left=%s right=%s centre=%s"),
+						*Left.AngularImpulse.ToString(), *Right.AngularImpulse.ToString(), *Center.AngularImpulse.ToString()));
+					return;
+				}
+				const auto* Trail = Ship->FindComponentByClass<UOrbitalSkiffTrail>();
+				if (!Trail || Trail->IsComponentTickEnabled() || Trail->IsVisible())
+				{
+					Fail(TEXT("Skiff trail still running in deep space"));
+					return;
+				}
+				Ship->ApplyContact(Right, FVector::ZeroVector, nullptr);
+				const FQuat Initial = Ship->GetActorQuat();
+				FQuat Pose = Initial;
+				for (int32 I = 0; I < 120 && Ship->IsSpinning(); ++I)
+					Pose = Ship->AdvanceImpactSpin(Pose, 1.f/60.f, false, true);
+				if (Ship->IsSpinning() || Pose.AngularDistance(Initial) < .1)
+				{
+					Fail(TEXT("Wing impulse did not rotate and stabilize"));
+					return;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff wing roll/yaw + trail lifetime PASS (left=%s right=%s angle=%.1fdeg)"),
+					*Left.AngularImpulse.ToString(), *Right.AngularImpulse.ToString(), FMath::RadiansToDegrees(Pose.AngularDistance(Initial)));
+
+				GUnpilotedStartLocal = Ship->GetActorLocation();
+				Move->Velocity = FVector(30., 0., 0.);
+				if (!Hero->TogglePilot(*Ship)) { Fail(TEXT("Deep space disembark failed")); return; }
+				SmokePhase = 10;
+				SmokePhaseTime = 0.f;
+			}
+			return;
+		}
+		if (SmokePhase == 10)
+		{
+			if (SmokePhaseTime >= .5f)
+			{
+				const FVector Drift = Ship->GetActorLocation() - GUnpilotedStartLocal;
+				if (!Ship->IsSimulatingUnpiloted() || !Ship->GetUnpilotedVelocity().Equals(FVector(30.,0.,0.), .1)
+					|| FMath::Abs(Drift.X - 30. * SmokePhaseTime) > 3.)
+				{
+					Fail(FString::Printf(TEXT("Slow space drift lost: %s"), *Drift.ToString()));
+					return;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff slow inertial drift PASS (%.1fcm)"), Drift.X);
+				Hero->SetActorLocation(Ship->GetActorTransform().TransformPosition(FVector(0.,0.,50.)), false, nullptr, ETeleportType::TeleportPhysics);
+				if (!Hero->TogglePilot(*Ship) || FMath::Abs(Move->Velocity.X - 30.) > .1) { Fail(TEXT("Drifting reboard lost velocity")); return; }
+
+				// Disembark mid-air at 12m above pad.
 				Hero->SetActorLocation(PadWorldBase + PadWorldUp * 1200.f, false, nullptr, ETeleportType::TeleportPhysics);
 				Move->StopMovementImmediately();
 				Hero->RefreshOrbitalFrameAfterTeleport();
@@ -744,6 +854,65 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				}
 				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Unpiloted Skiff gravity drop PASS (drop=%.0fcm)"),
 					GUnpilotedStartDist - EndDist);
+
+				// Within the old automatic parking range, exit with slight drift.
+				Hero->SetActorLocation(Ship->GetActorTransform().TransformPosition(FVector(0.,0.,50.)), false, nullptr, ETeleportType::TeleportPhysics);
+				if (!Hero->TogglePilot(*Ship)) { Fail(TEXT("Airborne reboard failed")); return; }
+				const FQuat Flat = FRotationMatrix::MakeFromZX(PadWorldUp, CalderaT.GetUnitAxis(EAxis::Y)).ToQuat();
+				Hero->GetReferenceFrameComponent()->EnterSkiffAttitude(Flat);
+				Hero->SetActorLocationAndRotation(PadWorldBase + PadWorldUp * 385., Flat, false, nullptr, ETeleportType::TeleportPhysics);
+				Hero->RefreshOrbitalFrameAfterTeleport();
+				Move->StopMovementImmediately();
+				SmokePhase = 12;
+				SmokePhaseTime = 0.f;
+			}
+			return;
+		}
+		if (SmokePhase == 12)
+		{
+			if (SmokePhaseTime >= .15f)
+			{
+				Move->Velocity = CalderaT.TransformVectorNoScale(FVector(0.,160.,0.));
+				GUnpilotedStartLocal = CalderaT.InverseTransformPosition(Ship->GetActorLocation());
+				if (!Hero->TogglePilot(*Ship))
+				{
+					FHitResult Block;
+					FCollisionQueryParams Params(SCENE_QUERY_STAT(LowExit), false, Hero);
+					Params.AddIgnoredActor(Ship);
+					World->SweepSingleByChannel(Block, Ship->GetActorLocation(), Ship->GetActorTransform().TransformPosition({192.,0.,-34.}),
+						Ship->GetActorQuat(), ECC_Pawn, FCollisionShape::MakeCapsule(Hero->GetSimpleCollisionRadius()+2.f, Hero->GetSimpleCollisionHalfHeight()+2.f), Params);
+					Fail(FString::Printf(TEXT("Low disembark failed at %.1f cm: %s"), -GUnpilotedStartLocal.X - PadSurfaceR, *GetNameSafe(Block.GetComponent())));
+					return;
+				}
+				SmokePhase = 11;
+				SmokePhaseTime = 0.f;
+			}
+			return;
+		}
+		if (SmokePhase == 11)
+		{
+			const FVector Travel = CalderaT.InverseTransformPosition(Ship->GetActorLocation()) - GUnpilotedStartLocal;
+			if (SmokePhaseTime >= .4f && SmokePhaseTime < .5f && (Travel.X < 18. || Travel.Y < 35.))
+			{
+				Fail(FString::Printf(TEXT("Low disembark froze in midair: %s"), *Travel.ToString()));
+				return;
+			}
+			if (SmokePhaseTime >= 2.f)
+			{
+				if (Travel.X < 75. || Travel.Y < 50. || Travel.Y > 225. || Ship->GetUnpilotedVelocity().Size() > 10.)
+				{
+					Fail(FString::Printf(TEXT("Low disembark did not settle: %s v=%.1f"), *Travel.ToString(), Ship->GetUnpilotedVelocity().Size()));
+					return;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff low exit + coast + ground stop PASS (%s)"), *Travel.ToString());
+
+				// Start outside capture in the translating frame and cross into
+				// the rotating frame while the player is elsewhere.
+				Ship->StopUnpilotedFlight();
+				Ship->Park(nullptr);
+				const FVector Inbound = CalderaT.TransformPosition(PadLocalDir * (CalderaZone->GetOuterRadius() + 600.));
+				Ship->SetActorLocation(Inbound, false, nullptr, ETeleportType::TeleportPhysics);
+				Ship->BeginUnpilotedFlight(StageActor, Caldera->BodyIndex, false, -PadWorldUp * 2800., nullptr);
 
 				// Sun 6DOF gravity capture check (on foot)
 				const FVector SunPos = Sun->GetActorLocation() + FVector::UpVector * 380000.f;
@@ -769,6 +938,13 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				}
 				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Sun 6DOF gravity capture PASS (scale=%.3fG v=%.0f cm/s)"),
 					Hero->GetActiveGravityScale(), TowardSun);
+				if (!Ship->IsSimulatingUnpiloted() || Ship->GetAttachParentActor() != Caldera->Pivot.Get()
+					|| (Ship->GetUnpilotedVelocity() | -PadWorldUp) < 2600.)
+				{
+					Fail(TEXT("Unpiloted Skiff failed independent capture into Caldera frame"));
+					return;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Unpiloted Skiff independent gravity capture PASS"));
 
 				// 引力捕获标题必须为纯中文，禁止中英文混用。
 				for (const FOrbitalBodyRuntime& Body : StageActor->GetBodies())
@@ -2034,6 +2210,30 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			Fail(TEXT("Skiff missing, unmoored, canopy not stowed or reachable from outside the cockpit"));
 			return;
 		}
+		TInlineComponentArray<USpotLightComponent*> WingLights(Ship);
+		int32 WingMask = 0;
+		for (const USpotLightComponent* Light : WingLights)
+		{
+			const FVector P = Light->GetRelativeLocation();
+			if (Light->GetAttachParent() != Ship->GetRootComponent() || !Light->IsVisible() ||
+				!Light->IsRegistered() || !Light->HasAnyFlags(RF_Transient) || !Light->CastShadows ||
+				Light->AttenuationRadius != 1000.f || Light->IndirectLightingIntensity != 0.f ||
+				Light->VolumetricScatteringIntensity != 0.f || Light->OuterConeAngle != 18.f ||
+				Light->Intensity != (P.Z > 0 ? Ship->UpperSearchlightIntensity : Ship->LowerSearchlightIntensity) ||
+				Light->GetRelativeRotation().Vector().X < .95 ||
+				!P.GetAbs().Equals(FVector(177,240,78), .1))
+			{
+				Fail(TEXT("Skiff strip light has an invalid attachment, range or cone"));
+				return;
+			}
+			WingMask |= 1 << ((P.Y > 0 ? 1 : 0) + (P.Z > 0 ? 2 : 0));
+		}
+		if (WingLights.Num() != 4 || WingMask != 15)
+		{
+			Fail(TEXT("Expected one spotlight per Skiff wing"));
+			return;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff four 10m strip spotlights PASS"));
 		GSkiffStart = Ship->GetActorTransform().GetRelativeTransform(Bodies[1].CurrTransform);
 		int32 SkiffCount = 0;
 		for (TActorIterator<AOrbitalSkiff> It(GetWorld()); It; ++It) ++SkiffCount;

@@ -2,6 +2,7 @@
 #include "Orbital/OrbitalAudio.h"
 #include "Orbital/OrbitalCharacter.h"
 #include "Orbital/OrbitalSkiff.h"
+#include "Orbital/OrbitalSceneBuilder.h"
 #include "GameFramework/Character.h"
 
 UOrbitalMovementComponent::UOrbitalMovementComponent()
@@ -24,6 +25,8 @@ UOrbitalMovementComponent::UOrbitalMovementComponent()
 
 void UOrbitalMovementComponent::EnterZeroG()
 {
+	SeatCompression = FVector::ZeroVector;
+	SkiffImpactAudioCooldown = 0.f;
 	PendingZeroGAccel = FVector::ZeroVector;
 	PendingZeroGGravityAccel = FVector::ZeroVector;
 	bSkiffGrounded = false;
@@ -132,6 +135,13 @@ float UOrbitalMovementComponent::GetMaxSpeed() const
 	return Super::GetMaxSpeed();
 }
 
+FVector UOrbitalMovementComponent::GetSkiffSeatOffset() const
+{
+	// Critically damped displacement in seat space, without rotating aim.
+	const float T = SeatImpactTime / .045f;
+	return T < 10.f ? SeatCompression * (T * FMath::Exp(1.f - T)) : FVector::ZeroVector;
+}
+
 void UOrbitalMovementComponent::PhysCustom(float deltaTime, int32 Iterations)
 {
 	if (CustomMovementMode != static_cast<uint8>(EOrbitalCustomMoveMode::ZeroG))
@@ -150,7 +160,7 @@ void UOrbitalMovementComponent::PhysCustom(float deltaTime, int32 Iterations)
 	SkiffImpactAudioCooldown = FMath::Max(0.f, SkiffImpactAudioCooldown - deltaTime);
 
 	const auto* Hero = Cast<AOrbitalCharacter>(GetCharacterOwner());
-	const auto* Ship = Hero ? Hero->GetPilotedSkiff() : nullptr;
+	auto* Ship = Hero ? Hero->GetPilotedSkiff() : nullptr;
 	const float EffectiveLimit = GetMaxSpeed();
 
 	const FVector GravityAccel = PendingZeroGGravityAccel;
@@ -238,14 +248,24 @@ void UOrbitalMovementComponent::PhysCustom(float deltaTime, int32 Iterations)
 		const float GravityMag = bHasGravity ? GravityAccel.Size() : 0.f;
 		Ship->ResolveFlightTravel(
 			Adjusted, Velocity, GravityDir, GravityMag, deltaTime,
-			!PendingZeroGAccel.IsNearlyZero(), /*bEnableBounce=*/true, Contact, false);
+			!PendingZeroGAccel.IsNearlyZero(), Contact, false);
 		bSkiffGrounded = Contact.bGrounded;
+		const AOrbitalStageActor* Stage = Hero->GetStageActor();
+		Ship->ApplyContact(Contact, GravityAccel, Stage && Hero->IsReferenceCoRotating()
+			? Stage->GetBodyHostActor(Hero->GetReferenceBodyIndex()) : nullptr);
 		if (Contact.bGrounded)
 		{
-			SkiffGroundNormal = Contact.ImpactNormal;
+			SkiffGroundNormal = Contact.GroundNormal;
 		}
+		SeatImpactTime += deltaTime;
 		if (Contact.bHit && Contact.ImpactSpeed > 220.f && SkiffImpactAudioCooldown <= 0.f)
 		{
+			if (Contact.ImpactSpeed > 400.f)
+			{
+				const float Stroke = FMath::Min(2.8f, (Contact.ImpactSpeed - 400.f) * .002f);
+				SeatCompression = Ship->GetActorQuat().UnrotateVector(-Contact.ImpactNormal) * Stroke;
+				SeatImpactTime = 0.f;
+			}
 			if (UOrbitalAudioSubsystem* Audio = UOrbitalAudioSubsystem::Get(GetCharacterOwner()))
 			{
 				Audio->PlayHullImpact(FMath::Clamp(Contact.ImpactSpeed / 1800.f, 0.25f, 1.f));

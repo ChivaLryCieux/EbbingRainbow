@@ -32,6 +32,13 @@ def check(ship, habitat):
     meshes = ship.get_components_by_class(ue.StaticMeshComponent)
     names = [m.static_mesh.get_name() for m in meshes if m.static_mesh]
     assert names.count("SM_Skiff") == 1 and names.count("SM_SkiffCanopy") == 2, names
+    lights = ship.get_components_by_class(ue.SpotLightComponent)
+    assert len(lights) == 4
+    for light in lights:
+        upper = light.get_editor_property('relative_location').z > 0
+        expected = ship.get_editor_property('upper_searchlight_intensity' if upper else 'lower_searchlight_intensity')
+        assert abs(light.get_editor_property('intensity') - expected) < .001
+        assert light.get_editor_property('attenuation_radius') == 1000.
     eye, = ship.get_components_by_class(ue.ArrowComponent)
     assert eye.get_attach_parent() == ship.root_component
     scale = ship.get_actor_scale3d()

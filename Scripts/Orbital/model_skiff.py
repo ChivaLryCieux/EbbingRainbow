@@ -4,6 +4,8 @@ from math import cos, pi, radians, sin, tan, tau
 import sys
 import bpy
 import bmesh
+from mathutils import Matrix
+from mathutils.bvhtree import BVHTree
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]/'Common'), str(Path(__file__).resolve().parent)]
 from _project_paths import PROJECT_ROOT
@@ -12,7 +14,10 @@ from model_meridian import WHITE, PEARL, DARK, IRON, STEEL, TRIM, CELL, CABIN, S
 
 glass = m.materials.pop()
 scene = m.scene
-for slot, color in [(TRIM, (.71, .48, .22)), (STRIP, (.79, .81, .84)), (SIGNAL, (.79, .81, .84))]:
+for i, mat in enumerate(m.materials):
+    mat.node_tree.nodes.get('Principled BSDF').inputs['Emission Strength'].default_value = 1.1 if i == STRIP else 0.
+for slot, color in [(WHITE, (.60,.60,.60)), (TRIM, (.61,.43,.24)), (STRIP, (.79,.81,.84)),
+                    (SIGNAL, (.34,.36,.38)), (CABIN, (.34,.36,.38))]:
     mat = m.materials[slot]
     mat.diffuse_color = (*color, 1.)
     shader = mat.node_tree.nodes.get('Principled BSDF')
@@ -22,13 +27,16 @@ for slot, color in [(TRIM, (.71, .48, .22)), (STRIP, (.79, .81, .84)), (SIGNAL, 
 
 # Smooth opaque cover glass over a black backing. The suit HUD provides the graphics.
 display = bpy.data.materials.new('DisplayGlass')
-display.diffuse_color = (.007, .009, .012, 1.)
+display.diffuse_color = (.026, .029, .032, 1.)
 if not display.node_tree:
     display.use_nodes = True
 shader = display.node_tree.nodes.get('Principled BSDF')
 shader.inputs['Base Color'].default_value = display.diffuse_color
-shader.inputs['Roughness'].default_value = .27
-shader.inputs['Specular IOR Level'].default_value = .21
+shader.inputs['Roughness'].default_value = .24
+# Source-file preview at EV 2. UE varies the backlight with eye adaptation.
+shader.inputs['Emission Color'].default_value = (1.,1.,1.,1.)
+shader.inputs['Emission Strength'].default_value = .071
+shader.inputs['Specular IOR Level'].default_value = .31
 DISPLAY = len(m.materials)
 m.materials.append(display)
 
@@ -126,7 +134,7 @@ def wing(side, tier):
     # A slim dark reveal beneath the white shell, set back from both edges.
     for w in (.018, .982):
         piping(IRON, [surface(.22+2.56*q,w,-1) for q in steps(80)], .012)
-    # Three concave fillets enclose a tiny luminous lens at the wing root.
+    # Three concave fillets enclose a tiny silver lens at the wing root.
     def trace(mat, curve, r):
         piping(mat, [surface(*bezier(curve,q)) for q in steps(36)], r, .64)
     for curve in [
@@ -137,11 +145,11 @@ def wing(side, tier):
     for t, bend in [(.79,-.055),(1.76,.09),(2.37,-.12)]:
         trace(IRON, [(t,.01),(t+bend,.3),(t+bend,.7),(t,.99)], .006)
     # Layer the lens above its bezel so the smaller inserts remain visible.
-    for radius, mat, lift in [(.122, TRIM, 0.), (.091, STEEL, .022), (.049, STRIP, .043)]:
+    for radius, mat, lift in [(.122, TRIM, 0.), (.091, STEEL, .022), (.049, SIGNAL, .043)]:
         path = [surface(1.9+radius*(2*q-1),.30) + V((0,0,tier*lift)) for q in steps(16)]
         piping(mat, path, lambda q: radius*(.05+.51*sin(pi*q)), .59)
 
-    # Tapered cyan blade set in a graphite socket on the forward-facing edge.
+    # Tapered silver strip set in a graphite socket on the forward-facing edge.
     def slit(mat, start, end, offset, size):
         path = []
         for q in steps(32):
@@ -178,8 +186,7 @@ def visor(angle, latitude, extra=0.):
 
 
 def pressure_hull():
-    # The nose is a surface of revolution about local Y. It shares its
-    # perimeter with the rotating glass, even at intermediate pitch angles.
+    # Return the fixed cheek beneath the moving seal to close the side gap.
     for low, high in [(-92,-34),(69,92)]:
         m.part.loft(WHITE, [[visor(low+(high-low)*t,b) for t in steps(16)] +
                            [visor(low+(high-low)*t,b,-.095) for t in reversed(steps(16))]
@@ -187,7 +194,7 @@ def pressure_hull():
     for side in SIGNS:
         m.part.loft(PEARL, [[visor(-92+184*t,b*side) for t in steps(40)] +
                            [visor(-92+184*t,b*side,-.09) for t in reversed(steps(40))]
-                           for b in (71,74,78,82,86,89)])
+                           for b in (64,67,71,74,78,82,86,89)])
         for mat,y0,y1,r in [(IRON,.925,1.04,.384),(TRIM,1.039,1.069,.328),
                             (DARK,1.067,1.08,.30),(STEEL,1.08,1.11,.238),(CELL,1.11,1.12,.175)]:
             m.part.loft(mat, [[V((r*cos(a),side*y,r*sin(a))) for a in
@@ -212,7 +219,7 @@ def pressure_hull():
         (IRON,[(-3.00,.302),(-2.92,.344),(-2.71,.36)]),
         (TRIM,[(-2.79,.364),(-2.75,.368)]),
         (DARK,[(-3.02,.275),(-2.99,.28)]),
-        (STRIP,[(-3.03,.217),(-3.01,.23)]),
+        (SIGNAL,[(-3.03,.217),(-3.01,.23)]),
         (CELL,[(-3.04,.17),(-3.02,.18)])]:
         spindle(mat, [(x,r,r) for x,r in rings])
     for side in SIGNS:
@@ -259,21 +266,13 @@ def cockpit():
     box(PEARL,-.49,0,.12,.16,.87,1.10,.14)
     box(DARK,-.39,0,.12,.14,.74,1.02,.12)
     box(IRON,-.396,0,.59,.19,.59,.37,.085)
-    # A single low console pitched toward the eye. The outboard edges turn
-    # slightly inwards, leaving a continuous dark field behind the suit HUD.
+    # Taper the support back beneath the laminated console.
     shell(DARK,[(.81,0,-.13,.76,.43,.064),(.91,0,-.13,.80,.46,.074),
                 (1.02,0,-.18,.56,.34,.065)])
-    def fascia(mat, rings):
-        m.part.loft(mat, [[V((x+.17*z-.10*y*y, y, .064+z))
-                           for y,z in m.profile(width,height,cut)]
-                          for x,width,height,cut in rings])
-    fascia(DARK, [(.790,.85,.292,.038),(.811,.89,.316,.048),(.87,.84,.28,.045)])
-    fascia(IRON, [(.783,.826,.274,.034),(.793,.854,.296,.041)])
-    fascia(DISPLAY, [(.773,.795,.249,.028),(.780,.817,.267,.034),(.788,.817,.267,.034)])
     for s in SIGNS:
         box(IRON,0,s*.694,-.139,1.10,.21,.36,.068)
         box(WHITE,.09,s*.701,.04,1.02,.18,.086,.022)
-        box(STRIP,.17,s*.694,.09,.76,.025,.015)
+        box(STEEL,.17,s*.694,.09,.76,.025,.015)
         beam(IRON,(.23,s*.415,-.23),(.117,s*.37,.037),.038)
         beam(DARK,(.117,s*.37,.037),(.154,s*.37,.166),.035)
         box(TRIM,.155,s*.37,.165,.094,.089,.061,.021)
@@ -284,16 +283,77 @@ def cockpit():
             box(PEARL,-.5-j*.13,s*.35,-.20,.07,.14,.05)
 
 
+def instrument_panel():
+    # Work in the tilted display plane, metres, with -X facing the pilot.
+    def point(x, y, z):
+        return V((x+.17*z, y, .064+z))
+
+    def layer(mat, rings):
+        m.part.loft(mat, [[point(x,y,z) for y,z in m.profile(w,h,c)]
+                          for x,w,h,c in rings])
+
+    def inset(mat, x, y, z, w, h, depth, cut=0):
+        m.part.loft(mat, [[point(d,y+dy,z+dz) for dy,dz in m.profile(w,h,cut)]
+                          for d in (x,x+depth)])
+
+    def disc(mat, y, z, rings, sides=24):
+        m.part.loft(mat, [[point(x,y+r*cos(tau*j/sides),z+r*sin(tau*j/sides))
+                           for j in range(sides)] for x,r in rings])
+
+    # A stepped titanium chassis, champagne reveal, rubber isolation gap,
+    # then a recessed glass face with a finely polished bevel.
+    layer(DARK, [(.791,.946,.301,.054),(.810,.982,.332,.062),(.864,.919,.287,.051)])
+    layer(IRON, [(.777,.939,.298,.051),(.787,.958,.315,.056),(.803,.966,.319,.057)])
+    layer(TRIM, [(.774,.851,.284,.041),(.780,.862,.294,.045)])
+    layer(DARK, [(.770,.840,.277,.039),(.776,.857,.287,.043)])
+    layer(STEEL,[(.766,.823,.265,.035),(.772,.83,.272,.036)])
+    layer(DISPLAY,[(.761,.804,.249,.029),(.764,.815,.259,.032),(.771,.815,.259,.032)])
+
+    for side in SIGNS:
+        # Removable side rails. Dark countersinks and hex sockets are actual
+        # stepped geometry so the tiny rims catch the same light as the case.
+        y = side*.445
+        inset(DARK,.770,y,0,.048,.216,.010,.012)
+        inset(IRON,.767,y,0,.043,.209,.009,.010)
+        for z in (-.081,.081):
+            disc(DARK,y,z,[(.762,.012),(.768,.015)])
+            disc(STEEL,y,z,[(.759,.0085),(.761,.0105),(.765,.0105)])
+            disc(DARK,y,z,[(.758,.0048),(.760,.0048)],6)
+        for j in range(-3,4):
+            inset(DARK,.765,y,j*.014,.029,.006,.004,.0015)
+        # The outer etched indexing marks leave the projected HUD area clear.
+        for j in range(-5,6):
+            width = .022 if j == 0 else (.012 if abs(j) == 5 else .006)
+            inset(TRIM if j == 0 else IRON,.760,side*(.388-width/2),j*.017,width,.002,.002)
+        for z in (-.107,.107):
+            inset(STEEL,.760,side*.336,z,.063,.0015,.002)
+            inset(TRIM,.760,side*.294,z,.012,.002,.002)
+        # A split brow with a narrow shadow line, no lamps facing the pilot.
+        inset(DARK,.774,side*.214,.144,.311,.006,.006,.002)
+        inset(STEEL,.772,side*.214,.148,.306,.002,.004)
+    inset(TRIM,.771,0,.145,.042,.004,.008,.001)
+
+
 def canopy():
     # No center mullion. Mirror the half mesh about Y in the actor.
-    rows = [[visor(-34+103*t,72*q) for q in steps(28)] for t in steps(40)]
+    # Separate outer arc. End the transparent surface inside the side
+    # seals, short of the stationary hinge discs.
+    rows = [[visor(-34+103*t,66*q,.038) for q in steps(32)] for t in steps(48)]
     m.part = Skin('07 | Visor frame')
     for angle in (-34,69):
-        piping(DARK, [visor(angle,72*q) for q in steps(32)], .046, axis=(1,0,0))
-        piping(TRIM, [visor(angle,72*q,.033) for q in steps(32)], .024, axis=(1,0,0))
-    for mat, lat, offset, size in [(IRON,72,0,.049),(TRIM,71,.033,.024),
-                                    (PEARL,73,.015,.023),(CABIN,73,.037,.008)]:
-        piping(mat, [visor(-34+103*t,lat,offset) for t in steps(40)], size, axis=(0,1,0))
+        piping(DARK, [visor(angle,66*q,.038) for q in steps(32)], .032, axis=(1,0,0))
+        piping(TRIM, [visor(angle,66*q,.060) for q in steps(32)], .016, axis=(1,0,0))
+    for mat, lat, offset, size in [(IRON,66,.038,.036),(TRIM,65,.060,.016),
+                                    (PEARL,67,.050,.019),(CABIN,67,.066,.006)]:
+        piping(mat, [visor(-34+103*t,lat,offset) for t in steps(48)], size, axis=(0,1,0))
+    # Low-profile external linkage. Its axle is the fixed pivot used by
+    # AOrbitalSkiff::UpdateCanopyPose, behind and above the pilot origin.
+    m.part.loft(IRON, [[V((x,y+dy,z+dz)) for dy,dz in m.profile(w,h,.009)]
+                       for x,y,z,w,h in [(-.20,1.147,.120,.048,.097),(.398,1.147,.105,.044,.072),
+                                         (.470,1.102,.097,.110,.068),(.506,1.026,.091,.185,.060)]])
+    for mat,y0,y1,r in [(IRON,1.121,1.165,.074),(TRIM,1.165,1.173,.057),(DARK,1.173,1.179,.043)]:
+        m.part.loft(mat, [[V((-.192+r*cos(a),y,.12+r*sin(a))) for a in
+                           [tau*j/24 for j in range(24)]] for y in (y0,y1)])
     m.part.complete()
     mesh = bpy.data.meshes.new('Laminated glass')
     n = len(rows[0])
@@ -309,21 +369,55 @@ def canopy():
     for i,loop in enumerate(mesh.loops):
         u,v = divmod(loop.vertex_index,n)
         uv[i].uv = (u/(len(rows)-1),v/(n-1))
-    glass.diffuse_color = (.045,.155,.215,.56)
+    glass.diffuse_color = (.92,.92,.92,.11)
     shader = glass.node_tree.nodes.get('Principled BSDF')
-    shader.inputs['Base Color'].default_value = (.045,.155,.215,1)
-    shader.inputs['Alpha'].default_value = .56
+    shader.inputs['Base Color'].default_value = (.92,.92,.92,1)
+    shader.inputs['Alpha'].default_value = .11
+    shader.inputs['Roughness'].default_value = .14
     obj = bpy.data.objects.new('08 | Laminated glass',mesh)
     scene.collection.objects.link(obj)
+
+
+def check_opening(fixed, moving):
+    # Both halves are mirrored about Y. Test their actual triangles against
+    # the shell, hinges, cockpit, controls and wings at half-degree intervals.
+    def tree(obj, pose):
+        return BVHTree.FromPolygons([pose @ v.co for v in obj.data.vertices],
+                                    [f.vertices[:] for f in obj.data.polygons])
+
+    body = [(obj.name, tree(obj, obj.matrix_world)) for obj in fixed]
+    pivot = V((-.192,0,.12))
+    for i in range(129):
+        angle = .5*i
+        # Blender and UE have opposite pitch signs.
+        pose = Matrix.Translation(pivot) @ Matrix.Rotation(radians(-angle),4,'Y') @ Matrix.Translation(-pivot)
+        for obj in moving:
+            pane = tree(obj, pose @ obj.matrix_world)
+            for name, mesh in body:
+                assert not pane.overlap(mesh), (angle, obj.name, name)
+    print('Skiff: 129 canopy poses clear of hull and wings PASS')
 
 
 def check_view():
     # Instrument edges and the footwell must stay inside the rotating visor.
     station = scene.objects['06 | Pilot station']
-    for v in station.data.vertices:
+    console = scene.objects['06b | Laminated instrument console']
+    for v in (*station.data.vertices, *console.data.vertices):
         x,y,z = v.co
         if x > 0:
             assert (x*x+z*z)/1.21**2 + (y/.98)**2 < .99, v.co
+    # Only the four forward strips emit. Check the light mounts against
+    # the actual FBX geometry (Blender +Y maps to Unreal -Y).
+    for obj in scene.objects:
+        if obj.type != 'MESH':
+            continue
+        strip_verts = {i for f in obj.data.polygons if f.material_index == STRIP for i in f.vertices}
+        if not obj.name.startswith('Wing |'):
+            assert not strip_verts, obj.name
+            continue
+        mount = V((1.77, 2.40, .78))
+        assert min((V(tuple(map(abs,obj.data.vertices[i].co))) - mount).length
+                   for i in strip_verts) < .05, obj.name
     graph=bpy.context.evaluated_depsgraph_get()
     for pitch in range(-10,26,5):
         for yaw in range(-44,45,2):
@@ -368,6 +462,9 @@ m.part.complete()
 m.part = m.Assembly('06 | Pilot station')
 cockpit()
 m.part.complete()
+m.part = Skin('06b | Laminated instrument console')
+instrument_panel()
+m.part.complete()
 hull=list(scene.objects)
 canopy()
 leaf=[o for o in scene.objects if o not in hull]
@@ -376,6 +473,7 @@ for obj in leaf:
     mirror.scale.y=-1
     scene.collection.objects.link(mirror)
 check_view()
+check_opening(hull, [o for o in scene.objects if o not in hull])
 m.studio()
 scene.camera.data.lens = 56
 scene.camera.location=(11,-11,6)

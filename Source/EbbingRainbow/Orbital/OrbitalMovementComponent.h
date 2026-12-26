@@ -35,6 +35,7 @@ public:
 	void ClearZeroGGravityAccel() { PendingZeroGGravityAccel = FVector::ZeroVector; bSkiffGrounded = false; }
 	bool IsSkiffGrounded() const { return bSkiffGrounded; }
 	const FVector& GetSkiffGroundNormal() const { return SkiffGroundNormal; }
+	FVector GetSkiffSeatOffset() const;
 	void SetMatchTargetVelocity(bool bEnabled, const FVector& InTargetVelocity);
 	void AddZeroGImpulse(const FVector& DeltaVelocity);
 	void SetAtmosphereForce(float InDragRate, const FVector& InWindVelocityWorld);
@@ -58,6 +59,8 @@ private:
 	bool bSkiffGrounded = false;
 	FVector SkiffGroundNormal = FVector::UpVector;
 	float SkiffImpactAudioCooldown = 0.f;
+	FVector SeatCompression = FVector::ZeroVector;
+	float SeatImpactTime = 0.f;
 	bool bBoosting = false;
 	bool bBraking = false;
 	bool bInertialDampeners = false;

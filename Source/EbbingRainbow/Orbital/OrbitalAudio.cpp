@@ -142,6 +142,43 @@ void UOrbitalAudioSubsystem::SynthesizeAll()
 		}
 		FinalizePCM(Buf, Waveforms[static_cast<int32>(EOrbitalSFX::PlanetaryDetonation)]);
 	}
+
+	// Overlapping grains of rough metal. Noise excites two inharmonic
+	// resonances, with irregular stick-slip catches over a low rumble.
+	for (int32 Grain = 0; Grain < 3; ++Grain)
+	{
+		TArray<float> Buf = MakeFloatBuffer(.21f);
+		float Bass = 0.f, Mid = 0.f, Catch = 0.f;
+		float A = 0.f, B = 0.f, C = 0.f, D = 0.f;
+		const float Low = 1.96f * FMath::Cos(2.f * PI * (390.f + 27.f * Grain) / SampleRate);
+		const float High = 1.974f * FMath::Cos(2.f * PI * (1780.f - 85.f * Grain) / SampleRate);
+		for (int32 I = 0; I < Buf.Num(); ++I)
+		{
+			const float White = Rng.FRandRange(-1.f, 1.f);
+			Bass += .019f * (White - Bass);
+			Mid += .33f * (White - Mid);
+			Catch = Rng.FRand() < .0023f ? Rng.FRandRange(.4f, 1.f) : Catch * .994f;
+			const float Grit = (Mid - Bass) * (.28f + Catch);
+			const float Ring = Low * A - .9604f * B + Grit * .007f;
+			const float Scrape = High * C - .974169f * D + Grit * .019f;
+			B = A;
+			A = Ring;
+			D = C;
+			C = Scrape;
+			const float Envelope = FMath::Sin(PI * I / Buf.Num());
+			Buf[I] = Envelope * (2.8f * Bass + .55f * Grit + .7f * Ring + .4f * Scrape);
+		}
+		FinalizePCM(Buf, Waveforms[static_cast<int32>(EOrbitalSFX::SkidA) + Grain]);
+	}
+}
+
+void UOrbitalAudioSubsystem::PlaySkid(const FVector& Contact, float Strength, bool bInside)
+{
+	const int32 Index = static_cast<int32>(EOrbitalSFX::SkidA) + NextSkid;
+	NextSkid = (NextSkid + 1) % 3;
+	const float Pitch = .75f + Strength * .42f;
+	if (bInside) PlayPCM2D(Index, .62f * Strength, Pitch, .1f);
+	else PlayPCMAtLocation(Index, Contact, .9f * Strength, Pitch, .1f);
 }
 
 void UOrbitalAudioSubsystem::PlayThrusterPulse(float Intensity, bool bBoost, bool bBrake)

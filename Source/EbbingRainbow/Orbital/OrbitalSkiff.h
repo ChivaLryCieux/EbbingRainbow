@@ -11,19 +11,24 @@ class AOrbitalStageActor;
 class UArrowComponent;
 class UPoseableMeshComponent;
 class UStaticMeshComponent;
+class UOrbitalSkiffTrail;
 
 struct FSkiffContactResult
 {
 	bool bHit = false;
 	bool bGrounded = false;
 	float ImpactSpeed = 0.f;
+	FVector GroundNormal = FVector::UpVector;
+	FVector GroundPoint = FVector::ZeroVector;
+	FVector SlideVelocity = FVector::ZeroVector;
+	FVector AngularImpulse = FVector::ZeroVector; // body-space change in rad/s
 	FVector ImpactNormal = FVector::UpVector;
 	FVector ImpactPoint = FVector::ZeroVector;
 };
 
 /**
  * Independent physics component for an unpiloted Skiff so exiting in mid-air
- * or with residual velocity lets it fall, bounce, experience atmospheric drag,
+ * or with residual velocity lets it fall, skid, experience atmospheric drag,
  * and settle onto walkable terrain without enabling AOrbitalSkiff's ActorTick
  * (which stays reserved strictly for canopy sliding).
  */
@@ -35,7 +40,7 @@ class EBBINGRAINBOW_API UOrbitalSkiffPhysicsComponent : public UActorComponent
 public:
 	UOrbitalSkiffPhysicsComponent();
 
-	void BeginFlight(AOrbitalStageActor* InStage, int32 InRefBodyIndex, bool bInCoRotating, const FVector& InVelocity);
+	void BeginFlight(AOrbitalStageActor* InStage, int32 InRefBodyIndex, bool bInCoRotating, const FVector& InVelocity, AOrbitalGravityZone* InZone);
 	void StopFlight();
 
 	bool IsSimulating() const { return bSimulating; }
@@ -64,6 +69,21 @@ class EBBINGRAINBOW_API AOrbitalSkiff : public AActor
 
 public:
 	AOrbitalSkiff();
+	virtual void PostRegisterAllComponents() override;
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
+	virtual void PostEditUndo() override;
+	UFUNCTION(CallInEditor, Category="Skiff|Effects", meta=(DisplayName="预览着陆火花和扬尘"))
+	void PreviewSkid();
+#endif
+
+	/** Per lamp, in candela. Left and right share an intensity. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Skiff|Lighting", meta=(DisplayName="上翼探照灯强度 (cd)", ClampMin="0", UIMax="300", Delta="1"))
+	float UpperSearchlightIntensity = 65.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Skiff|Lighting", meta=(DisplayName="下翼探照灯强度 (cd)", ClampMin="0", UIMax="300", Delta="1"))
+	float LowerSearchlightIntensity = 24.f;
+
 	virtual void Tick(float DeltaSeconds) override;
 
 	void Park(AActor* Host);
@@ -77,6 +97,9 @@ public:
 	void SetRepaired(bool bInRepaired);
 	bool FindExit(const AOrbitalCharacter& Hero, FVector& OutPosition) const;
 	bool AllowsAttitude(const FQuat& Rotation) const;
+	void ApplyContact(const FSkiffContactResult& Contact, const FVector& Gravity, AActor* SurfaceFrame);
+	FQuat AdvanceImpactSpin(const FQuat& Attitude, float Dt, bool bGrounded, bool bStabilize);
+	bool IsSpinning() const { return !ImpactSpin.IsNearlyZero(.01); }
 	void ResolveFlightTravel(
 		FVector& Delta,
 		FVector& Velocity,
@@ -84,12 +107,10 @@ public:
 		float GravityMag,
 		float DeltaSeconds,
 		bool bThrusting,
-		bool bEnableBounce,
 		FSkiffContactResult& OutContact,
 		bool bIgnorePawns = false) const;
 	void LimitTravel(FVector& Delta, FVector& Velocity) const;
-	bool IsNearWalkableSurface(const FVector& GravityDir, float MaxDistCm = 280.f) const;
-	void BeginUnpilotedFlight(AOrbitalStageActor* InStage, int32 InRefBodyIndex, bool bInCoRotating, const FVector& InVelocity);
+	void BeginUnpilotedFlight(AOrbitalStageActor* InStage, int32 InRefBodyIndex, bool bInCoRotating, const FVector& InVelocity, AOrbitalGravityZone* InZone);
 	void StopUnpilotedFlight();
 	FVector GetUnpilotedVelocity() const;
 	bool IsSimulatingUnpiloted() const;
@@ -97,6 +118,13 @@ public:
 	bool HasHull() const;
 
 private:
+	UOrbitalSkiffTrail* GetOrCreateTrail();
+	TWeakObjectPtr<UOrbitalSkiffTrail> Trail;
+	FVector ImpactSpin = FVector::ZeroVector;
+	double NextSkidSound = 0.;
+	double NextDebris = 0.;
+	double NextStrike = 0.;
+	void RefreshSearchlights();
 	void SetCanopyOpen(bool bOpen, bool bImmediate = false);
 	void UpdateCanopyPose();
 	void SeatPilot(AOrbitalCharacter& Hero);
