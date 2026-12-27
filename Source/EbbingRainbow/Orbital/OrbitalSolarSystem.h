@@ -158,6 +158,7 @@ class EBBINGRAINBOW_API AOrbitalSunActor : public AActor
 
 public:
 	AOrbitalSunActor();
+	virtual void PostRegisterAllComponents() override;
 
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;

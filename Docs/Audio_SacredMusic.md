@@ -1,6 +1,6 @@
 # 🎵 程序化神性配乐系统（`Audio/ERSacredMusicSubsystem`）
 
-> 归属《虹不我与》。通用约束见根目录 `AGENTS.md`，路径、构建与自动化命令见[开发与自动化](Development.md)。
+> 归属《虹不我与》。通用约束见根目录 `AGENTS.md`，路径、构建与自动化命令见[开发与自动化](Development.md)，实时战斗与武器音效底座见[程序化 DSP 音效底座](Audio_ProceduralSFX.md)。
 
 轨道探索使用器乐主题曲[《第五轨道的回信》](../Art/Audio/FifthOrbit/README.md)，圣匣内部使用下列 10 条神性配乐音轨。两套配乐共用音乐子系统。
 

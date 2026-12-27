@@ -1,4 +1,6 @@
 #include "Sanctum/SanctumEncounter.h"
+#include "Campaign/ERCombatVFX.h"
+#include "Environment/ERLightFilaments.h"
 #include "Campaign/ERLayerGameModeBase.h"
 #include "Campaign/ERHealthComponent.h"
 #include "Campaign/ERProjectilePoolSubsystem.h"
@@ -139,9 +141,13 @@ bool ASanctumEncounter::TryHitTrialCore(const FVector& SegmentStart, const FVect
 			CoreStates[J].HitFlashTimer = 0.14f;
 		}
 		Host->NotifyHitFeedback();
+		const FVector Incident = (SegmentEnd - SegmentStart).GetSafeNormal();
+		if (auto* VFX = GetWorld()->GetSubsystem<UERCombatVFX>())
+			VFX->Impact(Cores[J]->GetComponentLocation() - Incident * 90., -Incident, Incident, this);
 		if (Integrity[J] <= 0)
 		{
 			const FVector CoreLoc = Cores[J]->GetComponentLocation();
+			UERLightFilaments::Shatter(GetRootComponent(), CoreLoc);
 			Cores[J]->SetVisibility(false);
 			CorePendingShots.RemoveAll([J](const FCorePendingShot& Shot) { return Shot.CoreIndex == J; });
 			if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))

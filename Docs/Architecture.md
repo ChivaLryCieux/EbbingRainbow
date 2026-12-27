@@ -19,7 +19,7 @@
 4. **O(1) 实体注册表、战斗对象池与零 GC 程序化声景（`ERWorldRegistrySubsystem` + `ERProjectilePoolSubsystem` + `ArenaEffects` + `Audio/`）**  
    - `UERWorldRegistrySubsystem`（`UWorldSubsystem`）承接 `AERItemPickup`、`AERNPCActor`、`AERWeaponStation` 自注册与按 `ItemId` 共享的拾取物 MID 缓存，消除每帧全图 `TActorIterator` 扫描。  
    - `UERProjectilePoolSubsystem`（`UWorldSubsystem`）以 `TSet` O(1) 托管 192 槽弹丸池与共享发光/脉冲材质缓存；`UArenaEffectsPoolSubsystem` 池化 Boss 导弹、地面预警环与冲击波。  
-   - `Audio/ERCombatAudio`（`USanctumAudioSubsystem`）与 `UOrbitalAudioSubsystem` 共用 `UERProceduralAudioSubsystemBase`：进程级缓存 16-bit PCM 合成波形并池化 `USoundWaveProcedural`，消除切图重合成与战斗期高频 `NewObject` GC 抖动；`UERSacredMusicSubsystem` 实时驱动跨层配乐（脏检查音量写入）。
+   - `Audio/ERCombatAudio`（`USanctumAudioSubsystem`）与 `UOrbitalAudioSubsystem` 共用 `UERProceduralAudioSubsystemBase`：内置 2 阶 RBJ Biquad 滤波、非对称软饱和与粗野主义混凝土混响原语，进程级版本化缓存 16-bit PCM 合成波形并池化 64 槽 `USoundWaveProcedural`，支撑 6 类武器轮循开火与全战斗/轨道声景（零外部采样、零战斗期 GC 抖动，详见[程序化 DSP 音效底座](Audio_ProceduralSFX.md)）；`UERSacredMusicSubsystem` 实时驱动跨层配乐（脏检查音量写入）。
 
 5. **统一模态栈、输入路由与职责归位的宿主层（`ERModalInputSubsystem` + `ERLayerPlayerController` + `ERLayerGameModeBase`）**  
    - `UERModalInputSubsystem`（`UWorldSubsystem`）作为全屏模态优先级（`ResolveActiveModal`）、`Escape` 统一关闭链路（右键菜单 → 背包/对话/武器库 → 宿主暂停）与具名 Token 输入锁（`SetInputLockToken`）的唯一真相源，确保绘制与输入一致且杜绝 `IgnoreMove/LookInput` 计数泄漏。  
@@ -43,7 +43,7 @@
 | `Orbital/` | 轨道关：`OrbitalSolarSystem`、`OrbitalDetailGrid`、`OrbitalLocalISM`、参考系/喷气/锁定三组件与 `OrbitalCharacter`、`OrbitalMovementComponent`、`OrbitalTargetCore`、`OrbitalMonolithCube`、`OrbitalSkyBuilder`、`OrbitalOasisSunlight`、`OrbitalSceneBuilder`、`OrbitalStation`、`OrbitalReliquary`、`OrbitalSpiderBoss`、Oasis 与 `OrbitalMeadowStreamer`、音频、HUD、GameMode/Controller 和 `Tests/` |
 | `Arena/` | 独立 Boss 试验场：`ArenaGameMode` / `ArenaChamber` / `ArenaLayout`、`AQueenBoss`、`UArenaEffectsPoolSubsystem`（池化 `AArenaMissile` / 预警环 / 冲击波）、测试无人机、`ArenaHUD`、编辑器预览容器与 `Tests/ArenaSmokeSubsystem`；单向依赖 `Campaign/` 与公共战斗底座，不反向被任何关卡引用 |
 | `Core/` | `ERLog`、`ERDebug`、`ERAssetCatalog`、`ERCollisionChannels` |
-| `Audio/` | 共用程序化 PCM 合成底座、`ERCombatAudio`（`USanctumAudioSubsystem`）与 `ERSacredMusicSubsystem` |
+| `Audio/` | 程序化 DSP 音效底座（RBJ 滤波/软饱和/混凝土混响/PCM 缓存池）、`ERCombatAudio`（`USanctumAudioSubsystem`，含 6 类武器轮循开火）与 `ERSacredMusicSubsystem` |
 | `Rendering/` | `PainterlyStyleSubsystem` |
 | `Environment/` | 动态气象与光影 `LegionWeather`（沿用的基础设施名称，不表示恢复军团玩法） |
 | `UI/` | 公共界面层 `Common/`（含 `ERMuralPool`）、`Primitives/`、`Motion/`、`Visor/`（凹面面罩投影与高清抗锯齿绘制器）、`FrontEnd/`（`Lvl_Cosmos` 标题/暂停前端 `ERHallHUD`、`ERHallButton`，使用 `/Game/UI/Hall` 的 `WBP_HallHUD` 资产；动作由宿主通过回调注入，不依赖 Legacy） |

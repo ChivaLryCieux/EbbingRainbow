@@ -1,4 +1,6 @@
 #include "Orbital/OrbitalOasisGameplay.h"
+#include "Orbital/OrbitalPillarLinks.h"
+#include "Campaign/ERCombatVFX.h"
 #include "Audio/ERCombatAudio.h"
 #include "Campaign/ERInventorySubsystem.h"
 #include "Campaign/ERRunSubsystem.h"
@@ -1440,6 +1442,8 @@ bool AOrbitalOasisBoss::TryHitInRestFrame(
 
 	if (BestFrac <= MaxFraction)
 	{
+		if (auto* VFX = World->GetSubsystem<UERCombatVFX>())
+			VFX->Impact(HitPoint, RelStart - End, End - RelStart, GetAttachParentActor());
 		ApplyDamageInternal(Damage, bHitCore, HitPoint);
 		return true;
 	}
@@ -1715,6 +1719,11 @@ void AOrbitalOasisBoss::UpdateEmissives(float DeltaSeconds)
 // =====================================================================
 void FOrbitalOasisTrial::Reset()
 {
+	for (auto& Links : PillarLinks)
+	{
+		if (Links.IsValid()) Links->DestroyComponent();
+	}
+	PillarLinks.Reset();
 	Door = nullptr;
 	Boss = nullptr;
 	Pillars.Reset();
@@ -1760,6 +1769,8 @@ void FOrbitalOasisTrial::Initialize(AOrbitalStageActor& Stage, AOrbitalOrbitPivo
 
 	const TArray<FOasisPillarSite>& Sites = OrbitalOasisLayout::GetPillarSites();
 	Pillars.Reserve(Sites.Num());
+	TArray<UStaticMeshComponent*> Tips;
+	Tips.SetNumZeroed(Sites.Num());
 	for (int32 I = 0; I < Sites.Num(); ++I)
 	{
 		const FOasisPillarSite& S = Sites[I];
@@ -1771,7 +1782,12 @@ void FOrbitalOasisTrial::Initialize(AOrbitalStageActor& Stage, AOrbitalOrbitPivo
 			Pillar->OnActivated.BindLambda([this](AOrbitalEnergyPillar* P) { NotifyPillarActivated(P); });
 			Pillar->OnDefenseFailed.BindLambda([this](AOrbitalEnergyPillar* P) { NotifyPillarDefenseFailed(P); });
 			Pillars.Add(Pillar);
+			Tips[I] = Pillar->GetEmitterTetra();
 		}
+	}
+	for (auto* Links : UOrbitalPillarLinks::CreateForHabitat(Host.GetRootComponent(), Tips, false))
+	{
+		PillarLinks.Add(Links);
 	}
 
 	if (Habitat)

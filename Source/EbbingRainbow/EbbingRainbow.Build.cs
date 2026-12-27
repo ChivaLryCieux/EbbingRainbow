@@ -30,7 +30,7 @@ public class EbbingRainbow : ModuleRules
 			"PhysicsCore"
 		});
 
-		PrivateDependencyModuleNames.Add("PCG");
+		PrivateDependencyModuleNames.AddRange(new[] { "PCG", "Niagara" });
 
 		// 单一包含根: 所有 #include 用模块相对路径 ("Sanctum/SanctumGameMode.h"),
 		// 不再维护目录白名单, 避免同名头文件歧义

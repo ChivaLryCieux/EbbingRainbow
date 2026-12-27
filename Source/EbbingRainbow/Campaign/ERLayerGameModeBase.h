@@ -74,6 +74,8 @@ public:
 	virtual bool HasCustomGravityEnvironment() const { return false; }
 	virtual bool SampleCustomGravityAt(const FVector& WorldPoint, FVector& OutGravityDir, float& OutGravityScale, AActor*& OutAttachHost) const { return false; }
 	virtual AActor* FindOrbitHostForLocation(const FVector& WorldPoint) const { return nullptr; }
+	/** Select the struck body's frame and express the incoming velocity relative to it. */
+	virtual AActor* ResolveImpactVFXFrame(const FHitResult& Hit, FVector& InOutVelocity) const { return nullptr; }
 
 	// Projectile encounter hooks (used by ERProjectile without Sanctum/ includes)
 	virtual bool TryHitEncounterProjectileTarget(AActor* CombatFrame, const FVector& Start, const FVector& End, float Damage) { return false; }

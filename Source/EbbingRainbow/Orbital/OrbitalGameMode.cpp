@@ -971,6 +971,22 @@ bool AOrbitalGameMode::SampleCustomGravityAt(const FVector& WorldPoint, FVector&
 	return true;
 }
 
+AActor* AOrbitalGameMode::ResolveImpactVFXFrame(const FHitResult& Hit, FVector& InOutVelocity) const
+{
+	if (!StageActor) return nullptr;
+	// A surface can sit outside its gravity zone or inside an overlapping capture volume.
+	const FOrbitalBodyRuntime* Body = StageActor->FindBodyForActor(Hit.GetActor());
+	if (!Body)
+	{
+		bool bCoRotate = false;
+		const int32 Index = StageActor->FindReferenceBody(Hit.ImpactPoint, INDEX_NONE, bCoRotate);
+		Body = StageActor->GetBody(Index);
+	}
+	if (!Body || !Body->Pivot) return nullptr;
+	InOutVelocity -= Body->GetVelocityAtPoint(Hit.ImpactPoint, true);
+	return Body->Pivot.Get();
+}
+
 AActor* AOrbitalGameMode::FindOrbitHostForLocation(const FVector& WorldPoint) const
 {
 	if (!StageActor)

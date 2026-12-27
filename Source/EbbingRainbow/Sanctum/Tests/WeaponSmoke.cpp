@@ -2,6 +2,7 @@
 
 #if !UE_BUILD_SHIPPING
 #include "Campaign/ERProjectile.h"
+#include "Campaign/ERCombatVFX.h"
 #include "Campaign/ERProjectilePoolSubsystem.h"
 #include "Campaign/ERWeaponCatalog.h"
 #include "Campaign/ERWeaponStation.h"
@@ -10,6 +11,10 @@
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInterface.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
+#include "NiagaraSystemInstanceController.h"
+#include "NiagaraEmitterInstance.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -56,6 +61,79 @@ bool WeaponSmokeFail(const FString& Reason)
 	FPlatformMisc::RequestExit(false);
 	return false;
 }
+
+// Activation can be deferred while shader/PSO compilation completes. Sample only
+// after a simulation tick, and require actual particle emission from each system.
+int32 ParticleCount(UNiagaraComponent* FX)
+{
+	if (!FX || !FX->IsActive()) return 0;
+	auto Instance = FX->GetSystemInstanceController();
+	if (!Instance || !Instance->IsValid()) return 0;
+	Instance->WaitForConcurrentTickAndFinalize();
+	if (!Instance->IsValid()) return 0;
+	int32 Count = 0;
+	for (const auto& Emitter : Instance->GetSystemInstance_Unsafe()->GetEmitters())
+		Count += Emitter->GetTotalSpawnedParticles();
+	return Count;
+}
+
+int32 SpawnedParticles(USceneComponent* Mount, FName Name)
+{
+	int32 Result = -1;
+	const auto Children = Mount->GetAttachChildren();
+	for (USceneComponent* Child : Children)
+	{
+		auto* FX = Cast<UNiagaraComponent>(Child);
+		if (!FX || !FX->GetAsset() || FX->GetAsset()->GetFName() != Name) continue;
+		Result = FMath::Max(Result, 0) + ParticleCount(FX);
+	}
+	return Result;
+}
+
+struct FPlumeProbe
+{
+	TWeakObjectPtr<UNiagaraComponent> Free, Carried;
+	FVector Origin, Velocity, LocalOrigin, LocalVelocity;
+	int32 Particles = 0;
+};
+
+void CheckWeaponFX(ASanctumCharacter* Hero, int32 Frame, int32 Flash, int32 Sparks, FPlumeProbe Probe)
+{
+	auto* Rifle = Hero->GetSanctumRifle();
+	auto* Mount = CastChecked<USceneComponent>(Rifle->GetDefaultSubobjectByName(TEXT("MuzzlePoint")));
+	Flash = FMath::Max(Flash, SpawnedParticles(Mount, TEXT("NS_WeaponFire")));
+	Sparks = FMath::Max(Sparks, SpawnedParticles(Hero->GetRootComponent(), TEXT("NS_ImactSparksCharacter")));
+	Probe.Particles = FMath::Max(Probe.Particles, ParticleCount(Probe.Free.Get()));
+	// Timers run just before tickable subsystems. Two callbacks later, exactly one
+	// movement step has elapsed. The hero serves as a translating, rotated deck.
+	if (Frame == 2)
+	{
+		const float Dt = Hero->GetWorld()->GetDeltaSeconds();
+		if (!Probe.Free.IsValid() || !Probe.Carried.IsValid() ||
+			!Probe.Free->GetComponentLocation().Equals(Probe.Origin + Probe.Velocity*Dt, .1) ||
+			!Probe.Carried->GetComponentLocation().Equals(Hero->GetActorTransform().TransformPosition(
+				Probe.LocalOrigin + Probe.LocalVelocity*Dt), .1))
+		{
+			WeaponSmokeFail(TEXT("free or moving-frame muzzle velocity"));
+			return;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Weapon] plume velocity PASS free and carried, no launch-frame integration"));
+	}
+	if (Frame >= 2 && Flash > 0 && Sparks > 0 && Probe.Particles > 0)
+	{
+		UE_LOG(LogERWFC, Log, TEXT("[Weapon] Niagara activation PASS muzzle=%d plume=%d impact=%d"), Flash, Probe.Particles, Sparks);
+		UE_LOG(LogERWFC, Log, TEXT("[Weapon] Smoke PASS"));
+		FPlatformMisc::RequestExit(false);
+		return;
+	}
+	if (Frame >= 240)
+	{
+		WeaponSmokeFail(FString::Printf(TEXT("Niagara emission or attachment muzzle=%d plume=%d impact=%d"), Flash, Probe.Particles, Sparks));
+		return;
+	}
+	Hero->GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(Hero,
+		[=]() { CheckWeaponFX(Hero, Frame+1, Flash, Sparks, Probe); }));
+}
 }
 
 void UERSmokeDriverSubsystem::TickWeaponSmoke(int32 Frame)
@@ -84,6 +162,13 @@ void UERSmokeDriverSubsystem::TickWeaponSmoke(int32 Frame)
 
 	if (Frame == 0)
 	{
+		auto* VFX = World->GetSubsystem<UERCombatVFX>();
+		if (!VFX || !VFX->HasSystems())
+		{
+			WeaponSmokeFail(TEXT("missing standalone Niagara systems"));
+			return;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Weapon] Niagara assets PASS"));
 		FString Error;
 		if (!Catalog.Validate(Error) || Catalog.GetWeaponCount() < 10 ||
 			!Catalog.FindWeapon(TEXT("Fifth_Vesper")) || !Catalog.FindWeapon(TEXT("Fifth_Gnomon")) ||
@@ -477,6 +562,33 @@ void UERSmokeDriverSubsystem::TickWeaponSmoke(int32 Frame)
 		}
 		else
 		{
+			if (FApp::CanEverRender())
+			{
+				auto* Cam = Hero->GetFirstPersonCameraComponent();
+				const FVector Ray = Cam->GetForwardVector();
+				auto* VFX = World->GetSubsystem<UERCombatVFX>();
+				FPlumeProbe Probe;
+				Probe.Velocity = Hero->GetVelocity();
+				Probe.LocalVelocity = FVector(120., -450., 50.);
+				Probe.LocalOrigin = FVector(100., 0., 80.);
+				const FTransform Deck = Hero->GetActorTransform();
+				VFX->Muzzle(*Cam, Deck.TransformPosition(Probe.LocalOrigin), Ray, .56f,
+					Deck.TransformVector(Probe.LocalVelocity), Hero);
+				for (const auto& Pair : VFX->Plumes)
+				{
+					if (Pair.Value.LaunchFrame != GFrameCounter || !Pair.Key.IsValid()) continue;
+					if (Pair.Key->GetAttachParent() == Hero->GetRootComponent()) Probe.Carried = Pair.Key;
+					else if (!Pair.Key->GetAttachParent())
+					{
+						Probe.Free = Pair.Key;
+						Probe.Origin = Pair.Key->GetComponentLocation();
+					}
+				}
+				Hero->GetCharacterMovement()->Velocity = FVector(5700., 0., 0.);
+				VFX->Impact(Cam->GetComponentLocation()+Ray*400., -Ray, Ray, Hero);
+				CheckWeaponFX(Hero, 0, -1, -1, Probe);
+				return;
+			}
 			UE_LOG(LogERWFC, Log, TEXT("[Weapon] Smoke PASS"));
 			FPlatformMisc::RequestExit(false);
 			return;

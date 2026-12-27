@@ -10,7 +10,8 @@ param(
     [switch]$HallOffsetTest,
     [switch]$FrontEndTest,
     [switch]$ReliquaryOnly,
-    [switch]$OasisGameplayTest
+    [switch]$OasisGameplayTest,
+    [switch]$RenderVFX
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\Common\_paths.ps1"
@@ -25,6 +26,8 @@ if ($TrailStart) {
     $name += '_Trail'
 }
 $extra = @()
+if ($RenderVFX -and !$OasisGameplayTest) { throw 'Use -RenderVFX with -OasisGameplayTest.' }
+$renderArgs = @('-nullrhi')
 if ($CalderaWalk) {
     if ($CalderaFractureTest -or $GlacierTest -or $GravityTest -or $ScaleTest -or $Profile -or $TrailStart -or $HallOffsetTest) { throw 'Use -CalderaWalk as a separate run.' }
     $name = "CalderaWalk_$Fps"
@@ -54,6 +57,10 @@ if ($OasisGameplayTest) {
     if ($CalderaWalk -or $GlacierTest -or $GravityTest -or $ScaleTest -or $Profile -or $TrailStart -or $HallOffsetTest -or $FrontEndTest -or $ReliquaryOnly) { throw 'Use -OasisGameplayTest as a separate run.' }
     $name = "OasisGameplayTest_$Fps"
     $extra += '-OasisGameplayTest'
+    if ($RenderVFX) {
+        $name += '_Render'
+        $renderArgs = @('-RenderOffscreen', '-RenderVFX', '-ResX=960', '-ResY=540')
+    }
 }
 if ($HallOffsetTest) {
     $name += '_HallOffset'
@@ -66,9 +73,9 @@ if ($ScaleTest -or $Profile) { $extra += @('-AgentMode', '-AgentSeed=1', '-Sanct
 $smokeFlag = if ($FrontEndTest) { '-OrbitalFrontEndSmoke' } else { '-OrbitalSmoke' }
 $p = Start-Process -FilePath $EditorExe -ArgumentList (@(
     "`"$UProject`"", $map, '-game', '-unattended',
-    '-nullrhi', '-nosound', '-nop4', '-nosplash', '-DisablePython', $smokeFlag,
+    '-nosound', '-nop4', '-nosplash', '-DisablePython', $smokeFlag,
     '-UseFixedTimeStep', "-FPS=$Fps", "-abslog=`"$log`""
-) + $extra) -WindowStyle Hidden -PassThru
+) + $renderArgs + $extra) -WindowStyle Hidden -PassThru
 if (!$p.WaitForExit(180000)) {
     Stop-Process -Id $p.Id -Force
     throw "Orbital smoke timed out. See $log"
@@ -119,6 +126,7 @@ if ($GravityTest) {
 }
 if ($OasisGameplayTest) {
     if ($p.ExitCode -ne 0 -or !($lines -match '\[Orbital\] Oasis gameplay PASS') -or
+        ($RenderVFX -and !($lines -match '\[Orbital\] Orbit sparks PASS')) -or
         ($lines -match 'Fatal error:|Ensure condition failed|LogERWFC: Error:|LogWindows: Error:')) {
         throw "Oasis gameplay test failed. See $log"
     }

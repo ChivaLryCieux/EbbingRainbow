@@ -1,4 +1,5 @@
 #include "Orbital/OrbitalSpiderBoss.h"
+#include "Campaign/ERCombatVFX.h"
 #include "Audio/ERCombatAudio.h"
 #include "Campaign/ERProjectile.h"
 #include "Campaign/ERProjectilePoolSubsystem.h"
@@ -854,6 +855,8 @@ bool AOrbitalSpiderBoss::TryHitInRestFrame(
 			return false;
 		}
 	}
+	if (auto* VFX = GetWorld()->GetSubsystem<UERCombatVFX>())
+		VFX->Impact(BestPt, RelStart - End, End - RelStart, GetAttachParentActor());
 	ApplyDamageInternal(Damage, bCrit, BestPt);
 	return true;
 }

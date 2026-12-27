@@ -103,8 +103,30 @@ python -m steeragents py (Resolve-Path Scripts/Audio/import_fifth_orbit.py).Path
 **Oasis Hall 是第一个标准样本。** 后续建筑用少量参数控制轮廓、曲率与开口，保留各自的用途和辨识度。在 `Lvl_Cosmos` 中选中「大厅基地」，展开 **Hall → Shape** 即可调形。参见[造型参数与验收](Docs/Design_CurvilinearBrutalism.md#标准样本-01-oasis-hall)。
 
 - **圣殿室内**：严格封闭的室内边界、可见且可抵达的地标、可回望的多层路线；远行看轮廓，交战读构造，近看有分形粗野主义细节。详见[圣殿空间设计](Docs/Design_TempleInterior.md)与[素材及构件登记](Docs/Sanctum_Art.md)。
-- **视听**：原创程序化 DSP 配乐与声景以 D Dorian 统一调性驱动分层混音，见[神性配乐系统](Docs/Audio_SacredMusic.md)；可选的厚涂手绘后处理见[Painterly 风格](Docs/PainterlyStyle.md)。
+- **视听**：现行配乐以 D Dorian 统一调性驱动分层混音（见[神性配乐系统](Docs/Audio_SacredMusic.md)），实时战斗、多枪系开火与轨道飞船音效由 **RBJ 滤波 + 软饱和 + 粗野主义混响 DSP 底座** 预合成与池化复用，并已规划升级为 **商业干声采样 + UE5 MetaSounds 混合分层架构**（现行 DSP 保留作兜底，见[音效底座与 MetaSounds 演进路线](Docs/Audio_ProceduralSFX.md)）；可选的厚涂手绘后处理见[Painterly 风格](Docs/PainterlyStyle.md)。
 - **UI/UX 与面罩式 HUD**：坚持「自解释的 UI/UX，使用图形而非文字」。实时 HUD 不写长句教学或播报，以几何图元、键帽、数字刻度、进度条与世界标记表达状态；轨道关采用 **C² 连续凹面视角面罩式 HUD**（白/灰单色规范、解析抗锯齿丝带、2× 超采样逐字形曲面文字、右上角正透视星图雷达）及受恒星（阑宿五）光照方向与遮挡驱动的**薄膜彩虹玻璃干涉特效**，原理与高清 HUD 制作工作流见[凹面面罩式 HUD 与彩虹干涉](Docs/Visor_HUD.md)。
+
+### Niagara 战斗特效与环境 VFX
+
+在 `Lvl_Arena` 换上散射枪「错层」，横移开火后急停。枪口只闪一次，烟雾和火星沿开火瞬间的运动方向继续飘散，每颗弹丸命中时各自溅出火花。再到 `Lvl_Cosmos` 的 Oasis 绿道上朝能量柱开枪，观察同一套特效如何随生态筒公转。
+
+战斗特效由 [`UERCombatVFX`](Source/EbbingRainbow/Campaign/ERCombatVFX.cpp) 统一加载并复用 Niagara 组件。三套系统从 Lyra 示例派生，连同发射器、模块、材质和贴图独立保存在 `/Game/EbbingRainbow/VFX/Combat`。日常编辑、运行和打包均无需原始示例目录。
+
+| Niagara 系统 | 表现 | 运动方式 |
+| :--- | :--- | :--- |
+| `NS_WeaponFire` | 枪口闪光 | 跟随枪口，散射武器的多颗弹丸共用一次闪光 |
+| `NS_MuzzleEjecta` | 烟雾与火星 | 继承后坐力施加前的玩家速度，喷出后保留惯性 |
+| `NS_ImactSparksCharacter` | 命中火花与尘屑 | 以接触点为原点，按表面法线和相对入射方向喷溅 |
+
+**角色与地表共转时**，枪口烟火随天体运动，只额外计算玩家相对地表的移动。命中火花跟随被击中的天体。两种火花都按粒子自身速度计算拖尾，避免相机随天体公转时把火花向后拉长。弹道与伤害判定仍由武器和弹丸系统负责。
+
+**环境特效**使用[局部空间网格与材质](Source/EbbingRainbow/Environment/ERLightFilaments.cpp)绘制，随场景一起运动。
+
+- **Oasis 生态筒**　从大厅逆光看天窗下的浮尘与光柱。走上绿道，四根能量柱顶端的正四面体向筒轴发出白光，四个折点两两相连。每条绿道上方都有[六条银白光束](Source/EbbingRainbow/Orbital/OrbitalPillarLinks.cpp)，近看能分辨沿线反向流动的细粒。
+- **第五轨道圣匣**　金色流光与悬浮几何微粒环绕试炼核心。击碎核心后，碎片在房间内向外崩散。
+- **阑宿五**　乘 Skiff 从远处观察恒星边缘，可以看到弧形日珥交替拱起、回落。
+
+资产接口、调色与重建脚本、武器及公转场景的离屏渲染烟测见[战斗与环境特效](Docs/Combat_VFX.md)。
 
 ## 核心玩法与顶层架构
 
@@ -134,7 +156,7 @@ flowchart TB
 | **3. O(1) 实体注册与对象池战斗** | `UERWorldRegistrySubsystem` · `UERProjectilePoolSubsystem` · `UArenaEffectsPoolSubsystem` | 拾取物、NPC、武器站自注册并按 `ItemId` 共享材质（零每帧全图 `TActorIterator`）；弹丸、Boss 导弹、地面预警环与冲击波全池化复用，消除战斗期高频 `SpawnActor` / 同步 `LoadObject` / MID GC 抖动。 |
 | **4. 通用 Boss 与多舞台战斗** | `IERCombatEnemy` · `IERBossHUDProvider` · `AQueenBoss` · `AOrbitalSpiderBoss` · `ASanctumEncounter` | 统一地表 FPS Boss、轨道巨构 Boss 与未来 Skiff 太空巨型 Boss 的血条/阶段刻度/音乐威胁度协议；轨道静系弱点命中强制执行 `ER_TRACE_BATTLELOS` 遮挡校验；圣殿守卫采用分帧交错避障与锁定一次性贴地预警环。 |
 | **5. 大尺度公转与显著性流送** | `AOrbitalStageActor` · `UOrbitalLocalISM` · `UOrbitalMeadowStreamer` · `FOrbitalReliquary` · `UOrbitalDetailGrid` | 天体局部坐标系 + 局部材质采样铁律；PCG 植被启用保守包围盒免逐帧遍历实例数组；Oasis 草花流送带滞回与整筒完成态锁存；远距天体大气/岩板/圣匣/信标按距离显著性与脏标记门禁更新。 |
-| **6. 批处理凹面 HUD 与零 GC 程序化音频** | `ERVisor::FBatch` · `AOrbitalHUD` · `UERProceduralAudioSubsystemBase` · `UERSacredMusicSubsystem` | 凹面面罩矢量图元帧级合批提交并复用 Scratch 缓冲，缓存静态开普勒轨道与对话折行、节流血条与光源 LOS；程序化 DSP 音效进程级缓存 PCM 波形并池化 `USoundWaveProcedural`，兼顾零外部采样与稳定帧时间。 |
+| **6. 批处理凹面 HUD 与零 GC 程序化音频** | `ERVisor::FBatch` · `AOrbitalHUD` · `UERProceduralAudioSubsystemBase` · `UERSacredMusicSubsystem` | 凹面面罩矢量图元帧级合批提交并复用 Scratch 缓冲，缓存静态开普勒轨道与对话折行、节流血条与光源 LOS；程序化 DSP 音效底座内置 RBJ Biquad 滤波、非对称软饱和与粗野主义空间混响，进程级版本化缓存 PCM 并池化 `USoundWaveProcedural`，支持 6 类武器轮循开火与全战斗/轨道声景（详见[程序化 DSP 音效底座](Docs/Audio_ProceduralSFX.md)）。 |
 
 ## 工程结构速览
 
@@ -144,7 +166,7 @@ flowchart TB
 | `Sanctum/` | 圣匣遭遇与共享圣殿玩法：`ASanctumEncounter`、楼层规划与建筑生成、步枪、无人机、藏品、场景测试关卡 GameMode / HUD |
 | `Orbital/` | 核心太空关卡 `Lvl_Cosmos`：轨道运动、局部内容与草花流送、重力与 6DOF 移动、星球与 Oasis 生态筒、圣匣外壳/泊位与蜘蛛 Boss、Skiff 飞船、音频、凹面面罩 HUD |
 | `Arena/` | 独立 Boss 试验场：`AArenaGameMode`、运行时 `AArenaChamber`、蛛形机械「女王」`AQueenBoss`、`UArenaEffectsPoolSubsystem`（池化导弹/预警环/冲击波）、无人机与 `AArenaHUD` |
-| `Core/`、`Audio/`、`Rendering/`、`Environment/`、`UI/` | 日志/碰撞/资源目录、进程级程序化音频池与神性配乐、事件驱动后处理、动态气象、帧合批面罩绘制器（`ERVisor::FBatch`）与公共界面图元 |
+| `Core/`、`Audio/`、`Rendering/`、`Environment/`、`UI/` | 日志/碰撞/资源目录、程序化 DSP 音效底座（RBJ 滤波/软饱和/混凝土混响/PCM 池）与神性配乐、事件驱动后处理、动态气象、帧合批面罩绘制器（`ERVisor::FBatch`）与公共界面图元 |
 
 `EbbingRainbow.Build.cs` 只挂模块根 `EbbingRainbow`，所有 `#include` 使用模块相对路径。活跃代码不依赖 `Legacy/`；`Legacy/` 已通过 `SkipSourceDirectories` 退出编译与 UHT，目前仅保留等待后续实装的 **Relic 遗物围棋卡牌解谜** 与 **风声音效** 备份。完整源码地图与扩展约定见[架构与源码地图](Docs/Architecture.md)。
 
@@ -159,10 +181,12 @@ flowchart TB
 | 试玩、规则与完整键位 | [圣匣试玩与场景测试关卡指南](Docs/Gameplay_Sanctum.md) |
 | Arena 试验场与女王 Boss | [玩法、模型、烟测与已知边界](Docs/Arena_Boss.md) |
 | 枪械参数化建模、动画、攻击配置与星系拾取 | [星系武器开发指南](Docs/Design_WeaponPipeline.md) |
+| Niagara 开火与命中、轨道随动、环境光效及渲染烟测 | [战斗与环境特效](Docs/Combat_VFX.md) |
 | 房型、藏品、敌人和 CSV 工作流 | [圣殿数据总表](Docs/Sanctum_Catalog.md) |
 | 道具目录、50 格背包、拾取物与铀电池 | [道具目录与背包系统](Docs/Item_Catalog.md) |
 | 架构、源码目录与模块边界 | [架构与源码地图](Docs/Architecture.md) |
 | 凹面面罩式 HUD、彩虹干涉与高清制作流 | [凹面视角面罩式 HUD 与彩虹玻璃干涉](Docs/Visor_HUD.md) |
+| 程序化 DSP 音效底座、MetaSounds 混合方案与素材清单 | [程序化 DSP 音效底座与 MetaSounds 演进](Docs/Audio_ProceduralSFX.md) · [程序化神性配乐](Docs/Audio_SacredMusic.md) |
 | 克隆、构建、烟测、MCP / SteerAgents | [开发与自动化](Docs/Development.md) |
 | UE 5.9 编码约束与避坑 | [编码规范](Docs/Coding_Guidelines.md) |
 | Agent 工作约束 | [AGENTS.md](AGENTS.md) |

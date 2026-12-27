@@ -252,6 +252,7 @@ public:
 	float GetMaxIntegrity() const { return OrbitalOasisLayout::PillarMaxIntegrity; }
 	float GetIntegrityRatio() const { return FMath::Clamp(Integrity / OrbitalOasisLayout::PillarMaxIntegrity, 0.f, 1.f); }
 	FVector GetApexWorldLocation() const;
+	UStaticMeshComponent* GetEmitterTetra() const { return TetraMesh.Get(); }
 	bool IsTelegraphingLaser() const { return bLaserTelegraph; }
 	bool IsFiringLaser() const { return bLaserFiring; }
 	int32 GetFiredLaserCount() const { return FiredLaserCount; }
@@ -508,6 +509,7 @@ private:
 	TObjectPtr<AOrbitalOasisDoor> Door;
 	TObjectPtr<AOrbitalOasisBoss> Boss;
 	TArray<TObjectPtr<AOrbitalEnergyPillar>> Pillars;
+	TArray<TWeakObjectPtr<class UOrbitalPillarLinks>> PillarLinks;
 	TWeakObjectPtr<AOrbitalEnergyPillar> ActiveDefensePillar;
 
 	EOasisTrialPhase Phase = EOasisTrialPhase::Pillars;

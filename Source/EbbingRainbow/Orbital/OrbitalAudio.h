@@ -43,5 +43,6 @@ protected:
 	virtual bool WantsSpatialAttenuation() const override { return true; }
 	int32 NextSkid = 0;
 	virtual int32 GetWaveformCount() const override { return static_cast<int32>(EOrbitalSFX::Count); }
+	virtual int32 GetSynthesisVersion() const override { return 3; }
 	virtual void SynthesizeAll() override;
 };

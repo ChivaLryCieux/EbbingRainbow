@@ -1,6 +1,11 @@
 #include "Campaign/Tests/ERSmokeDriverSubsystem.h"
 
 #if !UE_BUILD_SHIPPING
+#include "Campaign/ERCombatVFX.h"
+#include "NiagaraComponent.h"
+#include "NiagaraEmitterInstance.h"
+#include "NiagaraSystem.h"
+#include "NiagaraSystemInstanceController.h"
 #include "Campaign/ERHealthComponent.h"
 #include "Campaign/ERInventorySubsystem.h"
 #include "Campaign/ERItemPickup.h"
@@ -49,6 +54,7 @@
 #include "Orbital/OrbitalMonolithCube.h"
 #include "Orbital/OrbitalOasisHall.h"
 #include "Orbital/OrbitalOasisGameplay.h"
+#include "Orbital/OrbitalPillarLinks.h"
 #include "Kismet/GameplayStatics.h"
 #include "Orbital/OrbitalMeadowStreamer.h"
 #include "Orbital/OrbitalMovementComponent.h"
@@ -70,6 +76,107 @@ using namespace ER::OrbitalSmoke;
 
 namespace
 {
+	// Exercise a live shot at a pillar. Only the muzzle should retain the
+	// shooter's relative velocity while both origins travel with the habitat.
+	struct FOrbitSparkProbe
+	{
+		TWeakObjectPtr<UNiagaraComponent> Component;
+		FVector LocalStart = FVector::ZeroVector;
+		FVector WorldStart = FVector::ZeroVector;
+		FVector LocalVelocity = FVector::ZeroVector;
+		FVector PreviousLocal = FVector::ZeroVector;
+		double Drift = 0., Travel = 0.;
+		int32 Samples = 0, Spawned = 0;
+
+		void Sample(USceneComponent* Host, FName System)
+		{
+			if (Samples >= 6 && Spawned > 0) return;
+			if (!Samples)
+			{
+				for (USceneComponent* Child : Host->GetAttachChildren())
+				{
+					auto* FX = Cast<UNiagaraComponent>(Child);
+					if (!FX || !FX->GetAsset() || FX->GetAsset()->GetFName() != System) continue;
+					Component = FX;
+					WorldStart = FX->GetComponentLocation();
+					LocalStart = Host->GetComponentTransform().InverseTransformPosition(WorldStart);
+					break;
+				}
+			}
+			auto* FX = Component.Get();
+			if (!FX || !FX->IsActive() || FX->GetAttachParent() != Host) return;
+			auto Controller = FX->GetSystemInstanceController();
+			if (!Controller || !Controller->IsValid()) return;
+			Controller->WaitForConcurrentTickAndFinalize();
+			if (!Controller->IsValid()) return;
+			for (const auto& Emitter : Controller->GetSystemInstance_Unsafe()->GetEmitters())
+			{
+				if (Emitter->GetSimTarget() == ENiagaraSimTarget::GPUComputeSim && Emitter->IsLocalSpace())
+					Spawned = FMath::Max(Spawned, Emitter->GetTotalSpawnedParticles());
+			}
+			const FVector Here = FX->GetComponentLocation();
+			Travel = FMath::Max(Travel, FVector::Dist(Here, WorldStart));
+			const FVector Local = Host->GetComponentTransform().InverseTransformPosition(Here);
+			const FVector Step = LocalVelocity * Host->GetWorld()->GetDeltaSeconds();
+			// The two world subsystems may tick in either order. The first interval
+			// can straddle the launch-frame skip. All later intervals must advance.
+			if (Samples == 1)
+			{
+				Drift = FMath::Min(FVector::Dist(Local, LocalStart), FVector::Dist(Local, LocalStart + Step));
+			}
+			else if (Samples >= 2)
+			{
+				Drift += FVector::Dist(Local, PreviousLocal + Step);
+			}
+			PreviousLocal = Local;
+			++Samples;
+		}
+		bool Passed() const { return Samples >= 6 && Spawned > 0 && Travel > 10. && Drift < .1; }
+	};
+
+	FOrbitSparkProbe GMuzzleProbe, GImpactProbe;
+
+	bool CheckGreenwayLinks(UOrbitalPillarLinks& Links, const FOrbitalOasisTrial& Trial, int32 Strip)
+	{
+		const auto* Stems = Links.GetProcMeshSection(0);
+		const auto* Canopy = Links.GetProcMeshSection(1);
+		if (!Stems || !Canopy || Stems->ProcVertexBuffer.Num() != 16 || !Links.IsRegistered()
+			|| Links.GetCollisionEnabled() != ECollisionEnabled::NoCollision
+			|| !Links.GetMaterial(0) || Links.GetMaterial(0) != Links.GetMaterial(1)) return false;
+
+		TArray<FVector> Bends;
+		for (const auto& Pillar : Trial.GetPillars())
+		{
+			if (Pillar->GetStripIndex() != Strip) continue;
+			const auto* Tip = Pillar->GetEmitterTetra();
+			const int32 Base = 4 * Bends.Num();
+			const FVector Start = Links.GetComponentTransform().TransformPosition(Stems->ProcVertexBuffer[Base].Position);
+			if (!Tip || !Start.Equals(Tip->GetComponentLocation(), 2.0)) return false;
+			Bends.Add(Stems->ProcVertexBuffer[Base + 2].Position);
+		}
+		// Follow the segmented ribbons from first to last UV, skipping loose grains.
+		TSet<int32> Pairs;
+		int32 From = INDEX_NONE;
+		int32 Grains = 0;
+		const auto& Verts = Canopy->ProcVertexBuffer;
+		for (int32 I = 0; I + 3 < Verts.Num(); I += 4)
+		{
+			if (Verts[I].UV1.Y < 0) { ++Grains; continue; }
+			if (Verts[I].UV0.X == 0)
+			{
+				From = Bends.IndexOfByPredicate([&](const FVector& P) { return P.Equals(Verts[I].Position, .1); });
+			}
+			if (Verts[I+2].UV1.Y == 0)
+			{
+				const int32 To = Bends.IndexOfByPredicate([&](const FVector& P) { return P.Equals(Verts[I+2].Position, .1); });
+				if (From < 0 || To <= From || Pairs.Contains(4*From + To)) return false;
+				Pairs.Add(4*From + To);
+				From = INDEX_NONE;
+			}
+		}
+		return Pairs.Num() == 6 && Grains > 0;
+	}
+
 	TArray<FVector> GSmokeInitBodyPos;
 	FVector GSmokeInitHeroRelOasis = FVector::ZeroVector;
 	bool GHallStart = false;
@@ -167,6 +274,17 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				Fail(FString::Printf(TEXT("Expected 4 pillars per strip, got %d/%d/%d"), PerStrip[0], PerStrip[1], PerStrip[2]));
 				return;
 			}
+			TInlineComponentArray<UOrbitalPillarLinks*> Networks(OasisBody->Pivot.Get());
+			for (int32 Strip = 0; Strip < 3; ++Strip)
+			{
+				if (Networks.Num() != 3 || !Networks.ContainsByPredicate([&](UOrbitalPillarLinks* Links)
+					{ return CheckGreenwayLinks(*Links, Trial, Strip); }))
+				{
+					Fail(FString::Printf(TEXT("Invalid greenway pillar links strip=%d networks=%d"), Strip, Networks.Num()));
+					return;
+				}
+			}
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Greenway links PASS: 12 tetra emitters, 18 spans, no collision"));
 			FHitResult DoorHit;
 			if (!World->SweepSingleByChannel(DoorHit, Mouth, Inside, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(200.f))
 				|| DoorHit.GetActor() != Door)
@@ -252,6 +370,11 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				Fail(TEXT("Could not retry Pillar 0 activation"));
 				return;
 			}
+			if (FParse::Param(FCommandLine::Get(), TEXT("RenderVFX")))
+			{
+				GMuzzleProbe = {};
+				GImpactProbe = {};
+			}
 			SmokePhase = 1;
 			SmokePhaseTime = 0.f;
 			return;
@@ -260,6 +383,49 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		{
 			// Let Pillar 0 hold progress advance briefly, then test full completion -> Boss awakening
 			AOrbitalEnergyPillar* P0 = Trial.GetPillars()[0];
+			if (FParse::Param(FCommandLine::Get(), TEXT("RenderVFX")))
+			{
+				// Let the capsule settle after the teleport before sampling a stationary burst.
+				if (SmokePhaseTime >= .4f && SmokePhaseTime - DeltaSeconds < .4f)
+				{
+					Hero->SetSmokeViewDirection(-P0->GetActorForwardVector());
+					Hero->GetSanctumRifle()->StartFiring();
+					Hero->GetSanctumRifle()->StopFiring();
+				}
+				auto* Host = OasisBody->Pivot->GetRootComponent();
+				// A GPU system can become active after the shot. Read the launch
+				// sample, not a later frame of the capsule's vertical acceleration.
+				if (GMuzzleProbe.Samples == 0)
+				{
+					for (const auto& Pair : World->GetSubsystem<UERCombatVFX>()->Plumes)
+					{
+						if (!Pair.Key.IsValid() || Pair.Key->GetAttachParent() != Host) continue;
+						GMuzzleProbe.LocalVelocity = Pair.Value.Velocity;
+						const FVector WorldVelocity = Host->GetComponentTransform().TransformVector(Pair.Value.Velocity);
+						if (WorldVelocity.Size() > 100. || (Pair.Value.LaunchFrame == GFrameCounter &&
+							!WorldVelocity.Equals(Hero->GetVelocity(), .1)))
+						{
+							Fail(FString::Printf(TEXT("Unexpected inherited velocity plume=%s hero=%s"),
+								*WorldVelocity.ToString(), *Hero->GetVelocity().ToString()));
+							return;
+						}
+					}
+				}
+				GMuzzleProbe.Sample(Host, TEXT("NS_MuzzleEjecta"));
+				GImpactProbe.Sample(Host, TEXT("NS_ImactSparksCharacter"));
+				if (SmokePhaseTime >= 1.f)
+				{
+					const FString Stats = FString::Printf(TEXT("muzzle/impact frames=%d/%d sparks=%d/%d travelCm=%.2f/%.2f driftCm=%.3f/%.3f relativeSpeedCmS=%.3f"),
+						GMuzzleProbe.Samples, GImpactProbe.Samples, GMuzzleProbe.Spawned, GImpactProbe.Spawned,
+						GMuzzleProbe.Travel, GImpactProbe.Travel, GMuzzleProbe.Drift, GImpactProbe.Drift, GMuzzleProbe.LocalVelocity.Size());
+					if (!GMuzzleProbe.Passed() || !GImpactProbe.Passed())
+					{
+						Fail(TEXT("Orbit sparks ") + Stats);
+						return;
+					}
+					UE_LOG(LogERWFC, Log, TEXT("[Orbital] Orbit sparks PASS %s"), *Stats);
+				}
+			}
 			if (SmokePhaseTime < 1.0f) return;
 			if (P0->GetHoldElapsed() < 0.7f)
 			{

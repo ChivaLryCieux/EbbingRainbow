@@ -182,7 +182,7 @@ powershell -ExecutionPolicy Bypass -File Scripts/Weapons/build_weapons.ps1 -Impo
 1. 长枪继续用 `ABP_FP_Weapon`、`ABP_TP_Rifle`、`FP_Rifle_Shoot_Montage`、`MM_Rifle_Reload`。将步枪专用的换弹镜头空间偏移和后坐轴移入配置。先让支撑手接触面符合原动画，必要时再加左手 IK。取匣时降低 IK 权重，手归位时恢复。
 2. 手枪候选资产在 `/Game/Weapons/Pistol/Meshes/SM_Pistol`、`/Game/Variant_Shooter/Anims/ABP_FP_Pistol`、`ABP_TP_Pistol` 和 `/Game/Characters/Mannequins/Anims/Pistol/`。文件已存在。需要进编辑器核实骨架、动画槽、相机变量及旧蓝图依赖。换动画实例后重新绑定相机与第一人称网格。
 3. 仿照 [Skiff 舱盖](../Source/EbbingRainbow/Orbital/OrbitalSkiff.cpp)用归一化进度驱动静态零件。错层护板复位、准星半径、光带和提示音读取同一个收束进度。换弹动作、弹匣显隐和插入音读取同一个换弹进度。逻辑层决定补弹时刻，每轮仅一次。换枪、死亡或登船时取消未完成动作，清理旧蒙太奇、灯光、回调和镜头偏移，保留各枪实际余弹与冷却。
-4. [现有战斗音效](../Source/EbbingRainbow/Audio/ERCombatAudio.cpp)已分开枪、退匣与锁定。让新枪共享机械层，单独设计起音和尾音。每轮齐射只触发一次枪声、后坐和零重力冲量。命中音按目标限频。
+4. **声音架构**：现行 [ERCombatAudio.cpp](../Source/EbbingRainbow/Audio/ERCombatAudio.cpp) 已按 6 类武器自动映射程序化 DSP 开火、分级换弹与着弹音；**已定案的下一阶段升级为「商业干声采样 + UE5 MetaSounds 混合分层方案」**（母版 `MS_Weapon_Master` + 每枪 Preset 软引用，现行 DSP 保留为兜底），待素材筹备完成后接入。每轮齐射只触发一次枪声、后坐和零重力冲量，命中与着弹音按目标/时间窗限频。详见 [程序化 DSP 音效底座与 MetaSounds 演进路线](Audio_ProceduralSFX.md#6-演进路线已定案--素材筹备中商业采样--ue5-metasounds-混合架构)。
 
 ## 数值和攻击怎样接入
 

@@ -15,6 +15,7 @@
 | [编码规范](Coding_Guidelines.md) | UE 5.9 API、C++、Slate / UMG、动画和资产脚本避坑 |
 | [架构与源码地图](Architecture.md) | 六个公共子系统、完整 Source 布局与扩展约定 |
 | [星系武器开发指南](Design_WeaponPipeline.md) | 参考《遗迹2》的原创枪械制作规划、单枪开发模板、首批样枪与验收清单 |
+| [战斗与环境特效](Combat_VFX.md) | Niagara 枪口与命中、圣匣流光、Oasis 天窗浮尘、日珥和离屏测试 |
 
 ## 圣匣、场景测试关卡与圣殿内容
 
@@ -40,6 +41,7 @@
 
 | 文档 | 范围 |
 | :--- | :--- |
+| [程序化 DSP 音效底座](Audio_ProceduralSFX.md) | 零采样实时 DSP 合成引擎（RBJ 滤波/软饱和/混凝土混响）、6 类武器开火、**商业采样 + MetaSounds 混合演进方案与素材清单** |
 | [程序化神性配乐](Audio_SacredMusic.md) | 原创 DSP 合成、D Dorian 音轨、动态混音与调试命令 |
 | [Painterly 厚涂手绘风格](PainterlyStyle.md) | 屏幕空间后处理、参数、材质生成与量化验证 |
 | [凹面面罩式 HUD 与彩虹干涉](Visor_HUD.md) | C² 凹面投影、雷达正透视、解析抗锯齿与 2× 曲面文字、薄膜干涉特效与高清 HUD 工作流 |

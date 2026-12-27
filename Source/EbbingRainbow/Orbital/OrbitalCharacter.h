@@ -31,6 +31,7 @@ public:
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 	virtual void AddWeaponRecoil(float Recoil) override;
 	virtual FVector GetProjectileInertialVelocity() const override;
+	virtual AActor* GetMuzzleVFXFrame() const override;
 
 	void BindStageActor(AOrbitalStageActor* InStage);
 	void ApplyLookDelta(float YawDeg, float PitchDeg, float RollDeg);

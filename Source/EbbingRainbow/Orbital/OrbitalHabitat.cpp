@@ -1,6 +1,7 @@
 #include "Orbital/OrbitalHabitat.h"
 #include "Orbital/OrbitalMeadowStreamer.h"
 #include "Orbital/OrbitalOasisGameplay.h"
+#include "Orbital/OrbitalPillarLinks.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
@@ -214,6 +215,7 @@ void AOrbitalHabitat::RebuildOasisEditorPreview()
 
 	// 2. 12 energy pillars preview across all 3 natural strips
 	const TArray<FOasisPillarSite>& Sites = OrbitalOasisLayout::GetPillarSites();
+	TArray<UStaticMeshComponent*> Tips;
 	for (int32 I = 0; I < Sites.Num(); ++I)
 	{
 		const FOasisPillarSite& S = Sites[I];
@@ -224,8 +226,14 @@ void AOrbitalHabitat::RebuildOasisEditorPreview()
 		TArray<UStaticMeshComponent*> PillarGlows;
 		OrbitalOasisLayout::BuildPillarVisuals(this, PillarGroup, I, Mats, true, Tetra, Ring, PillarGlows, CoolWhiteMID);
 		if (Tetra) OasisPreviewComponents.Add(Tetra);
+		Tips.Add(Tetra);
 		if (Ring) OasisPreviewComponents.Add(Ring);
 		for (UStaticMeshComponent* G : PillarGlows) OasisPreviewComponents.Add(G);
+	}
+
+	for (auto* Links : UOrbitalPillarLinks::CreateForHabitat(GetRootComponent(), Tips, true))
+	{
+		OasisPreviewComponents.Add(Links);
 	}
 
 	// 3. Orrery boss preview at exact Eye pose on Main Greenway (-600 m)

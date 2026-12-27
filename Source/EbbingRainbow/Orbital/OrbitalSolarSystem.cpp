@@ -1,4 +1,5 @@
 #include "Orbital/OrbitalSolarSystem.h"
+#include "Environment/ERLightFilaments.h"
 #include "Orbital/OrbitalDetailGrid.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -253,8 +254,16 @@ AOrbitalSolarPointLight::AOrbitalSolarPointLight(const FObjectInitializer& Objec
 	}
 }
 
+void AOrbitalSunActor::PostRegisterAllComponents()
+{
+	Super::PostRegisterAllComponents();
+	if (!IsTemplate() && GetWorld() && !GetWorld()->IsGameWorld())
+		UERLightFilaments::Solar(RootComponent, SunRadius);
+}
+
 void AOrbitalSunActor::RebuildVisuals()
 {
+	UERLightFilaments::Solar(RootComponent, SunRadius);
 
 	UStaticMesh* SphereMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	UStaticMesh* PlaneMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));

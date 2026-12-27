@@ -4,6 +4,7 @@ param(
     [switch]$InputTest,
     [switch]$DroneTest,
     [switch]$WeaponTest,
+    [switch]$RenderVFX,
     [switch]$InventoryTest
 )
 $ErrorActionPreference = 'Stop'
@@ -20,6 +21,12 @@ $procArgs = @(
 if ($DroneTest) {
     $procArgs += @('-AgentMode', '-NoDeployScreen', '-ExitTimeout=210')
 }
+if ($RenderVFX) {
+    if (!$WeaponTest -and !$InputTest) { throw 'Use -RenderVFX with -WeaponTest or -InputTest' }
+    $log = Join-Path $LogDir "${mode}_${Seed}_VFX.log"
+    $procArgs = @($procArgs | Where-Object { $_ -ne '-nullrhi' -and $_ -notlike '-abslog=*' })
+    $procArgs += @('-RenderOffscreen', '-RenderVFX', '-ResX=960', '-ResY=540', "-abslog=`"$log`"")
+}
 $p = Start-Process -FilePath $EditorExe -ArgumentList $procArgs -WindowStyle Hidden -PassThru
 if (!$p.WaitForExit(240000)) {
     Stop-Process -Id $p.Id -Force
@@ -30,7 +37,9 @@ $lines -match '\[Sanctum\]|\[Weapon\]|\[Inventory\]'
 $ok = if ($DroneTest) {
     $lines -match '\[Sanctum\] Drone PASS'
 } elseif ($WeaponTest) {
-    $lines -match '\[Weapon\] Smoke PASS'
+    ($lines -match '\[Weapon\] Smoke PASS') -and ($lines -match '\[Weapon\] Niagara assets PASS') -and
+        (!$RenderVFX -or (($lines -match '\[Weapon\] Niagara activation PASS') -and
+                          ($lines -match '\[Weapon\] plume velocity PASS')))
 } elseif ($InventoryTest) {
     $lines -match '\[Inventory\] Smoke PASS'
 } elseif ($InputTest) {
@@ -39,6 +48,6 @@ $ok = if ($DroneTest) {
     ($lines -match '\[Sanctum\] plans 10000 PASS') -and ($lines -match "\[Sanctum\] PASS .*real floors=$Samples ")
 }
 if ($p.ExitCode -ne 0 -or !$ok -or
-    ($lines -match 'Fatal error:|Ensure condition failed|LogERWFC: Error:|LogWindows: Error:')) {
+    ($lines -match 'Fatal error:|Ensure condition failed|LogERWFC: Error:|LogWindows: Error:|LogNiagara: Error:')) {
     throw "Sanctum smoke failed. See $log"
 }

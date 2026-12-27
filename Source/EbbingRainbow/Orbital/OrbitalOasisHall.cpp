@@ -1,4 +1,5 @@
 #include "Orbital/OrbitalOasisHall.h"
+#include "Environment/ERLightFilaments.h"
 #include "Campaign/ERNPCActor.h"
 #include "Orbital/OrbitalLocalISM.h"
 #include "Orbital/OrbitalTerrainMesh.h"
@@ -642,6 +643,13 @@ void AOrbitalOasisHall::BuildShell()
 		return Ridge(U, V*CrownStart) - FVector(0., 0., GlassInset);
 	};
 	Shell.Glass.Patch(1, LightRows, 1., Skylight);
+	TArray<FVector> LightShafts;
+	for (int32 Row : { 6, 12, 18, 26, 32, 36, 40 })
+	{
+		const double U = .5 + .28 * FMath::Sin(Row * 1.7);
+		LightShafts.Add(Skylight(U, double(Row) / LightRows));
+	}
+	UERLightFilaments::Skylight(RootComponent, LightShafts, HallShellTag);
 	for (double Edge : {0., 1.})
 	{
 		Shell.Concrete.Patch(LightRows, 1, 1.-2.*Edge, [&](double U, double V)

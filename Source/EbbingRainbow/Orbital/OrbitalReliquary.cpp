@@ -1,4 +1,5 @@
 #include "Orbital/OrbitalReliquary.h"
+#include "Environment/ERLightFilaments.h"
 #include "Orbital/OrbitalBuilder.h"
 #include "Orbital/OrbitalGravityZone.h"
 #include "Orbital/OrbitalLocalISM.h"
@@ -1555,6 +1556,7 @@ void FOrbitalReliquary::Initialize(AOrbitalOrbitPivot& Host, UStaticMeshComponen
 			WakeCube->SetMaterial(0, Mats.Amber.Get());
 		}
 		WakeCube->RegisterComponent();
+		UERLightFilaments::Halo(WakeCube);
 		WakeCubeMesh = WakeCube;
 
 		WakeCubeLight = AddLocalLight(&Host, Host.GetRootComponent(), WakeCubePos() + FVector(0., 0., 45.),
@@ -2191,6 +2193,7 @@ void AOrbitalReliquaryActor::RebuildEditorPreview()
 	WakeCube->SetCanEverAffectNavigation(false);
 	WakeCube->RegisterComponent();
 	PreviewComponents.Add(WakeCube);
+	if (auto* Halo = UERLightFilaments::Halo(WakeCube)) PreviewComponents.Add(Halo);
 
 	bBuiltPreview = true;
 }

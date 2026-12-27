@@ -52,6 +52,7 @@ public:
 	virtual bool HasCustomGravityEnvironment() const override;
 	virtual bool SampleCustomGravityAt(const FVector& WorldPoint, FVector& OutGravityDir, float& OutGravityScale, AActor*& OutAttachHost) const override;
 	virtual AActor* FindOrbitHostForLocation(const FVector& WorldPoint) const override;
+	virtual AActor* ResolveImpactVFXFrame(const FHitResult& Hit, FVector& InOutVelocity) const override;
 	virtual bool TryHitEncounterProjectileTarget(AActor* CombatFrame, const FVector& Start, const FVector& End, float Damage) override;
 	virtual AActor* ResolveActorCombatFrame(const AActor* HitActor) const override;
 

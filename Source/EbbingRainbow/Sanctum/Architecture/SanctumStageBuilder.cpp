@@ -1,4 +1,5 @@
 #include "Sanctum/Architecture/SanctumBuilder.h"
+#include "Environment/ERLightFilaments.h"
 #include "Campaign/ERLayerGameModeBase.h"
 #include "Sanctum/Architecture/SanctumRoomRegistry.h"
 #include "Sanctum/SanctumEnemy.h"
@@ -288,6 +289,7 @@ void ASanctumEncounter::Build(const TArray<ER::Sanctum::FMonolithSpawn>* Embedde
 	Door->SetRelativeTransform(FTransform(FQuat::Identity, P, FVector(.5, 6.4, 4.4)));
 	SetDoor();
 	for (int32 J = 0; J < 6; ++J) Cores.Add(B.Movable(Amber));
+	for (auto& Core : Cores) UERLightFilaments::Halo(Core.Get());
 	for (int32 J = 0; J < 32; ++J) Warning.Add(B.Movable(Amber));
 
 	SpawnTrialKeys(this, B, Floor, TrialKeys, TrialKeyLights, TrialKeyBaseLocs);

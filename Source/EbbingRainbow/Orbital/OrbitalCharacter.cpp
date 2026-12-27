@@ -356,6 +356,12 @@ float AOrbitalCharacter::GetDisplaySpeedCmPerSec() const
 	return Move->Velocity.Size();
 }
 
+AActor* AOrbitalCharacter::GetMuzzleVFXFrame() const
+{
+	const AOrbitalStageActor* Stage = StageActor.Get();
+	return Stage && IsReferenceCoRotating() ? Stage->GetBodyHostActor(GetReferenceBodyIndex()) : nullptr;
+}
+
 FVector AOrbitalCharacter::GetProjectileInertialVelocity() const
 {
 	const AOrbitalStageActor* Stage = StageActor.Get();

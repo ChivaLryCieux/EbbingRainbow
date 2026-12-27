@@ -2,6 +2,7 @@
 #include "Sanctum/SanctumCharacter.h"
 #include "Audio/ERCombatAudio.h"
 #include "Campaign/ERLayerGameModeBase.h"
+#include "Campaign/ERCombatVFX.h"
 #include "Campaign/ERProjectile.h"
 #include "Campaign/ERProjectilePoolSubsystem.h"
 #include "Campaign/ERRunSubsystem.h"
@@ -12,6 +13,51 @@
 
 namespace
 {
+EWeaponAudioProfile ResolveWeaponAudioProfile(const FERWeaponRow& Row, float& OutVolume, float& OutBasePitch)
+{
+	if (Row.ProjectileStyle == EERProjectileStyle::Crescent)
+	{
+		OutVolume = 0.80f;
+		OutBasePitch = 1.0f;
+		return EWeaponAudioProfile::CrescentPlasma;
+	}
+	if (Row.PelletCount >= 5)
+	{
+		OutVolume = Row.PelletCount >= 7 ? 0.94f : 0.86f;
+		OutBasePitch = Row.Kind == EERWeaponKind::Pistol ? 1.06f : 0.93f;
+		return EWeaponAudioProfile::ScatterCannon;
+	}
+	if (Row.PelletCount >= 2)
+	{
+		OutVolume = 0.84f;
+		OutBasePitch = Row.PelletCount >= 3 ? 0.97f : 1.02f;
+		return EWeaponAudioProfile::BurstCarbine;
+	}
+	if (Row.Kind == EERWeaponKind::LongGun)
+	{
+		const bool bHeavyRail = Row.ProjectileSpeed >= 10000.f || Row.Damage >= 70.f;
+		OutVolume = bHeavyRail ? 0.96f : 0.88f;
+		OutBasePitch = bHeavyRail ? 0.88f : 1.02f;
+		return EWeaponAudioProfile::RailPrecision;
+	}
+	if (Row.Kind == EERWeaponKind::Pistol)
+	{
+		OutVolume = 0.84f;
+		OutBasePitch = Row.Damage >= 40.f ? 0.95f : 1.03f;
+		return EWeaponAudioProfile::HeavyPistol;
+	}
+	OutVolume = 0.84f;
+	OutBasePitch = 1.0f;
+	return EWeaponAudioProfile::AutoRifle;
+}
+
+float ResolveWeaponReloadPitch(const FERWeaponRow& Row)
+{
+	if (Row.Kind == EERWeaponKind::Pistol) return 1.07f;
+	if (Row.Kind == EERWeaponKind::LongGun) return (Row.PelletCount >= 5 || Row.Damage >= 70.f) ? 0.86f : 0.93f;
+	return 1.0f;
+}
+
 FVector ApplyWeaponSpread(const FVector& Dir, float SpreadDeg)
 {
 	if (SpreadDeg <= 0.01f)
@@ -127,7 +173,7 @@ void ASanctumProjectileWeapon::StartReload()
 
 	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
 	{
-		Audio->PlaySFX2D(ESanctumSFX::RifleReloadStart, 0.78f);
+		Audio->PlaySFX2D(ESanctumSFX::RifleReloadStart, 0.82f, ResolveWeaponReloadPitch(CurrentWeaponRow));
 	}
 
 	PlayReload(EffectiveReloadDuration);
@@ -149,7 +195,7 @@ void ASanctumProjectileWeapon::Tick(float DeltaSeconds)
 			CurrentBullets = GetMagazineSize();
 			if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
 			{
-				Audio->PlaySFX2D(ESanctumSFX::RifleReloadDone, 0.82f);
+				Audio->PlaySFX2D(ESanctumSFX::RifleReloadDone, 0.86f, ResolveWeaponReloadPitch(CurrentWeaponRow));
 			}
 		}
 	}
@@ -191,7 +237,10 @@ void ASanctumProjectileWeapon::FireShot()
 	Hero->AddWeaponRecoil(CurrentWeaponRow.ViewKickPitch);
 	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
 	{
-		Audio->PlaySFX2D(ESanctumSFX::RifleShot, 0.72f, FMath::FRandRange(0.95f, 1.05f));
+		float ShotVol = 0.84f;
+		float BasePitch = 1.0f;
+		const EWeaponAudioProfile Profile = ResolveWeaponAudioProfile(CurrentWeaponRow, ShotVol, BasePitch);
+		Audio->PlayWeaponFire(Profile, ShotVol, BasePitch * FMath::FRandRange(0.96f, 1.04f));
 	}
 
 	if (CurrentBullets <= 0)
@@ -214,9 +263,11 @@ bool ASanctumProjectileWeapon::LaunchPellets(ASanctumCharacter& Hero, float PerP
 	const FVector Aim = ToTarget.SizeSquared() < FMath::Square(120.) ? Camera->GetForwardVector() : ToTarget.GetSafeNormal();
 	const FVector Up = Camera->GetUpVector();
 	const auto* GM = World->GetAuthGameMode<AERLayerGameModeBase>();
-	FVector InheritedVelocity = Hero.GetVelocity();
+	AActor* CombatFrame = GM ? GM->GetCombatFrame() : nullptr;
+	const FVector RelativeVelocity = Hero.GetVelocity();
+	FVector InheritedVelocity = RelativeVelocity;
 	// The combat frame carries attached shots. Free shots need the body's velocity explicitly.
-	if (!GM || !GM->GetCombatFrame())
+	if (!CombatFrame)
 	{
 		InheritedVelocity += Hero.GetProjectileInertialVelocity();
 	}
@@ -244,6 +295,16 @@ bool ASanctumProjectileWeapon::LaunchPellets(ASanctumCharacter& Hero, float PerP
 			PerPelletDamage, 10.f, Color, 7.f, FVector(.48, .08, .08), 3.5f,
 			bCrescent ? ESanctumRound::Crescent : ESanctumRound::Standard, EProjectileLaunch::PostPhysicsMuzzle);
 		bLaunched = true;
+	}
+	if (bLaunched)
+	{
+		if (auto* VFX = World->GetSubsystem<UERCombatVFX>())
+		{
+			const float Scale = GetPelletCount() > 1 ? .86f : (bCrescent ? .68f : .56f);
+			// Surface particles follow the exact orbit and spin. Ballistics stay inertial.
+			AActor* VFXFrame = CombatFrame ? CombatFrame : Hero.GetMuzzleVFXFrame();
+			VFX->Muzzle(*MuzzlePoint, Muzzle, Aim, Scale, VFXFrame ? RelativeVelocity : InheritedVelocity, VFXFrame);
+		}
 	}
 	return bLaunched;
 }

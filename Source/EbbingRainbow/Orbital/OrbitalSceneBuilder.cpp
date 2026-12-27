@@ -1,4 +1,5 @@
 #include "Orbital/OrbitalSceneBuilder.h"
+#include "Campaign/ERCombatVFX.h"
 #include "Orbital/OrbitalBuilder.h"
 #include "Orbital/OrbitalSpiderBoss.h"
 #include "Orbital/OrbitalCalderaFracture.h"
@@ -534,6 +535,8 @@ bool AOrbitalStageActor::TryHitTargetCoreInRestFrame(
 	}
 
 	FHitResult SynthHit(HitVictim, nullptr, BestHitPt, (BestRelStart - End).GetSafeNormal());
+	if (auto* VFX = World->GetSubsystem<UERCombatVFX>())
+		VFX->Impact(BestHitPt, BestRelStart - End, End - BestRelStart, HitVictim->GetAttachParentActor());
 	FPointDamageEvent DamageEvent(Damage, SynthHit, (End - BestRelStart).GetSafeNormal(), nullptr);
 	AController* InstigatorCtrl = ShooterActor ? ShooterActor->GetInstigatorController() : nullptr;
 	HitVictim->TakeDamage(Damage, DamageEvent, InstigatorCtrl, ProjectileActor ? ProjectileActor : ShooterActor);

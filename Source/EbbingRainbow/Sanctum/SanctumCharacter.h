@@ -40,6 +40,8 @@ public:
 	FVector GetWeaponTargetLocation() const;
 	/** 只返回天体参考系速度，角色相对运动由发射基类另行叠加。 */
 	virtual FVector GetProjectileInertialVelocity() const { return FVector::ZeroVector; }
+	/** Carries short-lived muzzle particles with the same rotating surface as the shooter. */
+	virtual AActor* GetMuzzleVFXFrame() const { return nullptr; }
 	void PlayFiringMontage(UAnimMontage* Montage);
 	virtual void AddWeaponRecoil(float Recoil);
 

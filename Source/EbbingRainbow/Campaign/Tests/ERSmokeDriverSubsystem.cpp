@@ -45,6 +45,7 @@ void UERSmokeDriverSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 #if !UE_BUILD_SHIPPING
 	const TCHAR* Cmd = FCommandLine::Get();
 	const bool bNullRhi = FParse::Param(Cmd, TEXT("nullrhi"));
+	const bool bVFXTest = FParse::Param(Cmd, TEXT("RenderOffscreen")) && FParse::Param(Cmd, TEXT("RenderVFX"));
 
 	if (InWorld.GetAuthGameMode<ASanctumGameMode>())
 	{
@@ -57,12 +58,12 @@ void UERSmokeDriverSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 		{
 			InWorld.GetTimerManager().SetTimerForNextTick(this, &UERSmokeDriverSubsystem::RunSanctumSmoke);
 		}
-		else if (FParse::Param(Cmd, TEXT("SanctumInputSmoke")) && bNullRhi)
+		else if (FParse::Param(Cmd, TEXT("SanctumInputSmoke")) && (bNullRhi || bVFXTest))
 		{
 			InWorld.GetTimerManager().SetTimerForNextTick(
 				FTimerDelegate::CreateUObject(this, &UERSmokeDriverSubsystem::TickSanctumInputSmoke, 0, 0));
 		}
-		else if (FParse::Param(Cmd, TEXT("WeaponSmoke")) && bNullRhi)
+		else if (FParse::Param(Cmd, TEXT("WeaponSmoke")) && (bNullRhi || bVFXTest))
 		{
 			InWorld.GetTimerManager().SetTimerForNextTick(
 				FTimerDelegate::CreateUObject(this, &UERSmokeDriverSubsystem::TickWeaponSmoke, 0));

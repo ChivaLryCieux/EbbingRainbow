@@ -27,6 +27,32 @@ enum class ESanctumSFX : uint8
 	DroneLock,
 	DroneImpact,
 	DroneStall,
+	BulletImpact,
+	AutoRifleVar1,
+	AutoRifleVar2,
+	HeavyPistolVar0,
+	HeavyPistolVar1,
+	ScatterCannonVar0,
+	ScatterCannonVar1,
+	RailPrecisionVar0,
+	RailPrecisionVar1,
+	BurstCarbineVar0,
+	BurstCarbineVar1,
+	CrescentPlasmaVar0,
+	CrescentPlasmaVar1,
+	CrescentPlasmaVar2,
+	Count
+};
+
+/** 玩家武器声学分类：按枪械结构、弹丸数与能量形式匹配厚重的科幻开火波形与轮循变体。 */
+enum class EWeaponAudioProfile : uint8
+{
+	AutoRifle = 0,
+	HeavyPistol,
+	ScatterCannon,
+	RailPrecision,
+	BurstCarbine,
+	CrescentPlasma,
 	Count
 };
 
@@ -44,9 +70,15 @@ public:
 
 	void PlaySFX2D(ESanctumSFX Kind, float Volume = 1.0f, float Pitch = 1.0f);
 	void PlaySFXAtLocation(ESanctumSFX Kind, const FVector& Location, float Volume = 1.0f, float Pitch = 1.0f);
+	void PlayWeaponFire(EWeaponAudioProfile Profile, float Volume = 0.85f, float Pitch = 1.0f);
+
+#if !UE_BUILD_SHIPPING
+	void DebugResynthesizeAndLog();
+#endif
 
 protected:
 	virtual int32 GetWaveformCount() const override { return static_cast<int32>(ESanctumSFX::Count); }
+	virtual int32 GetSynthesisVersion() const override { return 4; }
 	virtual bool WantsSpatialAttenuation() const override { return true; }
 	virtual void SynthesizeAll() override;
 };

@@ -1,4 +1,6 @@
 #include "Campaign/ERProjectile.h"
+#include "Audio/ERCombatAudio.h"
+#include "Campaign/ERCombatVFX.h"
 #include "Campaign/ERLayerGameModeBase.h"
 #include "Campaign/ERProjectilePoolSubsystem.h"
 #include "Core/ERCollisionChannels.h"
@@ -251,6 +253,19 @@ void ASanctumProjectile::Tick(float Dt)
 
 	if (bBlocked)
 	{
+		if (bFromPlayer)
+		{
+			if (auto* VFX = World->GetSubsystem<UERCombatVFX>())
+			{
+				FVector Incident = Velocity;
+				AActor* Surface = Frame ? Frame : (GM ? GM->ResolveImpactVFXFrame(Hit, Incident) : nullptr);
+				VFX->Impact(Hit.ImpactPoint, Hit.ImpactNormal, Incident, Surface);
+			}
+			if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(World))
+			{
+				Audio->PlaySFXAtLocation(ESanctumSFX::BulletImpact, Hit.ImpactPoint, 0.56f, FMath::FRandRange(0.90f, 1.10f));
+			}
+		}
 		if (AActor* HitActor = Hit.GetActor())
 		{
 			if (bFromPlayer)
