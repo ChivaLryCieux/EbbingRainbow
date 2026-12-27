@@ -9,6 +9,7 @@
 class AOrbitalCharacter;
 class AOrbitalGameMode;
 class AOrbitalHabitat;
+class AOrbitalOasisHall;
 class AOrbitalOrbitPivot;
 class AOrbitalStageActor;
 class ASanctumDrone;
@@ -18,6 +19,7 @@ class UPointLightComponent;
 class USceneComponent;
 class USphereComponent;
 class UStaticMeshComponent;
+struct FOrbitalZiplineHit;
 
 UENUM(BlueprintType)
 enum class EOasisPillarState : uint8
@@ -97,10 +99,21 @@ namespace OrbitalOasisLayout
 	inline constexpr int32 RepairPartsRequired = 10;
 	inline constexpr float PartDropChance = 0.20f;
 	inline constexpr const TCHAR* MechanicalPartItemId = TEXT("MechanicalPart");
+	inline constexpr int32 DefaultPillarLayoutSeed = 0x0A515B01;
 
 	const TArray<FOasisPillarSite>& GetPillarSites();
+	bool IsClearOfOasisBuildings(
+		int32 Strip,
+		double XMeters,
+		double YMeters,
+		double ExtraMarginMeters = 0.0,
+		const AOrbitalOasisHall* HallOverride = nullptr);
+	TArray<FOasisPillarSite> GeneratePillarSites(
+		int32 Seed,
+		const AOrbitalOasisHall* HallOverride = nullptr);
 	FOasisMaterials LoadMaterials(UObject* Outer);
 	FTransform ComputePillarFrame(int32 Strip, double XMeters, double YMeters, const FVector& HullScale);
+	bool ProjectLocalPosToStripMeters(const FVector& LocalPosCm, int32& OutStrip, double& OutXMeters, double& OutYMeters);
 	void ComputeOrreryPose(const FVector& HullScale, FTransform& OutEyeTransform, FVector& OutInwardDir);
 	FQuat GetOrreryCoreSpin();
 	void GetOrreryTetraCorners(TArray<FVector>& OutCorners);
@@ -136,7 +149,8 @@ namespace OrbitalOasisLayout
 		UStaticMeshComponent*& OutTetraMesh,
 		UStaticMeshComponent*& OutChargeRing,
 		TArray<UStaticMeshComponent*>& OutGlowMeshes,
-		UMaterialInstanceDynamic* GlowMID);
+		UMaterialInstanceDynamic* GlowMID,
+		TArray<USceneComponent*>* OutAllComponents = nullptr);
 
 	void BuildOrreryVisuals(
 		AActor* Owner,
@@ -211,14 +225,18 @@ private:
 /**
  * Fractal brutalist energy pillar crowned with a gently spinning regular tetrahedron.
  * Cool white when dormant, warm gold when activated.
+ * Placed directly in Lvl_Cosmos under AOrbitalHabitat so positions are baked & manually editable.
  */
-UCLASS()
+UCLASS(Placeable)
 class EBBINGRAINBOW_API AOrbitalEnergyPillar : public AActor
 {
 	GENERATED_BODY()
 
 public:
 	AOrbitalEnergyPillar();
+	virtual void BeginPlay() override;
+	virtual void PostRegisterAllComponents() override;
+	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual float TakeDamage(
 		float DamageAmount,
@@ -226,12 +244,31 @@ public:
 		AController* EventInstigator,
 		AActor* DamageCauser) override;
 
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
+	virtual void PostEditMove(bool bFinished) override;
+
+	/** 将当前能量柱吸附回奥尼尔生态筒曲面上（自动计算所属绿道与径向法线），并刷新激光连接预览。 */
+	UFUNCTION(CallInEditor, BlueprintCallable, Category="Oasis|Pillar")
+	void SnapToOasisSurface();
+
+	void EnsureEditorPreview();
+#endif
+
+	UFUNCTION(BlueprintCallable, Category="Oasis|Pillar")
+	static FTransform GetDefaultPillarLocalTransform(int32 InPillarIndex, int32& OutStripIndex, int32& OutSlotIndex);
+
 	void InitializePillar(
 		AOrbitalOrbitPivot& HostPivot,
 		int32 InPillarIndex,
 		int32 InStripIndex,
 		int32 InSlotIndex,
 		const FTransform& LocalPose,
+		const FOasisMaterials& Mats);
+
+	void InitializePlacedPillar(
+		AOrbitalOrbitPivot& HostPivot,
+		int32 InPillarIndex,
 		const FOasisMaterials& Mats);
 
 	bool CanInteract(const AOrbitalCharacter& Hero) const;
@@ -263,6 +300,12 @@ public:
 	FOnPillarDefenseFailed OnDefenseFailed;
 
 private:
+	void ClearVisuals();
+	void RebuildEditorPreview();
+	void NotifyHabitatPreviewChanged() const;
+#if WITH_EDITOR
+	void AlignToCylinderTangent(bool bUpdateStrip);
+#endif
 	void UpdateVisuals(float DeltaSeconds, bool bForce);
 	void TickBossLaser(float DeltaSeconds);
 	void SetLaserBeamVisual(const FVector& WorldStart, const FVector& WorldEnd, float WidthCm, float Emissive, const FLinearColor& Color);
@@ -274,33 +317,45 @@ private:
 	UPROPERTY()
 	TObjectPtr<UStaticMeshComponent> HitColumn;
 
-	UPROPERTY()
+	UPROPERTY(Transient, DuplicateTransient)
+	TArray<TObjectPtr<USceneComponent>> VisualComponents;
+
+	UPROPERTY(Transient, DuplicateTransient)
 	TObjectPtr<UStaticMeshComponent> TetraMesh;
 
-	UPROPERTY()
+	UPROPERTY(Transient, DuplicateTransient)
 	TObjectPtr<UStaticMeshComponent> ChargeRing;
 
-	UPROPERTY()
+	UPROPERTY(Transient, DuplicateTransient)
 	TObjectPtr<UStaticMeshComponent> LaserBeam;
 
 	UPROPERTY()
 	TObjectPtr<UPointLightComponent> BeaconLight;
 
-	UPROPERTY()
+	UPROPERTY(Transient, DuplicateTransient)
 	TArray<TObjectPtr<UStaticMeshComponent>> GlowMeshes;
 
-	UPROPERTY()
+	UPROPERTY(Transient, DuplicateTransient)
 	TObjectPtr<UMaterialInstanceDynamic> GlowMID;
 
-	UPROPERTY()
+	UPROPERTY(Transient, DuplicateTransient)
 	TObjectPtr<UMaterialInstanceDynamic> BeamMID;
 
 	TWeakObjectPtr<AOrbitalOrbitPivot> Pivot;
 	FRandomStream LaserRng;
+	bool bRuntimeInitialized = false;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Oasis|Pillar", meta=(AllowPrivateAccess="true", ClampMin="0", ClampMax="11"))
 	int32 PillarIndex = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Oasis|Pillar", meta=(AllowPrivateAccess="true", ClampMin="0", ClampMax="2"))
 	int32 StripIndex = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Oasis|Pillar", meta=(AllowPrivateAccess="true", ClampMin="0", ClampMax="3"))
 	int32 SlotIndex = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Oasis|Pillar", meta=(AllowPrivateAccess="true", DisplayName="移动时自动垂直于圆面"))
+	bool bAutoAlignToCylinder = true;
 	EOasisPillarState State = EOasisPillarState::Inactive;
 	float HoldElapsed = 0.f;
 	float Integrity = OrbitalOasisLayout::PillarMaxIntegrity;
@@ -472,6 +527,8 @@ struct FOrbitalOasisTrial
 
 	AOrbitalEnergyPillar* FindInteractablePillar(const AOrbitalCharacter& Hero) const;
 	bool TryInteractPillar(AOrbitalCharacter& Hero, AOrbitalGameMode& GM);
+	bool FindAimedZipline(const AOrbitalCharacter& Hero, FOrbitalZiplineHit& OutHit) const;
+	bool TryBoardZipline(AOrbitalCharacter& Hero) const;
 	bool TryRepairSkiff(AOrbitalCharacter& Hero, class AOrbitalSkiff& Skiff) const;
 	void TriggerBossPhase(AOrbitalGameMode* GM = nullptr);
 	void ForceSummonBoss(AOrbitalGameMode* GM = nullptr);
@@ -491,11 +548,13 @@ struct FOrbitalOasisTrial
 	bool IsDoorOpen() const;
 	bool IsComplete() const { return Phase == EOasisTrialPhase::Complete; }
 	bool HasStoppedSpawning() const { return Phase == EOasisTrialPhase::Complete; }
+	bool IsUsingPlacedPillars() const { return bUsingPlacedPillars; }
 
 	AOrbitalOasisDoor* GetDoor() const { return Door.Get(); }
 	AOrbitalOasisBoss* GetBoss() const { return Boss.Get(); }
 	AOrbitalEnergyPillar* GetActiveDefensePillar() const { return ActiveDefensePillar.Get(); }
 	const TArray<TObjectPtr<AOrbitalEnergyPillar>>& GetPillars() const { return Pillars; }
+	const TArray<FOasisPillarSite>& GetActivePillarSites() const { return ActivePillarSites; }
 
 private:
 	void ClearTreesAroundPillars(AOrbitalHabitat& Habitat) const;
@@ -509,6 +568,7 @@ private:
 	TObjectPtr<AOrbitalOasisDoor> Door;
 	TObjectPtr<AOrbitalOasisBoss> Boss;
 	TArray<TObjectPtr<AOrbitalEnergyPillar>> Pillars;
+	TArray<FOasisPillarSite> ActivePillarSites;
 	TArray<TWeakObjectPtr<class UOrbitalPillarLinks>> PillarLinks;
 	TWeakObjectPtr<AOrbitalEnergyPillar> ActiveDefensePillar;
 
@@ -519,5 +579,6 @@ private:
 
 	bool bSpawnedSecondWave = false;
 	bool bSpawnedInitialAmbient = false;
+	bool bUsingPlacedPillars = false;
 	float AmbientSpawnTimer = 4.0f;
 };

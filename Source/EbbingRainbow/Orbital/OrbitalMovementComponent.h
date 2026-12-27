@@ -6,7 +6,8 @@
 
 enum class EOrbitalCustomMoveMode : uint8
 {
-	ZeroG = 0
+	ZeroG = 0,
+	Zipline = 1
 };
 
 /**
@@ -25,6 +26,8 @@ public:
 	void EnterZeroG();
 	void ExitZeroG(const FVector& GravityDir, float NewGravityScale);
 	bool IsInZeroG() const;
+	void EnterZipline();
+	bool IsRidingZipline() const;
 
 	void SetZeroGThrustInput(
 		const FVector& WorldAccel,

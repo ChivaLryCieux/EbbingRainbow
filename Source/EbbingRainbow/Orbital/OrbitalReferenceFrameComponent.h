@@ -54,6 +54,12 @@ public:
 		const UOrbitalJetpackComponent* Jetpack,
 		float DeltaSeconds);
 
+	void ApplyZiplineViewAlignment(
+		const FVector& RailUpWorld,
+		const FVector& TravelDirWorld,
+		bool bAlignPitchYaw,
+		float DeltaSeconds);
+
 	void ApplyLookDelta(AOrbitalCharacter& Owner, float YawDeg, float PitchDeg, float RollDeg);
 
 #if !UE_BUILD_SHIPPING

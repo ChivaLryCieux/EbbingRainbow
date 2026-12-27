@@ -2,6 +2,7 @@
 #include "Orbital/OrbitalPillarLinks.h"
 #include "Campaign/ERCombatVFX.h"
 #include "Audio/ERCombatAudio.h"
+#include "Camera/CameraComponent.h"
 #include "Campaign/ERInventorySubsystem.h"
 #include "Campaign/ERRunSubsystem.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
@@ -16,6 +17,7 @@
 #include "Engine/DamageEvents.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
@@ -26,6 +28,7 @@
 #include "Orbital/OrbitalHabitat.h"
 #include "Orbital/OrbitalLocalISM.h"
 #include "Orbital/OrbitalMeadowStreamer.h"
+#include "Orbital/OrbitalOasisHall.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalSkiff.h"
 #include "Orbital/OrbitalSolarSystem.h"
@@ -130,26 +133,150 @@ namespace
 
 namespace OrbitalOasisLayout
 {
+	TArray<FOasisPillarSite> GeneratePillarSites(int32 Seed, const AOrbitalOasisHall* HallOverride)
+	{
+		static const FOasisPillarSite FallbackSites[NumStrips][PillarsPerStrip] = {
+			{ { 0, -525.0, 105.0 }, { 0, -175.0, -90.0 }, { 0, 175.0,  90.0 }, { 0, 525.0, -105.0 } },
+			{ { 1, -560.0,  85.0 }, { 1, -185.0, -80.0 }, { 1, 165.0,  75.0 }, { 1, 535.0,   80.0 } },
+			{ { 2, -560.0, -75.0 }, { 2, -195.0, 105.0 }, { 2, 170.0, 105.0 }, { 2, 555.0,  -75.0 } },
+		};
+
+		constexpr double MinX = -670.0;
+		constexpr double MaxX = 670.0;
+		constexpr double MaxAbsY = 155.0;
+		constexpr double MinSpan = 1040.0;
+		constexpr double MaxSpan = 1240.0;
+		constexpr double MaxCenterShift = 45.0;
+		constexpr double SlotXJitter = 48.0;
+		constexpr double TargetMaxRatio = 1.22;
+		constexpr double MinConsecDist = 300.0;
+		constexpr double MaxConsecDist = 480.0;
+
+		FRandomStream Rng(Seed ^ 0x3C7E91B5);
+		TArray<FOasisPillarSite> Result;
+		Result.Reserve(PillarCount);
+
+		for (int32 Strip = 0; Strip < NumStrips; ++Strip)
+		{
+			FOasisPillarSite Best[PillarsPerStrip];
+			double BestRatio = TNumericLimits<double>::Max();
+			bool bHasBest = false;
+
+			for (int32 Attempt = 0; Attempt < 160; ++Attempt)
+			{
+				const double Span = Rng.FRandRange(float(MinSpan), float(MaxSpan));
+				const double MaxShift = FMath::Min(MaxCenterShift, MaxX - Span * 0.5 - SlotXJitter);
+				const double CenterX = (MaxShift > 0.0) ? Rng.FRandRange(float(-MaxShift), float(MaxShift)) : 0.0;
+				const double Step = Span / double(PillarsPerStrip - 1);
+
+				FOasisPillarSite Cand[PillarsPerStrip];
+				bool bStripOk = true;
+				for (int32 Slot = 0; Slot < PillarsPerStrip; ++Slot)
+				{
+					const double AnchorX = CenterX + (double(Slot) - 1.5) * Step;
+					bool bSlotOk = false;
+					for (int32 Draw = 0; Draw < 24; ++Draw)
+					{
+						const double CandX = FMath::Clamp(AnchorX + Rng.FRandRange(float(-SlotXJitter), float(SlotXJitter)), MinX, MaxX);
+						const double CandY = Rng.FRandRange(float(-MaxAbsY), float(MaxAbsY));
+						if (IsClearOfOasisBuildings(Strip, CandX, CandY, 0.0, HallOverride))
+						{
+							Cand[Slot] = { Strip, CandX, CandY };
+							bSlotOk = true;
+							break;
+						}
+					}
+					if (!bSlotOk)
+					{
+						bStripOk = false;
+						break;
+					}
+				}
+				if (!bStripOk) continue;
+
+				bool bAscendingX = true;
+				for (int32 Slot = 0; Slot + 1 < PillarsPerStrip; ++Slot)
+				{
+					if (Cand[Slot].XMeters >= Cand[Slot + 1].XMeters)
+					{
+						bAscendingX = false;
+						break;
+					}
+				}
+				if (!bAscendingX) continue;
+
+				auto Dist2D = [](const FOasisPillarSite& A, const FOasisPillarSite& B)
+				{
+					return FVector2D::Distance(FVector2D(A.XMeters, A.YMeters), FVector2D(B.XMeters, B.YMeters));
+				};
+				const double D01 = Dist2D(Cand[0], Cand[1]);
+				const double D12 = Dist2D(Cand[1], Cand[2]);
+				const double D23 = Dist2D(Cand[2], Cand[3]);
+				const double D02 = Dist2D(Cand[0], Cand[2]);
+				const double D13 = Dist2D(Cand[1], Cand[3]);
+				const double D03 = Dist2D(Cand[0], Cand[3]);
+				const double MinAdj = FMath::Min3(D01, D12, D23);
+				const double MaxAdj = FMath::Max3(D01, D12, D23);
+				const double MinNonAdj = FMath::Min3(D02, D13, D03);
+				const double Ratio = MaxAdj / FMath::Max(1.0, MinAdj);
+
+				if (MinAdj >= MinConsecDist && MaxAdj <= MaxConsecDist && MinNonAdj > MaxAdj * 1.25)
+				{
+					if (Ratio < BestRatio)
+					{
+						for (int32 Slot = 0; Slot < PillarsPerStrip; ++Slot) Best[Slot] = Cand[Slot];
+						BestRatio = Ratio;
+						bHasBest = true;
+					}
+					if (Ratio <= TargetMaxRatio)
+					{
+						break;
+					}
+				}
+			}
+
+			if (!bHasBest)
+			{
+				for (int32 Slot = 0; Slot < PillarsPerStrip; ++Slot)
+				{
+					FOasisPillarSite Site = FallbackSites[Strip][Slot];
+					if (!IsClearOfOasisBuildings(Strip, Site.XMeters, Site.YMeters, 0.0, HallOverride))
+					{
+						bool bFound = false;
+						for (int32 Ring = 1; Ring <= 10 && !bFound; ++Ring)
+						{
+							const double R = double(Ring) * 16.0;
+							for (int32 AngleIdx = 0; AngleIdx < 16; ++AngleIdx)
+							{
+								const double Ang = double(AngleIdx) * UE_TWO_PI / 16.0;
+								const double TX = FMath::Clamp(Site.XMeters + FMath::Cos(Ang) * R, MinX, MaxX);
+								const double TY = FMath::Clamp(Site.YMeters + FMath::Sin(Ang) * R, -MaxAbsY, MaxAbsY);
+								if (IsClearOfOasisBuildings(Strip, TX, TY, 0.0, HallOverride))
+								{
+									Site.XMeters = TX;
+									Site.YMeters = TY;
+									bFound = true;
+									break;
+								}
+							}
+						}
+					}
+					Best[Slot] = Site;
+				}
+			}
+
+			for (int32 Slot = 0; Slot < PillarsPerStrip; ++Slot)
+			{
+				Result.Add(Best[Slot]);
+			}
+		}
+
+		return Result;
+	}
+
 	const TArray<FOasisPillarSite>& GetPillarSites()
 	{
-		static const TArray<FOasisPillarSite> Sites = {
-			// Strip 0 (Main Greenway: Hall at +600m, Ruined Landing Pad + Skiff at 0m, Orrery Boss at -600m;
-			//          Gates at +-300m. Pillars sit cleanly in the four open quadrants between landmarks.)
-			{ 0, -455.0,   95.0 },
-			{ 0, -165.0,  -90.0 },
-			{ 0,  165.0,   90.0 },
-			{ 0,  455.0,  -95.0 },
-			// Strip 1 (Right Greenway, Y < 0)
-			{ 1, -580.0,   75.0 },
-			{ 1, -160.0,  -85.0 },
-			{ 1,  145.0,   70.0 },
-			{ 1,  510.0,   65.0 },
-			// Strip 2 (Left Greenway, Y > 0)
-			{ 2, -560.0,  -70.0 },
-			{ 2,  -90.0,   95.0 },
-			{ 2,  130.0,  120.0 },
-			{ 2,  530.0,   80.0 },
-		};
+		static const TArray<FOasisPillarSite> Sites = GeneratePillarSites(DefaultPillarLayoutSeed);
 		return Sites;
 	}
 
@@ -195,6 +322,30 @@ namespace OrbitalOasisLayout
 		const FVector Up = CylinderInward(PosCm);
 		const FQuat Rot = FRotationMatrix::MakeFromZX(Up, FVector::ForwardVector).ToQuat();
 		return FTransform(Rot, PosCm * HullScale, HullScale);
+	}
+
+	bool ProjectLocalPosToStripMeters(const FVector& LocalPosCm, int32& OutStrip, double& OutXMeters, double& OutYMeters)
+	{
+		OutXMeters = FMath::Clamp(LocalPosCm.X * 0.01, -860.0, 860.0);
+		const double Angle = FMath::Atan2(LocalPosCm.Z, -LocalPosCm.Y);
+		int32 BestStrip = 0;
+		double BestAbsDelta = TNumericLimits<double>::Max();
+		double BestDelta = 0.0;
+		for (int32 S = 0; S < NumStrips; ++S)
+		{
+			const double BaseAngle = -UE_HALF_PI + double(S) * UE_TWO_PI / 3.0;
+			const double Delta = FMath::Atan2(FMath::Sin(Angle - BaseAngle), FMath::Cos(Angle - BaseAngle));
+			const double AbsDelta = FMath::Abs(Delta);
+			if (AbsDelta < BestAbsDelta)
+			{
+				BestAbsDelta = AbsDelta;
+				BestDelta = Delta;
+				BestStrip = S;
+			}
+		}
+		OutStrip = BestStrip;
+		OutYMeters = FMath::Clamp(BestDelta * 450.0, -200.0, 200.0);
+		return true;
 	}
 
 	void ComputeOrreryPose(const FVector& HullScale, FTransform& OutEyeTransform, FVector& OutInwardDir)
@@ -374,7 +525,8 @@ namespace OrbitalOasisLayout
 		UStaticMeshComponent*& OutTetraMesh,
 		UStaticMeshComponent*& OutChargeRing,
 		TArray<UStaticMeshComponent*>& OutGlowMeshes,
-		UMaterialInstanceDynamic* GlowMID)
+		UMaterialInstanceDynamic* GlowMID,
+		TArray<USceneComponent*>* OutAllComponents)
 	{
 		UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 		UStaticMesh* Tetra = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Sanctum/Art/SM_SanctumTetra/StaticMeshes/SM_SanctumTetra.SM_SanctumTetra"));
@@ -382,16 +534,26 @@ namespace OrbitalOasisLayout
 		if (!Owner || !Parent || !Cube) return;
 		UMaterialInterface* GlowMat = GlowMID ? static_cast<UMaterialInterface*>(GlowMID) : Mats.GlowBase;
 
+		auto SpawnPart = [&](UStaticMesh* Mesh, UMaterialInterface* Mat, const FVector& Pos, const FVector& Scale, const FQuat& Rot, bool bShadow) -> UStaticMeshComponent*
+		{
+			UStaticMeshComponent* Comp = SpawnOasisMeshPart(Owner, Parent, Mesh, Mat, Pos, Scale, Rot, false, bShadow, bEditorPreview);
+			if (Comp && OutAllComponents)
+			{
+				OutAllComponents->Add(Comp);
+			}
+			return Comp;
+		};
+
 		// Deterministic local decoration RNG (strictly isolated from gameplay/floor streams).
 		FRandomStream LocalRng(0x91A0 + PillarIndex * 131);
 
 		// Stepped Basalt plinth (buried 250 cm below nominal surface so slopes never leave a gap).
-		SpawnOasisMeshPart(Owner, Parent, Cube, Mats.Basalt, {0., 0., -20.}, {5.4, 5.4, 4.6}, FQuat::Identity, false, true, bEditorPreview);
-		SpawnOasisMeshPart(Owner, Parent, Cube, Mats.Ivory, {0., 0., 230.}, {4.1, 4.1, 1.0}, FQuat::Identity, false, true, bEditorPreview);
-		SpawnOasisMeshPart(Owner, Parent, Cube, Mats.Gold, {0., 0., 286.}, {4.28, 4.28, 0.14}, FQuat::Identity, false, true, bEditorPreview);
+		SpawnPart(Cube, Mats.Basalt, {0., 0., -20.}, {5.4, 5.4, 4.6}, FQuat::Identity, true);
+		SpawnPart(Cube, Mats.Ivory, {0., 0., 230.}, {4.1, 4.1, 1.0}, FQuat::Identity, true);
+		SpawnPart(Cube, Mats.Gold, {0., 0., 286.}, {4.28, 4.28, 0.14}, FQuat::Identity, true);
 
 		// Core square column (17 m tall above plinth).
-		SpawnOasisMeshPart(Owner, Parent, Cube, Mats.Ivory, {0., 0., 990.}, {2.6, 2.6, 14.2}, FQuat::Identity, false, true, bEditorPreview);
+		SpawnPart(Cube, Mats.Ivory, {0., 0., 990.}, {2.6, 2.6, 14.2}, FQuat::Identity, true);
 
 		// Fractal recursive stepped relief buttresses & ribs on all 4 sides.
 		for (int32 Side = 0; Side < 4; ++Side)
@@ -401,8 +563,8 @@ namespace OrbitalOasisLayout
 			const FVector Tan = SideRot.RotateVector(FVector::RightVector);
 
 			// Vertical recessed emissive energy spine
-			if (auto* Strip = SpawnOasisMeshPart(Owner, Parent, Cube, GlowMat,
-				Dir * 134.0 + FVector(0., 0., 990.), FVector(0.12, 0.24, 13.6), SideRot, false, false, bEditorPreview))
+			if (auto* Strip = SpawnPart(Cube, GlowMat,
+				Dir * 134.0 + FVector(0., 0., 990.), FVector(0.12, 0.24, 13.6), SideRot, false))
 			{
 				OutGlowMeshes.Add(Strip);
 			}
@@ -415,40 +577,40 @@ namespace OrbitalOasisLayout
 				const double H = LocalRng.FRandRange(1.6f, 2.4f);
 				const double D = LocalRng.FRandRange(0.24f, 0.56f);
 				const double OffsetY = LocalRng.FRandRange(-0.22f, 0.22f) * 100.0;
-				SpawnOasisMeshPart(Owner, Parent, Cube, (Tier % 2 == 0) ? Mats.Basalt : Mats.Ivory,
+				SpawnPart(Cube, (Tier % 2 == 0) ? Mats.Basalt : Mats.Ivory,
 					Dir * (130.0 + D * 50.0) + Tan * OffsetY + FVector(0., 0., TierZ + H * 50.0),
-					FVector(D, TierW, H), SideRot, false, true, bEditorPreview);
+					FVector(D, TierW, H), SideRot, true);
 
 				// Secondary fine fractal sub-rib flanking the glowing spine
 				for (double S : { -1.0, 1.0 })
 				{
 					const double SubH = H * LocalRng.FRandRange(0.55f, 0.90f);
 					const double SubD = D * 0.55;
-					SpawnOasisMeshPart(Owner, Parent, Cube, Mats.Ivory,
+					SpawnPart(Cube, Mats.Ivory,
 						Dir * (132.0 + SubD * 50.0) + Tan * (S * 92.0) + FVector(0., 0., TierZ + SubH * 50.0 + 40.0),
-						FVector(SubD, 0.44, SubH), SideRot, false, true, bEditorPreview);
+						FVector(SubD, 0.44, SubH), SideRot, true);
 				}
 
 				if (Tier == 1 || Tier == 3)
 				{
-					SpawnOasisMeshPart(Owner, Parent, Cube, Mats.Gold,
+					SpawnPart(Cube, Mats.Gold,
 						Dir * 158.0 + FVector(0., 0., TierZ + H * 100.0),
-						FVector(0.32, TierW * 1.06, 0.10), SideRot, false, true, bEditorPreview);
+						FVector(0.32, TierW * 1.06, 0.10), SideRot, true);
 				}
 				TierZ += H * 100.0 + 35.0;
 				TierW *= 0.86;
 			}
 
 			// Upper cantilevered crown bracket framing the floating tetrahedron
-			SpawnOasisMeshPart(Owner, Parent, Cube, Mats.Basalt,
-				Dir * 145.0 + FVector(0., 0., 1735.), FVector(0.85, 1.55, 0.80), SideRot, false, true, bEditorPreview);
-			SpawnOasisMeshPart(Owner, Parent, Cube, Mats.Gold,
-				Dir * 172.0 + FVector(0., 0., 1805.), FVector(0.28, 1.10, 1.15), SideRot, false, true, bEditorPreview);
+			SpawnPart(Cube, Mats.Basalt,
+				Dir * 145.0 + FVector(0., 0., 1735.), FVector(0.85, 1.55, 0.80), SideRot, true);
+			SpawnPart(Cube, Mats.Gold,
+				Dir * 172.0 + FVector(0., 0., 1805.), FVector(0.28, 1.10, 1.15), SideRot, true);
 		}
 
 		// Upper emitter collar ring
-		SpawnOasisMeshPart(Owner, Parent, Cube, Mats.Basalt, {0., 0., 1715.}, {3.15, 3.15, 0.55}, FQuat::Identity, false, true, bEditorPreview);
-		if (auto* Halo = SpawnOasisMeshPart(Owner, Parent, Cube, GlowMat, {0., 0., 1756.}, {2.75, 2.75, 0.14}, FQuat::Identity, false, false, bEditorPreview))
+		SpawnPart(Cube, Mats.Basalt, {0., 0., 1715.}, {3.15, 3.15, 0.55}, FQuat::Identity, true);
+		if (auto* Halo = SpawnPart(Cube, GlowMat, {0., 0., 1756.}, {2.75, 2.75, 0.14}, FQuat::Identity, false))
 		{
 			OutGlowMeshes.Add(Halo);
 		}
@@ -457,11 +619,11 @@ namespace OrbitalOasisLayout
 		OutChargeRing = nullptr;
 		if (Cylinder)
 		{
-			OutChargeRing = SpawnOasisMeshPart(Owner, Parent, Cylinder, GlowMat,
-				{0., 0., 310.}, {7.0, 7.0, 0.12}, FQuat::Identity, false, false, bEditorPreview);
+			OutChargeRing = SpawnPart(Cylinder, GlowMat,
+				{0., 0., 310.}, {7.0, 7.0, 0.12}, FQuat::Identity, false);
 			if (OutChargeRing)
 			{
-				OutChargeRing->SetVisibility(bEditorPreview ? false : false);
+				OutChargeRing->SetVisibility(false);
 				OutGlowMeshes.Add(OutChargeRing);
 			}
 		}
@@ -470,8 +632,8 @@ namespace OrbitalOasisLayout
 		OutTetraMesh = nullptr;
 		if (Tetra)
 		{
-			OutTetraMesh = SpawnOasisMeshPart(Owner, Parent, Tetra, GlowMat,
-				{0., 0., 2080.}, FVector(1.35), FQuat::Identity, false, false, bEditorPreview);
+			OutTetraMesh = SpawnPart(Tetra, GlowMat,
+				{0., 0., 2080.}, FVector(1.35), FQuat::Identity, false);
 			if (OutTetraMesh)
 			{
 				if (GlowMat)
@@ -486,8 +648,8 @@ namespace OrbitalOasisLayout
 		}
 		else
 		{
-			OutTetraMesh = SpawnOasisMeshPart(Owner, Parent, Cube, GlowMat,
-				{0., 0., 2080.}, FVector(1.8), FRotator(35., 45., 0.).Quaternion(), false, false, bEditorPreview);
+			OutTetraMesh = SpawnPart(Cube, GlowMat,
+				{0., 0., 2080.}, FVector(1.8), FRotator(35., 45., 0.).Quaternion(), false);
 			if (OutTetraMesh) OutGlowMeshes.Add(OutTetraMesh);
 		}
 	}
@@ -760,6 +922,7 @@ AOrbitalEnergyPillar::AOrbitalEnergyPillar()
 	HitColumn->SetRelativeLocation(FVector(0.0, 0.0, 920.0));
 	HitColumn->SetRelativeScale3D(FVector(3.4, 3.4, 18.4));
 	HitColumn->SetHiddenInGame(true);
+	HitColumn->SetVisibility(false);
 	HitColumn->SetCastShadow(false);
 	HitColumn->SetCanEverAffectNavigation(false);
 	HitColumn->SetCollisionProfileName(UCollisionProfile::BlockAllDynamic_ProfileName);
@@ -783,6 +946,176 @@ AOrbitalEnergyPillar::AOrbitalEnergyPillar()
 	BeaconLight->SetMaxDrawDistance(160000.0f);
 }
 
+void AOrbitalEnergyPillar::ClearVisuals()
+{
+	for (USceneComponent* Comp : VisualComponents)
+	{
+		if (IsValid(Comp))
+		{
+			Comp->DestroyComponent();
+		}
+	}
+	VisualComponents.Reset();
+	GlowMeshes.Reset();
+	TetraMesh = nullptr;
+	ChargeRing = nullptr;
+	LaserBeam = nullptr;
+}
+
+void AOrbitalEnergyPillar::RebuildEditorPreview()
+{
+#if WITH_EDITOR
+	const UWorld* World = GetWorld();
+	if (!World || World->IsGameWorld() || IsTemplate() || !PillarRoot)
+	{
+		return;
+	}
+	ClearVisuals();
+	const FOasisMaterials Mats = OrbitalOasisLayout::LoadMaterials(GetTransientPackage());
+	if (Mats.GlowBase)
+	{
+		GlowMID = UMaterialInstanceDynamic::Create(Mats.GlowBase, GetTransientPackage());
+		SetGlowParams(GlowMID, GCoolWhiteA, GCoolWhiteB, 5.2f, 0.f);
+	}
+	UStaticMeshComponent* RawTetra = nullptr;
+	UStaticMeshComponent* RawRing = nullptr;
+	TArray<UStaticMeshComponent*> RawGlows;
+	TArray<USceneComponent*> AllParts;
+	OrbitalOasisLayout::BuildPillarVisuals(this, PillarRoot, PillarIndex, Mats, true, RawTetra, RawRing, RawGlows, GlowMID, &AllParts);
+	TetraMesh = RawTetra;
+	ChargeRing = RawRing;
+	for (UStaticMeshComponent* G : RawGlows) GlowMeshes.Add(G);
+	for (USceneComponent* Part : AllParts) VisualComponents.Add(Part);
+	if (BeaconLight)
+	{
+		BeaconLight->SetLightColor(GCoolWhiteA);
+	}
+#endif
+}
+
+void AOrbitalEnergyPillar::NotifyHabitatPreviewChanged() const
+{
+#if WITH_EDITOR
+	if (AOrbitalHabitat* Hab = Cast<AOrbitalHabitat>(GetAttachParentActor()))
+	{
+		Hab->RefreshPillarLinksPreview();
+	}
+#endif
+}
+
+void AOrbitalEnergyPillar::PostRegisterAllComponents()
+{
+	Super::PostRegisterAllComponents();
+	RebuildEditorPreview();
+}
+
+void AOrbitalEnergyPillar::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+#if WITH_EDITOR
+	if (GetWorld() && !GetWorld()->IsGameWorld())
+	{
+		AlignToCylinderTangent(false);
+	}
+#endif
+	RebuildEditorPreview();
+	NotifyHabitatPreviewChanged();
+}
+
+void AOrbitalEnergyPillar::BeginPlay()
+{
+	Super::BeginPlay();
+	if (!bRuntimeInitialized)
+	{
+		ClearVisuals();
+	}
+}
+
+#if WITH_EDITOR
+void AOrbitalEnergyPillar::AlignToCylinderTangent(bool bUpdateStrip)
+{
+	if (!bAutoAlignToCylinder || !RootComponent)
+	{
+		return;
+	}
+	const AOrbitalHabitat* Hab = Cast<AOrbitalHabitat>(GetAttachParentActor());
+	if (!Hab)
+	{
+		return;
+	}
+	const FVector RelLoc = RootComponent->GetRelativeLocation();
+	const FVector Up = FVector(0.0, -RelLoc.Y, -RelLoc.Z).GetSafeNormal();
+	if (Up.IsNearlyZero())
+	{
+		return;
+	}
+	const FQuat CurrRot = RootComponent->GetRelativeRotation().Quaternion();
+	FVector RefFwd = CurrRot.GetAxisX();
+	if (FMath::Abs(FVector::DotProduct(RefFwd, Up)) > 0.99)
+	{
+		RefFwd = FVector::ForwardVector;
+	}
+	const FQuat TargetRot = FRotationMatrix::MakeFromZX(Up, RefFwd).ToQuat();
+	if (!CurrRot.Equals(TargetRot, 1e-4f))
+	{
+		RootComponent->SetRelativeRotation(TargetRot);
+	}
+	if (bUpdateStrip)
+	{
+		int32 NewStrip = StripIndex;
+		double XM = 0.0, YM = 0.0;
+		OrbitalOasisLayout::ProjectLocalPosToStripMeters(RelLoc, NewStrip, XM, YM);
+		StripIndex = NewStrip;
+	}
+}
+
+void AOrbitalEnergyPillar::PostEditChangeProperty(FPropertyChangedEvent& Event)
+{
+	Super::PostEditChangeProperty(Event);
+	AlignToCylinderTangent(false);
+	RebuildEditorPreview();
+	NotifyHabitatPreviewChanged();
+}
+
+void AOrbitalEnergyPillar::PostEditMove(bool bFinished)
+{
+	Super::PostEditMove(bFinished);
+	AlignToCylinderTangent(bFinished);
+	NotifyHabitatPreviewChanged();
+}
+
+void AOrbitalEnergyPillar::EnsureEditorPreview()
+{
+	if (!TetraMesh)
+	{
+		RebuildEditorPreview();
+	}
+}
+
+void AOrbitalEnergyPillar::SnapToOasisSurface()
+{
+	if (!RootComponent) return;
+	const FVector PosCm = RootComponent->GetRelativeLocation();
+	int32 NewStrip = StripIndex;
+	double XM = 0.0, YM = 0.0;
+	OrbitalOasisLayout::ProjectLocalPosToStripMeters(PosCm, NewStrip, XM, YM);
+	Modify();
+	StripIndex = NewStrip;
+	SetActorRelativeTransform(OrbitalOasisLayout::ComputePillarFrame(StripIndex, XM, YM, FVector::OneVector));
+	NotifyHabitatPreviewChanged();
+}
+#endif
+
+FTransform AOrbitalEnergyPillar::GetDefaultPillarLocalTransform(int32 InPillarIndex, int32& OutStripIndex, int32& OutSlotIndex)
+{
+	const TArray<FOasisPillarSite>& Sites = OrbitalOasisLayout::GetPillarSites();
+	const int32 ClampedIdx = FMath::Clamp(InPillarIndex, 0, Sites.Num() - 1);
+	const FOasisPillarSite& S = Sites[ClampedIdx];
+	OutStripIndex = S.Strip;
+	OutSlotIndex = ClampedIdx % OrbitalOasisLayout::PillarsPerStrip;
+	return OrbitalOasisLayout::ComputePillarFrame(S.Strip, S.XMeters, S.YMeters, FVector::OneVector);
+}
+
 void AOrbitalEnergyPillar::InitializePillar(
 	AOrbitalOrbitPivot& HostPivot,
 	int32 InPillarIndex,
@@ -791,12 +1124,14 @@ void AOrbitalEnergyPillar::InitializePillar(
 	const FTransform& LocalPose,
 	const FOasisMaterials& Mats)
 {
+	ClearVisuals();
 	Pivot = &HostPivot;
 	PillarIndex = InPillarIndex;
 	StripIndex = InStripIndex;
 	SlotIndex = InSlotIndex;
 	BobPhase = float(InPillarIndex) * 0.73f;
 	LaserRng.Initialize(0x551200 + InPillarIndex * 97);
+	bRuntimeInitialized = true;
 
 	AttachToActor(&HostPivot, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 	SetActorRelativeTransform(LocalPose);
@@ -810,10 +1145,12 @@ void AOrbitalEnergyPillar::InitializePillar(
 	UStaticMeshComponent* RawTetra = nullptr;
 	UStaticMeshComponent* RawRing = nullptr;
 	TArray<UStaticMeshComponent*> RawGlows;
-	OrbitalOasisLayout::BuildPillarVisuals(this, PillarRoot, PillarIndex, Mats, false, RawTetra, RawRing, RawGlows, GlowMID);
+	TArray<USceneComponent*> AllParts;
+	OrbitalOasisLayout::BuildPillarVisuals(this, PillarRoot, PillarIndex, Mats, false, RawTetra, RawRing, RawGlows, GlowMID, &AllParts);
 	TetraMesh = RawTetra;
 	ChargeRing = RawRing;
 	for (UStaticMeshComponent* G : RawGlows) GlowMeshes.Add(G);
+	for (USceneComponent* Part : AllParts) VisualComponents.Add(Part);
 
 	if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
 	{
@@ -823,6 +1160,56 @@ void AOrbitalEnergyPillar::InitializePillar(
 		if (LaserBeam)
 		{
 			LaserBeam->SetVisibility(false);
+			VisualComponents.Add(LaserBeam);
+		}
+	}
+
+	State = EOasisPillarState::Inactive;
+	Integrity = OrbitalOasisLayout::PillarMaxIntegrity;
+	HoldElapsed = 0.f;
+	UpdateVisuals(0.f, true);
+}
+
+void AOrbitalEnergyPillar::InitializePlacedPillar(
+	AOrbitalOrbitPivot& HostPivot,
+	int32 InPillarIndex,
+	const FOasisMaterials& Mats)
+{
+	ClearVisuals();
+	Pivot = &HostPivot;
+	PillarIndex = InPillarIndex;
+	BobPhase = float(InPillarIndex) * 0.73f;
+	LaserRng.Initialize(0x551200 + InPillarIndex * 97);
+	bRuntimeInitialized = true;
+
+	// Preserve the level-authored position and orientation relative to the habitat.
+	AttachToActor(&HostPivot, FAttachmentTransformRules::KeepWorldTransform);
+
+	if (Mats.GlowBase)
+	{
+		GlowMID = UMaterialInstanceDynamic::Create(Mats.GlowBase, this);
+		BeamMID = UMaterialInstanceDynamic::Create(Mats.GlowBase, this);
+	}
+
+	UStaticMeshComponent* RawTetra = nullptr;
+	UStaticMeshComponent* RawRing = nullptr;
+	TArray<UStaticMeshComponent*> RawGlows;
+	TArray<USceneComponent*> AllParts;
+	OrbitalOasisLayout::BuildPillarVisuals(this, PillarRoot, PillarIndex, Mats, false, RawTetra, RawRing, RawGlows, GlowMID, &AllParts);
+	TetraMesh = RawTetra;
+	ChargeRing = RawRing;
+	for (UStaticMeshComponent* G : RawGlows) GlowMeshes.Add(G);
+	for (USceneComponent* Part : AllParts) VisualComponents.Add(Part);
+
+	if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+	{
+		LaserBeam = OrbitalOasisLayout::SpawnOasisMeshPart(
+			this, PillarRoot, Cube, BeamMID ? static_cast<UMaterialInterface*>(BeamMID) : Mats.GlowBase,
+			FVector::ZeroVector, FVector(1.f), FQuat::Identity, false, false, false);
+		if (LaserBeam)
+		{
+			LaserBeam->SetVisibility(false);
+			VisualComponents.Add(LaserBeam);
 		}
 	}
 
@@ -965,6 +1352,7 @@ float AOrbitalEnergyPillar::TakeDamage(
 void AOrbitalEnergyPillar::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (!bRuntimeInitialized) return;
 	if (HitFlashTimer > 0.f)
 	{
 		HitFlashTimer = FMath::Max(0.f, HitFlashTimer - DeltaSeconds);
@@ -1727,6 +2115,7 @@ void FOrbitalOasisTrial::Reset()
 	Door = nullptr;
 	Boss = nullptr;
 	Pillars.Reset();
+	ActivePillarSites.Reset();
 	ActiveDefensePillar.Reset();
 	StageActor.Reset();
 	Pivot.Reset();
@@ -1735,6 +2124,7 @@ void FOrbitalOasisTrial::Reset()
 	SpawnCounter = 0;
 	bSpawnedSecondWave = false;
 	bSpawnedInitialAmbient = false;
+	bUsingPlacedPillars = false;
 	AmbientSpawnTimer = 4.0f;
 }
 
@@ -1767,25 +2157,71 @@ void FOrbitalOasisTrial::Initialize(AOrbitalStageActor& Stage, AOrbitalOrbitPivo
 		Boss->OnDefeated.BindLambda([this]() { NotifyBossDefeated(); });
 	}
 
-	const TArray<FOasisPillarSite>& Sites = OrbitalOasisLayout::GetPillarSites();
-	Pillars.Reserve(Sites.Num());
-	TArray<UStaticMeshComponent*> Tips;
-	Tips.SetNumZeroed(Sites.Num());
-	for (int32 I = 0; I < Sites.Num(); ++I)
+	TArray<AOrbitalEnergyPillar*> PlacedPillars;
+	for (TActorIterator<AOrbitalEnergyPillar> It(World); It; ++It)
 	{
-		const FOasisPillarSite& S = Sites[I];
-		const FTransform LocalPose = OrbitalOasisLayout::ComputePillarFrame(S.Strip, S.XMeters, S.YMeters, HullScale);
-		AOrbitalEnergyPillar* Pillar = World->SpawnActor<AOrbitalEnergyPillar>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
-		if (Pillar)
+		AOrbitalEnergyPillar* P = *It;
+		if (!IsValid(P)) continue;
+		if (P->GetAttachParentActor() == Habitat || P->GetAttachParentActor() == &Host)
 		{
-			Pillar->InitializePillar(Host, I, S.Strip, I % OrbitalOasisLayout::PillarsPerStrip, LocalPose, Mats);
+			PlacedPillars.Add(P);
+		}
+	}
+
+	TArray<UStaticMeshComponent*> Tips;
+	if (PlacedPillars.Num() == OrbitalOasisLayout::PillarCount)
+	{
+		bUsingPlacedPillars = true;
+		const FTransform HostT = Host.GetActorTransform();
+		PlacedPillars.Sort([&](const AOrbitalEnergyPillar& A, const AOrbitalEnergyPillar& B)
+		{
+			if (A.GetStripIndex() != B.GetStripIndex()) return A.GetStripIndex() < B.GetStripIndex();
+			const double AX = HostT.InverseTransformPosition(A.GetActorLocation()).X;
+			const double BX = HostT.InverseTransformPosition(B.GetActorLocation()).X;
+			return AX < BX;
+		});
+
+		Pillars.Reserve(PlacedPillars.Num());
+		ActivePillarSites.Reserve(PlacedPillars.Num());
+		Tips.SetNumZeroed(PlacedPillars.Num());
+		for (int32 I = 0; I < PlacedPillars.Num(); ++I)
+		{
+			AOrbitalEnergyPillar* Pillar = PlacedPillars[I];
+			const FVector LocalPosCm = HostT.InverseTransformPosition(Pillar->GetActorLocation()) / HullScale;
+			int32 ProjStrip = 0;
+			double XM = 0.0, YM = 0.0;
+			OrbitalOasisLayout::ProjectLocalPosToStripMeters(LocalPosCm, ProjStrip, XM, YM);
+			ActivePillarSites.Add({ Pillar->GetStripIndex(), XM, YM });
+			Pillar->InitializePlacedPillar(Host, I, Mats);
 			Pillar->OnActivated.BindLambda([this](AOrbitalEnergyPillar* P) { NotifyPillarActivated(P); });
 			Pillar->OnDefenseFailed.BindLambda([this](AOrbitalEnergyPillar* P) { NotifyPillarDefenseFailed(P); });
 			Pillars.Add(Pillar);
 			Tips[I] = Pillar->GetEmitterTetra();
 		}
 	}
-	for (auto* Links : UOrbitalPillarLinks::CreateForHabitat(Host.GetRootComponent(), Tips, false))
+	else
+	{
+		bUsingPlacedPillars = false;
+		const TArray<FOasisPillarSite>& DefaultSites = OrbitalOasisLayout::GetPillarSites();
+		ActivePillarSites = DefaultSites;
+		Pillars.Reserve(ActivePillarSites.Num());
+		Tips.SetNumZeroed(ActivePillarSites.Num());
+		for (int32 I = 0; I < ActivePillarSites.Num(); ++I)
+		{
+			const FOasisPillarSite& S = ActivePillarSites[I];
+			const FTransform LocalPose = OrbitalOasisLayout::ComputePillarFrame(S.Strip, S.XMeters, S.YMeters, HullScale);
+			AOrbitalEnergyPillar* Pillar = World->SpawnActor<AOrbitalEnergyPillar>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
+			if (Pillar)
+			{
+				Pillar->InitializePillar(Host, I, S.Strip, I % OrbitalOasisLayout::PillarsPerStrip, LocalPose, Mats);
+				Pillar->OnActivated.BindLambda([this](AOrbitalEnergyPillar* P) { NotifyPillarActivated(P); });
+				Pillar->OnDefenseFailed.BindLambda([this](AOrbitalEnergyPillar* P) { NotifyPillarDefenseFailed(P); });
+				Pillars.Add(Pillar);
+				Tips[I] = Pillar->GetEmitterTetra();
+			}
+		}
+	}
+	for (auto* Links : UOrbitalPillarLinks::CreateForHabitat(Host.GetRootComponent(), ActivePillarSites, Tips, false))
 	{
 		PillarLinks.Add(Links);
 	}
@@ -1794,7 +2230,8 @@ void FOrbitalOasisTrial::Initialize(AOrbitalStageActor& Stage, AOrbitalOrbitPivo
 	{
 		ClearTreesAroundPillars(*Habitat);
 	}
-	UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis trial ready: door=closed pillars=%d boss=dormant"), Pillars.Num());
+	UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis trial ready: door=closed pillars=%d placed=%d boss=dormant"),
+		Pillars.Num(), bUsingPlacedPillars ? 1 : 0);
 }
 
 void FOrbitalOasisTrial::ClearTreesAroundPillars(AOrbitalHabitat& Habitat) const
@@ -1886,6 +2323,45 @@ bool FOrbitalOasisTrial::TryInteractPillar(AOrbitalCharacter& Hero, AOrbitalGame
 		SpawnDefenseWave(*Pillar, GFirstDefenseWaveCount, ++SpawnCounter * 17);
 	}
 	return true;
+}
+
+bool FOrbitalOasisTrial::FindAimedZipline(const AOrbitalCharacter& Hero, FOrbitalZiplineHit& OutHit) const
+{
+	if (Hero.IsPiloting() || Hero.IsRidingZipline() || Hero.GetZiplineReboardCooldown() > 0.f || !Pivot.IsValid())
+	{
+		return false;
+	}
+	const FVector LocalHero = Pivot->GetActorTransform().InverseTransformPosition(Hero.GetActorLocation());
+	const double RadialM = FMath::Sqrt(LocalHero.Y * LocalHero.Y + LocalHero.Z * LocalHero.Z) * 0.01;
+	if (FMath::Abs(LocalHero.X) * 0.01 > UOrbitalMeadowStreamer::ViewerInsideHalfLengthMeters
+		|| RadialM > UOrbitalMeadowStreamer::ViewerInsideRadiusMeters)
+	{
+		return false;
+	}
+	const UCameraComponent* Cam = Hero.GetFirstPersonCameraComponent();
+	if (!Cam)
+	{
+		return false;
+	}
+	const FVector CamLoc = Cam->GetComponentLocation();
+	const FVector CamFwd = Hero.GetViewQuat().GetForwardVector();
+	for (const TWeakObjectPtr<UOrbitalPillarLinks>& WeakLinks : PillarLinks)
+	{
+		if (const UOrbitalPillarLinks* Links = WeakLinks.Get())
+		{
+			if (Links->FindAimedZipline(CamLoc, CamFwd, &Hero, OutHit))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bool FOrbitalOasisTrial::TryBoardZipline(AOrbitalCharacter& Hero) const
+{
+	FOrbitalZiplineHit Hit;
+	return FindAimedZipline(Hero, Hit) && Hero.BoardZipline(Hit);
 }
 
 bool FOrbitalOasisTrial::TryRepairSkiff(AOrbitalCharacter& Hero, AOrbitalSkiff& Skiff) const

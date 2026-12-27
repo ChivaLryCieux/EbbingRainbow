@@ -136,24 +136,46 @@ namespace
 
 	FOrbitSparkProbe GMuzzleProbe, GImpactProbe;
 
-	bool CheckGreenwayLinks(UOrbitalPillarLinks& Links, const FOrbitalOasisTrial& Trial, int32 Strip)
+	bool CheckGreenwayLinks(UOrbitalPillarLinks& Links, const FOrbitalOasisTrial& Trial)
 	{
+		using namespace OrbitalOasisLayout;
 		const auto* Stems = Links.GetProcMeshSection(0);
 		const auto* Canopy = Links.GetProcMeshSection(1);
-		if (!Stems || !Canopy || Stems->ProcVertexBuffer.Num() != 16 || !Links.IsRegistered()
+		if (!Stems || !Canopy || Stems->ProcVertexBuffer.Num() != PillarCount * 4 || !Links.IsRegistered()
 			|| Links.GetCollisionEnabled() != ECollisionEnabled::NoCollision
 			|| !Links.GetMaterial(0) || Links.GetMaterial(0) != Links.GetMaterial(1)) return false;
 
-		TArray<FVector> Bends;
+		struct FTipEntry
+		{
+			const UStaticMeshComponent* Tip = nullptr;
+			double LocalX = 0.0;
+		};
+		const FTransform& LinksT = Links.GetComponentTransform();
+		TArray<FTipEntry> Buckets[NumStrips];
 		for (const auto& Pillar : Trial.GetPillars())
 		{
-			if (Pillar->GetStripIndex() != Strip) continue;
-			const auto* Tip = Pillar->GetEmitterTetra();
-			const int32 Base = 4 * Bends.Num();
-			const FVector Start = Links.GetComponentTransform().TransformPosition(Stems->ProcVertexBuffer[Base].Position);
-			if (!Tip || !Start.Equals(Tip->GetComponentLocation(), 2.0)) return false;
-			Bends.Add(Stems->ProcVertexBuffer[Base + 2].Position);
+			if (!IsValid(Pillar)) return false;
+			const int32 S = Pillar->GetStripIndex();
+			const UStaticMeshComponent* Tip = Pillar->GetEmitterTetra();
+			if (S < 0 || S >= NumStrips || !Tip) return false;
+			Buckets[S].Add({ Tip, LinksT.InverseTransformPosition(Tip->GetComponentLocation()).X });
 		}
+
+		TArray<FVector> Bends;
+		Bends.Reserve(PillarCount);
+		for (int32 S = 0; S < NumStrips; ++S)
+		{
+			if (Buckets[S].Num() != PillarsPerStrip) return false;
+			Buckets[S].Sort([](const FTipEntry& A, const FTipEntry& B) { return A.LocalX < B.LocalX; });
+			for (int32 Slot = 0; Slot < PillarsPerStrip; ++Slot)
+			{
+				const int32 Base = 4 * Bends.Num();
+				const FVector Start = LinksT.TransformPosition(Stems->ProcVertexBuffer[Base].Position);
+				if (!Start.Equals(Buckets[S][Slot].Tip->GetComponentLocation(), 2.0)) return false;
+				Bends.Add(Stems->ProcVertexBuffer[Base + 2].Position);
+			}
+		}
+
 		// Follow the segmented ribbons from first to last UV, skipping loose grains.
 		TSet<int32> Pairs;
 		int32 From = INDEX_NONE;
@@ -169,12 +191,30 @@ namespace
 			if (Verts[I+2].UV1.Y == 0)
 			{
 				const int32 To = Bends.IndexOfByPredicate([&](const FVector& P) { return P.Equals(Verts[I+2].Position, .1); });
-				if (From < 0 || To <= From || Pairs.Contains(4*From + To)) return false;
-				Pairs.Add(4*From + To);
+				if (From < 0 || To < 0 || From == To) return false;
+				const int32 Key = FMath::Min(From, To) * PillarCount + FMath::Max(From, To);
+				if (Pairs.Contains(Key)) return false;
+				Pairs.Add(Key);
 				From = INDEX_NONE;
 			}
 		}
-		return Pairs.Num() == 6 && Grains > 0;
+		if (Grains <= 0 || Pairs.Num() != 15) return false;
+
+		auto HasEdge = [&Pairs](int32 A, int32 B)
+		{
+			const int32 Key = FMath::Min(A, B) * PillarCount + FMath::Max(A, B);
+			return Pairs.Contains(Key);
+		};
+		// 9 intra-strip nearest-neighbor chain edges (3 per strip).
+		for (int32 S = 0; S < NumStrips; ++S)
+		{
+			const int32 B = S * PillarsPerStrip;
+			if (!HasEdge(B + 0, B + 1) || !HasEdge(B + 1, B + 2) || !HasEdge(B + 2, B + 3)) return false;
+		}
+		// 6 cross-strip endpoint triangle edges (-X and +X).
+		if (!HasEdge(0, 4) || !HasEdge(4, 8) || !HasEdge(0, 8)) return false;
+		if (!HasEdge(3, 7) || !HasEdge(7, 11) || !HasEdge(3, 11)) return false;
+		return true;
 	}
 
 	TArray<FVector> GSmokeInitBodyPos;
@@ -275,16 +315,106 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				return;
 			}
 			TInlineComponentArray<UOrbitalPillarLinks*> Networks(OasisBody->Pivot.Get());
-			for (int32 Strip = 0; Strip < 3; ++Strip)
+			if (Networks.Num() != 1 || !CheckGreenwayLinks(*Networks[0], Trial))
 			{
-				if (Networks.Num() != 3 || !Networks.ContainsByPredicate([&](UOrbitalPillarLinks* Links)
-					{ return CheckGreenwayLinks(*Links, Trial, Strip); }))
-				{
-					Fail(FString::Printf(TEXT("Invalid greenway pillar links strip=%d networks=%d"), Strip, Networks.Num()));
-					return;
-				}
+				Fail(FString::Printf(TEXT("Invalid unified greenway pillar links networks=%d"), Networks.Num()));
+				return;
 			}
-			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Greenway links PASS: 12 tetra emitters, 18 spans, no collision"));
+			const AOrbitalHabitat* Hab = Cast<AOrbitalHabitat>(OasisBody->PrimaryActor.Get());
+			const AOrbitalOasisHall* Hall = Hab ? Hab->HallBase.Get() : nullptr;
+			auto CheckSitesUniformAndClear = [&](const TArray<FOasisPillarSite>& Sites, FString& OutErr) -> bool
+			{
+				if (Sites.Num() != OrbitalOasisLayout::PillarCount)
+				{
+					OutErr = FString::Printf(TEXT("Expected 12 sites, got %d"), Sites.Num());
+					return false;
+				}
+				TArray<FOasisPillarSite> ByStrip[OrbitalOasisLayout::NumStrips];
+				for (const FOasisPillarSite& S : Sites)
+				{
+					if (!OrbitalOasisLayout::IsClearOfOasisBuildings(S.Strip, S.XMeters, S.YMeters, 0.0, Hall))
+					{
+						OutErr = FString::Printf(TEXT("Site strip=%d (%.1f, %.1f) overlaps building"), S.Strip, S.XMeters, S.YMeters);
+						return false;
+					}
+					ByStrip[S.Strip].Add(S);
+				}
+				for (int32 S = 0; S < OrbitalOasisLayout::NumStrips; ++S)
+				{
+					if (ByStrip[S].Num() != OrbitalOasisLayout::PillarsPerStrip)
+					{
+						OutErr = FString::Printf(TEXT("Strip %d has %d sites"), S, ByStrip[S].Num());
+						return false;
+					}
+					ByStrip[S].Sort([](const FOasisPillarSite& A, const FOasisPillarSite& B) { return A.XMeters < B.XMeters; });
+					const double D01 = FVector2D::Distance(FVector2D(ByStrip[S][1].XMeters, ByStrip[S][1].YMeters), FVector2D(ByStrip[S][0].XMeters, ByStrip[S][0].YMeters));
+					const double D12 = FVector2D::Distance(FVector2D(ByStrip[S][2].XMeters, ByStrip[S][2].YMeters), FVector2D(ByStrip[S][1].XMeters, ByStrip[S][1].YMeters));
+					const double D23 = FVector2D::Distance(FVector2D(ByStrip[S][3].XMeters, ByStrip[S][3].YMeters), FVector2D(ByStrip[S][2].XMeters, ByStrip[S][2].YMeters));
+					const double MinAdj = FMath::Min3(D01, D12, D23);
+					const double MaxAdj = FMath::Max3(D01, D12, D23);
+					if (MinAdj < 295.0 || MaxAdj > 485.0 || (MaxAdj / FMath::Max(1.0, MinAdj)) > 1.25)
+					{
+						OutErr = FString::Printf(TEXT("Strip %d non-uniform spacing min=%.1f max=%.1f ratio=%.3f"),
+							S, MinAdj, MaxAdj, MaxAdj / FMath::Max(1.0, MinAdj));
+						return false;
+					}
+				}
+				return true;
+			};
+			auto CheckBakedSitesValid = [&](const TArray<FOasisPillarSite>& Sites, FString& OutErr) -> bool
+			{
+				if (Sites.Num() != OrbitalOasisLayout::PillarCount)
+				{
+					OutErr = FString::Printf(TEXT("Expected 12 sites, got %d"), Sites.Num());
+					return false;
+				}
+				TArray<FOasisPillarSite> ByStrip[OrbitalOasisLayout::NumStrips];
+				for (const FOasisPillarSite& S : Sites)
+				{
+					if (S.Strip < 0 || S.Strip >= OrbitalOasisLayout::NumStrips
+						|| FMath::Abs(S.XMeters) > 860.0 || FMath::Abs(S.YMeters) > 200.0)
+					{
+						OutErr = FString::Printf(TEXT("Baked site strip=%d (%.1f, %.1f) out of cylinder bounds"), S.Strip, S.XMeters, S.YMeters);
+						return false;
+					}
+					ByStrip[S.Strip].Add(S);
+				}
+				for (int32 S = 0; S < OrbitalOasisLayout::NumStrips; ++S)
+				{
+					if (ByStrip[S].Num() != OrbitalOasisLayout::PillarsPerStrip)
+					{
+						OutErr = FString::Printf(TEXT("Strip %d has %d sites"), S, ByStrip[S].Num());
+						return false;
+					}
+					for (int32 I = 0; I < ByStrip[S].Num(); ++I)
+					{
+						for (int32 J = I + 1; J < ByStrip[S].Num(); ++J)
+						{
+							const double D = FVector2D::Distance(
+								FVector2D(ByStrip[S][I].XMeters, ByStrip[S][I].YMeters),
+								FVector2D(ByStrip[S][J].XMeters, ByStrip[S][J].YMeters));
+							if (D < 50.0)
+							{
+								OutErr = FString::Printf(TEXT("Strip %d pillars %d & %d too close (%.1fm)"), S, I, J, D);
+								return false;
+							}
+						}
+					}
+				}
+				return true;
+			};
+			if (!Trial.IsUsingPlacedPillars())
+			{
+				Fail(TEXT("Expected Oasis trial to bind 12 baked AOrbitalEnergyPillar actors from Lvl_Cosmos"));
+				return;
+			}
+			FString LayoutErr;
+			if (!CheckBakedSitesValid(Trial.GetActivePillarSites(), LayoutErr))
+			{
+				Fail(FString::Printf(TEXT("Baked pillar layout invalid: %s"), *LayoutErr));
+				return;
+			}
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Greenway links PASS: 12 baked actors, 15 spans (9 nearest-neighbor + 6 cross-strip ends), no collision"));
 			FHitResult DoorHit;
 			if (!World->SweepSingleByChannel(DoorHit, Mouth, Inside, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(200.f))
 				|| DoorHit.GetActor() != Door)
@@ -555,6 +685,253 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				return;
 			}
 			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis gameplay PASS (door seal/open, Skiff 10-part repair, 12 pillars, 15s defense, 20%% drop, Orrery Boss lift/shield/defeat)"));
+			SmokePhase = 10;
+			SmokePhaseTime = 0.f;
+			return;
+		}
+		static TWeakObjectPtr<UOrbitalPillarLinks> GZipNet;
+		static int32 GZipEdge = INDEX_NONE;
+		static FVector GZipStartLocal = FVector::ZeroVector;
+		static FVector GZipEdgeDirLocal = FVector::ForwardVector;
+		static FVector GZipDropStartLocal = FVector::ZeroVector;
+		static FVector GZipDropGravDir = FVector(0.f, 0.f, -1.f);
+		static float GZipDismountInitLatSpeed = 0.f;
+		static bool bGZipDidDismount = false;
+		static bool bGZipTestedReverse = false;
+		if (SmokePhase == 10)
+		{
+			TInlineComponentArray<UOrbitalPillarLinks*> Nets(OasisBody->Pivot.Get());
+			if (Nets.Num() != 1 || !Nets[0])
+			{
+				Fail(TEXT("Missing UOrbitalPillarLinks for zipline test"));
+				return;
+			}
+			GZipNet = Nets[0];
+			GZipEdge = 0;
+			FVector A, B;
+			int32 NodeA = INDEX_NONE, NodeB = INDEX_NONE;
+			bool bIsStem = false;
+			if (!GZipNet->GetEdgeEndpointsLocal(GZipEdge, A, B, NodeA, NodeB, bIsStem) || bIsStem)
+			{
+				Fail(TEXT("Zipline edge 0 invalid"));
+				return;
+			}
+			const FTransform& NetT = GZipNet->GetComponentTransform();
+			const FVector MidLocal = (A + B) * 0.5;
+			GZipEdgeDirLocal = (B - A).GetSafeNormal();
+			const FVector OutwardLocal = FVector(0.0, MidLocal.Y, MidLocal.Z).GetSafeNormal();
+			const FVector StandLocal = MidLocal + OutwardLocal * 5500.0;
+			const FVector StandWorld = NetT.TransformPosition(StandLocal);
+			Hero->DismountZipline(false);
+			Hero->SetActorLocation(StandWorld, false, nullptr, ETeleportType::TeleportPhysics);
+			Move->StopMovementImmediately();
+			Hero->RefreshOrbitalFrameAfterTeleport();
+			const FVector TargetPtWorld = NetT.TransformPosition(MidLocal + GZipEdgeDirLocal * 1200.0);
+			const FVector AimDirWorld = (TargetPtWorld - Hero->GetFirstPersonCameraComponent()->GetComponentLocation()).GetSafeNormal();
+			Hero->SetSmokeViewDirection(AimDirWorld);
+
+			FOrbitalZiplineHit Hit;
+			if (!Trial.FindAimedZipline(*Hero, Hit) || Hit.EdgeIndex != GZipEdge || Hit.TravelSign != 1)
+			{
+				Fail(FString::Printf(TEXT("FindAimedZipline +1 failed: edge=%d sign=%d dist=%.1f ang=%.2f"),
+					Hit.EdgeIndex, Hit.TravelSign, Hit.DistanceCm, Hit.AimAngleDeg));
+				return;
+			}
+			if (!GM->HandleLayerInteract(PC) || !Hero->IsRidingZipline() || Hero->GetZiplineTravelSign() != 1)
+			{
+				Fail(TEXT("Failed to board zipline in +1 direction via HandleLayerInteract"));
+				return;
+			}
+			GZipStartLocal = NetT.InverseTransformPosition(Hero->GetActorLocation());
+			bGZipDidDismount = false;
+			bGZipTestedReverse = false;
+			SmokePhase = 11;
+			SmokePhaseTime = 0.f;
+			return;
+		}
+		if (SmokePhase == 11)
+		{
+			UOrbitalPillarLinks* Net = GZipNet.Get();
+			if (!Net)
+			{
+				Fail(TEXT("Zipline network lost during ride"));
+				return;
+			}
+			if (!bGZipDidDismount)
+			{
+				if (SmokePhaseTime < 1.2f) return;
+				if (!Hero->IsRidingZipline())
+				{
+					Fail(TEXT("Hero dropped off zipline unexpectedly during +1 ride"));
+					return;
+				}
+				const FVector CurrLocal = Net->GetComponentTransform().InverseTransformPosition(Hero->GetActorLocation());
+				const double AlongDelta = FVector::DotProduct(CurrLocal - GZipStartLocal, GZipEdgeDirLocal);
+				const float Speed = Move->Velocity.Size();
+				if (AlongDelta < 2000.0 || Speed < 4500.f)
+				{
+					Fail(FString::Printf(TEXT("Zipline +1 ride too slow: delta=%.1f speed=%.1f"), AlongDelta, Speed));
+					return;
+				}
+				const FTransform& NetT = Net->GetComponentTransform();
+				const FVector RailUpWorld = NetT.TransformVectorNoScale(FVector(0.0, -CurrLocal.Y, -CurrLocal.Z).GetSafeNormal()).GetSafeNormal();
+				const FVector TravelDirWorld = NetT.TransformVectorNoScale(GZipEdgeDirLocal).GetSafeNormal();
+				const FVector ViewUp = Hero->GetViewQuat().GetUpVector();
+				const FVector ViewFwd = Hero->GetViewQuat().GetForwardVector();
+				const FVector CamLoc = Hero->GetFirstPersonCameraComponent()->GetComponentLocation();
+				const FVector RailAheadWorld = NetT.TransformPosition(CurrLocal + FVector(0.0, -CurrLocal.Y, -CurrLocal.Z).GetSafeNormal() * 145.0 + GZipEdgeDirLocal * 1500.0);
+				const float UpDot = float(FVector::DotProduct(ViewUp, RailUpWorld));
+				const float FwdDot = float(FVector::DotProduct(ViewFwd, TravelDirWorld));
+				const float AboveDot = float(FVector::DotProduct((RailAheadWorld - CamLoc).GetSafeNormal(), ViewUp));
+				if (UpDot < 0.90f || FwdDot < 0.85f || AboveDot <= 0.01f)
+				{
+					Fail(FString::Printf(TEXT("Zipline camera did not auto-align below beam: upDot=%.3f fwdDot=%.3f aboveDot=%.3f"),
+						UpDot, FwdDot, AboveDot));
+					return;
+				}
+				GZipDropStartLocal = CurrLocal;
+				GZipDropGravDir = Hero->GetActiveGravityDir();
+				if (!GM->HandleLayerInteract(PC) || Hero->IsRidingZipline() || (!Hero->IsInZeroG() && !Move->IsFalling()))
+				{
+					Fail(TEXT("Pressing F on zipline did not dismount into falling/0G"));
+					return;
+				}
+				const FVector GravDirN = GZipDropGravDir.GetSafeNormal();
+				const FVector InitLat = GravDirN.IsNearlyZero() ? Move->Velocity : (Move->Velocity - GravDirN * FVector::DotProduct(Move->Velocity, GravDirN));
+				GZipDismountInitLatSpeed = float(InitLat.Size());
+				if (GZipDismountInitLatSpeed < 1200.f)
+				{
+					Fail(FString::Printf(TEXT("Expected continuing forward inertia on dismount, got %.1f"), GZipDismountInitLatSpeed));
+					return;
+				}
+				bGZipDidDismount = true;
+				SmokePhaseTime = 0.f;
+				return;
+			}
+			if (SmokePhaseTime < 0.55f) return;
+			const FVector DroppedLocal = Net->GetComponentTransform().InverseTransformPosition(Hero->GetActorLocation());
+			const FVector GravLocal = Net->GetComponentTransform().InverseTransformVectorNoScale(GZipDropGravDir).GetSafeNormal();
+			const double DropCm = FVector::DotProduct(DroppedLocal - GZipDropStartLocal, GravLocal);
+			if (!Hero->IsInZeroG() && DropCm < 180.0)
+			{
+				Fail(FString::Printf(TEXT("Hero did not drop under gravity after dismount: drop=%.1fcm"), DropCm));
+				return;
+			}
+			const FVector GravDirN = GZipDropGravDir.GetSafeNormal();
+			const FVector DecayedLat = GravDirN.IsNearlyZero() ? Move->Velocity : (Move->Velocity - GravDirN * FVector::DotProduct(Move->Velocity, GravDirN));
+			const float DecayedLatSpeed = float(DecayedLat.Size());
+			if (!Hero->IsInZeroG() && (DecayedLatSpeed >= GZipDismountInitLatSpeed * 0.78f || DecayedLatSpeed <= 600.f))
+			{
+				Fail(FString::Printf(TEXT("Zipline dismount inertia decay out of expected band: init=%.1f decayed=%.1f"),
+					GZipDismountInitLatSpeed, DecayedLatSpeed));
+				return;
+			}
+			SmokePhase = 12;
+			SmokePhaseTime = 0.f;
+			return;
+		}
+		if (SmokePhase == 12)
+		{
+			UOrbitalPillarLinks* Net = GZipNet.Get();
+			if (!Net)
+			{
+				Fail(TEXT("Zipline network lost before reverse/junction check"));
+				return;
+			}
+			FVector A, B;
+			int32 NodeA = INDEX_NONE, NodeB = INDEX_NONE;
+			bool bIsStem = false;
+			Net->GetEdgeEndpointsLocal(GZipEdge, A, B, NodeA, NodeB, bIsStem);
+			const FTransform& NetT = Net->GetComponentTransform();
+			if (!bGZipTestedReverse)
+			{
+				const FVector MidLocal = (A + B) * 0.5;
+				const FVector OutwardLocal = FVector(0.0, MidLocal.Y, MidLocal.Z).GetSafeNormal();
+				const FVector StandLocal = MidLocal + OutwardLocal * 5500.0;
+				Hero->SetActorLocation(NetT.TransformPosition(StandLocal), false, nullptr, ETeleportType::TeleportPhysics);
+				Move->StopMovementImmediately();
+				Hero->RefreshOrbitalFrameAfterTeleport();
+				const FVector AimTargetWorld = NetT.TransformPosition(MidLocal - GZipEdgeDirLocal * 1200.0);
+				Hero->SetSmokeViewDirection((AimTargetWorld - Hero->GetFirstPersonCameraComponent()->GetComponentLocation()).GetSafeNormal());
+
+				FOrbitalZiplineHit Hit;
+				if (!Trial.FindAimedZipline(*Hero, Hit) || Hit.EdgeIndex != GZipEdge || Hit.TravelSign != -1)
+				{
+					Fail(FString::Printf(TEXT("FindAimedZipline -1 failed: edge=%d sign=%d"), Hit.EdgeIndex, Hit.TravelSign));
+					return;
+				}
+				if (!GM->HandleLayerInteract(PC) || !Hero->IsRidingZipline() || Hero->GetZiplineTravelSign() != -1)
+				{
+					Fail(TEXT("Failed to board zipline in -1 direction"));
+					return;
+				}
+				// Re-stage directly at T=0.94 on Edge 0 moving +1 toward NodeB to verify seamless junction transition.
+				Hero->DismountZipline(false);
+				const FVector NearEndLocal = FMath::Lerp(A, B, 0.94);
+				const FVector OutwardEnd = FVector(0.0, NearEndLocal.Y, NearEndLocal.Z).GetSafeNormal();
+				FOrbitalZiplineHit JHit;
+				JHit.Network = Net;
+				JHit.EdgeIndex = GZipEdge;
+				JHit.SegmentT = 0.94f;
+				JHit.LocalPoint = NearEndLocal;
+				JHit.WorldPoint = NetT.TransformPosition(NearEndLocal);
+				JHit.TravelSign = 1;
+				JHit.ChosenTravelDirLocal = GZipEdgeDirLocal;
+				JHit.bIsStem = false;
+				// Temporarily wait? Bypass cooldown by testing BoardZipline directly after advancing 0.3s in phase 13?
+				// Easier: do junction test after 0.32s wait in SmokePhase 13!
+				Hero->SetActorLocation(NetT.TransformPosition(NearEndLocal + OutwardEnd * 145.0), false, nullptr, ETeleportType::TeleportPhysics);
+				Move->StopMovementImmediately();
+				Hero->RefreshOrbitalFrameAfterTeleport();
+				Hero->SetSmokeViewDirection(NetT.TransformVectorNoScale(GZipEdgeDirLocal).GetSafeNormal());
+				bGZipTestedReverse = true;
+				SmokePhase = 13;
+				SmokePhaseTime = 0.f;
+				return;
+			}
+			return;
+		}
+		if (SmokePhase == 13)
+		{
+			UOrbitalPillarLinks* Net = GZipNet.Get();
+			if (!Net)
+			{
+				Fail(TEXT("Zipline network lost during junction test"));
+				return;
+			}
+			if (!Hero->IsRidingZipline())
+			{
+				if (SmokePhaseTime < 0.35f) return;
+				FVector A, B;
+				int32 NodeA = INDEX_NONE, NodeB = INDEX_NONE;
+				bool bIsStem = false;
+				Net->GetEdgeEndpointsLocal(GZipEdge, A, B, NodeA, NodeB, bIsStem);
+				const FTransform& NetT = Net->GetComponentTransform();
+				FOrbitalZiplineHit JHit;
+				JHit.Network = Net;
+				JHit.EdgeIndex = GZipEdge;
+				JHit.SegmentT = 0.94f;
+				JHit.LocalPoint = FMath::Lerp(A, B, 0.94);
+				JHit.WorldPoint = NetT.TransformPosition(JHit.LocalPoint);
+				JHit.TravelSign = 1;
+				JHit.ChosenTravelDirLocal = (B - A).GetSafeNormal();
+				JHit.bIsStem = false;
+				if (!Hero->BoardZipline(JHit))
+				{
+					Fail(TEXT("Failed to board near junction for traversal check"));
+					return;
+				}
+				SmokePhaseTime = 0.f;
+				return;
+			}
+			if (SmokePhaseTime < 0.8f) return;
+			if (Hero->GetZiplineEdgeIndex() == GZipEdge)
+			{
+				Fail(FString::Printf(TEXT("Zipline did not transition past bend junction (still on edge %d)"), GZipEdge));
+				return;
+			}
+			Hero->DismountZipline(false);
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis zipline PASS (aim/board/dir+/dir-/junction/F-drop-decay)"));
 			bOrbitalSmokeActive = false;
 			UKismetSystemLibrary::QuitGame(World, PC, EQuitPreference::Quit, false);
 			return;

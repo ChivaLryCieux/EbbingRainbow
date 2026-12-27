@@ -6,12 +6,16 @@
 #include "OrbitalCharacter.generated.h"
 
 class AOrbitalStageActor;
+class AOrbitalHabitat;
 class AOrbitalSkiff;
 class AOrbitalSeismicBomb;
 class UOrbitalJetpackComponent;
 class UOrbitalMovementComponent;
+class UOrbitalPillarLinks;
 class UOrbitalReferenceFrameComponent;
 class UOrbitalTargetingComponent;
+struct FOrbitalZiplineHit;
+struct FOrbitalZiplineTuning;
 
 /**
  * First-person shooter character for Lvl_Cosmos.
@@ -41,6 +45,13 @@ public:
 	bool TogglePilot(AOrbitalSkiff& Skiff);
 	bool IsPiloting() const { return PilotedSkiff.IsValid(); }
 	AOrbitalSkiff* GetPilotedSkiff() const;
+	bool BoardZipline(const FOrbitalZiplineHit& Hit);
+	void DismountZipline(bool bApplyExitMomentum = true);
+	bool IsRidingZipline() const { return ZiplinePhase != EZiplinePhase::None; }
+	bool IsZiplineLatching() const { return ZiplinePhase == EZiplinePhase::Latching; }
+	int32 GetZiplineEdgeIndex() const { return ZiplineEdgeIndex; }
+	int32 GetZiplineTravelSign() const { return ZiplineTravelSign; }
+	float GetZiplineReboardCooldown() const { return ZiplineReboardCooldown; }
 	void ToggleInertialDampeners();
 	void ToggleTargetLock();
 	void SetLockedTargetIndex(int32 InTargetIndex);
@@ -97,8 +108,13 @@ protected:
 	virtual void UpdateMovementFeedback(float DeltaSeconds) override;
 
 private:
+	enum class EZiplinePhase : uint8 { None = 0, Latching, Riding };
+
 	void OnThrowBombPressed();
 	void LeaveSeat(AOrbitalSkiff& Skiff);
+	void TickZipline(float DeltaSeconds);
+	FVector ComputeZiplineHangPosLocal(const FVector& RailPointLocal, bool bIsStem) const;
+	const FOrbitalZiplineTuning& GetActiveZiplineTuning() const;
 	void EnsureStageBinding();
 	void SyncCameraAndBodyTransform(bool bTeleport = false);
 
@@ -113,8 +129,22 @@ private:
 
 	TWeakObjectPtr<AOrbitalSkiff> PilotedSkiff;
 	bool bSuitDampeners = false;
+	EZiplinePhase ZiplinePhase = EZiplinePhase::None;
+	TWeakObjectPtr<UOrbitalPillarLinks> ZiplineNetwork;
+	int32 ZiplineEdgeIndex = INDEX_NONE;
+	double ZiplineSegmentT = 0.0;
+	int32 ZiplineTravelSign = 1;
+	float ZiplineSpeed = 0.f;
+	float ZiplineLatchSpeed = 9000.f;
+	float ZiplineHangOffset = 145.f;
+	float ZiplineReboardCooldown = 0.f;
+	float ZiplineDismountDragTimer = 0.f;
+	float ZiplineViewAlignTimer = 0.f;
+	FVector ZiplineRiderLocalPos = FVector::ZeroVector;
+	FVector ZiplineLastTravelDirLocal = FVector::ForwardVector;
 	FVector StandingCameraOffset = FVector::ZeroVector;
 	TWeakObjectPtr<AOrbitalStageActor> StageActor;
+	mutable TWeakObjectPtr<AOrbitalHabitat> CachedOasisHabitat;
 
 	float PendingMoveForward = 0.f;
 	float PendingMoveRight = 0.f;

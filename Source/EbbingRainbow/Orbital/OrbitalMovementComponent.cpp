@@ -54,6 +54,23 @@ bool UOrbitalMovementComponent::IsInZeroG() const
 		&& CustomMovementMode == static_cast<uint8>(EOrbitalCustomMoveMode::ZeroG);
 }
 
+void UOrbitalMovementComponent::EnterZipline()
+{
+	PendingZeroGAccel = FVector::ZeroVector;
+	PendingZeroGGravityAccel = FVector::ZeroVector;
+	bSkiffGrounded = false;
+	bBoosting = false;
+	bBraking = false;
+	ClearAtmosphereForce();
+	SetMovementMode(MOVE_Custom, static_cast<uint8>(EOrbitalCustomMoveMode::Zipline));
+}
+
+bool UOrbitalMovementComponent::IsRidingZipline() const
+{
+	return MovementMode == MOVE_Custom
+		&& CustomMovementMode == static_cast<uint8>(EOrbitalCustomMoveMode::Zipline);
+}
+
 void UOrbitalMovementComponent::SetZeroGThrustInput(
 	const FVector& WorldAccel,
 	bool bInBoosting,
@@ -144,6 +161,10 @@ FVector UOrbitalMovementComponent::GetSkiffSeatOffset() const
 
 void UOrbitalMovementComponent::PhysCustom(float deltaTime, int32 Iterations)
 {
+	if (CustomMovementMode == static_cast<uint8>(EOrbitalCustomMoveMode::Zipline))
+	{
+		return;
+	}
 	if (CustomMovementMode != static_cast<uint8>(EOrbitalCustomMoveMode::ZeroG))
 	{
 		Super::PhysCustom(deltaTime, Iterations);

@@ -665,6 +665,11 @@ void AOrbitalGameMode::OnRelicChosen(int32 OptionIndex)
 bool AOrbitalGameMode::HandleLayerInteract(APlayerController* PC)
 {
 	auto* Hero = PC ? Cast<AOrbitalCharacter>(PC->GetPawn()) : nullptr;
+	if (Hero && Hero->IsRidingZipline())
+	{
+		Hero->DismountZipline(true);
+		return true;
+	}
 	if (Hero && Hero->IsPiloting())
 	{
 		return Skiff && Hero->TogglePilot(*Skiff);
@@ -676,7 +681,9 @@ bool AOrbitalGameMode::HandleLayerInteract(APlayerController* PC)
 	{
 		return StageActor->GetOasisTrial().TryRepairSkiff(*Hero, *Skiff);
 	}
-	return Hero && Skiff && Hero->TogglePilot(*Skiff);
+	if (Hero && Skiff && Hero->TogglePilot(*Skiff)) return true;
+	if (StageActor && Hero && StageActor->GetOasisTrial().TryBoardZipline(*Hero)) return true;
+	return false;
 }
 
 bool AOrbitalGameMode::IsCombatActive() const

@@ -1,13 +1,18 @@
 #include "Orbital/OrbitalCharacter.h"
+#include "Audio/ERCombatAudio.h"
 #include "Camera/CameraComponent.h"
+#include "Campaign/ERHealthComponent.h"
 #include "Components/InputComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
+#include "Orbital/OrbitalAudio.h"
 #include "Orbital/OrbitalGameMode.h"
+#include "Orbital/OrbitalHabitat.h"
 #include "Orbital/OrbitalJetpackComponent.h"
 #include "Orbital/OrbitalMovementComponent.h"
+#include "Orbital/OrbitalPillarLinks.h"
 #include "Orbital/OrbitalReferenceFrameComponent.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalSeismicBomb.h"
@@ -203,6 +208,11 @@ bool AOrbitalCharacter::TogglePilot(AOrbitalSkiff& Skiff)
 {
 	auto* Move = GetOrbitalMovement();
 	if (!Move) return false;
+	if (IsRidingZipline())
+	{
+		DismountZipline(false);
+	}
+	ZiplineDismountDragTimer = 0.f;
 	if (IsPiloting())
 	{
 		FVector Exit;
@@ -257,8 +267,283 @@ bool AOrbitalCharacter::TogglePilot(AOrbitalSkiff& Skiff)
 	return true;
 }
 
+const FOrbitalZiplineTuning& AOrbitalCharacter::GetActiveZiplineTuning() const
+{
+	if (!CachedOasisHabitat.IsValid())
+	{
+		if (const AOrbitalStageActor* Stage = StageActor.Get())
+		{
+			if (const FOrbitalBodyRuntime* OasisBody = Stage->FindBodyByKind(EOrbitalBodyKind::BarrelStation))
+			{
+				CachedOasisHabitat = Cast<AOrbitalHabitat>(OasisBody->PrimaryActor.Get());
+			}
+		}
+	}
+	if (const AOrbitalHabitat* Hab = CachedOasisHabitat.Get())
+	{
+		return Hab->ZiplineTuning;
+	}
+	static const FOrbitalZiplineTuning DefaultTuning;
+	return DefaultTuning;
+}
+
+FVector AOrbitalCharacter::ComputeZiplineHangPosLocal(const FVector& RailPointLocal, bool bIsStem) const
+{
+	if (bIsStem)
+	{
+		return RailPointLocal;
+	}
+	const FVector Outward = FVector(0.0, RailPointLocal.Y, RailPointLocal.Z).GetSafeNormal();
+	return RailPointLocal + Outward * double(ZiplineHangOffset);
+}
+
+bool AOrbitalCharacter::BoardZipline(const FOrbitalZiplineHit& Hit)
+{
+	if (IsPiloting() || IsRidingZipline() || ZiplineReboardCooldown > 0.f || (GetHealthComponent() && GetHealthComponent()->IsDead()))
+	{
+		return false;
+	}
+	UOrbitalPillarLinks* Net = Hit.Network.Get();
+	UOrbitalMovementComponent* Move = GetOrbitalMovement();
+	if (!Net || !Move)
+	{
+		return false;
+	}
+
+	FVector A, B;
+	int32 NodeA = INDEX_NONE, NodeB = INDEX_NONE;
+	bool bIsStem = false;
+	if (!Net->GetEdgeEndpointsLocal(Hit.EdgeIndex, A, B, NodeA, NodeB, bIsStem))
+	{
+		return false;
+	}
+
+	StopJumping();
+	bJumpHeld = false;
+	ZiplineDismountDragTimer = 0.f;
+	SetBase(static_cast<FMovementBaseInterfaceData*>(nullptr));
+	Move->EnterZipline();
+	if (UOrbitalJetpackComponent* Jet = GetJetpackComponent())
+	{
+		Jet->ClearAirborneHold();
+	}
+
+	ZiplineNetwork = Net;
+	ZiplineEdgeIndex = Hit.EdgeIndex;
+	ZiplineSegmentT = FMath::Clamp(double(Hit.SegmentT), 0.0, 1.0);
+	ZiplineTravelSign = bIsStem ? 1 : ((Hit.TravelSign >= 0) ? 1 : -1);
+	const FOrbitalZiplineTuning& Tune = GetActiveZiplineTuning();
+	ZiplineHangOffset = bIsStem ? 0.f : Tune.HangOffsetCm;
+	ZiplineLastTravelDirLocal = Hit.ChosenTravelDirLocal.GetSafeNormal();
+	ZiplineRiderLocalPos = Net->GetComponentTransform().InverseTransformPosition(GetActorLocation());
+
+	const FVector TargetPos = ComputeZiplineHangPosLocal(FMath::Lerp(A, B, ZiplineSegmentT), bIsStem);
+	const double DistToRail = FVector::Distance(ZiplineRiderLocalPos, TargetPos);
+	ZiplineLatchSpeed = float(FMath::Max(7500.0, DistToRail / 0.45));
+	ZiplineSpeed = FMath::Max(2800.f, float(Move->Velocity.Size()));
+	ZiplinePhase = (DistToRail <= 120.0) ? EZiplinePhase::Riding : EZiplinePhase::Latching;
+	ZiplineViewAlignTimer = bIsStem ? 0.f : 0.85f;
+
+	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
+	{
+		Audio->PlaySFX2D(ESanctumSFX::DroneLock, 0.75f, 1.35f);
+	}
+	return true;
+}
+
+void AOrbitalCharacter::DismountZipline(bool bApplyExitMomentum)
+{
+	if (!IsRidingZipline())
+	{
+		return;
+	}
+
+	const FOrbitalZiplineTuning& Tune = GetActiveZiplineTuning();
+	FVector ExitVel = FVector::ZeroVector;
+	if (bApplyExitMomentum)
+	{
+		const UOrbitalPillarLinks* Net = ZiplineNetwork.Get();
+		const FVector DirWorld = Net
+			? Net->GetComponentTransform().TransformVectorNoScale(ZiplineLastTravelDirLocal).GetSafeNormal()
+			: GetViewQuat().GetForwardVector();
+		ExitVel = DirWorld * FMath::Min(ZiplineSpeed * Tune.DismountSpeedRatio, Tune.DismountMaxSpeed);
+		if (!IsInZeroG() && !GetActiveGravityDir().IsNearlyZero())
+		{
+			ExitVel += GetActiveGravityDir() * Tune.DismountDropKick;
+		}
+	}
+
+	ZiplinePhase = EZiplinePhase::None;
+	ZiplineNetwork.Reset();
+	ZiplineEdgeIndex = INDEX_NONE;
+	ZiplineReboardCooldown = Tune.ReboardCooldown;
+	ZiplineDismountDragTimer = bApplyExitMomentum ? Tune.DismountDragDuration : 0.f;
+	ZiplineViewAlignTimer = 0.f;
+
+	if (UOrbitalMovementComponent* Move = GetOrbitalMovement())
+	{
+		if (IsInZeroG())
+		{
+			Move->EnterZeroG();
+		}
+		else
+		{
+			Move->ExitZeroG(GetActiveGravityDir(), GetActiveGravityScale());
+		}
+		Move->Velocity = ExitVel;
+		Move->SyncSavedBaseTransform();
+	}
+
+	if (bApplyExitMomentum)
+	{
+		if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
+		{
+			Audio->PlaySFX2D(ESanctumSFX::DroneStall, 0.45f, 1.15f);
+		}
+	}
+}
+
+void AOrbitalCharacter::TickZipline(float DeltaSeconds)
+{
+	if ((GetHealthComponent() && GetHealthComponent()->IsDead()) || !ZiplineNetwork.IsValid())
+	{
+		DismountZipline(false);
+		return;
+	}
+
+	UOrbitalPillarLinks* Net = ZiplineNetwork.Get();
+	FVector A, B;
+	int32 NodeA = INDEX_NONE, NodeB = INDEX_NONE;
+	bool bIsStem = false;
+	if (!Net->GetEdgeEndpointsLocal(ZiplineEdgeIndex, A, B, NodeA, NodeB, bIsStem))
+	{
+		DismountZipline(false);
+		return;
+	}
+
+	const FTransform& NetT = Net->GetComponentTransform();
+	bool bWantBoost = false;
+	if (const APlayerController* PC = GetController<APlayerController>())
+	{
+		if (!PC->bShowMouseCursor && !PC->IsMoveInputIgnored())
+		{
+			bWantBoost = PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
+		}
+	}
+	const FOrbitalZiplineTuning& Tune = GetActiveZiplineTuning();
+	const float TargetSpeed = bWantBoost ? Tune.BoostSpeed : Tune.CruiseSpeed;
+	ZiplineSpeed = FMath::FInterpConstantTo(ZiplineSpeed, TargetSpeed, DeltaSeconds, Tune.Accel);
+	ZiplineHangOffset = FMath::FInterpTo(ZiplineHangOffset, bIsStem ? 0.f : Tune.HangOffsetCm, DeltaSeconds, 10.f);
+
+	const FVector InitEdgeVec = B - A;
+	const double InitEdgeLen = FMath::Max(1.0, InitEdgeVec.Size());
+	ZiplineLastTravelDirLocal = (InitEdgeVec / InitEdgeLen) * double(ZiplineTravelSign);
+	const bool bWasStem = bIsStem;
+
+	auto AdvanceAlongRail = [&](double StepCm)
+	{
+		double Remaining = StepCm;
+		for (int32 Iter = 0; Iter < 4 && Remaining > 1e-2; ++Iter)
+		{
+			if (!Net->GetEdgeEndpointsLocal(ZiplineEdgeIndex, A, B, NodeA, NodeB, bIsStem))
+			{
+				break;
+			}
+			const FVector EdgeVec = B - A;
+			const double EdgeLen = FMath::Max(1.0, EdgeVec.Size());
+			const double DistToEnd = (ZiplineTravelSign > 0)
+				? (1.0 - ZiplineSegmentT) * EdgeLen
+				: ZiplineSegmentT * EdgeLen;
+
+			if (Remaining < DistToEnd)
+			{
+				ZiplineSegmentT = FMath::Clamp(ZiplineSegmentT + double(ZiplineTravelSign) * (Remaining / EdgeLen), 0.0, 1.0);
+				ZiplineLastTravelDirLocal = (EdgeVec / EdgeLen) * double(ZiplineTravelSign);
+				break;
+			}
+
+			Remaining -= DistToEnd;
+			const int32 ArrivedNode = (ZiplineTravelSign > 0) ? NodeB : NodeA;
+			const FVector LookDirLocal = NetT.InverseTransformVectorNoScale(GetViewQuat().GetForwardVector()).GetSafeNormal();
+			int32 NextSign = 1;
+			const int32 NextEdge = Net->ChooseNextOverheadEdge(ArrivedNode, ZiplineEdgeIndex, LookDirLocal, NextSign);
+			if (NextEdge == INDEX_NONE)
+			{
+				ZiplineSegmentT = (ZiplineTravelSign > 0) ? 1.0 : 0.0;
+				break;
+			}
+
+			ZiplineEdgeIndex = NextEdge;
+			ZiplineTravelSign = NextSign;
+			if (Net->GetEdgeEndpointsLocal(ZiplineEdgeIndex, A, B, NodeA, NodeB, bIsStem))
+			{
+				ZiplineSegmentT = (NextSign > 0) ? 0.0 : 1.0;
+				ZiplineLastTravelDirLocal = (B - A).GetSafeNormal() * double(NextSign);
+			}
+			if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
+			{
+				Audio->PlaySFX2D(ESanctumSFX::DroneLock, 0.32f, 1.55f);
+			}
+		}
+	};
+
+	if (ZiplinePhase == EZiplinePhase::Latching)
+	{
+		AdvanceAlongRail(double(ZiplineSpeed) * 0.35 * double(DeltaSeconds));
+		Net->GetEdgeEndpointsLocal(ZiplineEdgeIndex, A, B, NodeA, NodeB, bIsStem);
+		const FVector TargetLocal = ComputeZiplineHangPosLocal(FMath::Lerp(A, B, ZiplineSegmentT), bIsStem);
+		const FVector ToTarget = TargetLocal - ZiplineRiderLocalPos;
+		const double Dist = ToTarget.Size();
+		const double PullStep = double(ZiplineLatchSpeed) * double(DeltaSeconds);
+		if (Dist <= FMath::Max(60.0, PullStep))
+		{
+			ZiplineRiderLocalPos = TargetLocal;
+			ZiplinePhase = EZiplinePhase::Riding;
+		}
+		else
+		{
+			ZiplineRiderLocalPos += (ToTarget / Dist) * PullStep;
+		}
+	}
+	else
+	{
+		AdvanceAlongRail(double(ZiplineSpeed) * double(DeltaSeconds));
+		Net->GetEdgeEndpointsLocal(ZiplineEdgeIndex, A, B, NodeA, NodeB, bIsStem);
+		ZiplineRiderLocalPos = ComputeZiplineHangPosLocal(FMath::Lerp(A, B, ZiplineSegmentT), bIsStem);
+	}
+
+	const FVector TargetWorld = NetT.TransformPosition(ZiplineRiderLocalPos);
+	SetActorLocation(TargetWorld, false, nullptr, ETeleportType::None);
+	if (UOrbitalMovementComponent* Move = GetOrbitalMovement())
+	{
+		Move->Velocity = NetT.TransformVectorNoScale(ZiplineLastTravelDirLocal).GetSafeNormal() * ZiplineSpeed;
+		Move->SyncSavedBaseTransform();
+	}
+
+	if (bWasStem && !bIsStem)
+	{
+		ZiplineViewAlignTimer = 0.85f;
+	}
+	if (bIsStem)
+	{
+		ReferenceFrame->UpdateOrientation(*this, Jetpack.Get(), DeltaSeconds);
+	}
+	else
+	{
+		const FVector RailPointLocal = FMath::Lerp(A, B, ZiplineSegmentT);
+		const FVector RailUpLocal = FVector(0.0, -RailPointLocal.Y, -RailPointLocal.Z).GetSafeNormal();
+		const FVector RailUpWorld = NetT.TransformVectorNoScale(RailUpLocal).GetSafeNormal();
+		const FVector TravelDirWorld = NetT.TransformVectorNoScale(ZiplineLastTravelDirLocal).GetSafeNormal();
+		const bool bAlignPitchYaw = (ZiplineViewAlignTimer > 0.f);
+		ZiplineViewAlignTimer = FMath::Max(0.f, ZiplineViewAlignTimer - DeltaSeconds);
+		ReferenceFrame->ApplyZiplineViewAlignment(RailUpWorld, TravelDirWorld, bAlignPitchYaw, DeltaSeconds);
+	}
+}
+
 void AOrbitalCharacter::RecallToStartBay()
 {
+	DismountZipline(false);
+	ZiplineDismountDragTimer = 0.f;
 	if (auto* Ship = GetPilotedSkiff()) LeaveSeat(*Ship);
 	if (const auto* Mode = GetWorld()->GetAuthGameMode<AOrbitalGameMode>())
 	{
@@ -398,6 +683,10 @@ void AOrbitalCharacter::DoAim(float Yaw, float Pitch)
 
 void AOrbitalCharacter::ApplyLookDelta(float YawDeg, float PitchDeg, float RollDeg)
 {
+	if (IsRidingZipline() && (!FMath::IsNearlyZero(YawDeg, 1e-3f) || !FMath::IsNearlyZero(PitchDeg, 1e-3f)))
+	{
+		ZiplineViewAlignTimer = 0.f;
+	}
 	ReferenceFrame->ApplyLookDelta(*this, YawDeg, PitchDeg, RollDeg);
 	SyncCameraAndBodyTransform();
 }
@@ -407,6 +696,10 @@ void AOrbitalCharacter::DoMove(float Right, float Forward)
 	PendingMoveRight = FMath::Clamp(Right, -1.f, 1.f);
 	PendingMoveForward = FMath::Clamp(Forward, -1.f, 1.f);
 
+	if (IsRidingZipline())
+	{
+		return;
+	}
 	if (!IsInZeroG() && GetController())
 	{
 		AddMovementInput(GetBodyQuat().GetRightVector(), PendingMoveRight);
@@ -417,7 +710,7 @@ void AOrbitalCharacter::DoMove(float Right, float Forward)
 void AOrbitalCharacter::DoJumpStart()
 {
 	bJumpHeld = true;
-	if (!IsInZeroG())
+	if (!IsInZeroG() && !IsRidingZipline())
 	{
 		Jump();
 	}
@@ -465,9 +758,59 @@ void AOrbitalCharacter::PreMovementOrbitalStep(float DeltaSeconds)
 		ReferenceFrame->UpdateReferenceFrame(*this, Stage, *Move, Targeting.Get(), DeltaSeconds, Sample);
 		// Apply gravity to both on-foot players and piloted Skiffs.
 		ReferenceFrame->UpdateGravityZone(*this, *Move, Sample, false);
-		ReferenceFrame->UpdateOrientation(*this, Jetpack.Get(), DeltaSeconds);
-		Jetpack->UpdateThrustersAndFuel(*this, *Move, GetController<APlayerController>(),
-			PendingMoveForward, PendingMoveRight, bJumpHeld, DeltaSeconds);
+		if (IsRidingZipline())
+		{
+			TickZipline(DeltaSeconds);
+		}
+		else
+		{
+			ReferenceFrame->UpdateOrientation(*this, Jetpack.Get(), DeltaSeconds);
+			if (ZiplineDismountDragTimer > 0.f)
+			{
+				const FOrbitalZiplineTuning& Tune = GetActiveZiplineTuning();
+				ZiplineDismountDragTimer = FMath::Max(0.f, ZiplineDismountDragTimer - DeltaSeconds);
+				if (IsPiloting() || Move->IsMovingOnGround())
+				{
+					ZiplineDismountDragTimer = 0.f;
+				}
+				else if (!IsInZeroG() && Move->IsFalling())
+				{
+					const FVector GravDir = GetActiveGravityDir().GetSafeNormal();
+					if (!GravDir.IsNearlyZero())
+					{
+						const float VertSpeed = float(FVector::DotProduct(Move->Velocity, GravDir));
+						FVector LateralVel = Move->Velocity - GravDir * double(VertSpeed);
+						const float LatSpeed = float(LateralVel.Size());
+						if (LatSpeed > 1.f)
+						{
+							const bool bHasMoveInput = !FMath::IsNearlyZero(PendingMoveForward, 0.05f) || !FMath::IsNearlyZero(PendingMoveRight, 0.05f);
+							if (LatSpeed > Tune.DismountAirControlFloor)
+							{
+								const float Excess = LatSpeed - Tune.DismountAirControlFloor;
+								const float NewSpeed = Tune.DismountAirControlFloor + Excess * FMath::Exp(-Tune.DismountExcessDragRate * DeltaSeconds);
+								LateralVel *= double(NewSpeed / LatSpeed);
+							}
+							else if (!bHasMoveInput)
+							{
+								LateralVel *= double(FMath::Exp(-Tune.DismountIdleDragRate * DeltaSeconds));
+							}
+							Move->Velocity = LateralVel + GravDir * double(VertSpeed);
+						}
+					}
+				}
+				else if (IsInZeroG() && !IsThrusterActive())
+				{
+					const float Speed = float(Move->Velocity.Size());
+					if (Speed > Tune.DismountZeroGFloor)
+					{
+						const float NewSpeed = Tune.DismountZeroGFloor + (Speed - Tune.DismountZeroGFloor) * FMath::Exp(-Tune.DismountZeroGDragRate * DeltaSeconds);
+						Move->Velocity *= double(NewSpeed / Speed);
+					}
+				}
+			}
+			Jetpack->UpdateThrustersAndFuel(*this, *Move, GetController<APlayerController>(),
+				PendingMoveForward, PendingMoveRight, bJumpHeld, DeltaSeconds);
+		}
 	}
 	SyncCameraAndBodyTransform(false);
 }
@@ -475,6 +818,7 @@ void AOrbitalCharacter::PreMovementOrbitalStep(float DeltaSeconds)
 void AOrbitalCharacter::Tick(float DeltaSeconds)
 {
 	BombCooldown = FMath::Max(0.f, BombCooldown - DeltaSeconds);
+	ZiplineReboardCooldown = FMath::Max(0.f, ZiplineReboardCooldown - DeltaSeconds);
 	PreMovementOrbitalStep(DeltaSeconds);
 	Super::Tick(DeltaSeconds);
 	SyncCameraAndBodyTransform(false);
@@ -489,7 +833,7 @@ void AOrbitalCharacter::UpdateMovementFeedback(float DeltaSeconds)
 	{
 		const bool bShiftDown = PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
 		const bool bBlocked = PC->IsMoveInputIgnored() || PC->bShowMouseCursor;
-		const bool bWantSprint = !IsInZeroG() && bShiftDown && !bBlocked;
+		const bool bWantSprint = !IsInZeroG() && !IsRidingZipline() && bShiftDown && !bBlocked;
 		if (bSprinting != bWantSprint)
 		{
 			bSprinting = bWantSprint;
@@ -506,6 +850,13 @@ void AOrbitalCharacter::UpdateMovementFeedback(float DeltaSeconds)
 		if (IsPiloting())
 		{
 			TargetFOV = 100.f;
+		}
+		else if (IsRidingZipline())
+		{
+			const APlayerController* PC = GetController<APlayerController>();
+			const bool bShiftDown = PC && !PC->bShowMouseCursor && !PC->IsMoveInputIgnored()
+				&& (PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift));
+			TargetFOV = bShiftDown ? 108.f : 102.f;
 		}
 		else if (IsInZeroG() && IsBoostActive())
 		{

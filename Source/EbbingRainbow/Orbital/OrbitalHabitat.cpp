@@ -1,6 +1,7 @@
 #include "Orbital/OrbitalHabitat.h"
 #include "Orbital/OrbitalMeadowStreamer.h"
 #include "Orbital/OrbitalOasisGameplay.h"
+#include "Orbital/OrbitalOasisHall.h"
 #include "Orbital/OrbitalPillarLinks.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -161,12 +162,119 @@ void AOrbitalHabitat::ClearOasisEditorPreview()
 #if WITH_EDITORONLY_DATA
 	for (USceneComponent* Comp : OasisPreviewComponents)
 	{
-		if (IsValid(Comp))
-		{
-			Comp->DestroyComponent();
-		}
+		if (IsValid(Comp)) Comp->DestroyComponent();
 	}
 	OasisPreviewComponents.Reset();
+	for (USceneComponent* Comp : FallbackPillarPreviewComponents)
+	{
+		if (IsValid(Comp)) Comp->DestroyComponent();
+	}
+	FallbackPillarPreviewComponents.Reset();
+	for (USceneComponent* Comp : PillarLinksPreviewComponents)
+	{
+		if (IsValid(Comp)) Comp->DestroyComponent();
+	}
+	PillarLinksPreviewComponents.Reset();
+#endif
+}
+
+void AOrbitalHabitat::RefreshPillarLinksPreview()
+{
+#if WITH_EDITOR
+	for (USceneComponent* Comp : PillarLinksPreviewComponents)
+	{
+		if (IsValid(Comp)) Comp->DestroyComponent();
+	}
+	PillarLinksPreviewComponents.Reset();
+	for (USceneComponent* Comp : FallbackPillarPreviewComponents)
+	{
+		if (IsValid(Comp)) Comp->DestroyComponent();
+	}
+	FallbackPillarPreviewComponents.Reset();
+
+	const UWorld* World = GetWorld();
+	if (!World || World->IsGameWorld() || IsTemplate() || !GetRootComponent())
+	{
+		return;
+	}
+
+	TArray<AActor*> AttachedActors;
+	GetAttachedActors(AttachedActors);
+	TArray<AOrbitalEnergyPillar*> PlacedPillars;
+	for (AActor* Child : AttachedActors)
+	{
+		if (AOrbitalEnergyPillar* P = Cast<AOrbitalEnergyPillar>(Child))
+		{
+			PlacedPillars.Add(P);
+		}
+	}
+
+	if (PlacedPillars.Num() == OrbitalOasisLayout::PillarCount)
+	{
+		TArray<FOasisPillarSite> PlacedSites;
+		TArray<UStaticMeshComponent*> Tips;
+		PlacedSites.Reserve(PlacedPillars.Num());
+		Tips.Reserve(PlacedPillars.Num());
+		const FTransform HabT = GetActorTransform();
+		for (AOrbitalEnergyPillar* P : PlacedPillars)
+		{
+			P->EnsureEditorPreview();
+			const FVector LocalPosCm = HabT.InverseTransformPosition(P->GetActorLocation());
+			int32 ProjStrip = 0;
+			double XM = 0.0, YM = 0.0;
+			OrbitalOasisLayout::ProjectLocalPosToStripMeters(LocalPosCm, ProjStrip, XM, YM);
+			PlacedSites.Add({ P->GetStripIndex(), XM, YM });
+			Tips.Add(P->GetEmitterTetra());
+		}
+		for (auto* Links : UOrbitalPillarLinks::CreateForHabitat(GetRootComponent(), PlacedSites, Tips, true))
+		{
+			PillarLinksPreviewComponents.Add(Links);
+		}
+		return;
+	}
+
+	if (!PlacedPillars.IsEmpty())
+	{
+		return;
+	}
+
+	const FOasisMaterials Mats = OrbitalOasisLayout::LoadMaterials(GetTransientPackage());
+	UMaterialInstanceDynamic* CoolWhiteMID = nullptr;
+	if (Mats.GlowBase)
+	{
+		CoolWhiteMID = UMaterialInstanceDynamic::Create(Mats.GlowBase, GetTransientPackage());
+		CoolWhiteMID->SetVectorParameterValue(TEXT("ColorA"), FLinearColor(0.92f, 0.97f, 1.00f));
+		CoolWhiteMID->SetVectorParameterValue(TEXT("ColorB"), FLinearColor(0.66f, 0.84f, 1.00f));
+		CoolWhiteMID->SetScalarParameterValue(TEXT("EmissiveStrength"), 5.2f);
+		CoolWhiteMID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f);
+	}
+	const EObjectFlags PreviewFlags = RF_Transient | RF_DuplicateTransient | RF_TextExportTransient;
+	const TArray<FOasisPillarSite>& Sites = OrbitalOasisLayout::GetPillarSites();
+	TArray<UStaticMeshComponent*> Tips;
+	for (int32 I = 0; I < Sites.Num(); ++I)
+	{
+		const FOasisPillarSite& S = Sites[I];
+		const FTransform LocalPose = OrbitalOasisLayout::ComputePillarFrame(S.Strip, S.XMeters, S.YMeters, FVector::OneVector);
+		auto* PillarGroup = NewObject<USceneComponent>(this, NAME_None, PreviewFlags);
+		PillarGroup->SetupAttachment(GetRootComponent());
+		PillarGroup->SetMobility(EComponentMobility::Movable);
+		PillarGroup->SetRelativeTransform(LocalPose);
+		PillarGroup->bIsEditorOnly = true;
+		PillarGroup->RegisterComponent();
+		FallbackPillarPreviewComponents.Add(PillarGroup);
+
+		UStaticMeshComponent* Tetra = nullptr;
+		UStaticMeshComponent* Ring = nullptr;
+		TArray<UStaticMeshComponent*> PillarGlows;
+		TArray<USceneComponent*> AllParts;
+		OrbitalOasisLayout::BuildPillarVisuals(this, PillarGroup, I, Mats, true, Tetra, Ring, PillarGlows, CoolWhiteMID, &AllParts);
+		for (USceneComponent* Part : AllParts) FallbackPillarPreviewComponents.Add(Part);
+		Tips.Add(Tetra);
+	}
+	for (auto* Links : UOrbitalPillarLinks::CreateForHabitat(GetRootComponent(), Sites, Tips, true))
+	{
+		PillarLinksPreviewComponents.Add(Links);
+	}
 #endif
 }
 
@@ -213,28 +321,8 @@ void AOrbitalHabitat::RebuildOasisEditorPreview()
 	for (USceneComponent* R : SubRoots) OasisPreviewComponents.Add(R);
 	for (UStaticMeshComponent* G : SubGlows) OasisPreviewComponents.Add(G);
 
-	// 2. 12 energy pillars preview across all 3 natural strips
-	const TArray<FOasisPillarSite>& Sites = OrbitalOasisLayout::GetPillarSites();
-	TArray<UStaticMeshComponent*> Tips;
-	for (int32 I = 0; I < Sites.Num(); ++I)
-	{
-		const FOasisPillarSite& S = Sites[I];
-		const FTransform LocalPose = OrbitalOasisLayout::ComputePillarFrame(S.Strip, S.XMeters, S.YMeters, FVector::OneVector);
-		USceneComponent* PillarGroup = MakeGroupRoot(LocalPose);
-		UStaticMeshComponent* Tetra = nullptr;
-		UStaticMeshComponent* Ring = nullptr;
-		TArray<UStaticMeshComponent*> PillarGlows;
-		OrbitalOasisLayout::BuildPillarVisuals(this, PillarGroup, I, Mats, true, Tetra, Ring, PillarGlows, CoolWhiteMID);
-		if (Tetra) OasisPreviewComponents.Add(Tetra);
-		Tips.Add(Tetra);
-		if (Ring) OasisPreviewComponents.Add(Ring);
-		for (UStaticMeshComponent* G : PillarGlows) OasisPreviewComponents.Add(G);
-	}
-
-	for (auto* Links : UOrbitalPillarLinks::CreateForHabitat(GetRootComponent(), Tips, true))
-	{
-		OasisPreviewComponents.Add(Links);
-	}
+	// 2. Energy pillars & laser links preview (binds placed AOrbitalEnergyPillar actors when present)
+	RefreshPillarLinksPreview();
 
 	// 3. Orrery boss preview at exact Eye pose on Main Greenway (-600 m)
 	FTransform EyeT;

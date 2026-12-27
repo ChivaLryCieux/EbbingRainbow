@@ -275,6 +275,7 @@ void UOrbitalReferenceFrameComponent::UpdateGravityZone(
 {
 	const bool bPrevZeroG = bInZeroG;
 	const bool bPrevHadGrav = bHadGravityField;
+	const bool bOnZipline = Owner.IsRidingZipline();
 	const FVector PrevGravityDir = ActiveGravityDir;
 	AOrbitalGravityZone* PrevZone = ActiveZone.Get();
 	AOrbitalGravityZone* BestZone = Sample.bHasGravity ? Sample.SourceZone.Get() : nullptr;
@@ -309,7 +310,15 @@ void UOrbitalReferenceFrameComponent::UpdateGravityZone(
 		}
 		ActiveGravityShape = Sample.Shape;
 
-		if (bSixDofGravity)
+		if (bOnZipline)
+		{
+			bInZeroG = bSixDofGravity;
+			if (!bSixDofGravity && (bPrevZeroG || (!bInitialSnap && !PrevGravityDir.IsNearlyZero() && FVector::DotProduct(PrevGravityDir, TargetG) < 0.96f)))
+			{
+				bViewAlignedToGravity = false;
+			}
+		}
+		else if (bSixDofGravity)
 		{
 			bInZeroG = true;
 			if (!Move.IsInZeroG())
@@ -406,7 +415,12 @@ void UOrbitalReferenceFrameComponent::UpdateGravityZone(
 		ActiveGravityScale = 0.f;
 		Move.ClearZeroGGravityAccel();
 
-		if (!bPrevZeroG || bInitialSnap)
+		if (bOnZipline)
+		{
+			bInZeroG = true;
+			bViewAlignedToGravity = false;
+		}
+		else if (!bPrevZeroG || bInitialSnap)
 		{
 			bInZeroG = true;
 			bViewAlignedToGravity = false;
@@ -633,6 +647,84 @@ void UOrbitalReferenceFrameComponent::UpdateOrientation(
 				}
 			}
 			ViewQuat = (BodyQuat * FRotator(GravityLocalPitch, 0.f, 0.f).Quaternion()).GetNormalized();
+		}
+	}
+}
+
+void UOrbitalReferenceFrameComponent::ApplyZiplineViewAlignment(
+	const FVector& RailUpWorld,
+	const FVector& TravelDirWorld,
+	bool bAlignPitchYaw,
+	float DeltaSeconds)
+{
+	GravityAudioCooldown = FMath::Max(0.f, GravityAudioCooldown - DeltaSeconds);
+	RecentLookInputTime = FMath::Max(0.f, RecentLookInputTime - DeltaSeconds);
+	RollAngularVel = 0.f;
+
+	const FVector DesiredUp = RailUpWorld.GetSafeNormal();
+	if (DesiredUp.IsNearlyZero())
+	{
+		return;
+	}
+
+	if (bAlignPitchYaw)
+	{
+		// Slight downward bias (~3.1 deg) relative to the rope keeps the overhead laser clearly above crosshair.
+		FVector TargetFwd = (TravelDirWorld.GetSafeNormal() - DesiredUp * 0.055f).GetSafeNormal();
+		if (TargetFwd.IsNearlyZero() || FMath::Abs(FVector::DotProduct(TargetFwd, DesiredUp)) > 0.99)
+		{
+			TargetFwd = FVector::VectorPlaneProject(ViewQuat.GetForwardVector(), DesiredUp).GetSafeNormal();
+		}
+		if (!TargetFwd.IsNearlyZero())
+		{
+			const FVector TargetRight = FVector::CrossProduct(DesiredUp, TargetFwd).GetSafeNormal();
+			const FVector TargetUp = FVector::CrossProduct(TargetFwd, TargetRight).GetSafeNormal();
+			const FQuat TargetView = FMatrix(TargetFwd, TargetRight, TargetUp, FVector::ZeroVector).ToQuat().GetNormalized();
+			ViewQuat = FMath::QInterpTo(ViewQuat, TargetView, DeltaSeconds, 7.5f).GetNormalized();
+		}
+	}
+	else
+	{
+		// Free mouse look: unwind ONLY roll around ViewForward so the rail-up direction stays at 12 o'clock.
+		const FVector ViewFwd = ViewQuat.GetForwardVector();
+		const FVector DesiredRight = FVector::CrossProduct(DesiredUp, ViewFwd).GetSafeNormal();
+		if (!DesiredRight.IsNearlyZero())
+		{
+			const FVector DesiredViewUp = FVector::CrossProduct(ViewFwd, DesiredRight).GetSafeNormal();
+			const FQuat TargetView = FMatrix(ViewFwd, DesiredRight, DesiredViewUp, FVector::ZeroVector).ToQuat().GetNormalized();
+			ViewQuat = FMath::QInterpTo(ViewQuat, TargetView, DeltaSeconds, 6.5f).GetNormalized();
+		}
+	}
+
+	FVector BodyFwd = FVector::VectorPlaneProject(ViewQuat.GetForwardVector(), DesiredUp).GetSafeNormal();
+	if (BodyFwd.IsNearlyZero())
+	{
+		BodyFwd = FVector::VectorPlaneProject(BodyQuat.GetForwardVector(), DesiredUp).GetSafeNormal();
+	}
+	if (!BodyFwd.IsNearlyZero())
+	{
+		const FVector BodyRight = FVector::CrossProduct(DesiredUp, BodyFwd).GetSafeNormal();
+		BodyQuat = FMatrix(BodyFwd, BodyRight, DesiredUp, FVector::ZeroVector).ToQuat().GetNormalized();
+	}
+
+	const float SinPitch = FMath::Clamp(float(FVector::DotProduct(ViewQuat.GetForwardVector(), DesiredUp)), -0.996f, 0.996f);
+	GravityLocalPitch = FMath::Clamp(FMath::RadiansToDegrees(FMath::Asin(SinPitch)), -85.f, 85.f);
+
+	if (bAlignPitchYaw)
+	{
+		bViewAlignedToGravity = false;
+	}
+	else if (!bInZeroG)
+	{
+		const FVector ViewFwd = ViewQuat.GetForwardVector();
+		const FVector DesiredRight = FVector::CrossProduct(DesiredUp, ViewFwd).GetSafeNormal();
+		if (!DesiredRight.IsNearlyZero())
+		{
+			const FVector DesiredViewUp = FVector::CrossProduct(ViewFwd, DesiredRight).GetSafeNormal();
+			if (FVector::DotProduct(ViewQuat.GetUpVector(), DesiredViewUp) > 0.995f)
+			{
+				bViewAlignedToGravity = true;
+			}
 		}
 	}
 }

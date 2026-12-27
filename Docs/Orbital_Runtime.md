@@ -48,6 +48,38 @@ $Place = Join-Path $Proj 'Scripts/Orbital/place_oasis_hall.py'
 & ./Scripts/Orbital/orbital_smoke.ps1 -TrailStart
 ```
 
+## Oasis 能量柱与激光滑索（Zipline）
+
+在 `Lvl_Cosmos` 的世界大纲中，**Oasis | 奥尼尔生态筒** 下的 `能量柱` 文件夹内摆放着 12 座可手动编辑的持久化 [`AOrbitalEnergyPillar`](../Source/EbbingRainbow/Orbital/OrbitalOasisGameplay.h) Actor（`Oasis | 能量柱 主绿道 01..04`、`右绿道 01..04`、`左绿道 01..04`）。位置已烘焙进 `Lvl_Cosmos.umap`，每局固定不变，不再随机重新生成。
+
+- **编辑器手动微调**：直接拖动任意能量柱时，`bAutoAlignToCylinder`（默认开启）会自动保持柱体 `+Z` 轴严格垂直于底下圆面切面，并保留绕自身轴的偏航角；松手后自动更新所属绿道 `StripIndex` 并实时刷新全部激光连线预览。若需贴合起伏草地，可点击 **Oasis → Pillar → SnapToOasisSurface**。
+- **烘焙与校验脚本**：[`place_oasis_pillars.py`](../Scripts/Orbital/place_oasis_pillars.py)（`-OasisPillarsVerify` 只读校验，`-OasisPillarsRelocate` 恢复默认坐标并保存）。
+- **视觉实现（非 Niagara）**：[`UOrbitalPillarLinks`](../Source/EbbingRainbow/Orbital/OrbitalPillarLinks.cpp) 为**纯 C++ `UProceduralMeshComponent`** 统一网格 + 自定义 HLSL 材质 `/Game/Orbital/Materials/M_OrbitalPillarLinks`（由 [`build_pillar_links.py`](../Scripts/Orbital/build_pillar_links.py) 离线生成），在编辑器与运行时共用：包含 12 条随柱顶四面体微动的竖直光束，以及 15 条空中跨线（三条绿道内各自通过 Kruskal 最小生成树连接最近的相邻柱，共 9 条；生态筒两端 `-X` / `+X` 的端点柱再与左右两条绿道的对应端点柱相连形成两个闭合三角，共 6 条）。
+- **滑索玩法（Deadlock 式运输线）**：
+  - **瞄准与搭乘（`F`）**：准星对准可见光束（距离 `≤ 160 m`、锥角 `≤ 8.5°`、`ECC_Visibility` 无遮挡，忽略柱体自身碰撞盒）并按 `F` 即可平滑拉入挂载；按搭乘瞬间视角与光束正/反方向夹角最小的一侧高速滑行（默认 `5500 cm/s`，按住 `Shift` 加速至 `8200 cm/s`）；搭乘竖直光束会先升至顶部折点再切入最接近朝向的跨线。
+  - **节点换线与视角对齐**：到达折点时排除回头边，自动切入与当前视角最接近的下一条跨线（在生态筒两端三角节点可跨绿道切线，穿过中心零重力区不断线）。上索后视角会在 `0.85 s` 内平滑转向滑行前方并微低约 `3.1°`，确保激光稳定位于视角上方；移动鼠标会立即打断俯仰/偏航自动转向，全程保持 360° 自由瞄准与开火，仅保留温和滚转扶正。
+  - **按 `F` 下落**：滑行中按 `F` 立即脱离并进入重力下落（或中心零重力区失重飘浮），保留前向滑翔惯性并按指数衰减快速收束，避免飞出过远。
+- **手感参数调整**：在世界大纲选中 **Oasis | 奥尼尔生态筒**，展开 **Oasis → Zipline → Zipline | 激光滑索参数**（`FOrbitalZiplineTuning`，**PIE 中修改即时生效**）。
+
+| 参数 | 默认 | 作用 |
+| --- | --- | --- |
+| 滑行速度 / Shift 加速速度 | `5500` / `8200 cm/s` | 常态与按住 `Shift` 时的滑行目标速度 |
+| 加速度 / 悬挂偏移 | `12000 cm/s²` / `145 cm` | 滑行加减速速率，以及角色相对空中激光束的径向外偏距离 |
+| 脱离惯性保留比例 / 初速上限 / 向下初速 | `0.65` / `3200 cm/s` / `180 cm/s` | 按 `F` 下落瞬间保留的前向惯性与轻落下冲量 |
+| 惯性衰减持续时间 | `2.4 s` | 脱离后的空气阻尼作用窗口（落地、上船或重新搭索立即清零） |
+| 高速 / 低速惯性衰减率 / 空控速度下限 | `1.35` / `0.85 / s` / `650 cm/s` | 超过空控下限的多余水平速度衰减率，以及无方向输入时的柔和收束 |
+| 零重力惯性衰减率 / 零重力速度下限 | `1.1 / s` / `1400 cm/s` | 中心零重力区脱离且未开喷气时的速度衰减 |
+| 再搭乘冷却 | `0.25 s` | 脱离后防止误触连按重新搭索的冷却 |
+
+```powershell
+. ./Scripts/Common/_paths.ps1
+$Pillars = Join-Path $Proj 'Scripts/Orbital/place_oasis_pillars.py'
+& $EditorCmdExe $UProject -run=pythonscript "-script=$Pillars" -OasisPillarsVerify -nullrhi -AgentMode -nosound -nop4
+& ./Scripts/Orbital/orbital_smoke.ps1 -OasisGameplayTest
+```
+
+运行时验证检查 `[Orbital] Greenway links PASS`、`[Orbital] Oasis gameplay PASS` 与 `[Orbital] Oasis zipline PASS`。
+
 ## 编辑器持久化光照
 
 `Lvl_Cosmos` 的自然光由 Editor Actor 提供：`阑宿五 | 恒星`（`AOrbitalSunActor`）及其子 Actor `阑宿五 | 恒星主点光源（物理）`（`AOrbitalSolarPointLight : APointLight`）。主点光使用平方反比衰减与坎德拉单位，`5778 K` 色温，`SourceRadius` 与阑宿五光球半径一致，是唯一主导光源；关卡中没有 `DirectionalLight`。`Orbital_CosmicAmbient` SkyLight 与 `Orbital_PostProcess` 也是 Editor Actor，自动曝光范围保持 `2.0..4.0 EV100`。调节 Oasis 亮面时使用筒内的 Sunlit Gain，避免改变行星与太空的曝光。

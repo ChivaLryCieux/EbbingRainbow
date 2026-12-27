@@ -9,6 +9,7 @@
 #include "Orbital/OrbitalMeadowStreamer.h"
 #include "Orbital/OrbitalMovementComponent.h"
 #include "Orbital/OrbitalOasisGameplay.h"
+#include "Orbital/OrbitalPillarLinks.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalSpiderBoss.h"
 #include "Orbital/OrbitalSkiff.h"
@@ -1317,10 +1318,12 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 		}
 
 		// Minimalist [F] keycap + diamond pillar emblem when beside an interactable Oasis Energy Pillar.
+		bool bDrewCenterInteractF = false;
 		if (Stage && !Hero->IsPiloting())
 		{
 			if (const AOrbitalEnergyPillar* Pillar = Stage->GetOasisTrial().FindInteractablePillar(*Hero))
 			{
+				bDrewCenterInteractF = true;
 				const bool bBossReactivate = (Pillar->GetPillarState() == EOasisPillarState::BossDeactivated);
 				const FLinearColor PCol = bBossReactivate
 					? FLinearColor(1.f, 0.80f, 0.24f)
@@ -1483,15 +1486,66 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 						X + 10.f * S, Y + 14.f * S, 13.f, S, WingCol, true);
 					if (bCanRepair && bHasEnough)
 					{
+						bDrewCenterInteractF = true;
 						DrawBoxOutline(X - 12 * S, Y + 36 * S, 24 * S, 24 * S, S, FLinearColor(1.f, 0.80f, 0.24f), 1.4f * S);
 						DrawResonantText(TEXT("F"), X, Y + 38 * S, 15.f, S, FLinearColor(1.f, 0.80f, 0.24f), true);
 					}
 				}
 				else if (bCanBoard)
 				{
+					bDrewCenterInteractF = true;
 					DrawBoxOutline(X-12*S,Y+11*S,24*S,24*S,S,OrbWhite,1.4f*S);
 					DrawResonantText(TEXT("F"), X,Y+13*S,15.f,S,OrbWhite,true);
 				}
+			}
+		}
+
+		// Minimalist [F] keycap for Deadlock-style Oasis laser zipline boarding & drop-off.
+		if (Hero->IsRidingZipline())
+		{
+			const FLinearColor ZipCol(0.88f, 0.96f, 1.0f);
+			const float Y = CY + 60.f * S;
+			DrawShadowLine(CX - 9.f * S, Y - 12.f * S, CX, Y - 3.f * S, S, ZipCol, 1.8f * S);
+			DrawShadowLine(CX + 9.f * S, Y - 12.f * S, CX, Y - 3.f * S, S, ZipCol, 1.8f * S);
+			DrawBoxOutline(CX - 12.f * S, Y + 11.f * S, 24.f * S, 24.f * S, S, ZipCol, 1.4f * S);
+			DrawResonantText(TEXT("F"), CX, Y + 13.f * S, 15.f, S, ZipCol, true);
+		}
+		else if (Stage && !Hero->IsPiloting() && !bDrewCenterInteractF)
+		{
+			FOrbitalZiplineHit ZipHit;
+			if (Stage->GetOasisTrial().FindAimedZipline(*Hero, ZipHit))
+			{
+				const FLinearColor ZipCol(0.86f, 0.96f, 1.0f);
+				const FVector Proj = Canvas->Project(ZipHit.WorldPoint);
+				if (Proj.Z > 0.f && Proj.X > 16.f && Proj.X < W - 16.f && Proj.Y > 16.f && Proj.Y < H - 16.f)
+				{
+					DrawDiamond(Proj.X, Proj.Y, 9.f * S, S, ZipCol, 1.5f * S, false);
+					if (const UOrbitalPillarLinks* Net = ZipHit.Network.Get())
+					{
+						const FVector WorldDir = Net->GetComponentTransform().TransformVectorNoScale(ZipHit.ChosenTravelDirLocal).GetSafeNormal();
+						const FVector AheadProj = Canvas->Project(ZipHit.WorldPoint + WorldDir * 550.f);
+						if (AheadProj.Z > 0.f)
+						{
+							const FVector2D Delta(AheadProj.X - Proj.X, AheadProj.Y - Proj.Y);
+							const float Len = Delta.Size();
+							if (Len > 4.f)
+							{
+								const FVector2D Dir = Delta / Len;
+								const FVector2D Perp(-Dir.Y, Dir.X);
+								const FVector2D Tip(Proj.X + Dir.X * 26.f * S, Proj.Y + Dir.Y * 26.f * S);
+								DrawShadowLine(Proj.X + Dir.X * 10.f * S, Proj.Y + Dir.Y * 10.f * S, Tip.X, Tip.Y, S, ZipCol, 1.6f * S);
+								DrawShadowLine(Tip.X, Tip.Y, Tip.X - Dir.X * 6.f * S + Perp.X * 4.5f * S, Tip.Y - Dir.Y * 6.f * S + Perp.Y * 4.5f * S, S, ZipCol, 1.5f * S);
+								DrawShadowLine(Tip.X, Tip.Y, Tip.X - Dir.X * 6.f * S - Perp.X * 4.5f * S, Tip.Y - Dir.Y * 6.f * S - Perp.Y * 4.5f * S, S, ZipCol, 1.5f * S);
+							}
+						}
+					}
+				}
+				const float Y = CY + 60.f * S;
+				DrawShadowLine(CX - 14.f * S, Y - 7.f * S, CX + 14.f * S, Y - 7.f * S, S, ZipCol, 1.8f * S);
+				DrawShadowLine(CX - 4.f * S, Y - 12.f * S, CX + 4.f * S, Y - 7.f * S, S, ZipCol, 1.5f * S);
+				DrawShadowLine(CX - 4.f * S, Y - 2.f * S, CX + 4.f * S, Y - 7.f * S, S, ZipCol, 1.5f * S);
+				DrawBoxOutline(CX - 12.f * S, Y + 11.f * S, 24.f * S, 24.f * S, S, ZipCol, 1.4f * S);
+				DrawResonantText(TEXT("F"), CX, Y + 13.f * S, 15.f, S, ZipCol, true);
 			}
 		}
 

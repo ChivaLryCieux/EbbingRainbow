@@ -2,6 +2,7 @@
 #include "Orbital/OrbitalLocalISM.h"
 #include "Orbital/OrbitalMeadowStreamer.h"
 #include "Orbital/OrbitalOasisGameplay.h"
+#include "Orbital/OrbitalOasisHall.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -56,6 +57,54 @@ namespace
 		// Outer front sentinel (past Boss toward -X gate)
 		{ 0, {-765.,  152.}, 84., 14.,  28. },
 	};
+
+	const FGateSpec GOuterStripGates[] = {
+		{ 1, { 269.,   8.}, { 394., -38.}, 171., 17.,  32., false },
+		{ 2, {-426.,  29.}, {-221.,  -2.}, 139., 21., -23., true  },
+	};
+
+	const FSpireSpec GOuterStripSpires[] = {
+		// Left Greenway (Strip 2) spires
+		{ 2, { 137., -103.},  52., 11.,  21. },
+		{ 2, { 199.,   11.},  98., 15., -34. },
+		{ 2, { 294.,  -40.},  57., 13.,  15. },
+		{ 2, { 418., -139.}, 126., 16., -25. },
+		{ 2, { 694.,  -37.},  74., 12.,  36. },
+		// Right Greenway (Strip 1) spires
+		{ 1, {  68., -133.},  68., 12.,  13. },
+		{ 1, {-735.,  150.},  89., 14.,  23. },
+	};
+
+	struct FGallerySpec
+	{
+		int32 Strip;
+		double Height;
+		TArrayView<const FVector2D> Sites;
+	};
+
+	const FVector2D GGallery1ASites[] = {
+		{-492., -70.}, {-357., 53.}, {-289., 107.}, {-215., 74.}, {-117., 155.}, {-55., 152.}
+	};
+	const FVector2D GGallery1BSites[] = {
+		{ 647., -110.}, { 707., -137.}, { 745., -2.}
+	};
+	const FVector2D GGallery2Sites[] = {
+		{-713., 52.}, {-689., 176.}
+	};
+
+	const FGallerySpec GGalleries[] = {
+		{ 1, 73., GGallery1ASites },
+		{ 1, 51., GGallery1BSites },
+		{ 2, 58., GGallery2Sites  },
+	};
+
+	double DistPointToSegment2D(const FVector2D& P, const FVector2D& A, const FVector2D& B)
+	{
+		const FVector2D AB = B - A;
+		const double LenSq = AB.SizeSquared();
+		const double T = (LenSq > 1e-6) ? FMath::Clamp(FVector2D::DotProduct(P - A, AB) / LenSq, 0.0, 1.0) : 0.0;
+		return FVector2D::Distance(P, A + AB * T);
+	}
 
 	/**
 	 * Shared geometry for the central Ruined Brutalist Landing Pad at (0, 0, LandingPadDeckLocalZ).
@@ -303,6 +352,114 @@ namespace OrbitalOasisLayout
 		return false;
 	}
 
+	bool IsClearOfOasisBuildings(
+		int32 Strip,
+		double XMeters,
+		double YMeters,
+		double ExtraMarginMeters,
+		const AOrbitalOasisHall* HallOverride)
+	{
+		if (Strip < 0 || Strip >= NumStrips || FMath::Abs(XMeters) > 740.0 || FMath::Abs(YMeters) > 180.0)
+		{
+			return false;
+		}
+		const double M = FMath::Max(0.0, ExtraMarginMeters);
+		const FVector2D P(XMeters, YMeters);
+
+		// Oasis Hall (check across all strips when live transform is provided; InClearing rejects other strips via |Local.Z| > 4000).
+		if (HallOverride && HallOverride->GetRootComponent())
+		{
+			FVector PosCm, InwardN;
+			UOrbitalMeadowStreamer::SampleSurfaceStatic(Strip, XMeters, YMeters, PosCm, InwardN);
+			const FTransform Deck = HallOverride->GetRootComponent()->GetRelativeTransform();
+			if (HallOverride->Shape.InClearing(Deck.InverseTransformPosition(PosCm), (14.0 + M) * 100.0))
+			{
+				return false;
+			}
+		}
+		else if (Strip == 0)
+		{
+			if (XMeters >= 490.0 - M && XMeters <= 680.0 + M && FMath::Abs(YMeters) <= 80.0 + M)
+			{
+				return false;
+			}
+		}
+
+		// Strip 0 central landmarks: Ruined Landing Pad (+ Skiff/ramps/pylons) & Orrery Boss (+ broken ring).
+		if (Strip == 0)
+		{
+			if (P.Length() < 48.0 + M)
+			{
+				return false;
+			}
+			if (XMeters >= -52.0 - M && XMeters <= 44.0 + M && FMath::Abs(YMeters) <= 36.0 + M)
+			{
+				return false;
+			}
+			if (FVector2D::Distance(P, FVector2D(-600.0, 0.0)) < 72.0 + M)
+			{
+				return false;
+			}
+			if (XMeters >= -710.0 - M && XMeters <= -490.0 + M && FMath::Abs(YMeters) <= 55.0 + M)
+			{
+				return false;
+			}
+		}
+
+		auto CheckGate = [&](const FGateSpec& G) -> bool
+		{
+			if (G.Strip != Strip) return true;
+			const double RollClear = FMath::Abs(FMath::Sin(FMath::DegreesToRadians(G.RollDeg))) * 40.0;
+			const double PierRad = G.Width * 1.4 + 16.0 + M;
+			const double SpanRad = G.Width * 1.2 + 16.0 + RollClear + M;
+			if (FVector2D::Distance(P, G.A) < PierRad
+				|| FVector2D::Distance(P, G.B) < PierRad
+				|| DistPointToSegment2D(P, G.A, G.B) < SpanRad)
+			{
+				return false;
+			}
+			return true;
+		};
+		for (const FGateSpec& G : GStrip0Gates)
+		{
+			if (!CheckGate(G)) return false;
+		}
+		for (const FGateSpec& G : GOuterStripGates)
+		{
+			if (!CheckGate(G)) return false;
+		}
+
+		auto CheckSpire = [&](const FSpireSpec& Sp) -> bool
+		{
+			if (Sp.Strip != Strip) return true;
+			const double SpireRad = Sp.Width * 2.2 + 12.0 + M;
+			return FVector2D::Distance(P, Sp.Site) >= SpireRad;
+		};
+		for (const FSpireSpec& Sp : GStrip0Spires)
+		{
+			if (!CheckSpire(Sp)) return false;
+		}
+		for (const FSpireSpec& Sp : GOuterStripSpires)
+		{
+			if (!CheckSpire(Sp)) return false;
+		}
+
+		const double GalleryRad = 28.0 + M;
+		for (const FGallerySpec& Gal : GGalleries)
+		{
+			if (Gal.Strip != Strip) continue;
+			for (int32 K = 0; K + 1 < Gal.Sites.Num(); ++K)
+			{
+				if (DistPointToSegment2D(P, Gal.Sites[K], Gal.Sites[K + 1]) < GalleryRad)
+				{
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
 	void BuildOasisRuinsPreview(
 		AActor* Owner,
 		USceneComponent* Parent,
@@ -474,9 +631,9 @@ void FOrbitalBuilder::BuildOasisRuins(const UOrbitalMeadowStreamer& Meadow, FVec
 		Gate(G.Strip, G.A, G.B, G.Height, G.Width, G.RollDeg, G.bBroken);
 	}
 	// Right Greenway (Strip 1) & Left Greenway (Strip 2) monumental gates
-	Gate(1, {269., 8.}, {394., -38.}, 171., 17., 32., false);
+	Gate(GOuterStripGates[0].Strip, GOuterStripGates[0].A, GOuterStripGates[0].B, GOuterStripGates[0].Height, GOuterStripGates[0].Width, GOuterStripGates[0].RollDeg, GOuterStripGates[0].bBroken);
 	Kit(Tetra, {0., 0., 10200.}, FVector(56.), FRotator(0., 23., 0.).Quaternion());
-	Gate(2, {-426., 29.}, {-221., -2.}, 139., 21., -23., true);
+	Gate(GOuterStripGates[1].Strip, GOuterStripGates[1].A, GOuterStripGates[1].B, GOuterStripGates[1].Height, GOuterStripGates[1].Width, GOuterStripGates[1].RollDeg, GOuterStripGates[1].bBroken);
 
 	// Broken orrery centered on the Y=0 central axis at -600m (symmetrical with Hall at +600m).
 	FTransform EyeT;
@@ -535,17 +692,14 @@ void FOrbitalBuilder::BuildOasisRuins(const UOrbitalMeadowStreamer& Meadow, FVec
 	}
 
 	// Left Greenway (Strip 2) & Right Greenway (Strip 1) spires
-	Spire(2, {137., -103.}, 52., 11., 21.);
-	Spire(2, {199., 11.}, 98., 15., -34.);
-	Spire(2, {294., -40.}, 57., 13., 15.);
-	Spire(2, {418., -139.}, 126., 16., -25.);
-	Spire(2, {694., -37.}, 74., 12., 36.);
-	Spire(1, {68., -133.}, 68., 12., 13.);
-	Spire(1, {-735., 150.}, 89., 14., 23.);
+	for (const FSpireSpec& Sp : GOuterStripSpires)
+	{
+		Spire(Sp.Strip, Sp.Site, Sp.Height, Sp.Width, Sp.YawDeg);
+	}
 
 	// A hanging gallery follows the cylinder chord by chord. Broken decks end in
 	// exposed ribs over the forest, preserving an open sky between monuments.
-	auto Gallery = [&](int32 Strip, std::initializer_list<FVector2D> Sites, double H)
+	auto Gallery = [&](int32 Strip, TArrayView<const FVector2D> Sites, double H)
 	{
 		FVector Last = FVector::ZeroVector;
 		int32 Index = 0;
@@ -577,7 +731,8 @@ void FOrbitalBuilder::BuildOasisRuins(const UOrbitalMeadowStreamer& Meadow, FVec
 			++Index;
 		}
 	};
-	Gallery(1, {{-492., -70.}, {-357., 53.}, {-289., 107.}, {-215., 74.}, {-117., 155.}, {-55., 152.}}, 73.);
-	Gallery(1, {{647., -110.}, {707., -137.}, {745., -2.}}, 51.);
-	Gallery(2, {{-713., 52.}, {-689., 176.}}, 58.);
+	for (const FGallerySpec& Gal : GGalleries)
+	{
+		Gallery(Gal.Strip, Gal.Sites, Gal.Height);
+	}
 }
