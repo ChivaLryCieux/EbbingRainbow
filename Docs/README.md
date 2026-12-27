@@ -15,7 +15,7 @@
 | [编码规范](Coding_Guidelines.md) | UE 5.9 API、C++、Slate / UMG、动画和资产脚本避坑 |
 | [架构与源码地图](Architecture.md) | 六个公共子系统、完整 Source 布局与扩展约定 |
 | [星系武器开发指南](Design_WeaponPipeline.md) | 参考《遗迹2》的原创枪械制作规划、单枪开发模板、首批样枪与验收清单 |
-| [战斗与环境特效](Combat_VFX.md) | Niagara 枪口与命中、圣匣流光、Oasis 天窗浮尘、日珥和离屏测试 |
+| [战斗与环境特效](Combat_VFX.md) | Niagara 枪口与命中、[滑索光束调参](Orbital_Runtime.md#滑索光束调参)、圣匣流光、Oasis 天窗浮尘、日珥和离屏测试 |
 
 ## 圣匣、场景测试关卡与圣殿内容
 

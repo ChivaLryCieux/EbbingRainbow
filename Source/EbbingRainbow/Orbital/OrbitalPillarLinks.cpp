@@ -3,43 +3,11 @@
 #include "CollisionQueryParams.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
-#include "Materials/MaterialInterface.h"
+#include "NiagaraComponent.h"
+#include "NiagaraDataInterfaceArrayFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "Orbital/OrbitalHabitat.h"
 #include "Orbital/OrbitalOasisGameplay.h"
-
-namespace
-{
-	// Each quad expands about its centreline in M_OrbitalPillarLinks.
-	// UV0 = strand metres and signed side, UV1 = seed and remaining metres.
-	// A negative remaining length selects a free grain and encodes its size.
-	struct FLinkBatch
-	{
-		TArray<FVector> Points, Axes;
-		TArray<FVector2D> UV, Data;
-		TArray<FProcMeshTangent> Tangents;
-		TArray<int32> Indices;
-
-		void Quad(const FVector& A, const FVector& B, const FVector& Axis, const FVector& Tangent,
-			double Start, double End, double Length, double Seed)
-		{
-			const int32 Base = Points.Num();
-			for (int32 Corner = 0; Corner < 4; ++Corner)
-			{
-				const double X = Corner < 2 ? Start : End;
-				Points.Add(Corner < 2 ? A : B);
-				Axes.Add(Axis);
-				Tangents.Emplace(Tangent, false);
-				UV.Emplace(X, (Corner & 1) ? 1.0 : -1.0);
-				Data.Emplace(Seed, Length < 0.0 ? Length : Length - X);
-			}
-			Indices.Append({Base, Base+1, Base+2, Base+2, Base+1, Base+3});
-		}
-
-		void Submit(UOrbitalPillarLinks& Mesh, int32 Section)
-		{
-			Mesh.CreateMeshSection_LinearColor(Section, Points, Indices, Axes, UV, Data, {}, {}, {}, Tangents, false);
-		}
-	};
-}
 
 UOrbitalPillarLinks::UOrbitalPillarLinks(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -47,16 +15,11 @@ UOrbitalPillarLinks::UOrbitalPillarLinks(const FObjectInitializer& ObjectInitial
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.TickGroup = TG_PostPhysics;
 	SetMobility(EComponentMobility::Movable);
-	SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	SetGenerateOverlapEvents(false);
 	SetCanEverAffectNavigation(false);
-	SetCastShadow(false);
-	SetVisibleInRayTracing(false);
-	SetBoundsScale(1.05f);
 }
 
 TArray<UOrbitalPillarLinks*> UOrbitalPillarLinks::CreateForHabitat(
-	USceneComponent* Parent,
+	USceneComponent* Parent, AOrbitalHabitat* Habitat,
 	TConstArrayView<FOasisPillarSite> Sites,
 	TConstArrayView<UStaticMeshComponent*> TipsBySite,
 	bool bPreview)
@@ -64,10 +27,6 @@ TArray<UOrbitalPillarLinks*> UOrbitalPillarLinks::CreateForHabitat(
 	using namespace OrbitalOasisLayout;
 	TArray<UOrbitalPillarLinks*> Result;
 	if (!Parent || Sites.Num() != PillarCount || TipsBySite.Num() != Sites.Num()) return Result;
-	UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr,
-		TEXT("/Game/Orbital/Materials/M_OrbitalPillarLinks.M_OrbitalPillarLinks"));
-	if (!Material) return Result;
-
 	const FTransform& Frame = Parent->GetComponentTransform();
 	struct FTipEntry
 	{
@@ -102,10 +61,10 @@ TArray<UOrbitalPillarLinks*> UOrbitalPillarLinks::CreateForHabitat(
 #endif
 	Links->SetupAttachment(Parent);
 	Links->Tips = MoveTemp(OrderedTips);
-	Links->SetMaterial(0, Material);
-	Links->SetMaterial(1, Material);
+	Links->StyleSource = Habitat;
 	Links->Build();
 	Links->RegisterComponent();
+	Links->CreateBeams(bPreview);
 	Result.Add(Links);
 	return Result;
 }
@@ -117,35 +76,8 @@ void UOrbitalPillarLinks::Build()
 	constexpr double RiseCm[] = {4200., 5800., 4600., 5200.};
 	static_assert(UE_ARRAY_COUNT(RiseCm) == PillarsPerStrip);
 	const FTransform& Frame = GetAttachParent()->GetComponentTransform();
-	FRandomStream Stream(0x3A548);
-	FLinkBatch Uprights, Canopy;
 	FVector Bends[NumStrips][PillarsPerStrip];
-	auto Strand = [&](const FVector& A, const FVector& B, bool bUpright)
-	{
-		const FVector Axis = (B - A).GetSafeNormal();
-		FVector U, V;
-		Axis.FindBestAxisVectors(U, V);
-		const double Metres = FVector::Distance(A, B) * 0.01;
-		const double Seed = Stream.FRandRange(0.f, 32.f);
-		// Short spans limit foreshortening errors from packed vertex normals.
-		const int32 Steps = bUpright ? 1 : FMath::Max(1, FMath::CeilToInt(Metres / 16.0));
-		for (int32 I = 0; I < Steps; ++I)
-		{
-			const double S = double(I) / Steps, E = double(I + 1) / Steps;
-			(bUpright ? Uprights : Canopy).Quad(FMath::Lerp(A, B, S), FMath::Lerp(A, B, E),
-				Axis, U, S * Metres, E * Metres, Metres, Seed);
-		}
-		// Sparse, real off-axis flecks provide parallax outside the denser shader grains.
-		for (double D = 0.75; D < Metres - 0.65; D += Stream.FRandRange(0.55f, 2.0f))
-		{
-			const double Angle = Stream.FRand() * UE_TWO_PI;
-			const double Radius = 12.0 + 74.0 * FMath::Square(Stream.FRand());
-			const FVector P = A + Axis * (D * 100.) + Radius * (U * FMath::Cos(Angle) + V * FMath::Sin(Angle));
-			const double Size = Stream.FRandRange(1.6f, 5.6f);
-			Canopy.Quad(P, P, Axis, U, -1., 1., -Size, Stream.FRand());
-		}
-	};
-
+	TipNodes.SetNum(PillarCount);
 	BendNodes.Reset();
 	BendNodes.SetNumZeroed(PillarCount);
 	Edges.Reset();
@@ -160,7 +92,6 @@ void UOrbitalPillarLinks::Build()
 		const int32 EdgeIdx = Edges.Add({ FlatA, FlatB, false });
 		IncidentOverheadEdges[FlatA].Add(EdgeIdx);
 		IncidentOverheadEdges[FlatB].Add(EdgeIdx);
-		Strand(Bends[StripA][SlotA], Bends[StripB][SlotB], false);
 	};
 
 	for (int32 Strip = 0; Strip < NumStrips; ++Strip)
@@ -173,7 +104,7 @@ void UOrbitalPillarLinks::Build()
 			const FVector Lift = Tip->GetAttachParent()->GetComponentTransform().TransformVector(FVector(0, 0, RiseCm[Slot]));
 			Bends[Strip][Slot] = A + Frame.InverseTransformVector(Lift);
 			BendNodes[FlatIdx] = Bends[Strip][Slot];
-			Strand(A, Bends[Strip][Slot], true);
+			TipNodes[FlatIdx] = A;
 		}
 	}
 
@@ -232,10 +163,83 @@ void UOrbitalPillarLinks::Build()
 	{
 		Edges.Add({ PillarCount + FlatIdx, FlatIdx, true });
 	}
+}
 
-	Uprights.Submit(*this, 0);
-	Canopy.Submit(*this, 1);
-	Stems = MoveTemp(Uprights.Points);
+void UOrbitalPillarLinks::CreateBeams(bool bPreview)
+{
+	// Missing or disabled VFX must never disable the traversal graph.
+	auto* System = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Orbital/VFX/NS_Zipline.NS_Zipline"));
+	if (!System) return;
+
+	auto* FX = NewObject<UNiagaraComponent>(GetOwner(), NAME_None,
+		RF_Transient | RF_DuplicateTransient | RF_TextExportTransient);
+#if WITH_EDITORONLY_DATA
+	FX->bIsEditorOnly = bPreview;
+#endif
+	FX->SetAutoActivate(false);
+	FX->SetAutoDestroy(false);
+	FX->SetupAttachment(this);
+	FX->SetAsset(System);
+	FX->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	FX->SetCastShadow(false);
+	FX->SetVisibleInRayTracing(false);
+	FX->SetCanEverAffectNavigation(false);
+	FX->AddTickPrerequisiteComponent(this);
+	FX->RegisterComponent();
+	Beams = FX;
+
+	// Include tip travel and full sprite width in the moving local BeamBounds.
+	FBox BeamBounds(ForceInit);
+	for (const FVector& P : BendNodes) BeamBounds += P;
+	for (const FVector& P : TipNodes) BeamBounds += P;
+	FX->SetSystemFixedBounds(BeamBounds.ExpandBy(300.));
+	Centers.SetNum(Edges.Num());
+	Axes.SetNum(Edges.Num());
+	UpdateBeams(true);
+	FX->Activate(true);
+}
+
+void UOrbitalPillarLinks::UpdateBeams(bool bInitialize)
+{
+	UNiagaraComponent* FX = Beams.Get();
+	if (!FX) return;
+	const AOrbitalHabitat* Habitat = StyleSource.Get();
+	const FOrbitalZiplineVisuals V = Habitat ? Habitat->ZiplineVisuals : FOrbitalZiplineVisuals{};
+	const FLinearColor Style(FMath::Clamp(V.Jitter, 0.f, 2.f), FMath::Clamp(V.Tempo, 0.f, 3.f),
+		FMath::Clamp(V.Brightness, 0.f, 5.f), FMath::Clamp(V.Width, .35f, 1.8f));
+	if (bInitialize || !LastStyle.Equals(Style))
+	{
+		FX->SetVariableLinearColor(TEXT("User.Style"), Style);
+		LastStyle = Style;
+	}
+
+	// One persistent aligned sprite per edge. The first 15 never move in
+	// habitat space. Keep the buffers in edge order for Niagara's ExecIndex.
+	bool bChanged = bInitialize;
+	for (int32 I = bInitialize ? 0 : OverheadEdgeCount; I < Edges.Num(); ++I)
+	{
+		const FVector A = GetNodeLocal(Edges[I].NodeA);
+		const FVector B = GetNodeLocal(Edges[I].NodeB);
+		const FVector Center = (A + B) * .5;
+		if (!bInitialize && Centers[I].Equals(Center, .01)) continue;
+		Centers[I] = Center;
+		// Niagara uses the magnitude as sprite height. The sprite renderer
+		// normalizes the alignment vector when constructing the camera-facing quad.
+		Axes[I] = B - A;
+		bChanged = true;
+	}
+	if (bChanged)
+	{
+		using FArrays = UNiagaraDataInterfaceArrayFunctionLibrary;
+		FArrays::SetNiagaraArrayPosition(FX, TEXT("User.Centers"), Centers);
+		FArrays::SetNiagaraArrayVector(FX, TEXT("User.Axes"), Axes);
+	}
+}
+
+void UOrbitalPillarLinks::OnComponentDestroyed(bool bDestroyingHierarchy)
+{
+	if (UNiagaraComponent* FX = Beams.Get()) FX->DestroyComponent();
+	Super::OnComponentDestroyed(bDestroyingHierarchy);
 }
 
 FVector UOrbitalPillarLinks::GetNodeLocal(int32 NodeIndex) const
@@ -245,10 +249,7 @@ FVector UOrbitalPillarLinks::GetNodeLocal(int32 NodeIndex) const
 		return BendNodes[NodeIndex];
 	}
 	const int32 TipIdx = NodeIndex - OrbitalOasisLayout::PillarCount;
-	if (TipIdx >= 0 && (4 * TipIdx) < Stems.Num())
-	{
-		return Stems[4 * TipIdx];
-	}
+	if (TipNodes.IsValidIndex(TipIdx)) return TipNodes[TipIdx];
 	return FVector::ZeroVector;
 }
 
@@ -412,17 +413,16 @@ bool UOrbitalPillarLinks::FindAimedZipline(
 void UOrbitalPillarLinks::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, TickFunction);
-	// Only the four launch points bob. Keep all overhead spans and grain buffers static.
 	for (int32 I = 0; I < Tips.Num(); ++I)
 	{
 		const UStaticMeshComponent* Tip = Tips[I].Get();
 		if (!Tip)
 		{
-			SetVisibility(false);
+			SetVisibility(false, true);
 			SetComponentTickEnabled(false);
 			return;
 		}
-		Stems[4*I] = Stems[4*I + 1] = GetComponentTransform().InverseTransformPosition(Tip->GetComponentLocation());
+		TipNodes[I] = GetComponentTransform().InverseTransformPosition(Tip->GetComponentLocation());
 	}
-	UpdateMeshSection_LinearColor(0, Stems, {}, {}, {}, {}, false);
+	UpdateBeams(false);
 }

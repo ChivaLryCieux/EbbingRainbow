@@ -122,7 +122,7 @@ python -m steeragents py (Resolve-Path Scripts/Audio/import_fifth_orbit.py).Path
 
 **环境特效**使用[局部空间网格与材质](Source/EbbingRainbow/Environment/ERLightFilaments.cpp)绘制，随场景一起运动。
 
-- **Oasis 生态筒**　从大厅逆光看天窗下的浮尘与光柱。走上绿道，四根能量柱顶端的正四面体向筒轴发出白光，四个折点两两相连。每条绿道上方都有[六条银白光束](Source/EbbingRainbow/Orbital/OrbitalPillarLinks.cpp)，近看能分辨沿线反向流动的细粒。
+- **Oasis 生态筒**　从大厅逆光看天窗下的浮尘与光柱。走上绿道，抬头看 12 条竖线和 15 条跨线组成的[激光滑索网](Docs/Orbital_Runtime.md#oasis-能量柱与激光滑索zipline)。近看能分辨黑白颗粒和时缓时急的横向撕裂，远看光束收成细线。瞄准光束按 `F` 搭乘。
 - **第五轨道圣匣**　金色流光与悬浮几何微粒环绕试炼核心。击碎核心后，碎片在房间内向外崩散。
 - **阑宿五**　乘 Skiff 从远处观察恒星边缘，可以看到弧形日珥交替拱起、回落。
 

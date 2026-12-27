@@ -11,6 +11,7 @@ param(
     [switch]$FrontEndTest,
     [switch]$ReliquaryOnly,
     [switch]$OasisGameplayTest,
+    [switch]$SatelliteTest,
     [switch]$RenderVFX
 )
 $ErrorActionPreference = 'Stop'
@@ -26,7 +27,7 @@ if ($TrailStart) {
     $name += '_Trail'
 }
 $extra = @()
-if ($RenderVFX -and !$OasisGameplayTest) { throw 'Use -RenderVFX with -OasisGameplayTest.' }
+if ($RenderVFX -and !$OasisGameplayTest -and !$SatelliteTest) { throw 'Use -RenderVFX with -OasisGameplayTest or -SatelliteTest.' }
 $renderArgs = @('-nullrhi')
 if ($CalderaWalk) {
     if ($CalderaFractureTest -or $GlacierTest -or $GravityTest -or $ScaleTest -or $Profile -or $TrailStart -or $HallOffsetTest) { throw 'Use -CalderaWalk as a separate run.' }
@@ -53,10 +54,17 @@ if ($ReliquaryOnly) {
     $name = "ReliquaryOnly_$Fps"
     $extra += '-ReliquaryOnly'
 }
+if ($SatelliteTest) {
+    if ($CalderaWalk -or $CalderaFractureTest -or $GlacierTest -or $GravityTest -or $ScaleTest -or $Profile -or $TrailStart -or $HallOffsetTest -or $FrontEndTest -or $ReliquaryOnly -or $OasisGameplayTest) { throw 'Use -SatelliteTest as a separate run.' }
+    $name = "SatelliteTest_$Fps"
+    $extra += '-SatelliteTest'
+}
 if ($OasisGameplayTest) {
     if ($CalderaWalk -or $GlacierTest -or $GravityTest -or $ScaleTest -or $Profile -or $TrailStart -or $HallOffsetTest -or $FrontEndTest -or $ReliquaryOnly) { throw 'Use -OasisGameplayTest as a separate run.' }
     $name = "OasisGameplayTest_$Fps"
     $extra += '-OasisGameplayTest'
+}
+if ($SatelliteTest -or $OasisGameplayTest) {
     if ($RenderVFX) {
         $name += '_Render'
         $renderArgs = @('-RenderOffscreen', '-RenderVFX', '-ResX=960', '-ResY=540')
@@ -82,6 +90,16 @@ if (!$p.WaitForExit(180000)) {
 }
 $lines = Get-Content -Encoding UTF8 -LiteralPath $log
 $lines -match '\[Orbital\]'
+if ($SatelliteTest) {
+    if ($p.ExitCode -ne 0 -or !($lines -match '\[Orbital\] Satellite PASS') -or
+        !($lines -match '\[Orbital\] Satellite interior PASS') -or
+        !($lines -match '\[Orbital\] Satellite floors PASS') -or
+        ($RenderVFX -and !($lines -match '\[Orbital\] Satellite Niagara PASS')) -or
+        ($lines -match 'Fatal error:|Ensure condition failed|LogERWFC: Error:|LogWindows: Error:')) {
+        throw "Satellite test failed. See $log"
+    }
+    return
+}
 if ($FrontEndTest) {
     if ($p.ExitCode -ne 0 -or !($lines -match 'Cosmos start \+ Esc pause Hall front-end PASS') -or
         ($lines -match 'Fatal error:|Ensure condition failed|LogERWFC: Error:|LogWindows: Error:')) {
@@ -126,6 +144,9 @@ if ($GravityTest) {
 }
 if ($OasisGameplayTest) {
     if ($p.ExitCode -ne 0 -or !($lines -match '\[Orbital\] Oasis gameplay PASS') -or
+        !($lines -match '\[Orbital\] Greenway links PASS') -or
+        !($lines -match '\[Orbital\] Oasis zipline PASS') -or
+        ($RenderVFX -and !($lines -match '\[Orbital\] Zipline Niagara PASS')) -or
         ($RenderVFX -and !($lines -match '\[Orbital\] Orbit sparks PASS')) -or
         ($lines -match 'Fatal error:|Ensure condition failed|LogERWFC: Error:|LogWindows: Error:')) {
         throw "Oasis gameplay test failed. See $log"

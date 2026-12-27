@@ -1,9 +1,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "ProceduralMeshComponent.h"
+#include "Components/SceneComponent.h"
 #include "OrbitalPillarLinks.generated.h"
 
+class AOrbitalHabitat;
+class UNiagaraComponent;
 class UStaticMeshComponent;
 class UOrbitalPillarLinks;
 struct FOasisPillarSite;
@@ -31,18 +33,19 @@ struct FOrbitalZiplineHit
 
 /** Unified habitat pillar laser network: 12 stems, per-strip nearest-neighbor links, and cross-strip endpoint triangles. */
 UCLASS(Transient)
-class UOrbitalPillarLinks final : public UProceduralMeshComponent
+class UOrbitalPillarLinks final : public USceneComponent
 {
 	GENERATED_BODY()
 
 public:
 	UOrbitalPillarLinks(const FObjectInitializer& ObjectInitializer);
 	static TArray<UOrbitalPillarLinks*> CreateForHabitat(
-		USceneComponent* Parent,
+		USceneComponent* Parent, AOrbitalHabitat* Habitat,
 		TConstArrayView<FOasisPillarSite> Sites,
 		TConstArrayView<UStaticMeshComponent*> TipsBySite,
 		bool bPreview);
 
+	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction) override;
 
 	bool FindAimedZipline(
@@ -72,10 +75,16 @@ public:
 
 private:
 	void Build();
+	void CreateBeams(bool bPreview);
+	void UpdateBeams(bool bInitialize);
 	FVector GetNodeLocal(int32 NodeIndex) const;
 
 	TArray<TWeakObjectPtr<UStaticMeshComponent>> Tips;
-	TArray<FVector> Stems;
+	TWeakObjectPtr<AOrbitalHabitat> StyleSource;
+	TWeakObjectPtr<UNiagaraComponent> Beams;
+	FLinearColor LastStyle = FLinearColor::Transparent;
+	TArray<FVector> TipNodes;
+	TArray<FVector> Centers, Axes;
 	TArray<FVector> BendNodes;
 	TArray<FOrbitalZiplineEdge> Edges;
 	TArray<TArray<int32>> IncidentOverheadEdges;

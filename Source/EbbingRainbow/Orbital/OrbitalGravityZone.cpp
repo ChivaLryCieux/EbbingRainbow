@@ -49,6 +49,7 @@ void AOrbitalGravityZone::ConfigureZone(
 	const FString& InLabel,
 	const FLinearColor& InAccent)
 {
+	bOctagonalCabin = false;
 	Shape = EOrbitalGravityShape::DirectionalBox;
 	BoxExtent = InExtent;
 	LocalGravityDir = InLocalGravityDir.GetSafeNormal();
@@ -200,7 +201,21 @@ bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbit
 		const double OverX = FMath::Abs(Local.X) - BoxExtent.X;
 		const double OverY = FMath::Abs(Local.Y) - BoxExtent.Y;
 		const double OverZ = FMath::Abs(Local.Z) - BoxExtent.Z;
-		const double MaxOver = FMath::Max3(OverX, OverY, OverZ);
+		double MaxOver = FMath::Max3(OverX, OverY, OverZ);
+		double Altitude = Local.Z + BoxExtent.Z;
+		if (bOctagonalCabin)
+		{
+			MaxOver = FMath::Max(MaxOver, (FMath::Abs(Local.Y) + FMath::Abs(Local.Z)) * UE_DOUBLE_INV_SQRT_2 - BoxExtent.Y);
+			if (MaxOver > 0.) return false; // No residual pull beyond the hatch.
+			Altitude = TNumericLimits<double>::Max();
+			for (int32 I = 0; I < 8; ++I)
+			{
+				const double A = I * UE_DOUBLE_PI / 4.;
+				const FVector N(0., FMath::Cos(A), FMath::Sin(A));
+				const double Den = N | LocalGravityDir;
+				if (Den > 1.e-6) Altitude = FMath::Min(Altitude, (BoxExtent.Y - (N | Local)) / Den);
+			}
+		}
 		if (MaxOver > double(Margin))
 		{
 			return false;
@@ -214,7 +229,7 @@ bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbit
 		OutSample.bKeepSixDof = bKeepSixDofOnFoot;
 		OutSample.GravityDir = GetWorldGravityDirection();
 		OutSample.GravityScale = EffectiveScale;
-		OutSample.SurfaceAltitude = FMath::Max(0.f, Local.Z + BoxExtent.Z);
+		OutSample.SurfaceAltitude = FMath::Max(0., Altitude);
 		OutSample.Priority = Priority;
 		OutSample.Shape = Shape;
 		OutSample.SourceZone = const_cast<AOrbitalGravityZone*>(this);

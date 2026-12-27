@@ -18,6 +18,16 @@
 
 用 [Blender 脚本](../Scripts/Orbital/model_skiff.py) 生成四片曲翼、中央座舱和半幅舱罩，再运行 [UE 导入脚本](../Scripts/Orbital/import_skiff.py) 更新模型与专用材质。玻璃罩沿局部 Y 镜像装配，两半共用座舱原点作为转轴。调整翼形或喷口时需同步检查 `OrbitalSkiff.cpp` 的 `Sections` 和 `ExhaustPorts`。仅在关卡缺少飞船时才需要运行[放置脚本](../Scripts/Orbital/place_skiff.py)，加 `-SkiffRelocate` 可将已有飞船归位到停机坪默认位姿并保存，加 `-SkiffVerify` 可只读检查。
 
+## Oasis 伴飞卫星
+
+[卫星](../Source/EbbingRainbow/Orbital/OrbitalSatellite.cpp)初始在生态筒局部 `(0, 0, -78000)` cm，沿筒轴负向看去可辨认两翼间的白色舱体。相对筒体每 360 秒环绕一周。入口在卫星的局部 `-X` 端，与生态筒大门同向，琥珀色灯圈内径 3.1 m。从外面接近后减速，以单人飞行姿态沿 `+X` 进入。离开时可以沿前壁靠近舱口，在失重区对准圆心再飞出。
+
+- 卫星共用星系时钟，使用独立运动参考系，在距中心 115 m 内捕获。它不占用五条恒星轨道的导航槽位。筒体与卫星的轴线平行，卫星不随相对轨道相位滚转。舱内 0.8 g 的方向从生态筒中心指向卫星中心。端墙小球按重力在环槽切线上的分量滚动，带惯性和阻尼。
+- 外壳由四段白色清水混凝土曲面组成，依次为前伸的入口檐、承托双翼的鞍形舱、抬高的采光舱和分叉尾舱。三道斜切深缝露出深灰色连接件。八面内壁与前后端墙共十扇透明舷窗。白色太阳翼沿中轴留出充电槽，两翼共用一个独立的 `NS_Zipline`，两束从翼尖指向翼根，不参与搭乘判定。编辑器使用生态筒上的瞬态预览，无须保存关卡。
+- 舱内四片倾斜的清水混凝土墙从前后端墙交错伸入中庭，墙背保留通路。重力转动时两面均可落脚，角色沿重力方向探测实际脚下的表面。调造型时在 `Interior()` 中改角度和挑出长度，同时保持入口到滚珠的视线、墙后通路和舷窗净空。
+- 三处舷窗的光束在 `Daylight()` 中设定，各自沿舱体局部方向投射。斜墙和舱壁截断光束，散射和光斑按实际落点构建。光向与窗洞一起随卫星运动，重力变化只改变玩家站立和观察的角度。
+- 开发版 PIE 中，离船并脱离滑索后可用控制台命令 `Orbital.VisitSatellite` 从入口外观察，或用 `Orbital.VisitSatellite inside` 在舱内落下。运行 `./Scripts/Orbital/orbital_smoke.ps1 -SatelliteTest` 检查穿舱、玻璃双向视线、斜射光、墙背通路、八向落地与滚珠，追加 `-RenderVFX` 检查两条充电光束的粒子。
+
 ## Oasis 大厅基地
 
 在 `Lvl_Cosmos` 的世界大纲搜索 **大厅基地**。[`AOrbitalOasisHall`](../Source/EbbingRainbow/Orbital/OrbitalOasisHall.cpp) 是挂在 **Oasis | 奥尼尔生态筒** 下的关卡 Actor。选中后按 `F` 聚焦，切到局部坐标，用 `W` 移动、`E` 旋转。大厅、门廊、坡道和曲面外壳会一起移动。局部 +X 沿坡道朝外，+Z 朝筒轴。主绿道（Strip 0）以玩家从大厅面向 `-X` 生态筒大门为正方向（左侧 `+Y` 为左绿道 Strip 2，右侧 `-Y` 为右绿道 Strip 1）：大厅位于 `(60000, 0, -44350)` cm、偏航 `180°`，与 `-X` 侧 `(-60000, 0, -28000)` cm 的天球核心 Boss 严格对称；主绿道正中 `(0, 0)` 为破败的粗野主义飞机停机坪，初始 Skiff 停泊其正中且机头正对 `-X` 大门。保持父子关系，停玩后调整并保存关卡。坡道长度固定，移动后检查坡脚与地表的衔接。
@@ -54,7 +64,7 @@ $Place = Join-Path $Proj 'Scripts/Orbital/place_oasis_hall.py'
 
 - **编辑器手动微调**：直接拖动任意能量柱时，`bAutoAlignToCylinder`（默认开启）会自动保持柱体 `+Z` 轴严格垂直于底下圆面切面，并保留绕自身轴的偏航角；松手后自动更新所属绿道 `StripIndex` 并实时刷新全部激光连线预览。若需贴合起伏草地，可点击 **Oasis → Pillar → SnapToOasisSurface**。
 - **烘焙与校验脚本**：[`place_oasis_pillars.py`](../Scripts/Orbital/place_oasis_pillars.py)（`-OasisPillarsVerify` 只读校验，`-OasisPillarsRelocate` 恢复默认坐标并保存）。
-- **视觉实现（非 Niagara）**：[`UOrbitalPillarLinks`](../Source/EbbingRainbow/Orbital/OrbitalPillarLinks.cpp) 为**纯 C++ `UProceduralMeshComponent`** 统一网格 + 自定义 HLSL 材质 `/Game/Orbital/Materials/M_OrbitalPillarLinks`（由 [`build_pillar_links.py`](../Scripts/Orbital/build_pillar_links.py) 离线生成），在编辑器与运行时共用：包含 12 条随柱顶四面体微动的竖直光束，以及 15 条空中跨线（三条绿道内各自通过 Kruskal 最小生成树连接最近的相邻柱，共 9 条；生态筒两端 `-X` / `+X` 的端点柱再与左右两条绿道的对应端点柱相连形成两个闭合三角，共 6 条）。
+- **光束与路径**。[`UOrbitalPillarLinks`](../Source/EbbingRainbow/Orbital/OrbitalPillarLinks.cpp) 维护 12 条随柱顶微动的竖线和 15 条跨线。每条绿道用 Kruskal 最小生成树连接四根柱子，生态筒两端各有一个跨绿道的闭合三角。编辑器预览与运行时共用 `/Game/Orbital/VFX/NS_Zipline`，每条边对应一个局部空间精灵。故障错位只改变材质覆盖范围，瞄准和换线沿原路径计算。
 - **滑索玩法（Deadlock 式运输线）**：
   - **瞄准与搭乘（`F`）**：准星对准可见光束（距离 `≤ 160 m`、锥角 `≤ 8.5°`、`ECC_Visibility` 无遮挡，忽略柱体自身碰撞盒）并按 `F` 即可平滑拉入挂载；按搭乘瞬间视角与光束正/反方向夹角最小的一侧高速滑行（默认 `5500 cm/s`，按住 `Shift` 加速至 `8200 cm/s`）；搭乘竖直光束会先升至顶部折点再切入最接近朝向的跨线。
   - **节点换线与视角对齐**：到达折点时排除回头边，自动切入与当前视角最接近的下一条跨线（在生态筒两端三角节点可跨绿道切线，穿过中心零重力区不断线）。上索后视角会在 `0.85 s` 内平滑转向滑行前方并微低约 `3.1°`，确保激光稳定位于视角上方；移动鼠标会立即打断俯仰/偏航自动转向，全程保持 360° 自由瞄准与开火，仅保留温和滚转扶正。
@@ -71,14 +81,32 @@ $Place = Join-Path $Proj 'Scripts/Orbital/place_oasis_hall.py'
 | 零重力惯性衰减率 / 零重力速度下限 | `1.1 / s` / `1400 cm/s` | 中心零重力区脱离且未开喷气时的速度衰减 |
 | 再搭乘冷却 | `0.25 s` | 脱离后防止误触连按重新搭索的冷却 |
 
+### 滑索光束调参
+
+在 `Lvl_Cosmos` 选中 **Oasis | 奥尼尔生态筒**，展开 **Oasis → Zipline → Zipline | 黑白故障光束**。四项默认均为 `1`。在 PIE 中可实时试调，退出 PIE 后把选定的数值填回关卡实例并保存，才能保留这些改动。
+
+| 细节面板 | 蓝图字段 | 范围 | 效果 |
+| --- | --- | --- | --- |
+| 抖动强度 | `Jitter` | 0–2 | 控制横向错位幅度。设为 0 后仍有颗粒和亮度变化。 |
+| 变化速度 | `Tempo` | 0–3 | 控制整个故障动画的快慢。设为 0 可冻结材质动画，柱顶仍随场景运动。 |
+| 发光亮度 | `Brightness` | 0–5 | 调整发光强度，保留黑色缺块。 |
+| 光束宽度倍率 | `Width` | 0.35–1.8 | 改变可见线宽，搭乘判定范围保持不变。 |
+
+**蓝图控制**直接使用 [`AOrbitalHabitat`](../Source/EbbingRainbow/Orbital/OrbitalHabitat.h) 的 `ZiplineVisuals` 属性。要在事件中只改一项，可读取该结构体，用 `Set Members in Orbital Zipline Visuals` 修改对应字段，再写回 `ZiplineVisuals`。工程没有单独的滑索特效蓝图。滑行速度等玩法参数仍由 `ZiplineTuning` 控制。
+
+**材质细节**在 `/Game/Orbital/VFX/MI_Zipline` 的 **Signal** 组中调整。`Grain` 控制颗粒对比度，`Tearing` 控制横向撕裂，`Blackout` 控制黑色缺块，`Surge` 控制爆发亮度。保存材质实例会影响所有使用该实例的光束。单独打开同目录的 `NS_Zipline` 可预览三段样例，关卡内则显示完整的 27 段。实现与维护见[滑索光束的 Niagara 接口](Combat_VFX.md#滑索光束的-niagara-接口)。
+
+### 滑索验证
+
 ```powershell
 . ./Scripts/Common/_paths.ps1
 $Pillars = Join-Path $Proj 'Scripts/Orbital/place_oasis_pillars.py'
 & $EditorCmdExe $UProject -run=pythonscript "-script=$Pillars" -OasisPillarsVerify -nullrhi -AgentMode -nosound -nop4
 & ./Scripts/Orbital/orbital_smoke.ps1 -OasisGameplayTest
+& ./Scripts/Orbital/orbital_smoke.ps1 -OasisGameplayTest -RenderVFX
 ```
 
-运行时验证检查 `[Orbital] Greenway links PASS`、`[Orbital] Oasis gameplay PASS` 与 `[Orbital] Oasis zipline PASS`。
+两种烟测都应输出 `Greenway links PASS`、`Oasis gameplay PASS` 和 `Oasis zipline PASS`。离屏渲染模式还应输出 `Orbit sparks PASS` 和 `Zipline Niagara PASS`。后者检查多轮循环后的实际粒子数量和两端位置。故障节奏、亮度和帧耗需在编辑器或实机验收。
 
 ## 编辑器持久化光照
 

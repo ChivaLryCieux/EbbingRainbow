@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Orbital/OrbitalSolarSystem.h"
+#include "Orbital/OrbitalSatellite.h"
 #include "Orbital/OrbitalOasisGameplay.h"
 #include "Orbital/OrbitalReliquary.h"
 #include "Orbital/OrbitalTargetCore.h"
@@ -74,7 +75,11 @@ public:
 	void SetReliquaryExitOpen(bool bShouldOpen);
 	bool CanWakeReliquaryBoss() const;
 	bool TryWakeReliquaryBoss();
-	const FOrbitalBodyRuntime* GetBody(int32 Index) const { return Bodies.IsValidIndex(Index) ? &Bodies[Index] : nullptr; }
+	const FOrbitalBodyRuntime* GetBody(int32 Index) const
+	{
+		if (Index != INDEX_NONE && Index == Satellite.Frame.BodyIndex) return &Satellite.Frame;
+		return Bodies.IsValidIndex(Index) ? &Bodies[Index] : nullptr;
+	}
 	const FOrbitalBodyRuntime* FindBodyByKind(EOrbitalBodyKind Kind) const;
 	const FOrbitalBodyRuntime* FindBodyForActor(const AActor* QueryActor) const;
 	bool TryGetBodyTransformsForActor(const AActor* QueryActor, FTransform& OutPrev, FTransform& OutCurr) const;
@@ -117,6 +122,7 @@ private:
 	TArray<TObjectPtr<AOrbitalMonolithCube>> MonolithCubes;
 
 	TArray<FOrbitalBodyRuntime> Bodies;
+	FOrbitalSatellite Satellite;
 	FOrbitalReliquary Reliquary;
 	FOrbitalOasisTrial OasisTrial;
 

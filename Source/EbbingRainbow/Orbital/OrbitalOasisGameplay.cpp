@@ -2221,7 +2221,7 @@ void FOrbitalOasisTrial::Initialize(AOrbitalStageActor& Stage, AOrbitalOrbitPivo
 			}
 		}
 	}
-	for (auto* Links : UOrbitalPillarLinks::CreateForHabitat(Host.GetRootComponent(), ActivePillarSites, Tips, false))
+	for (auto* Links : UOrbitalPillarLinks::CreateForHabitat(Host.GetRootComponent(), Habitat, ActivePillarSites, Tips, false))
 	{
 		PillarLinks.Add(Links);
 	}

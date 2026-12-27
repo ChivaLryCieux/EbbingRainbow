@@ -1,4 +1,5 @@
 #include "Orbital/OrbitalHabitat.h"
+#include "Orbital/OrbitalSatellite.h"
 #include "Orbital/OrbitalMeadowStreamer.h"
 #include "Orbital/OrbitalOasisGameplay.h"
 #include "Orbital/OrbitalOasisHall.h"
@@ -226,7 +227,7 @@ void AOrbitalHabitat::RefreshPillarLinksPreview()
 			PlacedSites.Add({ P->GetStripIndex(), XM, YM });
 			Tips.Add(P->GetEmitterTetra());
 		}
-		for (auto* Links : UOrbitalPillarLinks::CreateForHabitat(GetRootComponent(), PlacedSites, Tips, true))
+		for (auto* Links : UOrbitalPillarLinks::CreateForHabitat(GetRootComponent(), this, PlacedSites, Tips, true))
 		{
 			PillarLinksPreviewComponents.Add(Links);
 		}
@@ -271,7 +272,7 @@ void AOrbitalHabitat::RefreshPillarLinksPreview()
 		for (USceneComponent* Part : AllParts) FallbackPillarPreviewComponents.Add(Part);
 		Tips.Add(Tetra);
 	}
-	for (auto* Links : UOrbitalPillarLinks::CreateForHabitat(GetRootComponent(), Sites, Tips, true))
+	for (auto* Links : UOrbitalPillarLinks::CreateForHabitat(GetRootComponent(), this, Sites, Tips, true))
 	{
 		PillarLinksPreviewComponents.Add(Links);
 	}
@@ -314,6 +315,8 @@ void AOrbitalHabitat::RebuildOasisEditorPreview()
 
 	TArray<USceneComponent*> SubRoots;
 	TArray<UStaticMeshComponent*> SubGlows;
+
+	FOrbitalSatellite::Preview(GetRootComponent(), OasisPreviewComponents);
 
 	// 1. Closed iris door preview at local -X mouth
 	USceneComponent* DoorGroup = MakeGroupRoot(FTransform(FQuat::Identity, FVector(OrbitalOasisLayout::DoorLocalX, 0.0, 0.0), FVector::OneVector));

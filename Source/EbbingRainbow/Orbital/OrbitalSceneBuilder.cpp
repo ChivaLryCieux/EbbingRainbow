@@ -91,6 +91,7 @@ void AOrbitalStageActor::BuildStage(int32 Seed)
 {
 	const double Start = FPlatformTime::Seconds();
 	SolarSimTime = 0.0;
+	Satellite.Shutdown();
 	Bodies.Reset();
 	Zones.Reset();
 	Targets.Reset();
@@ -109,6 +110,8 @@ void AOrbitalStageActor::BuildStage(int32 Seed)
 	{
 		if (OasisBody->Pivot)
 		{
+			Satellite.Initialize(*this, *OasisBody, Bodies.Num());
+			if (auto* Field = Satellite.Frame.PrimaryZone.Get()) Zones.Add(Field);
 			OasisTrial.Initialize(*this, *OasisBody->Pivot, Cast<AOrbitalHabitat>(OasisBody->PrimaryActor.Get()), Seed);
 		}
 	}
@@ -135,6 +138,7 @@ void AOrbitalStageActor::BuildStage(int32 Seed)
 
 void AOrbitalStageActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	Satellite.Shutdown();
 	OasisTrial.Reset();
 	Super::EndPlay(EndPlayReason);
 }
@@ -164,6 +168,8 @@ void AOrbitalStageActor::Tick(float DeltaSeconds)
 			Body.LinearVelocity = FVector::ZeroVector;
 			Body.AngularVelocityWorld = FVector::ZeroVector;
 		}
+		Satellite.Frame.PrevTransform = Satellite.Frame.CurrTransform;
+		Satellite.Frame.LinearVelocity = Satellite.Frame.AngularVelocityWorld = FVector::ZeroVector;
 		if (UOrbitalCalderaShiftComponent* Shifter = CalderaShifter.Get())
 		{
 			Shifter->SnapToTime(SolarSimTime);
@@ -188,6 +194,10 @@ void AOrbitalStageActor::Tick(float DeltaSeconds)
 		{
 			Body.AdvanceKinematics(SolarSimTime, SunLoc, EffectiveScale);
 		}
+		if (const auto* Oasis = FindBodyByKind(EOrbitalBodyKind::BarrelStation))
+		{
+			Satellite.Evaluate(*Oasis, SolarSimTime, EffectiveScale);
+		}
 	}
 
 	// Publish all ephemerides before any component transform or overlap callbacks run.
@@ -205,6 +215,7 @@ void AOrbitalStageActor::Tick(float DeltaSeconds)
 			nullptr,
 			ETeleportType::None);
 	}
+	Satellite.Publish(EffectiveDt);
 	UpdateOasisSunlight();
 	if (UOrbitalCalderaFractureComponent* Fracture = CalderaFracture.Get())
 	{
@@ -308,6 +319,7 @@ float AOrbitalStageActor::GetSunHeatAlpha(const FVector& WorldPoint) const
 
 const FOrbitalBodyRuntime* AOrbitalStageActor::FindBodyByKind(EOrbitalBodyKind Kind) const
 {
+	if (Kind == EOrbitalBodyKind::Satellite && Satellite.Frame.BodyIndex != INDEX_NONE) return &Satellite.Frame;
 	for (const FOrbitalBodyRuntime& Body : Bodies)
 	{
 		if (Body.BodyKind == Kind)
@@ -338,6 +350,11 @@ int32 AOrbitalStageActor::FindReferenceBody(const FVector& WorldPoint, int32 Cur
 		}
 	}
 
+	// Prefer the local rendezvous frame near the hatch, even on approach from Oasis.
+	if (Satellite.Frame.BodyIndex != INDEX_NONE && Satellite.Frame.ContainsReferencePoint(WorldPoint, 0.f))
+	{
+		return Satellite.Frame.BodyIndex;
+	}
 	if (const FOrbitalBodyRuntime* Current = GetBody(CurrentBodyIndex))
 	{
 		if (Current->ContainsReferencePoint(WorldPoint, 4500.f))
@@ -418,7 +435,8 @@ FVector AOrbitalStageActor::GetBodyVelocityForActor(const AActor* QueryActor) co
 
 AActor* AOrbitalStageActor::GetBodyHostActor(int32 BodyIndex) const
 {
-	return Bodies.IsValidIndex(BodyIndex) ? Bodies[BodyIndex].Pivot.Get() : nullptr;
+	const auto* Body = GetBody(BodyIndex);
+	return Body ? Body->Pivot.Get() : nullptr;
 }
 
 bool AOrbitalStageActor::TryHitTargetCoreInRestFrame(

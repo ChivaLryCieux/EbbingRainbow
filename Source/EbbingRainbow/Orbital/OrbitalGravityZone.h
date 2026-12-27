@@ -52,6 +52,9 @@ public:
 		const FString& InLabel,
 		const FLinearColor& InAccent);
 
+	// A regular octagonal cabin in the YZ plane. Direction can change without rotating the volume.
+	void SetCabinDown(const FVector& Down) { bOctagonalCabin = true; LocalGravityDir = Down.GetSafeNormal(); }
+
 	void ConfigureSphereZone(
 		float InSurfaceRadius,
 		float InOuterRadius,
@@ -108,6 +111,7 @@ public:
 	const FVector& GetBoxExtent() const { return BoxExtent; }
 
 private:
+	bool bOctagonalCabin = false;
 	FVector DustNormal = FVector::ZeroVector;
 	float DustInner = 0.f;
 	float DustOuter = 0.f;

@@ -47,7 +47,8 @@ enum class EOrbitalBodyKind : uint8
 	Planet,
 	BarrelStation,
 	WheelStation,
-	Reliquary
+	Reliquary,
+	Satellite
 };
 
 /**

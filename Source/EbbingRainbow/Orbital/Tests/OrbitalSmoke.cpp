@@ -3,6 +3,8 @@
 #if !UE_BUILD_SHIPPING
 #include "Campaign/ERCombatVFX.h"
 #include "NiagaraComponent.h"
+#include "NiagaraDataInterfaceArrayFunctionLibrary.h"
+#include "NiagaraDataSetAccessor.h"
 #include "NiagaraEmitterInstance.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemInstanceController.h"
@@ -139,11 +141,14 @@ namespace
 	bool CheckGreenwayLinks(UOrbitalPillarLinks& Links, const FOrbitalOasisTrial& Trial)
 	{
 		using namespace OrbitalOasisLayout;
-		const auto* Stems = Links.GetProcMeshSection(0);
-		const auto* Canopy = Links.GetProcMeshSection(1);
-		if (!Stems || !Canopy || Stems->ProcVertexBuffer.Num() != PillarCount * 4 || !Links.IsRegistered()
-			|| Links.GetCollisionEnabled() != ECollisionEnabled::NoCollision
-			|| !Links.GetMaterial(0) || Links.GetMaterial(0) != Links.GetMaterial(1)) return false;
+		if (!Links.IsRegistered() || Links.GetOverheadEdgeCount() != 15 || Links.GetTotalEdgeCount() != 27) return false;
+		auto* FX = Cast<UNiagaraComponent>(Links.GetChildComponent(0));
+		if (!FX || !FX->IsRegistered() || !FX->GetAsset() || FX->GetAsset()->GetFName() != TEXT("NS_Zipline")
+			|| FX->GetCollisionEnabled() != ECollisionEnabled::NoCollision) return false;
+		using FArrays = UNiagaraDataInterfaceArrayFunctionLibrary;
+		const auto Centers = FArrays::GetNiagaraArrayPosition(FX, TEXT("User.Centers"));
+		const auto Axes = FArrays::GetNiagaraArrayVector(FX, TEXT("User.Axes"));
+		if (Centers.Num() != 27 || Axes.Num() != 27) return false;
 
 		struct FTipEntry
 		{
@@ -161,44 +166,35 @@ namespace
 			Buckets[S].Add({ Tip, LinksT.InverseTransformPosition(Tip->GetComponentLocation()).X });
 		}
 
-		TArray<FVector> Bends;
-		Bends.Reserve(PillarCount);
-		for (int32 S = 0; S < NumStrips; ++S)
+		for (auto& Bucket : Buckets)
 		{
-			if (Buckets[S].Num() != PillarsPerStrip) return false;
-			Buckets[S].Sort([](const FTipEntry& A, const FTipEntry& B) { return A.LocalX < B.LocalX; });
-			for (int32 Slot = 0; Slot < PillarsPerStrip; ++Slot)
-			{
-				const int32 Base = 4 * Bends.Num();
-				const FVector Start = LinksT.TransformPosition(Stems->ProcVertexBuffer[Base].Position);
-				if (!Start.Equals(Buckets[S][Slot].Tip->GetComponentLocation(), 2.0)) return false;
-				Bends.Add(Stems->ProcVertexBuffer[Base + 2].Position);
-			}
+			if (Bucket.Num() != PillarsPerStrip) return false;
+			Bucket.Sort([](const FTipEntry& A, const FTipEntry& B) { return A.LocalX < B.LocalX; });
 		}
 
-		// Follow the segmented ribbons from first to last UV, skipping loose grains.
 		TSet<int32> Pairs;
-		int32 From = INDEX_NONE;
-		int32 Grains = 0;
-		const auto& Verts = Canopy->ProcVertexBuffer;
-		for (int32 I = 0; I + 3 < Verts.Num(); I += 4)
+		for (int32 I = 0; I < Links.GetTotalEdgeCount(); ++I)
 		{
-			if (Verts[I].UV1.Y < 0) { ++Grains; continue; }
-			if (Verts[I].UV0.X == 0)
+			FVector A, B;
+			int32 From, To;
+			bool bStem;
+			if (!Links.GetEdgeEndpointsLocal(I, A, B, From, To, bStem)) return false;
+			const FVector Half = Axes[I] * .5;
+			if (!A.Equals(Centers[I] - Half, .1) || !B.Equals(Centers[I] + Half, .1) || Axes[I].IsNearlyZero()) return false;
+			if (bStem)
 			{
-				From = Bends.IndexOfByPredicate([&](const FVector& P) { return P.Equals(Verts[I].Position, .1); });
+				const int32 Tip = I - Links.GetOverheadEdgeCount();
+				if (Tip < 0 || To != Tip || From != Tip + PillarCount) return false;
+				const auto* Tetra = Buckets[Tip / PillarsPerStrip][Tip % PillarsPerStrip].Tip;
+				if (!LinksT.TransformPosition(A).Equals(Tetra->GetComponentLocation(), 2.0)) return false;
+				continue;
 			}
-			if (Verts[I+2].UV1.Y == 0)
-			{
-				const int32 To = Bends.IndexOfByPredicate([&](const FVector& P) { return P.Equals(Verts[I+2].Position, .1); });
-				if (From < 0 || To < 0 || From == To) return false;
-				const int32 Key = FMath::Min(From, To) * PillarCount + FMath::Max(From, To);
-				if (Pairs.Contains(Key)) return false;
-				Pairs.Add(Key);
-				From = INDEX_NONE;
-			}
+			if (From < 0 || To < 0 || From == To || From >= PillarCount || To >= PillarCount) return false;
+			const int32 Key = FMath::Min(From, To) * PillarCount + FMath::Max(From, To);
+			if (Pairs.Contains(Key)) return false;
+			Pairs.Add(Key);
 		}
-		if (Grains <= 0 || Pairs.Num() != 15) return false;
+		if (Pairs.Num() != 15) return false;
 
 		auto HasEdge = [&Pairs](int32 A, int32 B)
 		{
@@ -214,6 +210,57 @@ namespace
 		// 6 cross-strip endpoint triangle edges (-X and +X).
 		if (!HasEdge(0, 4) || !HasEdge(4, 8) || !HasEdge(0, 8)) return false;
 		if (!HasEdge(3, 7) || !HasEdge(7, 11) || !HasEdge(3, 11)) return false;
+		return true;
+	}
+
+	// Inspect the actual simulation after multiple loop periods, catching repeated
+	// bursts, dead particles and random array selection even if the inputs are valid.
+	bool CheckZiplineParticles(UOrbitalPillarLinks& Links)
+	{
+		auto* FX = Cast<UNiagaraComponent>(Links.GetChildComponent(0));
+		if (!FX || !FX->IsActive())
+		{
+			UE_LOG(LogERWFC, Warning, TEXT("[Orbital] Zipline FX inactive"));
+			return false;
+		}
+		auto Controller = FX->GetSystemInstanceController();
+		if (!Controller || !Controller->IsValid()) return false;
+		Controller->WaitForConcurrentTickAndFinalize();
+		if (!Controller->IsValid()) return false;
+		const auto& Emitters = Controller->GetSystemInstance_Unsafe()->GetEmitters();
+		if (Emitters.Num() != 1) return false;
+		const auto& Emitter = Emitters[0];
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Zipline emitter local=%d live=%d spawned=%d"),
+			Emitter->IsLocalSpace(), Emitter->GetNumParticles(), Emitter->GetTotalSpawnedParticles());
+		if (!Emitter->IsLocalSpace() || Emitter->GetSimTarget() != ENiagaraSimTarget::CPUSim
+			|| Emitter->GetNumParticles() != 27 || Emitter->GetTotalSpawnedParticles() != 27) return false;
+		const auto& Data = Emitter->GetParticleData();
+		const auto Centers = FNiagaraDataSetAccessor<FNiagaraPosition>::CreateReader(Data, TEXT("Position"));
+		const auto Axes = FNiagaraDataSetAccessor<FVector3f>::CreateReader(Data, TEXT("SpriteAlignment"));
+		const auto Sizes = FNiagaraDataSetAccessor<FVector2f>::CreateReader(Data, TEXT("SpriteSize"));
+		if (!Centers.IsValid() || !Axes.IsValid() || !Sizes.IsValid())
+		{
+			UE_LOG(LogERWFC, Warning, TEXT("[Orbital] Zipline particle attributes position=%d alignment=%d size=%d"),
+				Centers.IsValid(), Axes.IsValid(), Sizes.IsValid());
+			return false;
+		}
+		for (int32 I = 0; I < Links.GetTotalEdgeCount(); ++I)
+		{
+			FVector A, B;
+			int32 From, To;
+			bool bStem;
+			if (!Links.GetEdgeEndpointsLocal(I, A, B, From, To, bStem)) return false;
+			const FVector Center(Centers.Get(I));
+			if (Sizes.Get(I).X <= 0.f || Sizes.Get(I).Y <= 0.f) return false;
+			const FVector Half = FVector(Axes.Get(I)).GetSafeNormal() * (.5 * Sizes.Get(I).Y);
+			// The emitter can be one update behind the moving tip.
+			if (!A.Equals(Center - Half, bStem ? 3. : .1) || !B.Equals(Center + Half, .1))
+			{
+				UE_LOG(LogERWFC, Warning, TEXT("[Orbital] Zipline edge %d expected %s to %s, particle %s to %s"),
+					I, *A.ToString(), *B.ToString(), *(Center - Half).ToString(), *(Center + Half).ToString());
+				return false;
+			}
+		}
 		return true;
 	}
 
@@ -264,6 +311,166 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		bOrbitalSmokeActive = false;
 		UKismetSystemLibrary::QuitGame(World, PC, EQuitPreference::Quit, true);
 	};
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("SatelliteTest")))
+	{
+		if (SmokePhaseTime < .5f) return;
+		const auto* Sat = StageActor ? StageActor->FindBodyByKind(EOrbitalBodyKind::Satellite) : nullptr;
+		const auto* Oasis = StageActor ? StageActor->FindBodyByKind(EOrbitalBodyKind::BarrelStation) : nullptr;
+		if (!Sat || !Oasis || !Sat->Pivot || !Sat->PrimaryZone.IsValid()) return Fail(TEXT("Satellite missing"));
+		const FTransform T = Sat->CurrTransform;
+		const FVector G = (T.GetLocation()-Oasis->CurrTransform.GetLocation()).GetSafeNormal();
+		auto* Field = Sat->PrimaryZone.Get();
+		if ((G | Field->GetWorldGravityDirection()) < .999999 || !T.Equals(Sat->Pivot->GetActorTransform(),.001)
+			|| Field->ContainsWorldPoint(T.TransformPosition({-1300.,0.,0.}))
+			|| Field->ContainsWorldPoint(T.TransformPosition({0.,530.,530.})))
+			return Fail(TEXT("Satellite gravity or frame mismatch"));
+
+		if (SmokePhase == 0)
+		{
+			auto* FX = Sat->Pivot->FindComponentByClass<UNiagaraComponent>();
+			using FArrays = UNiagaraDataInterfaceArrayFunctionLibrary;
+			if (!FX || !FX->GetAsset() || FX->GetAsset()->GetFName()!=TEXT("NS_Zipline")
+				|| FArrays::GetNiagaraArrayPosition(FX,TEXT("User.Centers")).Num()!=2
+				|| FArrays::GetNiagaraArrayVector(FX,TEXT("User.Axes")).Num()!=2)
+				return Fail(TEXT("Missing solar charging beams"));
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(SatelliteGlass),false,Hero);
+			for (int32 I=0; I<10; ++I)
+			{
+				const double A = I*UE_DOUBLE_PI/4.;
+				const double C = (I%2 ? 420. : 230.) + (I%4<2 ? -55. : 55.);
+				// Offset from shared triangle edges so the line trace samples the pane interior.
+				const FVector P = I<8 ? FVector(C+7.,0.,0.) : FVector(0.,11.,460.);
+				const FVector D = I<8 ? FVector(0.,FMath::Cos(A),FMath::Sin(A)) : FVector(I==8 ? -1. : 1.,0.,0.);
+				FHitResult Hit;
+				if (!World->LineTraceSingleByChannel(Hit,T.TransformPosition(P),T.TransformPosition(P+D*1400.),ECC_Pawn,Params)
+					|| !Hit.GetComponent() || !Hit.GetComponent()->ComponentHasTag(TEXT("SatelliteGlass")))
+					return Fail(FString::Printf(TEXT("Satellite porthole %d hit %s at %.1f cm"),I,*GetNameSafe(Hit.GetComponent()),Hit.Distance));
+				// Trace back from space as well. A new overhang or a panel in the
+				// line of sight would pass the interior-only collision check.
+				FHitResult Exterior;
+				if (!World->LineTraceSingleByChannel(Exterior,T.TransformPosition(P+D*2200.),T.TransformPosition(P),ECC_Pawn,Params)
+					|| Exterior.GetComponent()!=Hit.GetComponent())
+					return Fail(FString::Printf(TEXT("Satellite exterior obstructs porthole %d: %s"),I,*GetNameSafe(Exterior.GetComponent())));
+			}
+			// Check clearance with a full standing capsule along the central
+			// route and behind the screens, including all eight corner bisectors.
+			for (int32 I=0; I<16; ++I)
+			{
+				const double A = I*UE_DOUBLE_PI/8.;
+				const FVector Down(0.,FMath::Cos(A),FMath::Sin(A));
+				const FQuat Rotation = FRotationMatrix::MakeFromXZ(T.GetUnitAxis(EAxis::X),-T.TransformVector(Down)).ToQuat();
+				for (double R : {0.,493.})
+				{
+					const FVector From = T.TransformPosition(Down*R-FVector(670.,0.,0.));
+					const FVector To = T.TransformPosition(Down*R+FVector(733.,0.,0.));
+					FHitResult Hit;
+					if (World->SweepSingleByChannel(Hit,From,To,Rotation,ECC_Pawn,FCollisionShape::MakeCapsule(37.f,100.f),Params))
+						return Fail(FString::Printf(TEXT("Satellite passage %d radius %.0f blocked by %s"),I,R,*GetNameSafe(Hit.GetComponent())));
+				}
+			}
+			// Verify the complete indicator is readable straight through the entrance.
+			for (int32 I=0; I<24; ++I)
+			{
+				const double A = I*UE_DOUBLE_TWO_PI/24.;
+				if (World->LineTraceTestByChannel(T.TransformPosition({-960.,0.,0.}),
+					T.TransformPosition({1077.,230.*FMath::Cos(A),230.*FMath::Sin(A)}),ECC_Pawn,Params))
+					return Fail(TEXT("Satellite indicator hidden at entrance"));
+			}
+			int32 Shafts = 0, LightMeshes = 0;
+			TInlineComponentArray<USpotLightComponent*> Lamps(Sat->Pivot);
+			for (const auto* Lamp : Lamps)
+			{
+				if (!Lamp->ComponentHasTag(TEXT("SatelliteShaft")) || !Lamp->CastShadows) continue;
+				FHitResult Lit;
+				const FVector Start = Lamp->GetComponentLocation();
+				if (!World->LineTraceSingleByChannel(Lit,Start,Start+Lamp->GetForwardVector()*1800.,ECC_Pawn,Params)
+					|| !Lit.GetComponent() || Lit.Distance<250.f || !(Lit.GetComponent()->ComponentHasTag(TEXT("SatelliteScreens"))
+					|| Lit.GetComponent()->ComponentHasTag(TEXT("SatelliteCabin"))))
+					return Fail(TEXT("Satellite daylight misses concrete"));
+				++Shafts;
+			}
+			TInlineComponentArray<UProceduralMeshComponent*> LightSurfaces(Sat->Pivot);
+			for (auto* Part : LightSurfaces)
+			{
+				if (!Part->ComponentHasTag(TEXT("SatelliteRays")) && !Part->ComponentHasTag(TEXT("SatelliteSunPatches"))) continue;
+				if (Part->IsCollisionEnabled() || !Part->GetMaterial(0) || !Part->GetProcMeshSection(0)
+					|| Part->GetProcMeshSection(0)->ProcIndexBuffer.IsEmpty()) return Fail(TEXT("Satellite shaft geometry invalid"));
+				++LightMeshes;
+			}
+			if (Shafts!=3 || LightMeshes!=2) return Fail(TEXT("Satellite light assembly incomplete"));
+			UE_LOG(LogERWFC,Log,TEXT("[Orbital] Satellite interior PASS (32 capsule sweeps, ring sight, 3 shafts)"));
+			Hero->GetReferenceFrameComponent()->ResetPose(T.GetRotation());
+			Hero->SetActorLocationAndRotation(T.TransformPosition({-1790.,0.,0.}),T.GetRotation(),false,nullptr,ETeleportType::TeleportPhysics);
+			Hero->RefreshOrbitalFrameAfterTeleport();
+			if (!Hero->IsInZeroG() || Hero->GetReferenceBodyIndex()!=Sat->BodyIndex) return Fail(TEXT("Hatch approach frame"));
+			Move->Velocity = T.GetUnitAxis(EAxis::X)*900.;
+			SmokePhase = 1;
+			SmokePhaseTime = 0.f;
+			return;
+		}
+		if (SmokePhase == 1 && Hero->IsInZeroG())
+		{
+			if (SmokePhaseTime > 3.f) return Fail(TEXT("Pawn blocked in hatch"));
+			Move->Velocity = T.GetUnitAxis(EAxis::X)*900.;
+			return;
+		}
+		if (SmokePhaseTime < 3.5f) return;
+		const FVector Local = T.InverseTransformPosition(Hero->GetActorLocation());
+		UE_LOG(LogERWFC,Log,TEXT("[Orbital] Satellite orientation %d at %s velocity=%s down=%s altitude=%.1f"),
+			SmokePhase,*Local.ToString(),*T.InverseTransformVector(Move->Velocity).ToString(),
+			*T.InverseTransformVector(G).ToString(),Hero->GetActiveSurfaceAltitude());
+		if (Hero->GetActiveZone()!=Field || Hero->GetReferenceBodyIndex()!=Sat->BodyIndex
+			|| !Hero->IsReferenceCoRotating() || !Move->IsMovingOnGround() || (Hero->GetActiveGravityDir()|G)<.999
+			|| FMath::Abs(Local.X)>1050.)
+			return Fail(FString::Printf(TEXT("Satellite landing %s ground=%d"),*Local.ToString(),Move->IsMovingOnGround()));
+		auto* Bead = Sat->Pivot->FindComponentByClass<UStaticMeshComponent>();
+		if (!Bead || !Bead->ComponentHasTag(TEXT("SatelliteBall"))) return Fail(TEXT("Missing satellite ball"));
+		const FVector B = Bead->GetRelativeLocation()*FVector(0.,1.,1.);
+		if (FMath::Abs(B.Size()-230.)>.1 || (T.TransformVector(B.GetSafeNormal())|G)<.99)
+			return Fail(FString::Printf(TEXT("Gravity bead mismatch %s"),*B.ToString()));
+		if (SmokePhase==2 && Local.Y > -360.) return Fail(FString::Printf(TEXT("New wall did not become the floor: %s down=%s time=%.2f"),
+			*Local.ToString(), *T.InverseTransformVector(G).ToString(), StageActor->GetSolarSimTime()));
+		if (SmokePhase<9)
+		{
+			// First repeat the abrupt quarter turn, then visit every other facet.
+			// Keep the same pawn and its velocity through the changes of frame.
+			StageActor->SetSmokeSolarSimTime(StageActor->GetSolarSimTime()+(SmokePhase==1 ? 90. : 45.));
+			++SmokePhase;
+			SmokePhaseTime = 0.f;
+			return;
+		}
+		if (SmokePhase==9)
+		{
+			// Settle against the entry screen with gravity aimed along its normal.
+			StageActor->SetSmokeSolarSimTime(108.);
+			SmokePhase = 10;
+			SmokePhaseTime = 0.f;
+			Hero->SetActorLocation(T.TransformPosition({-620.,0.,0.}),false,nullptr,ETeleportType::TeleportPhysics);
+			Move->StopMovementImmediately();
+			Hero->RefreshOrbitalFrameAfterTeleport();
+			return;
+		}
+		const auto* Floor = Move->CurrentFloor.HitResult.GetComponent();
+		if (!Floor || !Floor->ComponentHasTag(TEXT("SatelliteScreens")) || Hero->GetActiveSurfaceAltitude()>125.f)
+			return Fail(FString::Printf(TEXT("Satellite screen landing invalid: %s height %.1f"),*Local.ToString(),Hero->GetActiveSurfaceAltitude()));
+		UE_LOG(LogERWFC,Log,TEXT("[Orbital] Satellite floors PASS (8 orientations, sloped wall landing)"));
+		if (FParse::Param(FCommandLine::Get(),TEXT("RenderVFX")))
+		{
+			auto* FX = Sat->Pivot->FindComponentByClass<UNiagaraComponent>();
+			auto Controller = FX->GetSystemInstanceController();
+			if (!Controller || !Controller->IsValid()) return Fail(TEXT("Satellite FX inactive"));
+			Controller->WaitForConcurrentTickAndFinalize();
+			const auto& Emitters = Controller->GetSystemInstance_Unsafe()->GetEmitters();
+			if (Emitters.Num()!=1 || !Emitters[0]->IsLocalSpace() || Emitters[0]->GetNumParticles()!=2)
+				return Fail(TEXT("Satellite Niagara burst count"));
+			UE_LOG(LogERWFC,Log,TEXT("[Orbital] Satellite Niagara PASS (2 live local sprites)"));
+		}
+		UE_LOG(LogERWFC,Log,TEXT("[Orbital] Satellite PASS (hatch, 10 panes from both sides, co-moving floor, quarter orbit, bead)"));
+		bOrbitalSmokeActive = false;
+		UKismetSystemLibrary::QuitGame(World,PC,EQuitPreference::Quit,true);
+		return;
+	}
 
 	// Dedicated Oasis gameplay loop: sealed door, Skiff repair gate, 12 energy pillars + 15s defense,
 	// stick drone 20% MechanicalPart drops, Orrery Boss phase (lift/spin/laser/6 deactivated pillars/half-HP lock),
@@ -929,6 +1136,15 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			{
 				Fail(FString::Printf(TEXT("Zipline did not transition past bend junction (still on edge %d)"), GZipEdge));
 				return;
+			}
+			if (FParse::Param(FCommandLine::Get(), TEXT("RenderVFX")))
+			{
+				if (!CheckZiplineParticles(*Net))
+				{
+					Fail(TEXT("Zipline Niagara particle count or endpoints invalid"));
+					return;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Zipline Niagara PASS (27 persistent local sprites, endpoints match)"));
 			}
 			Hero->DismountZipline(false);
 			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis zipline PASS (aim/board/dir+/dir-/junction/F-drop-decay)"));

@@ -10,6 +10,24 @@ class ULocalFogVolumeComponent;
 class UPointLightComponent;
 class UOrbitalMeadowStreamer;
 
+USTRUCT(BlueprintType)
+struct FOrbitalZiplineVisuals
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Zipline", meta=(DisplayName="抖动强度", ClampMin="0", ClampMax="2"))
+	float Jitter = 1.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Zipline", meta=(DisplayName="变化速度", ClampMin="0", ClampMax="3"))
+	float Tempo = 1.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Zipline", meta=(DisplayName="发光亮度", ClampMin="0", ClampMax="5"))
+	float Brightness = 1.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Zipline", meta=(DisplayName="光束宽度倍率", ClampMin="0.35", ClampMax="1.8"))
+	float Width = 1.f;
+};
+
 /** 奥尼尔生态筒激光滑索手感参数（在 Oasis | 奥尼尔生态筒 细节面板可直接调整，PIE 中修改即时生效）。 */
 USTRUCT(BlueprintType)
 struct FOrbitalZiplineTuning
@@ -112,6 +130,9 @@ public:
 	/** 奥尼尔生态筒激光滑索与脱离惯性衰减参数（编辑器和 PIE 中可实时调整）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Oasis|Zipline", meta=(DisplayName="Zipline | 激光滑索参数"))
 	FOrbitalZiplineTuning ZiplineTuning;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Oasis|Zipline", meta=(DisplayName="Zipline | 黑白故障光束"))
+	FOrbitalZiplineVisuals ZiplineVisuals;
 
 	void SetLocalSun(const FVector& PositionMeters) { LocalSunMeters = PositionMeters; }
 

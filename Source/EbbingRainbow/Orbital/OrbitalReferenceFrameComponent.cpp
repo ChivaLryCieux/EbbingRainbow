@@ -291,9 +291,12 @@ void UOrbitalReferenceFrameComponent::UpdateGravityZone(
 		ActiveGravityDir = TargetG;
 		ActiveGravityScale = TargetScale;
 		ActiveSurfaceAltitude = Sample.SurfaceAltitude;
-		// Caldera has several surfaces along a radius. Trace only for the player's
+		// Interior screens can become floors too. Trace only for the player's
 		// altimeter, leaving gravity and projectile queries analytic.
-		if (BestZone->GetTerrain().HasRift())
+		const auto* Stage = Owner.GetStageActor();
+		const auto* Satellite = Stage ? Stage->FindBodyByKind(EOrbitalBodyKind::Satellite) : nullptr;
+		const bool bInCabin = Satellite && Satellite->PrimaryZone.Get()==BestZone;
+		if (bInCabin || BestZone->GetTerrain().HasRift())
 		{
 			const FVector Start = Owner.GetActorLocation();
 			FHitResult Hit;
@@ -302,7 +305,8 @@ void UOrbitalReferenceFrameComponent::UpdateGravityZone(
 			{
 				AltimeterParams.AddIgnoredActor(Ship);
 			}
-			if (Owner.GetWorld()->LineTraceSingleByChannel(Hit, Start, BestZone->GetActorLocation(),
+			const FVector End = bInCabin ? Start + TargetG*(Sample.SurfaceAltitude+2.) : BestZone->GetActorLocation();
+			if (Owner.GetWorld()->LineTraceSingleByChannel(Hit, Start, End,
 				ECC_Pawn, AltimeterParams))
 			{
 				ActiveSurfaceAltitude = Hit.Distance;
