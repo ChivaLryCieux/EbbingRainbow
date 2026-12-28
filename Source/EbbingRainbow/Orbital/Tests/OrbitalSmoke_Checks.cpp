@@ -30,10 +30,12 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Orbital/OrbitalCharacter.h"
 #include "Orbital/OrbitalCalderaFracture.h"
+#include "Orbital/OrbitalCalderaChapel.h"
 #include "Orbital/OrbitalCalderaRift.h"
 #include "Orbital/OrbitalCalderaShifter.h"
 #include "Orbital/OrbitalDetailGrid.h"
 #include "Orbital/OrbitalDustRing.h"
+#include "Orbital/OrbitalEditableActors.h"
 #include "Orbital/OrbitalGlacierAtmosphere.h"
 #include "Orbital/OrbitalGlacierSite.h"
 #include "Misc/CommandLine.h"
@@ -641,9 +643,115 @@ namespace ER::OrbitalSmoke
 			&& MeadowTrees >= 3800 && (Firs + MeadowTrees) <= 7800;
 	}
 
+	static bool CheckCalderaSpin(const FOrbitalBodyRuntime& Body)
+	{
+		auto* Planet = Cast<AOrbitalPlanetActor>(Body.PrimaryActor.Get());
+		if (!Planet || !Planet->bUseOrbit) return true; // Fallback orbit has no editable source.
+		FOrbitalBodyRuntime Probe = Body;
+		const FVector Sun(100., -250., 310.);
+		double Time = 731.25;
+		Probe.InitializeKinematicsAt(Time, Sun);
+		for (const float Rate : {2.f, 0.f, -1.25f, .85f})
+		{
+			TGuardValue<float> Edit(Planet->Orbit.AxialSpinDegPerSec, Rate);
+			const FQuat Start = Probe.CurrTransform.GetRotation();
+			Probe.SyncCalderaSpin(Time);
+			constexpr double Step = .25;
+			Time += Step;
+			Probe.AdvanceKinematics(Time, Sun, 1.);
+			const double Speed = FMath::DegreesToRadians(double(Rate));
+			const FQuat Expected = Start * FQuat(FVector::UpVector, Speed * Step);
+			const FVector Center = Body.Orbit.EvaluateTransform(Time, Sun).GetLocation();
+			const FVector Arm = Expected.GetAxisX() * 26460.;
+			const FVector SurfaceVelocity = Probe.LinearVelocity + Expected.GetAxisY() * (Speed * Arm.Size());
+			if (!Probe.CurrTransform.GetRotation().Equals(Expected, 1.e-7) ||
+				!Probe.CurrTransform.GetLocation().Equals(Center, .001) ||
+				!Probe.GetVelocityAtPoint(Center + Arm, true).Equals(SurfaceVelocity, .001))
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Caldera spin discontinuity at %.2f deg/s"), Rate);
+				return false;
+			}
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Caldera spin PASS live edit, stop, reverse, orbit and surface velocity"));
+		return true;
+	}
+
+	static bool CheckCalderaChapel(const FOrbitalBodyRuntime& Body, bool bShattered)
+	{
+		using namespace OrbitalCalderaRift;
+		if (!Body.Pivot) return false;
+		TActorIterator<AOrbitalCalderaChapel> It(Body.Pivot->GetWorld());
+		if (!It) return false;
+		auto* Building = *It;
+		auto* Support = Cast<UOrbitalTerrainMesh>(Building->GetRootComponent()->GetAttachParent());
+		if (!Support || Support->GetOwner() != Body.Pivot
+			|| !Support->ComponentHasTag(bShattered ? Shell0Tag : IntactTag)
+			|| !Building->GetActorTransform().Equals(Building->GetRestPose() * Support->GetComponentTransform(),.01)) return false;
+		TInlineComponentArray<UOrbitalTerrainMesh*> Meshes(Building);
+		UOrbitalTerrainMesh* Stone = nullptr;
+		UOrbitalTerrainMesh* Glass = nullptr;
+		for (UOrbitalTerrainMesh* M : Meshes)
+		{
+			const bool bStone = M->ComponentHasTag(ChapelTag);
+			if (!bStone && !M->ComponentHasTag(ChapelGlassTag)) continue;
+			if (M->IsVisible() != M->IsCollisionEnabled()) return false;
+			if (!M->IsVisible()) continue;
+			auto*& Slot = bStone ? Stone : Glass;
+			if (Slot) return false;
+			Slot = M;
+			const auto* Section = M->GetProcMeshSection(0);
+			if (!Section || !M->GetMaterial(0)) return false;
+			for (const FProcMeshVertex& Vertex : Section->ProcVertexBuffer)
+				if (Vertex.Position.ContainsNaN() || !Vertex.Normal.IsNormalized()) return false;
+		}
+		if (!Stone || !Glass || Stone->GetMaterial(0)->GetMaterial()->GetFName() != TEXT("M_OrbitalPrecast")
+			|| Glass->GetMaterial(0)->GetMaterial()->GetFName() != TEXT("M_HallClearGlass")) return false;
+		const auto* Night = Building->FindComponentByClass<USpotLightComponent>();
+		if (!Stone->CastShadow || !Stone->bCastDynamicShadow || !Stone->bCastShadowAsTwoSided || Glass->CastShadow
+			|| !Night || !Night->CastShadows || !Night->CastDynamicShadows || !Night->IsRegistered())
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Invalid chapel shadow caster or night lighting"));
+			return false;
+		}
+		const auto* Planet = Cast<AOrbitalPlanetActor>(Body.PrimaryActor.Get());
+		auto* Skin = Cast<UMaterialInstanceDynamic>(Support->GetMaterial(0));
+		if (!Skin || (Planet && (!FMath::IsNearlyEqual(Skin->K2_GetScalarParameterValue(TEXT("SurfaceBrightness")), Planet->SurfaceBrightness)
+			|| !FMath::IsNearlyEqual(Skin->K2_GetScalarParameterValue(TEXT("SurfaceSaturation")), Planet->SurfaceSaturation)
+			|| !Skin->K2_GetVectorParameterValue(TEXT("SurfaceTint")).Equals(Planet->SurfaceTint)))) return false;
+
+		const FTransform Frame = Stone->GetComponentTransform();
+		auto Point = [&](double X, double Y, double Z){ return Frame.TransformPosition(FVector(X,Y,Z)*100.); };
+		FCollisionQueryParams Params;
+		FHitResult Hit;
+		for (int32 I = 0; I < 52; ++I)
+		{
+			const double X = -36. + (I+.5)*.41;
+			const double Z = (I-51)*.155;
+			if (!Stone->LineTraceComponent(Hit, Point(X,0,Z+1.), Point(X,0,Z-1.), Params)
+				|| FVector::Dist(Hit.ImpactPoint, Point(X,0,Z)) > .5) return false;
+		}
+		for (double Y : {-1.,0.,1.})
+		{
+			if (Stone->LineTraceComponent(Hit, Point(-14.,Y,1.85), Point(11.,Y,1.85), Params)) return false;
+			if (!Stone->LineTraceComponent(Hit, Point(3.,Y,1.), Point(3.,Y,-1.), Params)) return false;
+		}
+		if (!Stone->LineTraceComponent(Hit, Point(-13.,0,8.), Point(-7.,0,8.), Params)
+			|| !Glass->LineTraceComponent(Hit, Point(4.,0,60.), Point(4.,0,10.), Params)) return false;
+		for (double S : {-1.,1.})
+			if (!Stone->LineTraceComponent(Hit, Point(-25.,0,-2.9), Point(-25.,S*14.,-2.9), Params)) return false;
+		for (double S : {-1.,1.})
+		{
+			if (!Glass->LineTraceComponent(Hit, Point(5.5,S*19.,8.), Point(5.5,0,8.), Params)
+				|| Stone->LineTraceComponent(Hit, Point(5.5,S*19.,8.), Point(5.5,0,8.), Params)) return false;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Caldera chapel PASS shattered=%d actor pose, dynamic shadows, steps=52 walls, portal, floor, roof/side glass and palette"), bShattered);
+		return true;
+	}
+
 	bool CheckCalderaIntact(UWorld* World, const FOrbitalBodyRuntime& Body, const UOrbitalCalderaFractureComponent* Fracture)
 	{
 		using namespace OrbitalCalderaRift;
+		if (!CheckCalderaSpin(Body) || !CheckCalderaChapel(Body, false)) return false;
 		if (!Fracture || !Body.Pivot || !Body.PrimaryZone.IsValid())
 		{
 			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Missing Caldera fracture component"));
@@ -661,7 +769,7 @@ namespace ER::OrbitalSmoke
 			return false;
 		}
 		if (!IntactMesh->GetMaterial(0) || !IntactMesh->GetMaterial(0)->GetMaterial()
-			|| IntactMesh->GetMaterial(0)->GetMaterial()->GetFName() != TEXT("M_OrbitalStrata"))
+			|| IntactMesh->GetMaterial(0)->GetMaterial()->GetFName() != TEXT("M_CalderaRegolith"))
 		{
 			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Caldera intact mesh wrong material"));
 			return false;
@@ -759,6 +867,7 @@ namespace ER::OrbitalSmoke
 			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Caldera expected Shattered state, got %d"), int32(Fracture->GetState()));
 			return false;
 		}
+		if (!CheckCalderaChapel(Body, true)) return false;
 		if (UOrbitalTerrainMesh* Intact = Fracture->GetIntactSurfaceMesh())
 		{
 			if (Intact->IsCollisionEnabled() || Intact->IsVisible())
@@ -817,7 +926,7 @@ namespace ER::OrbitalSmoke
 			const UMaterial* Base = Mat ? Mat->GetMaterial() : nullptr;
 			return Base && Base->GetFName() == ExpectedBase;
 		};
-		for (const auto* P : Shell0Solids) if (!CheckLocalMat(P, TEXT("M_OrbitalStrata"))) return false;
+		for (const auto* P : Shell0Solids) if (!CheckLocalMat(P, TEXT("M_CalderaRegolith"))) return false;
 		for (const auto* C : Shell1Solids) if (!CheckLocalMat(C, TEXT("M_OrbitalStrata"))) return false;
 		for (const auto* C : Shell2Solids) if (!CheckLocalMat(C, TEXT("M_OrbitalStrata"))) return false;
 		for (const auto* K : CoreSolids) if (!CheckLocalMat(K, TEXT("M_OrbitalAshlar"))) return false;

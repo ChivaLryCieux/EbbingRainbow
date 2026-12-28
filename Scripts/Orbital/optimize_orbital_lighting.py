@@ -19,6 +19,7 @@ _SCRIPT_DIR = Path(__file__).resolve().parent
 if str(_SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPT_DIR))
 from orbital_lighting_rig import (  # noqa: E402
+    SOLAR_KEY_SOURCE_RADIUS,
     configure_orbital_lighting,
     save_orbital_level,
     verify_orbital_lighting,
@@ -39,6 +40,18 @@ def main() -> None:
     if verify_only:
         verify_orbital_lighting(actors)
         ue.log("[OrbitalLighting] Verify-only load completed; map was not modified")
+        return
+
+    if "-SolarSourceOnly" in ue.SystemLibrary.get_command_line():
+        key, = [a for a in actors.get_all_level_actors() if isinstance(a, ue.OrbitalSolarPointLight)]
+        light = key.point_light_component
+        if abs(light.get_editor_property("source_radius") - SOLAR_KEY_SOURCE_RADIUS) > 1.0:
+            light.set_editor_property("source_radius", SOLAR_KEY_SOURCE_RADIUS)
+            verify_orbital_lighting(actors)
+            save_orbital_level(levels)
+            ue.log("[OrbitalLighting] Saved solar emitter radius only")
+        else:
+            verify_orbital_lighting(actors)
         return
 
     configure_orbital_lighting(actors, world)

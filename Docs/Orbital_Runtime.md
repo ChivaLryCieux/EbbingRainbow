@@ -10,6 +10,34 @@
 2. **确定角色由谁携带。** [`AOrbitalCharacter`](../Source/EbbingRainbow/Orbital/OrbitalCharacter.cpp) 先按上一参考系随动，再由[引力子系统](../Source/EbbingRainbow/Orbital/OrbitalGravitySubsystem.cpp)一次采样选出主引力场。进入天体引力区时角色随天体平移和旋转；离开引力区但仍在捕获范围内时只跟随平移。当前天体有 45 m 额外退出余量，阑宿五与独立场没有公转宿主。
 3. **切换参考系时保持世界速度连续。** 参考系在角色位置的速度等于天体质心速度加 `ω × r`，仅共转时计入旋转项。按 `新相对速度 = 旧相对速度 + 旧参考系点速度 − 新参考系点速度` 换算。[移动组件](../Source/EbbingRainbow/Orbital/OrbitalMovementComponent.cpp)在手动随动时抑制引擎重复施加基座运动，避免跳跃时再次叠加公转速度。移动后的角色速度保存在当前参考系中。
 
+## 调整赤砾星自转
+
+在 `Lvl_Cosmos` 世界大纲选中 **Planet_Caldera**，保持 **Use Orbit** 勾选，在细节面板搜索 **自转速率**（`Orbit.AxialSpinDegPerSec`）。例如 0.85°/秒约 424 个模拟秒转一圈，5°/秒为 72 秒一圈。设为 0 停转，负值反转。公转周期由 **Orbital Period Seconds** 独立控制。
+
+PIE 时选中运行世界中的同名行星即可试调。退出 PIE 后要保留数值，在编辑世界修改并保存关卡。普通编辑视口显示静态姿态。运行时在每个模拟步开始时读取速率变化，按上一帧末的朝向衔接，完整球壳、碎板和地表建筑共用同一运动根。执行 `Scripts/Orbital/orbital_smoke.ps1 -CalderaFractureTest` 可检查 `Caldera spin PASS` 和破碎复原流程。
+
+## 赤砾星的月蚀教堂和地表颜色
+
+在 `Lvl_Cosmos` 世界大纲展开 **Planet_Caldera**，选中 **Caldera | 月蚀教堂**，按 **F** 聚焦。初始位置在北极平地，沿建筑局部 `+X` 由长阶进入中殿。正面尖顶和更高的后殿之间是一道鞍形屋脊，天窗沿屋脊延伸到祭台背后。两侧的曲面扶壁夹住内退的窄窗。
+
+1. 在行星的 **Intact** 预览下用 **W** 将教堂移向目标区域。保持教堂直接挂在 **Planet_Caldera** 下。
+2. 在教堂细节面板点 **贴合赤砾星表面**。按钮按星心到建筑的方向扶正教堂，将当前朝向投影到切平面，并按最低一级台阶中央的地形高度计算落点。不会修改地形。陡坡、井口或板块交界处需检查台阶两侧和地基。
+3. 切换到局部坐标，用 **E** 绕局部 Z 轴调入口朝向，用 **R** 调大小，建议等比缩放。朝向或大小改变后可再次贴合。想保留手动倾角或悬空高度，在最后一次贴合之后微调并保存关卡。
+4. **Chapel → Shape** 中可以调整正面尖顶高度（默认 41 m）、台阶底宽（17 m）、后殿抬升（9 m）、扶壁外展（7.5 m）及天窗最大宽度（5.6 m）。尺寸按缩放前的米数计算。
+5. **Chapel → Lighting → 夜间侧光强度** 默认为 **0**，即关闭夜间补光。调高后，侧光在日落后逐渐增强，日出时淡出。初始北极位置的恒星中心在地平线下约 14°。星球曲率使得顶部仍可照到阳光，地面此时没有完整的日照投影。门廊和祭台的短程点光保留近距离投影，从 55 m 起淡出，90 m 外停止渲染。混凝土无自发光，祭台光环使用发光材质，透明窗不遮挡直射光。
+
+关卡保存 [教堂 Actor](../Source/EbbingRainbow/Orbital/OrbitalCalderaChapel.h) 的变换与参数。编辑器预览和运行时共用[几何生成器](../Source/EbbingRainbow/Orbital/OrbitalCalderaChapel.cpp)。运行时教堂随完整球壳公转和自转，破裂时改挂所在方向最近的常驻外壳板，复原时挂回完整球壳。破碎预览只偏移临时组件，不会改写摆放位置。
+
+选中 **Planet_Caldera**，在细节面板 **Orbital → Caldera** 调整下列参数。编辑时可以切换 **Caldera Preview Mode** 核对两种状态，确认后保存关卡。
+
+| 参数 | 初始值 | 用法 |
+| --- | ---: | --- |
+| 地表亮度 | 1 | 按线性反照率缩放外壳，试用 0.7 可压暗砂岩。不会压暗井底、热缝、内层和建筑。 |
+| 地表饱和度 | 1 | 0 为灰度。想要低饱和铁锈色，可先试 0.8。 |
+| 地表染色 | 白色 | 与砂岩颜色相乘。白色保持原色，降低绿色和蓝色可偏红。 |
+
+用 `Scripts/Orbital/orbital_smoke.ps1 -CalderaFractureTest` 核对 `Caldera chapel PASS`。编辑器预览校验用 `-run=pythonscript -script=Scripts/Orbital/verify_caldera_chapel.py -nullrhi`，仅在命令行进程内试调，不保存地图。
+
 ## 摆放单人飞船
 
 在 `Lvl_Cosmos` 世界大纲里搜索 **Skiff | 单人飞船**。选中 **Oasis | 奥尼尔生态筒** 下的这艘船，按 `F` 聚焦，切到局部坐标，用 `W` 移动、`E` 旋转，保存关卡。机头朝局部 +X，前后两对翼尖之间各留一条步行通道。默认停泊在主绿道中央破败停机坪正中 `(0, 0, -44265.6)` cm、偏航 `180°`，机头正对 `-X` 生态筒大门与天球 Boss。摆放时让底部支脚贴近地面，翼尖与建筑、树木保持间距。初始等比缩放为 1.2，翼展约 11.1 米，机长约 8.8 米。
@@ -110,9 +138,13 @@ $Pillars = Join-Path $Proj 'Scripts/Orbital/place_oasis_pillars.py'
 
 ## 编辑器持久化光照
 
-`Lvl_Cosmos` 的自然光由 Editor Actor 提供：`阑宿五 | 恒星`（`AOrbitalSunActor`）及其子 Actor `阑宿五 | 恒星主点光源（物理）`（`AOrbitalSolarPointLight : APointLight`）。主点光使用平方反比衰减与坎德拉单位，`5778 K` 色温，`SourceRadius` 与阑宿五光球半径一致，是唯一主导光源；关卡中没有 `DirectionalLight`。`Orbital_CosmicAmbient` SkyLight 与 `Orbital_PostProcess` 也是 Editor Actor，自动曝光范围保持 `2.0..4.0 EV100`。调节 Oasis 亮面时使用筒内的 Sunlit Gain，避免改变行星与太空的曝光。
+`Lvl_Cosmos` 的自然光由 `阑宿五 | 恒星`（`AOrbitalSunActor`）及其子 Actor `阑宿五 | 恒星主点光源（物理）`（`AOrbitalSolarPointLight : APointLight`）提供。主点光使用平方反比衰减与坎德拉单位，色温 5778 K。关卡没有定向光。`Orbital_CosmicAmbient` SkyLight 与 `Orbital_PostProcess` 也保存在关卡中，自动曝光范围保持 `2.0..4.0 EV100`。调节 Oasis 亮面时使用筒内的 Sunlit Gain，避免改变行星与太空的曝光。
 
-在编辑器视口确认左上角渲染模式为 **Lit**（`Alt+3` 可在 Unlit 与 Lit 间切换）；Unlit 模式会直接显示 BaseColor / Emissive，任何光照优化都不会产生明暗面。主点光的 `SourceRadius = 225000 cm` 会产生真实的恒星半影包裹（Caldera 约 ±16°）；`CastShadows` 为性能默认关闭，可在点光 Actor 的 Details 中打开做全局六面 VSM 阴影，但成本很高。
+在编辑器视口选择 **Lit**（`Alt+4`）。主点光启用 **Cast Shadows** 和 **Cast Dynamic Shadows**，使用虚拟阴影贴图。可见光球半径为 225000 cm，主点光的有效发光半径 **Source Radius** 为 60000 cm，在赤砾星轨道上约为 4.3° 的角半径。分开调节两者能保留巨大的日轮，同时让建筑落影更清楚。Oasis 窗口遮罩仍采用可见光球半径。只迁移主点光半径时可以给 `optimize_orbital_lighting.py` 加 `-SolarSourceOnly`。
+
+运行 `Scripts/Orbital/solar_shadow_bench.ps1` 可在独立游戏进程复测，建议先让其他高 GPU 负载工作停止。脚本用 1920×1080、100% 渲染比例、关闭垂直同步的离屏渲染。模拟每步 1/60 秒，帧耗按实际经过的时间计算。相机挂在教堂上，随星球运动，依次在模拟第 0 和 430 秒重放。每种设置正反序各跑一次，每段预热 48 帧、记录 96 帧。GPUTime 由 UE CSV Profiler 提供，每段首尾各去掉 3 帧以隔离流水线延迟。
+
+汇总表位于 `Saved/Profiling/SolarShadowBench.csv`。同一时段对照 `old_sun_off/on` 或 `new_sun_off/on` 可分离恒星阴影开销。对照 `new_sun_long_lamps` 与 `new_sun_on` 可分离门廊和祭台灯的距离优化。Y8 是计时结束后四个局部 8×8 采样区的显示亮度，范围为 0–255。地面探针按默认北极摆放选点，移动教堂后遮挡关系会改变。结果只代表这两个镜头。
 
 `FOrbitalBuilder::BuildSky()` 绑定关卡保存的恒星和天空光。靠近 Oasis 时，`AOrbitalStageActor` 将筒内直射光交给始终指向生态筒的投影聚光灯。它与恒星同位置，两个互补的光函数避免重复照明。五段轴灯负责背光区的树影。
 

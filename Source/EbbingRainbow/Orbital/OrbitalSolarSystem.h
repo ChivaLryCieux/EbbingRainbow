@@ -16,13 +16,15 @@ class UStaticMeshComponent;
  * The solar-system distances are compressed (1 UU = 1 cm, Oasis orbits at 15.5 km), so the key light
  * is calibrated in candelas against the legacy exposure: 2.25e9 cd gives ~9.36 lx at Oasis rather than
  * the ~127,000 lx of a true 1 AU sun. Everything else is physically based: inverse-square falloff,
- * a 5778 K blackbody tint, and a spherical source radius matching AOrbitalSunActor::SunRadius.
+ * a 5778 K blackbody tint, and a compact effective emitter within the visible photosphere.
  */
 namespace OrbitalLighting
 {
 	inline constexpr float SolarKeyCandelas = 2.25e9f;
 	inline constexpr float SolarKeyAttenuationRadius = 25000000.f;
-	inline constexpr float SolarKeySourceRadius = 225000.f;
+	inline constexpr float PhotosphereRadius = 225000.f;
+	// At Caldera a full-disc source subtends ~33 degrees and loses ground shadows.
+	inline constexpr float SolarKeySourceRadius = 60000.f;
 	inline constexpr float SolarKeyTemperatureKelvin = 5778.f;
 
 	inline constexpr float HabitatAxialCandelas = 30000.f;
@@ -83,7 +85,9 @@ struct EBBINGRAINBOW_API FOrbitalKeplerOrbit
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Orbit", meta = (ClampMin = "10.0"))
 	float OrbitalPeriodSeconds = 900.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Orbit")
+	/** 每模拟秒转过的角度。0 停止自转，负数反转。赤砾星可在 PIE 运行中调节，公转周期保持不变。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Orbit",
+		meta = (DisplayName = "自转速率 (°/s)", UIMin = "-5", UIMax = "5", Delta = "0.05"))
 	float AxialSpinDegPerSec = 0.6f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Orbit")
@@ -169,7 +173,7 @@ public:
 	float GetHeatAlphaAtLocation(const FVector& WorldPoint) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Sun", meta = (ClampMin = "5000.0"))
-	float SunRadius = 225000.f;
+	float SunRadius = OrbitalLighting::PhotosphereRadius;
 
 	/** Outer radius of the corona / flare billboard; the glow reaches exactly zero there. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Sun", meta = (ClampMin = "6000.0"))
@@ -202,8 +206,8 @@ private:
 /**
  * Editor-authored key light placed at Languen V (阑宿五). It is a real APointLight Actor in Lvl_Cosmos
  * (not a component created by the PIE builder), using inverse-square falloff in candelas,
- * a 5778 K blackbody tint, and a source radius equal to the rendered solar photosphere.
- * Six-face VSM solar shadows stay opt-in because they cost a full-scene cubemap every frame.
+ * a 5778 K blackbody tint, and a shadow source smaller than the visible photosphere.
+ * Movable geometry casts dynamic shadows from the central star across all orbits.
  */
 UCLASS(Blueprintable, Placeable)
 class EBBINGRAINBOW_API AOrbitalSolarPointLight : public APointLight
@@ -240,6 +244,7 @@ struct FOrbitalBodyRuntime
 	FVector LinearVelocity = FVector::ZeroVector;
 	FVector AngularVelocityWorld = FVector::ZeroVector;
 
+	void SyncCalderaSpin(double FrameStartSeconds);
 	void AdvanceKinematics(double SimTimeSeconds, const FVector& StarCenter, double TimeScale);
 	void InitializeKinematicsAt(double SimTimeSeconds, const FVector& StarCenter);
 	FVector GetVelocityAtPoint(const FVector& WorldPoint, bool bIncludeSpin) const;

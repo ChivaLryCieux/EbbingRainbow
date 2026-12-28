@@ -20,10 +20,10 @@ from _project_paths import PROJECT_ROOT  # noqa: E402
 # calibration at Oasis (~9.36 lx) while using true inverse-square falloff and candela units.
 SOLAR_KEY_CANDELAS = 2_250_000_000.0
 SOLAR_KEY_ATTENUATION = 25_000_000.0
-SOLAR_KEY_SOURCE_RADIUS = 225_000.0
+SOLAR_KEY_SOURCE_RADIUS = 60_000.0
 SOLAR_KEY_TEMPERATURE = 5_778.0
 SUN_RADII = {
-    "sun_radius": SOLAR_KEY_SOURCE_RADIUS,
+    "sun_radius": 225_000.0,
     "halo_radius": 600_000.0,
     "heat_hazard_radius": 300_000.0,
     "gravity_outer_radius": 450_000.0,
@@ -69,6 +69,7 @@ def _configure_point_light(
     comp.set_editor_property("temperature", float(temperature_kelvin))
     comp.set_light_color(ue.LinearColor(1.0, 1.0, 1.0, 1.0))
     comp.set_editor_property("cast_shadows", bool(cast_shadows))
+    comp.set_editor_property("cast_dynamic_shadows", bool(cast_shadows))
     comp.set_editor_property("specular_scale", 1.0)
     comp.set_editor_property("diffuse_scale", 1.0)
     comp.set_editor_property("indirect_lighting_intensity", 1.0)
@@ -120,7 +121,7 @@ def ensure_solar_key_light(actors_sub, sun):
         attenuation_radius=SOLAR_KEY_ATTENUATION,
         temperature_kelvin=SOLAR_KEY_TEMPERATURE,
         source_radius=SOLAR_KEY_SOURCE_RADIUS,
-        cast_shadows=False,
+        cast_shadows=True,
     )
     return light
 
@@ -268,9 +269,10 @@ def verify_orbital_lighting(actors_sub) -> dict:
     if abs(float(comp.get_editor_property("attenuation_radius")) - SOLAR_KEY_ATTENUATION) > 1.0:
         raise AssertionError("Solar key light attenuation radius is not calibrated")
     if abs(float(comp.get_editor_property("source_radius")) - SOLAR_KEY_SOURCE_RADIUS) > 1.0:
-        raise AssertionError("Solar key light source radius must match the photosphere")
-    if comp.get_editor_property("cast_shadows"):
-        raise AssertionError("Solar key shadows must stay opt-in for system-wide VSM performance")
+        raise AssertionError("Solar key effective emitter radius is not calibrated")
+    if (not comp.get_editor_property("cast_shadows") or not comp.get_editor_property("cast_dynamic_shadows")
+            or comp.get_editor_property("mobility") != ue.ComponentMobility.MOVABLE):
+        raise AssertionError("Solar key must be movable and cast dynamic shadows")
     report["solar_key"] = {
         "actor": light.get_actor_label(),
         "parent": sun.get_actor_label(),
@@ -279,6 +281,7 @@ def verify_orbital_lighting(actors_sub) -> dict:
         "attenuation_radius": float(comp.get_editor_property("attenuation_radius")),
         "source_radius": float(comp.get_editor_property("source_radius")),
         "inverse_squared": bool(comp.get_editor_property("use_inverse_squared_falloff")),
+        "dynamic_shadows": bool(comp.get_editor_property("cast_dynamic_shadows")),
         "units": str(comp.get_editor_property("intensity_units")),
     }
 

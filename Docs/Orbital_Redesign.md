@@ -14,9 +14,10 @@
    - 使用立方体投影球（Cube-Sphere）并在置换前通过整数键焊接 12 条棱与 8 个顶点，消除接缝与法线撕裂；按短对角线剖分破碎坡面。
    - `UOrbitalTerrainMesh::IdentifySurface` 基于顶点位置与三角索引计算 Blake3 哈希作为 `GetMeshId()`，确保每颗星球拥有独立的 Chaos 碰撞体缓存，避免跨星球复用错误半径。
    - `AOrbitalGravityZone::GetSurfaceRadiusAt` 直接采样同一份高度数据，保证高空重力衰减与真实地表高度严格一致。
-3. **双尺度 Ice/Rock 三平面材质（`Scripts/Orbital/build_orbital_material.py` -> `/Game/Orbital/Materials/M_OrbitalStrata`）**：
-   - 赤砾星与冰川星在各自的局部空间做三平面投影。颜色与凹凸共用 `LocalPosition(Primitive)` 和转到局部空间的顶点法线，按法线分量的四次方混合。保留 285 cm 细节和 1450 cm 地层两档尺度。凹凸合成后再把结果转回世界空间，供光照使用。
-   - **生物群系与峭壁分离**：冰川星（`IceBlend = 1.0`）使用雪冰贴图（`/Game/MWLandscapeAutoMaterial/Textures/Ground/TEX_MWAM_Snow_col` / `TEX_MWAM_Snow_nrm`，已替换原缺失的 `T_Ice_*` 节点并通过 SM6 零错误编译）与高光冰盆（Roughness `0.18`–`0.52`），陡坡切入 `T_Rock_2` 暗色基岩峭壁（`0.86`）；赤砾星（`IceBlend = 0.0`）使用 `T_Rock_1` / `T_Rock_2` 火山砂砾与黑曜石岩脊，并在低洼盆地触发地热自发光脉络。
+3. **随天体运动的地表材质**。两颗行星都从 `LocalPosition(Primitive)` 和局部顶点法线投影，在局部空间合成凹凸后转回世界空间参与光照。
+   - **赤砾星外壳**。完整球壳和破碎后的最外层岩板共用 `/Game/Orbital/Materials/M_CalderaRegolith`。地貌图 `T_CalderaGeology`（4096 × 2048）全星只铺一遍。RG 记录向东、向北的法线偏移，B 控制暗红至浅橙的色阶，A 控制岩石裸露度。烘焙复用高度图的 12 处撞击位置，新增小坑和沙丘仅影响着色。球面横向循环、纵向钳制，用方向导数处理经线接缝。
+   - **近景与断面**。砂砾与岩石各用一组三平面投影，尺度为 2.73 m 和 6.19 m，两组旋转错开并弯曲采样坐标。顶点色 R 表示相对高度，G 表示坡度或断面，B 只在井底和断层热缝发光。预览和运行时都由 `CreateRegolithMID` 设置 `MetresPerUnit`。在 [着色代码](../Scripts/Orbital/caldera_regolith.hlsl) 中调颜色，材质参数 `SurfaceRelief` 和 `SandRipples` 分别控制凹凸和细沙纹强度。
+   - **冰川星和赤砾星内层**。保留 `M_OrbitalStrata` 的 285 cm 和 1450 cm 双尺度投影。冰川星使用 `TEX_MWAM_Snow_col` / `TEX_MWAM_Snow_nrm` 与高光冰盆（粗糙度 0.18–0.52），陡坡切入 `T_Rock_2` 暗色基岩峭壁。赤砾星内层继续使用赭铜与靛蓝两套岩层参数。
    - 轨道建筑独立使用 `M_OrbitalPrecast`、`M_OrbitalAshlar`、`M_OrbitalInlay` 和 `M_OrbitalGlow`。投影跟随整个 ISM 组件，避免单个立方体缩放拉伸模板缝。白石和黑石的选面法线也要转换到组件空间，否则自转会切换贴图轴。圣殿的棱镜和水波分支不用于轨道。第五轨道圣匣内部的共享构建器也切换到这组材质，并补上 `M_OrbitalTempleBark` / `M_OrbitalTempleSilver` / `M_OrbitalTemplePearl` / `M_OrbitalTempleOrbit` / `M_OrbitalTempleSpectrum` 与 `MI_OrbitalGroundCover` / `MI_OrbitalTreeLeaves` 的逐槽替换，避免公转时世界坐标采样造成纹理滑动。
 
 ---
@@ -65,7 +66,7 @@
 3. **打包依赖**：`Config/DefaultGame.ini` 已将 `/Game/Fishermans_Cabin/Meshes/Foliage`、`/Game/MWLandscapeAutoMaterial/Procedurals` 与 `/Game/MWLandscapeAutoMaterial/Meshes/Plants` 列入 `DirectoriesToAlwaysCook`，确保打包期可正常加载流式草花资源与 `LGT_MWAM_Grass`。
 
 ### 3.4 公转与自定义引力框架下的性能优化清单
-- **消除全向恒星阴影灾难**：独立恒星主点光源的 `CastShadows` 保持关闭（默认 `false`），避免可移动 `PointLight` 每帧重绘 6 面动态 VSM 立方体阴影覆盖全部公转天体与生态筒植被。需要局部接触阴影时由小半径点光承担。
+- **恒星动态阴影**。独立的恒星主点光源开启 `CastShadows` 和 `CastDynamicShadows`。行星、建筑和可投影的地表结构随公转、自转改变遮挡。六个方向的阴影页更新会增加 GPU 开销，保留草花、远景植被及透明玻璃原有的投影限制。
 - **自定义引力采样早退**：`AOrbitalGravityZone::SampleGravityAtPoint` 在 `SphericalPoint` 与 `CentrifugalRing` 分支内改为先做平方距离与轴向边界判断，跳过无效区间的开方、`Atan2`/`Acos` 地形高度采样及多余归一化。
 - **隔离动态 NavMesh / Lumen SDF / 光追 TLAS**：`AOrbitalHabitat` 与 `Meridian` 壳体强制关闭 `CanEverAffectNavigation` 与 `GenerateOverlapEvents`（消除 `SM_Oasis` 700,396 三角面动态导航导出警告）；所有移动植被 ISM 与 Megaplant 蒙皮实例化关闭 `CanEverAffectNavigation`、`bAffectDistanceFieldLighting` 与 `bVisibleInRayTracing`；玻璃与发光建筑批次同样关闭 SDF/RT；草花与灌木关闭 `CastShadow` 与 `bAffectDynamicIndirectLighting`。
 - **筒内照明重要性剔除**：`AOrbitalHabitat` 的 5 盏 `AxialLight` 按距离（`3200 m` 滞回）自动显隐，远离生态筒后停止无效点光着色。
@@ -73,7 +74,7 @@
 ### 3.5 编辑器持久化恒星光系统（`Lvl_Cosmos`）
 - **独立 Editor PointLight Actor**：`阑宿五 | 恒星主点光源（物理）`（`AOrbitalSolarPointLight`，继承 `APointLight`）以 `阑宿五 | 恒星` 为父 Actor 持久保存在关卡中，可在 Outliner / Details 中直接选中与调节。`AOrbitalSunActor` 只负责光球、日冕、热危害与引力配置，不再自带 `SunPointLight` 组件；`PhotosphereMesh`、`CoronaMesh` 也改为可在编辑器中直接显示的持久组件。
 - **黑红恒星的画面表现**：`M_OrbitalSun`（无光照不透明）与 `M_OrbitalCorona`（无光照叠加）由 `Scripts/Orbital/build_sun_visuals.py` 幂等重建，全部程序化、无贴图，任何距离都保持锐利。光球用域扭曲 fBm + 梯度噪声生成对流脉络、黑色黑子本影、临边昏暗与一圈被点燃的色球边缘；`CoronaMesh` 改为一张由材质顶点着色器（World Position Offset）转向相机的面片，像素阶段按**撞击参数**（视线到恒星中心的垂距）求光晕与耀斑，在 `HaloRadius`（默认 `600,000 cm`）处精确衰减到 0，不再出现旧版菲涅尔球壳的硬边大气罩；同一张面片还绘制向外流动的日珥火舌与稀疏日冕射线。关卡实际挂的是材质实例 `MI_OrbitalSun` / `MI_OrbitalCorona`（母材质 `M_OrbitalSun` / `M_OrbitalCorona` 只留默认值），配色、强度、流动速度全部在 Details 面板里调，不需要重新编译；`AOrbitalSunActor::RebuildVisuals` 会保留组件上已指定的 `/Game/` 材质，运行时以它为父创建 MID 并只覆盖 `SunRadius` / `HaloRadius` / `HalfSize` 三个几何参数。复制 `MI_OrbitalCorona`（例如 `MI_PlanetAtmosphere`，`FlareScale=0`）即可把同一套日冕面片复用到行星大气。
-- **物理量标定**：主点光使用 `IntensityUnits = Candelas` 与 `bUseInverseSquaredFalloff = true`；`2,250,000,000 cd` 在 Oasis 的 `15.5 km` 轨道约为 `9.36 lx`（保持旧版曝光标定），`5778 K` 黑体色温，`SourceRadius = 225000 cm` 与阑宿五光球半径一致，`AttenuationRadius = 25,000,000 cm` 覆盖全部轨道。由于星系尺度被压缩到公里级，这是按游戏尺度标定的真实平方反比点光，而不是 1 AU 的太阳照度。
+- **物理量标定**。主点光使用坎德拉单位和平方反比衰减，`2,250,000,000 cd` 在 Oasis 的 `15.5 km` 轨道约为 `9.36 lx`，色温为 5778 K。有效发光半径 `SourceRadius = 60000 cm` 控制半影和掠射光包裹，可见光球半径 `SunRadius = 225000 cm` 控制日轮大小和 Oasis 窗口遮罩。`AttenuationRadius = 25,000,000 cm` 覆盖全部轨道。
 - **没有定向光**：`Lvl_Cosmos` 中不存在任何 `DirectionalLight`；`build_orbital_solar_system.py` 与 `optimize_orbital_lighting.py` 都会清理所有定向光 Actor，PIE 中的 `FOrbitalBuilder::BuildSky` 也不创建任何灯光、`SkyLight` 或 `PostProcessVolume`，只绑定已有 Editor Actor（缺失时记录错误）。
 - **环境光与曝光协同**：`Orbital_CosmicAmbient`（SkyLight）与 `Orbital_PostProcess` 仍为 Editor Actor；曝光范围为 `2.0..4.0 EV100`。调节 Oasis 亮面时使用筒内的 Sunlit Gain，避免改变行星与太空的曝光。
 - **Oasis 窗光与投影**。`M_OasisSunWindows` 的 `SunPass` 决定投影区域。近处恒星点光只照筒外（−1），同位置的 5° 聚光灯只照筒内（+1），树木、建筑和五段桁架灯开启动态阴影。筒壳网格关闭自投影，三窗及中轴由光照函数遮挡。远离筒体时关闭聚光灯并恢复单一窗光（0）。
@@ -121,6 +122,13 @@
 # 先执行 . ./Scripts/Common/_paths.ps1，再使用公共变量
 # 1. 重建两颗星球的确定性高度图
 & $UEPythonExe Scripts/Orbital/bake_orbital_heights.py
+
+# 1.1 赤砾星外壳。桌面 Python 需 NumPy、SciPy。只改着色代码时跳过烘焙，在构建命令加 -CalderaShaderOnly。
+python Scripts/Orbital/bake_caldera_regolith.py
+$regolith = @($UProject, '-run=pythonscript', "-script=$Proj/Scripts/Orbital/build_caldera_regolith.py", '-AllowCommandletRendering', '-d3d12', '-RenderOffScreen', '-AgentMode', '-unattended', '-nop4', '-SCCProvider=None', '-nosound')
+& $EditorCmdExe @regolith
+& $EditorCmdExe @regolith -CalderaVerify
+& ./Scripts/Orbital/orbital_smoke.ps1 -CalderaFractureTest
 
 # 2. 迁移已有行星材质并生成轨道建筑副本，再从磁盘回读检查投影连线
 & $EditorCmdExe $UProject -run=pythonscript "-script=$Proj/Scripts/Orbital/build_orbital_material.py" -unattended -AllowCommandletRendering -d3d12 -RenderOffScreen -nosound -nop4 -SCCProvider=None

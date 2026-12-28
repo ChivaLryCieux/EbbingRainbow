@@ -103,6 +103,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (EditCondition = "!bIceWorld"))
 	ECalderaEditorPreviewMode CalderaPreviewMode = ECalderaEditorPreviewMode::Intact;
 
+	/** 线性反照率倍率。1 保留原色，0.7 使砂岩变暗，不影响热缝和教堂。 */
+	UPROPERTY(EditAnywhere, Category="Orbital|Caldera", meta=(DisplayName="地表亮度", EditCondition="!bIceWorld", EditConditionHides, ClampMin="0", ClampMax="2"))
+	float SurfaceBrightness = 1.f;
+
+	UPROPERTY(EditAnywhere, Category="Orbital|Caldera", meta=(DisplayName="地表饱和度", EditCondition="!bIceWorld", EditConditionHides, ClampMin="0", ClampMax="2"))
+	float SurfaceSaturation = 1.f;
+
+	UPROPERTY(EditAnywhere, Category="Orbital|Caldera", meta=(DisplayName="地表染色", EditCondition="!bIceWorld", EditConditionHides, HideAlphaChannel))
+	FLinearColor SurfaceTint = FLinearColor::White;
+
+	void ApplyCalderaPalette(UMaterialInstanceDynamic* Surface) const;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (ClampMin = "300.0"))
 	float SurfaceRadius = 4950.f;
 
@@ -159,6 +171,7 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UProceduralMeshComponent> PreviewDustRing;
 
+	TWeakObjectPtr<UMaterialInstanceDynamic> PreviewRegolith;
 	FString BuiltPreviewKey;
 };
 

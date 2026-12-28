@@ -234,7 +234,8 @@ void FOrbitalBuilder::BuildOrbit1Caldera(int32 Seed)
 	{
 		Fracture->SetupAttachment(Pivot->GetRootComponent());
 		Fracture->RegisterComponent();
-		Fracture->Initialize(*Pivot->GetRootComponent(), Field->GetTerrain(), Radius, Steps);
+		Fracture->Initialize(*Pivot->GetRootComponent(), Field->GetTerrain(), Radius, Steps,
+			CalderaActor ? *CalderaActor : *GetDefault<AOrbitalPlanetActor>());
 		Stage.CalderaFracture = Fracture;
 	}
 

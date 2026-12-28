@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 
 class USceneComponent;
+class AOrbitalPlanetActor;
 class UMaterialInstanceDynamic;
 class UOrbitalTerrainMesh;
 struct FOrbitalTerrain;
@@ -107,6 +108,9 @@ namespace OrbitalCalderaRift
 	inline const FName ShelfTag(TEXT("CalderaShelf"));
 	inline const FName SolidTag(TEXT("CalderaSolid"));
 	inline const FName Shell0Tag(TEXT("CalderaShell0"));
+	inline const FName ChapelTag(TEXT("CalderaChapel"));
+	inline const FName ChapelGlassTag(TEXT("CalderaChapelGlass"));
+
 	inline const FName Shell1Tag(TEXT("CalderaShell1"));
 	inline const FName Shell2Tag(TEXT("CalderaShell2"));
 	inline const FName BreachPlugTag(TEXT("CalderaBreachPlug"));

@@ -21,6 +21,9 @@ class EBBINGRAINBOW_API AERLayerPlayerController : public APlayerController
 public:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	virtual void UpdateHiddenComponents(const FVector& ViewLocation, TSet<FPrimitiveComponentId>& HiddenComponents) override;
+
+	bool IsCameraModeActive() const { return bCameraMode; }
 
 	void RegisterCombatInputs();
 	void UnregisterCombatInputs();
@@ -37,6 +40,8 @@ public:
 	bool ProcessLayerInput(AERLayerGameModeBase& GM);
 
 private:
+	bool bCameraMode = false;
+
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UInputMappingContext>> RegisteredInputs;
 };

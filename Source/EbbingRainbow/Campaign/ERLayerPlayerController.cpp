@@ -7,6 +7,7 @@
 #include "Campaign/ERModalInputSubsystem.h"
 #include "Campaign/ERRewardSubsystem.h"
 #include "Campaign/ERWeaponSubsystem.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Core/ERAssetCatalog.h"
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputSubsystems.h"
@@ -14,6 +15,39 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "InputCoreTypes.h"
 #include "InputMappingContext.h"
+
+namespace
+{
+	// 武器挂在手部骨骼下，中间有非渲染节点，换枪时也会重新创建配件。
+	void HideViewModelTree(const USceneComponent* Node, TSet<FPrimitiveComponentId>& HiddenComponents)
+	{
+		if (const auto* Primitive = Cast<UPrimitiveComponent>(Node); Primitive && Primitive->IsRegistered())
+		{
+			HiddenComponents.Add(Primitive->GetPrimitiveSceneId());
+		}
+		for (const USceneComponent* Child : Node->GetAttachChildren())
+		{
+			if (Child)
+			{
+				HideViewModelTree(Child, HiddenComponents);
+			}
+		}
+	}
+}
+
+void AERLayerPlayerController::UpdateHiddenComponents(const FVector& ViewLocation, TSet<FPrimitiveComponentId>& HiddenComponents)
+{
+	Super::UpdateHiddenComponents(ViewLocation, HiddenComponents);
+	if (bCameraMode)
+	{
+		// 只过滤本地视图，保留驾驶、离船等流程对角色和武器的可见性控制。
+		const auto* Hero = Cast<AERFirstPersonCharacter>(GetPawn());
+		if (Hero && Hero->GetFirstPersonMesh())
+		{
+			HideViewModelTree(Hero->GetFirstPersonMesh(), HiddenComponents);
+		}
+	}
+}
 
 void AERLayerPlayerController::BeginPlay()
 {
@@ -152,6 +186,10 @@ bool AERLayerPlayerController::ProcessLayerInput(AERLayerGameModeBase& GM)
 	const EERModalKind ActiveModal = UERModalInputSubsystem::ResolveActiveModal(GM);
 	const bool bMapOpen = GM.ShouldToggleMapWithTab() && ActiveModal == EERModalKind::None && IsInputKeyDown(EKeys::Tab);
 	GM.SetMapOpen(bMapOpen);
+	if (ActiveModal == EERModalKind::None && !bMapOpen && WasInputKeyJustPressed(EKeys::C))
+	{
+		bCameraMode = !bCameraMode;
+	}
 
 	if (ActiveModal == EERModalKind::DeathOverlay)
 	{

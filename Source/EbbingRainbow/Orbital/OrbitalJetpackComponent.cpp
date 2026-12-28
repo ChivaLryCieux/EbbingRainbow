@@ -89,7 +89,7 @@ void UOrbitalJetpackComponent::UpdateThrustersAndFuel(
 				if (PC->IsInputKeyDown(EKeys::A)) { Right -= 1.f; }
 			}
 			if (PC->IsInputKeyDown(EKeys::SpaceBar)) { Up += 1.f; }
-			if (PC->IsInputKeyDown(EKeys::LeftControl) || PC->IsInputKeyDown(EKeys::C)) { Up -= 1.f; }
+			if (PC->IsInputKeyDown(EKeys::LeftControl)) { Up -= 1.f; }
 			bBoost = PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
 			bBrake = PC->IsInputKeyDown(EKeys::RightMouseButton) || PC->IsInputKeyDown(EKeys::X);
 		}

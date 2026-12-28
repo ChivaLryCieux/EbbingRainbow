@@ -7,6 +7,7 @@
 #include "Campaign/ERItemCatalog.h"
 #include "Campaign/ERItemPickup.h"
 #include "Campaign/ERLayerGameModeBase.h"
+#include "Campaign/ERLayerPlayerController.h"
 #include "Campaign/ERModalInputSubsystem.h"
 #include "Campaign/ERNPCActor.h"
 #include "Campaign/ERRelicCatalog.h"
@@ -487,6 +488,11 @@ void AERLayerHUD::DrawHUD()
 	const EERModalKind ActiveModal = UERModalInputSubsystem::ResolveActiveModal(*GM);
 	if (ActiveModal == EERModalKind::None && !GM->IsMapOpen())
 	{
+		const auto* PC = Cast<AERLayerPlayerController>(PlayerOwner);
+		if (PC && PC->IsCameraModeActive())
+		{
+			return;
+		}
 		DrawLayerPlayingHUD(GM, W, H, S);
 		DrawCommonCombatHUD(GM, RunSub, W, H, S);
 	}

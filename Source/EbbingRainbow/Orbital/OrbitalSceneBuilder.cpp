@@ -185,6 +185,7 @@ void AOrbitalStageActor::Tick(float DeltaSeconds)
 		return;
 	}
 
+	const double FrameStartSeconds = SolarSimTime;
 	SolarSimTime += EffectiveDt;
 	const FVector SunLoc = GetSunLocation();
 
@@ -192,6 +193,7 @@ void AOrbitalStageActor::Tick(float DeltaSeconds)
 		TRACE_CPUPROFILER_EVENT_SCOPE(Orbital_EvaluateBodies);
 		for (FOrbitalBodyRuntime& Body : Bodies)
 		{
+			Body.SyncCalderaSpin(FrameStartSeconds);
 			Body.AdvanceKinematics(SolarSimTime, SunLoc, EffectiveScale);
 		}
 		if (const auto* Oasis = FindBodyByKind(EOrbitalBodyKind::BarrelStation))

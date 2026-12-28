@@ -1,6 +1,7 @@
 #include "Orbital/OrbitalSolarSystem.h"
 #include "Environment/ERLightFilaments.h"
 #include "Orbital/OrbitalDetailGrid.h"
+#include "Orbital/OrbitalEditableActors.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
@@ -247,7 +248,8 @@ AOrbitalSolarPointLight::AOrbitalSolarPointLight(const FObjectInitializer& Objec
 		PointLightComponent->SetUseTemperature(true);
 		PointLightComponent->SetTemperature(OrbitalLighting::SolarKeyTemperatureKelvin);
 		PointLightComponent->SetLightColor(FLinearColor::White);
-		PointLightComponent->SetCastShadows(false);
+		PointLightComponent->SetCastShadows(true);
+		PointLightComponent->CastDynamicShadows = true;
 		PointLightComponent->SetSpecularScale(1.f);
 		PointLightComponent->SetDiffuseScale(1.f);
 		PointLightComponent->SetIndirectLightingIntensity(1.f);
@@ -384,6 +386,23 @@ float AOrbitalSunActor::GetHeatAlphaAtLocation(const FVector& WorldPoint) const
 		return 0.f;
 	}
 	return FMath::Clamp((HeatHazardRadius - Dist) / FMath::Max(1000.f, HeatHazardRadius - SunRadius), 0.f, 1.f);
+}
+
+void FOrbitalBodyRuntime::SyncCalderaSpin(double FrameStartSeconds)
+{
+	if (BodyKind != EOrbitalBodyKind::Planet) return;
+	const auto* Planet = Cast<AOrbitalPlanetActor>(PrimaryActor.Get());
+	if (!Planet || Planet->bIceWorld || !Planet->bUseOrbit) return;
+	const float Rate = Planet->Orbit.AxialSpinDegPerSec;
+	if (Rate == Orbit.AxialSpinDegPerSec || !FMath::IsFinite(Rate)) return;
+
+	// EvaluateTransform uses absolute time. Keep the angle at the start of this
+	// step by rebasing only the runtime copy, leaving the authored pose intact.
+	const double DeltaDeg = (double(Orbit.AxialSpinDegPerSec) - double(Rate)) * FrameStartSeconds;
+	const FVector Axis = Orbit.bProgradeAttitude || Orbit.bRadialAttitude ? FVector::ForwardVector : FVector::UpVector;
+	const FQuat Correction(Axis, FMath::DegreesToRadians(FMath::Fmod(DeltaDeg, 360.0)));
+	Orbit.AttitudeOffset = (Orbit.AttitudeOffset.Quaternion() * Correction).Rotator();
+	Orbit.AxialSpinDegPerSec = Rate;
 }
 
 void FOrbitalBodyRuntime::AdvanceKinematics(double SimTimeSeconds, const FVector& StarCenter, double TimeScale)

@@ -1,4 +1,5 @@
 #include "Orbital/OrbitalCalderaFracture.h"
+#include "Orbital/OrbitalCalderaChapel.h"
 #include "Orbital/OrbitalAudio.h"
 #include "Orbital/OrbitalCharacter.h"
 #include "Orbital/OrbitalEditableActors.h"
@@ -48,7 +49,8 @@ namespace
 	}
 }
 
-void UOrbitalCalderaFractureComponent::Initialize(USceneComponent& PlanetRoot, const FOrbitalTerrain& Terrain, float InRadiusCm, int32 InSteps)
+void UOrbitalCalderaFractureComponent::Initialize(USceneComponent& PlanetRoot, const FOrbitalTerrain& Terrain, float InRadiusCm,
+	int32 InSteps, const AOrbitalPlanetActor& Settings)
 {
 	AActor* Owner = PlanetRoot.GetOwner();
 	if (!Owner) return;
@@ -78,13 +80,8 @@ void UOrbitalCalderaFractureComponent::Initialize(USceneComponent& PlanetRoot, c
 	IntactSurfaceMesh->SetGenerateOverlapEvents(false);
 	IntactSurfaceMesh->SetCastShadow(true);
 	OrbitalCalderaRift::BuildIntactSurface(Terrain, *IntactSurfaceMesh, RadiusCm, InSteps);
-	if (auto* Strata = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalStrata.M_OrbitalStrata")))
-	{
-		auto* Surface = UMaterialInstanceDynamic::Create(Strata, Owner);
-		ApplyOrbitalStrataMaterialParams(Surface, false);
-		IntactSurfaceMesh->SetMaterial(0, Surface);
-	}
 	IntactSurfaceMesh->RegisterComponent();
+	Settings.ApplyCalderaPalette(Cast<UMaterialInstanceDynamic>(IntactSurfaceMesh->GetMaterial(0)));
 
 	UMaterialInstanceDynamic* GlowPtr = nullptr;
 	OrbitalCalderaRift::BuildIntactVentDetails(*IntactRoot, Terrain, RadiusCm, false, &GlowPtr);
@@ -150,6 +147,7 @@ void UOrbitalCalderaFractureComponent::Initialize(USceneComponent& PlanetRoot, c
 	OrbitalCalderaRift::BuildShell0Plates(Terrain, *Shell0Root, RadiusCm, InSteps, false, false, RawShell0, Shell0AnimData);
 	Shell0Plates.Reset();
 	for (UOrbitalTerrainMesh* M : RawShell0) Shell0Plates.Add(M);
+	if (!RawShell0.IsEmpty()) Settings.ApplyCalderaPalette(Cast<UMaterialInstanceDynamic>(RawShell0[0]->GetMaterial(0)));
 
 	TArray<UOrbitalTerrainMesh*> RawShell1;
 	TArray<UMaterialInstanceDynamic*> RawM1;
@@ -174,9 +172,30 @@ void UOrbitalCalderaFractureComponent::Initialize(USceneComponent& PlanetRoot, c
 	ShatteredColliders.Reset();
 	CollectTaggedSolids(ShatteredRoot, ShatteredColliders);
 
+	// Keep a single actor through detonation. Its collision follows the active
+	// support and never belongs to either list of disposable shell colliders.
+	if (!Settings.IsTemplate())
+	{
+		TArray<AActor*> Children;
+		Settings.GetAttachedActors(Children);
+		for (AActor* Child : Children)
+		{
+			if (auto* Chapel = Cast<AOrbitalCalderaChapel>(Child))
+			{
+				Chapel->BindToCrust(*IntactSurfaceMesh);
+				Chapels.Add(Chapel);
+			}
+		}
+	}
 	ResetToIntact();
 	UE_LOG(LogERWFC, Log, TEXT("[Orbital] Caldera fracture initialized: intact=%d shell0=%d shell1=%d shell2=%d solids=%d"),
 		IntactColliders.Num(), Shell0Plates.Num(), Shell1Clusters.Num(), Shell2Clusters.Num(), ShatteredColliders.Num());
+}
+
+void UOrbitalCalderaFractureComponent::MountChapels(bool bShattered)
+{
+	for (const auto& Chapel : Chapels)
+		if (Chapel.IsValid()) Chapel->SetShattered(bShattered);
 }
 
 void UOrbitalCalderaFractureComponent::SetSubtreeVisibility(USceneComponent* Root, bool bInVisible)
@@ -309,6 +328,7 @@ void UOrbitalCalderaFractureComponent::BeginShattering(AOrbitalCharacter* Hero)
 
 	State = ECalderaFractureState::Shattering;
 	StateTime = 0.0f;
+	MountChapels(true);
 
 	SetSubtreeVisibility(IntactRoot, false);
 	SetColliderListEnabled(IntactColliders, false);
@@ -360,6 +380,7 @@ void UOrbitalCalderaFractureComponent::FinalizeShattered()
 {
 	State = ECalderaFractureState::Shattered;
 	StateTime = ShatteringDuration;
+	MountChapels(true);
 
 	SetSubtreeVisibility(IntactRoot, false);
 	SetColliderListEnabled(IntactColliders, false);
@@ -413,6 +434,7 @@ void UOrbitalCalderaFractureComponent::ResetToIntact()
 
 	State = ECalderaFractureState::Intact;
 	StateTime = 0.0f;
+	MountChapels(false);
 
 	SetSubtreeVisibility(ShatteredRoot, false);
 	SetColliderListEnabled(ShatteredColliders, false);

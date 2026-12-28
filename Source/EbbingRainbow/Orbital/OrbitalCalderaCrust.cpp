@@ -105,9 +105,9 @@ namespace
 		TArray<int32> Indices;
 		TArray<FLinearColor> Masks;
 
-		int32 Vertex(const FVector& P, float Height, float Scarp)
+		int32 Vertex(const FVector& P, float Height, float Scarp, float Heat = 0.f)
 		{
-			Masks.Emplace(FMath::Clamp(Height, 0.f, 1.f), Scarp, 0.f, 1.f);
+			Masks.Emplace(FMath::Clamp(Height, 0.f, 1.f), Scarp, Heat, 1.f);
 			Normals.Add(FVector::ZeroVector);
 			return Points.Add(P);
 		}
@@ -281,11 +281,11 @@ namespace
 
 		// Recessed oxide seam between rock beds, then a torn, tapering underside.
 		const int32 Lip = Last;
-		struct FBed { double Depth, Width, Roughness; float Height, Scarp; bool bAllowFlange; };
+		struct FBed { double Depth, Width, Roughness; float Height, Scarp; bool bAllowFlange; float Heat = 0.f; };
 		const FBed Beds[] = {
 			{.09, 1.,   .012, .36f,  .86f, false},
 			{.32, .965, .022, .22f,  .98f, true},
-			{.37, .918, .017, .035f, .12f, true},
+			{.37, .918, .017, .035f, .12f, true, 1.f},
 			{.43, .966, .023, .29f,  .90f, true},
 			{.74, .89,  .048, .25f,  1.0f, true},
 			{1.,  .72,  .09,  .16f,  .95f, false},
@@ -301,13 +301,23 @@ namespace
 				const double RadialWidth = FMath::Max(0.25, Bed.Width * FlangeScale + Chip);
 				const FVector D = (C + Rim[I] * RadialWidth).GetSafeNormal();
 				const double R = Out.Points[Lip + I].Size() - Plate.Depth * (Bed.Depth - Chip);
-				Out.Vertex(D * R, Bed.Height, Bed.Scarp);
+				Out.Vertex(D * R, Bed.Height, Bed.Scarp, Bed.Heat);
 			}
 			Out.Join(Last, Next, N);
 			Last = Next;
 		}
 		const int32 Base = Out.Vertex(C * (BaseRadiusM - 1.35 * Plate.Depth), .18f, 1.f);
 		for (int32 I = 0; I < N; ++I) Out.Face(Last + I, Last + (I + 1) % N, Base);
+	}
+
+	// Preview vertices are in actor space, runtime vertices already include the planet scale.
+	UMaterialInstanceDynamic* CreateRegolithMID(UObject* Outer, float RadiusCm)
+	{
+		auto* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_CalderaRegolith.M_CalderaRegolith"));
+		if (!Base) return nullptr;
+		auto* MID = UMaterialInstanceDynamic::Create(Base, Outer);
+		MID->SetScalarParameterValue(TEXT("MetresPerUnit"), float(ReferenceRadius) / RadiusCm);
+		return MID;
 	}
 
 	UMaterialInstanceDynamic* CreateStrataMID(UObject* Outer, int32 LayerIndex)
@@ -478,13 +488,12 @@ void BuildIntactSurface(const FOrbitalTerrain& Terrain, UOrbitalTerrainMesh& Mes
 	// Build welded Cube-Sphere excluding quads near the borehole opening.
 	TMap<FIntVector, int32> GridIndex;
 	FCrustMesh Out;
-	const float ReliefM = FMath::Max(1.0f, float(3564.0 / Unit));
 	auto GetSphereVert = [&](const FIntVector& Key) -> int32
 	{
 		if (const int32* Found = GridIndex.Find(Key)) return *Found;
 		const FVector Dir = FVector(Key).GetSafeNormal();
 		const double H = double(Terrain.Offset(Dir)) / Unit;
-		const int32 Id = Out.Vertex(Dir * (ReferenceRadius + H), float(.5 + .5 * H / ReliefM), 0.f);
+		const int32 Id = Out.Vertex(Dir * (ReferenceRadius + H), float(.5 + H / 71.28), 0.f);
 		GridIndex.Add(Key, Id);
 		return Id;
 	};
@@ -586,7 +595,7 @@ void BuildIntactSurface(const FOrbitalTerrain& Terrain, UOrbitalTerrainMesh& Mes
 
 	constexpr int32 RimSegs = 24;
 	FRandomStream RockNoise(0xB04E);
-	auto MakeRing = [&](double RadiusM, double DepthM, double JitterM, float HeightVal, float ScarpVal, bool bFollowTerrain)
+	auto MakeRing = [&](double RadiusM, double DepthM, double JitterM, float HeightVal, float ScarpVal, bool bFollowTerrain, float Heat)
 	{
 		TArray<int32> Ring;
 		Ring.Reserve(RimSegs);
@@ -599,12 +608,12 @@ void BuildIntactSurface(const FOrbitalTerrain& Terrain, UOrbitalTerrainMesh& Mes
 			const double BaseH = bFollowTerrain ? (double(Terrain.Offset(SurfDir)) / Unit) : VentH;
 			const double RadCm = ReferenceRadius + BaseH + DepthM + RockNoise.FRandRange(-float(JitterM * 0.35), float(JitterM * 0.35));
 			const FVector P = VentDir * RadCm + Radial * RMod;
-			Ring.Add(Out.Vertex(P, HeightVal, ScarpVal));
+			Ring.Add(Out.Vertex(P, HeightVal, ScarpVal, Heat));
 		}
 		return Ring;
 	};
 
-	const TArray<int32> RimRing = MakeRing(VentRimRadiusM, 2.4, 0.55, 0.56f, 0.35f, true);
+	const TArray<int32> RimRing = MakeRing(VentRimRadiusM, 2.4, 0.55, 0.56f, 0.35f, true, 0.f);
 	// Stitch OuterLoop (sorted CCW) to RimRing (sorted CCW, starting at angle 0).
 	if (OuterLoop.Num() >= 3)
 	{
@@ -669,13 +678,13 @@ void BuildIntactSurface(const FOrbitalTerrain& Terrain, UOrbitalTerrainMesh& Mes
 	}
 
 	// Build crater rim bevel -> throat -> stepped volcanic shaft -> molten pit floor.
-	struct FShaftRing { double Radius, Depth, Jitter; float Height, Scarp; bool bFollowTerrain; };
+	struct FShaftRing { double Radius, Depth, Jitter; float Height, Scarp; bool bFollowTerrain; float Heat = 0.f; };
 	const FShaftRing Shaft[] = {
 		{ 8.4,   0.5, 0.42, 0.42f, 0.65f, true},
 		{ 6.8,  -5.5, 0.35, 0.28f, 0.92f, false},
 		{ 6.4, -12.0, 0.32, 0.24f, 0.96f, false},
 		{ 5.6, -19.5, 0.28, 0.20f, 0.98f, false},
-		{ 5.9, -24.5, 0.24, 0.04f, 0.14f, false}, // Glowing recessed magma seam
+		{ 5.9, -24.5, 0.24, 0.04f, 0.14f, false, 1.f}, // Glowing recessed magma seam
 		{ 5.0, -31.5, 0.26, 0.16f, 0.96f, false},
 		{ 4.5, -38.0, 0.20, 0.08f, 0.80f, false}
 	};
@@ -684,7 +693,7 @@ void BuildIntactSurface(const FOrbitalTerrain& Terrain, UOrbitalTerrainMesh& Mes
 	for (int32 S = 0; S < int32(UE_ARRAY_COUNT(Shaft)); ++S)
 	{
 		const FShaftRing& Spec = Shaft[S];
-		const TArray<int32> NextRing = MakeRing(Spec.Radius, Spec.Depth, Spec.Jitter, Spec.Height, Spec.Scarp, Spec.bFollowTerrain);
+		const TArray<int32> NextRing = MakeRing(Spec.Radius, Spec.Depth, Spec.Jitter, Spec.Height, Spec.Scarp, Spec.bFollowTerrain, Spec.Heat);
 		for (int32 I = 0; I < RimSegs; ++I)
 		{
 			const int32 J = (I + 1) % RimSegs;
@@ -699,7 +708,7 @@ void BuildIntactSurface(const FOrbitalTerrain& Terrain, UOrbitalTerrainMesh& Mes
 		PrevRing = NextRing;
 	}
 
-	const int32 FloorCentre = Out.Vertex(VentDir * (VentSurfaceR - 39.5), 0.02f, 0.10f);
+	const int32 FloorCentre = Out.Vertex(VentDir * (VentSurfaceR - 39.5), 0.02f, 0.10f, 1.f);
 	for (int32 I = 0; I < RimSegs; ++I)
 	{
 		const int32 J = (I + 1) % RimSegs;
@@ -707,6 +716,7 @@ void BuildIntactSurface(const FOrbitalTerrain& Terrain, UOrbitalTerrainMesh& Mes
 	}
 
 	Out.Commit(Mesh, Unit, true);
+	if (auto* Surface = CreateRegolithMID(&Mesh, RadiusCm)) Mesh.SetMaterial(0, Surface);
 }
 
 void BuildShell0Plates(const FOrbitalTerrain& Terrain, USceneComponent& Parent, float RadiusCm, int32 Steps,
@@ -734,7 +744,7 @@ void BuildShell0Plates(const FOrbitalTerrain& Terrain, USceneComponent& Parent, 
 	OutAnimData.Reset();
 	if (OutMIDs) OutMIDs->Reset();
 
-	UMaterialInstanceDynamic* SharedMID = CreateStrataMID(Owner, 0);
+	UMaterialInstanceDynamic* SharedMID = CreateRegolithMID(Owner, RadiusCm);
 	if (OutMIDs && SharedMID) OutMIDs->Add(SharedMID);
 
 	for (int32 P = 0; P < SiteCount; ++P)
@@ -765,6 +775,7 @@ void BuildShell0Plates(const FOrbitalTerrain& Terrain, USceneComponent& Parent, 
 		if (SharedMID) Mesh->SetMaterial(0, SharedMID);
 
 		const FVector SiteDir = Sites[P];
+		if (!Plate.bIsBreachPlug) Mesh->PlateSiteDir = SiteDir;
 		FVector Ax, Ay;
 		SiteDir.FindBestAxisVectors(Ax, Ay);
 		const FVector TiltAxis = (Ax * FMath::Cos(P * 2.4) + Ay * FMath::Sin(P * 2.4)).GetSafeNormal();

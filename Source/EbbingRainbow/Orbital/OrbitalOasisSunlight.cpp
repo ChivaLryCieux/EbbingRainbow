@@ -18,8 +18,8 @@ void AOrbitalStageActor::InitOasisSunlight()
 		TEXT("/Game/Orbital/Oasis/M_OasisSunWindows.M_OasisSunWindows")))
 	{
 		OasisWindows = UMaterialInstanceDynamic::Create(Mask, this);
-		// One tight shadow frustum from Languen V instead of six solar-system-sized
-		// point-light faces. The two light functions partition the same flux.
+		// Concentrate shadow resolution inside the cylinder. The two light functions
+		// partition the same flux with the shadowed stellar point light.
 		CanopyWindows = UMaterialInstanceDynamic::Create(Mask, this);
 		CanopyWindows->SetScalarParameterValue(TEXT("SunPass"), 1.f);
 		CanopySun = NewObject<USpotLightComponent>(this, TEXT("OasisCanopySun"));
@@ -92,7 +92,8 @@ void AOrbitalStageActor::UpdateOasisSunlight()
 		Upload(TEXT("SunLocal"), SunLocal);
 		Window->SetScalarParameterValue(TEXT("SunlitGain"), Oasis->SunlitGain);
 		Window->SetScalarParameterValue(TEXT("Transmission"), Oasis->WindowTransmission);
-		Window->SetScalarParameterValue(TEXT("SunSlope"), Key->SourceRadius / FMath::Max(1., Offset.Length()));
+		const float Disc = SunActor ? SunActor->SunRadius : OrbitalLighting::PhotosphereRadius;
+		Window->SetScalarParameterValue(TEXT("SunSlope"), Disc / FMath::Max(1., Offset.Length()));
 	}
 	if (Key->LightFunctionMaterial != OasisWindows)
 	{

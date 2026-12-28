@@ -6,6 +6,7 @@
 #include "OrbitalCalderaFracture.generated.h"
 
 class AOrbitalCharacter;
+class AOrbitalCalderaChapel;
 class AOrbitalSeismicBomb;
 class UMaterialInstanceDynamic;
 class UOrbitalTerrainMesh;
@@ -35,7 +36,8 @@ public:
 	static constexpr float DetonatingDuration = 1.8f;
 	static constexpr float ShatteringDuration = 3.4f;
 
-	void Initialize(USceneComponent& PlanetRoot, const FOrbitalTerrain& Terrain, float InRadiusCm, int32 InSteps);
+	void Initialize(USceneComponent& PlanetRoot, const FOrbitalTerrain& Terrain, float InRadiusCm, int32 InSteps,
+		const AOrbitalPlanetActor& Settings);
 	void Update(double DeltaSeconds, AOrbitalCharacter* Hero);
 
 	bool TryLatchBomb(const FVector& BombWorldLoc, FVector& OutPocketWorldLoc) const;
@@ -65,6 +67,8 @@ private:
 	void ApplyDetonatingVisuals(float Alpha, AOrbitalCharacter* Hero, float DeltaSeconds);
 	void ApplyShatteringVisuals(float Alpha);
 	void SetSubtreeVisibility(USceneComponent* Root, bool bInVisible);
+	void MountChapels(bool bShattered);
+	TArray<TWeakObjectPtr<AOrbitalCalderaChapel>> Chapels;
 	void SetColliderListEnabled(const TArray<TObjectPtr<UPrimitiveComponent>>& List, bool bEnabled);
 
 	ECalderaFractureState State = ECalderaFractureState::Intact;

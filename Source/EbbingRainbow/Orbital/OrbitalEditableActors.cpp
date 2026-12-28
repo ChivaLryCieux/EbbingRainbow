@@ -1,4 +1,5 @@
 #include "Orbital/OrbitalEditableActors.h"
+#include "Orbital/OrbitalCalderaChapel.h"
 #include "Orbital/OrbitalCalderaRift.h"
 #include "Orbital/OrbitalGlacierSite.h"
 #include "Orbital/OrbitalSceneBuilder.h"
@@ -181,8 +182,17 @@ int32 AOrbitalPlanetActor::GetClampedSteps() const
 	return FMath::Max(16, Even);
 }
 
+void AOrbitalPlanetActor::ApplyCalderaPalette(UMaterialInstanceDynamic* Surface) const
+{
+	if (!Surface) return;
+	Surface->SetScalarParameterValue(TEXT("SurfaceBrightness"), SurfaceBrightness);
+	Surface->SetScalarParameterValue(TEXT("SurfaceSaturation"), SurfaceSaturation);
+	Surface->SetVectorParameterValue(TEXT("SurfaceTint"), SurfaceTint);
+}
+
 void AOrbitalPlanetActor::ConsumeForRuntime()
 {
+	PreviewRegolith.Reset();
 	if (PreviewRoot)
 	{
 		TArray<USceneComponent*> PreviewChildren;
@@ -241,6 +251,7 @@ void AOrbitalPlanetActor::OnConstruction(const FTransform& Transform)
 		bHasDustRing ? 1 : 0, DustRingInner * DustRingScale, GetLocalDustOuter(), *DustRingRotation.ToCompactString());
 	if ((PreviewTerrain || PreviewRoot) && BuiltPreviewKey == Key && (bHasDustRing == (PreviewDustRing != nullptr)))
 	{
+		ApplyCalderaPalette(PreviewRegolith.Get());
 		return;
 	}
 
@@ -265,6 +276,7 @@ void AOrbitalPlanetActor::OnConstruction(const FTransform& Transform)
 		TArray<OrbitalCalderaRift::FShell0PlateAnim> DummyAnim;
 		TArray<FVector> DummyD1, DummyD2;
 		OrbitalCalderaRift::BuildShell0Plates(Terrain, *PreviewRoot, SurfaceRadius, Steps, true, true, DummyPlates, DummyAnim);
+		if (!DummyPlates.IsEmpty()) PreviewRegolith = Cast<UMaterialInstanceDynamic>(DummyPlates[0]->GetMaterial(0));
 		OrbitalCalderaRift::BuildInnerShellClusters(1, *PreviewRoot, SurfaceRadius, true, DummyS1, DummyD1);
 		OrbitalCalderaRift::BuildInnerShellClusters(2, *PreviewRoot, SurfaceRadius, true, DummyS2, DummyD2);
 		OrbitalCalderaRift::BuildShatteredCoreAndDebris(*PreviewRoot, *PreviewRoot, SurfaceRadius, true);
@@ -285,11 +297,14 @@ void AOrbitalPlanetActor::OnConstruction(const FTransform& Transform)
 		Terrain.Build(*PreviewTerrain, SurfaceRadius, Steps, bIceWorld);
 		PreviewTerrain->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
-		if (UMaterialInterface* Strata = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalStrata.M_OrbitalStrata")))
+		if (bIceWorld)
 		{
-			UMaterialInstanceDynamic* Surface = UMaterialInstanceDynamic::Create(Strata, this);
-			ApplyOrbitalStrataMaterialParams(Surface, bIceWorld);
-			PreviewTerrain->SetMaterial(0, Surface);
+			if (auto* Strata = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalStrata.M_OrbitalStrata")))
+			{
+				auto* Surface = UMaterialInstanceDynamic::Create(Strata, this);
+				ApplyOrbitalStrataMaterialParams(Surface, true);
+				PreviewTerrain->SetMaterial(0, Surface);
+			}
 		}
 		PreviewTerrain->RegisterComponent();
 		if (!bIceWorld)
@@ -298,9 +313,11 @@ void AOrbitalPlanetActor::OnConstruction(const FTransform& Transform)
 #if WITH_EDITORONLY_DATA
 			PreviewRoot->bIsEditorOnly = true;
 #endif
+			PreviewTerrain->ComponentTags.Add(OrbitalCalderaRift::IntactTag);
 			PreviewRoot->SetupAttachment(PreviewTerrain);
 			PreviewRoot->RegisterComponent();
 			OrbitalCalderaRift::BuildIntactVentDetails(*PreviewRoot, Terrain, SurfaceRadius, true);
+			PreviewRegolith = Cast<UMaterialInstanceDynamic>(PreviewTerrain->GetMaterial(0));
 		}
 		else
 		{
@@ -333,6 +350,14 @@ void AOrbitalPlanetActor::OnConstruction(const FTransform& Transform)
 		}
 	}
 
+	if (!bIceWorld)
+	{
+		ApplyCalderaPalette(PreviewRegolith.Get());
+		TArray<AActor*> Attached;
+		GetAttachedActors(Attached);
+		for (AActor* Child : Attached)
+			if (auto* Chapel = Cast<AOrbitalCalderaChapel>(Child)) Chapel->RefreshPreviewPose();
+	}
 	if (bHasDustRing)
 	{
 		PreviewDustRing = CreateOrbitalDustRingMesh(

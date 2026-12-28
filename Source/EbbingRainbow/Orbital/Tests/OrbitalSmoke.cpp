@@ -1,6 +1,7 @@
 #include "Campaign/Tests/ERSmokeDriverSubsystem.h"
 
 #if !UE_BUILD_SHIPPING
+#include "Orbital/Tests/OrbitalShadowBench.h"
 #include "Campaign/ERCombatVFX.h"
 #include "NiagaraComponent.h"
 #include "NiagaraDataInterfaceArrayFunctionLibrary.h"
@@ -26,6 +27,7 @@
 #include "Components/ArrowComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/PoseableMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Orbital/OrbitalOasisAtmosphere.h"
@@ -137,6 +139,21 @@ namespace
 	};
 
 	FOrbitSparkProbe GMuzzleProbe, GImpactProbe;
+
+	bool CheckCameraMode(APlayerController& PC, AOrbitalCharacter& Hero, bool bExpected)
+	{
+		const auto* Controller = Cast<AOrbitalPlayerController>(&PC);
+		const auto* Arms = Hero.GetFirstPersonMesh();
+		auto* Rifle = Hero.GetSanctumRifle();
+		const auto* Gun = Rifle ? Cast<UStaticMeshComponent>(Rifle->GetDefaultSubobjectByName(TEXT("RifleFirstPersonMesh"))) : nullptr;
+		if (!Controller || Controller->IsCameraModeActive() != bExpected || !Arms || !Gun) return false;
+
+		TSet<FPrimitiveComponentId> Hidden;
+		PC.BuildHiddenComponentList(Hero.GetPawnViewLocation(), Hidden);
+		return Hidden.Contains(Arms->GetPrimitiveSceneId()) == bExpected
+			&& Hidden.Contains(Gun->GetPrimitiveSceneId()) == bExpected
+			&& !Hidden.Contains(Hero.GetMesh()->GetPrimitiveSceneId());
+	}
 
 	bool CheckGreenwayLinks(UOrbitalPillarLinks& Links, const FOrbitalOasisTrial& Trial)
 	{
@@ -291,6 +308,15 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 	AOrbitalCharacter* Hero = PC ? Cast<AOrbitalCharacter>(PC->GetPawn()) : nullptr;
 	UOrbitalMovementComponent* Move = Hero ? Hero->GetOrbitalMovement() : nullptr;
 	AOrbitalStageActor* StageActor = GM ? GM->GetStageActor() : nullptr;
+	if (FParse::Param(FCommandLine::Get(), TEXT("SolarShadowBench")))
+	{
+		if (PC && StageActor && OrbitalShadowBench::Step(*PC, *StageActor))
+		{
+			bOrbitalSmokeActive = false;
+			UKismetSystemLibrary::QuitGame(World, PC, EQuitPreference::Quit, true);
+		}
+		return;
+	}
 	if (!World || !GM || !PC || !Hero || !Move)
 	{
 		return;
@@ -2516,8 +2542,8 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			FMath::Abs(SolarKey->Temperature - OrbitalLighting::SolarKeyTemperatureKelvin) > 1.f ||
 			SolarKey->AttenuationRadius < OrbitalLighting::SolarKeyAttenuationRadius * 0.99f ||
 			FMath::Abs(SolarKey->SourceRadius - OrbitalLighting::SolarKeySourceRadius) > 1.f ||
-			FMath::Abs(SolarKey->SourceRadius - SunActor->SunRadius) > 1.f ||
-			SolarKey->CastShadows)
+			FMath::Abs(SunActor->SunRadius - OrbitalLighting::PhotosphereRadius) > 1.f ||
+			!SolarKey->CastShadows || !SolarKey->CastDynamicShadows || SolarKey->Mobility != EComponentMobility::Movable)
 		{
 			Fail(FString::Printf(TEXT("Solar key light is not the calibrated inverse-square point light: inverseSq=%d units=%d intensity=%.0f temp=%.0f radius=%.0f sourceRadius=%.0f shadows=%d"),
 				SolarKey->bUseInverseSquaredFalloff ? 1 : 0, int32(SolarKey->IntensityUnits), SolarKey->Intensity,
@@ -2636,7 +2662,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			Fail(FString::Printf(TEXT("Expected 5 editor-authored physical habitat fill lights, got %d"), PhysicalHabitatLights));
 			return;
 		}
-		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Editor lighting rig PASS: SolarPointLight cd=%.0f temp=%.0fK source=%.0fcm, directional=0, habitatFill=%d"),
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Editor lighting rig PASS: SolarPointLight cd=%.0f temp=%.0fK source=%.0fcm, dynamicShadows=1 directional=0, habitatFill=%d"),
 			SolarKey->Intensity, SolarKey->Temperature, SolarKey->SourceRadius, PhysicalHabitatLights);
 		for (int32 I = 0; I + 1 < Bodies.Num(); ++I)
 		{
@@ -3124,6 +3150,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				Move->StopMovementImmediately();
 				Hero->RefreshOrbitalFrameAfterTeleport();
 			}
+			Key(EKeys::C, true);
 			SmokePhase = 20;
 			SmokePhaseTime = 0.f;
 			break;
@@ -3180,6 +3207,8 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				return;
 			}
 			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Skiff nose boarding lane PASS %s"), *BoardingPoint.ToString());
+			Key(EKeys::C, false);
+			if (!CheckCameraMode(*PC, *Hero, true)) return Fail(TEXT("C did not hide arms and rifle before boarding"));
 			Key(EKeys::F,true);
 			SmokePhase = 21;
 			SmokePhaseTime = 0.f;
@@ -3333,6 +3362,8 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			Fail(TEXT("Skiff exit did not restore pilot, mooring and canopy movement"));
 			return;
 		}
+		if (!CheckCameraMode(*PC, *Hero, true)) return Fail(TEXT("Camera mode lost on Skiff exit"));
+		Key(EKeys::C, true);
 		SmokePhase = 27;
 		SmokePhaseTime = 0.f;
 		break;
@@ -3340,6 +3371,9 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 	case 27:
 	{
 		if (SmokePhaseTime < .74f) break;
+		Key(EKeys::C, false);
+		if (!CheckCameraMode(*PC, *Hero, false)) return Fail(TEXT("Second C did not restore arms and rifle"));
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Camera mode C + Skiff boarding/exit + C restore PASS"));
 		if (!CheckCanopy(*Ship, ECanopyPose::Stowed) || Ship->FindComponentByClass<UPoseableMeshComponent>())
 		{
 			Fail(TEXT("Skiff canopy did not retract above the seat"));
@@ -3660,7 +3694,8 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			TInlineComponentArray<UProceduralMeshComponent*> Meshes(GlacierBody->Pivot);
 			for (UProceduralMeshComponent* Mesh : Meshes)
 			{
-				if (!Mesh || !Mesh->IsCollisionEnabled()) continue;
+				// CheckGlacierSite already checks the collidable annulus separately from the spherical terrain.
+				if (!Mesh || !Mesh->IsCollisionEnabled() || Mesh->ComponentHasTag(TEXT("OrbitalDustRing"))) continue;
 				const auto* Section = Mesh->GetProcMeshSection(0);
 				if (!Section || !Mesh->GetMaterial(0) || Mesh->GetMaterial(0)->GetMaterial()->GetFName() != TEXT("M_OrbitalStrata")
 					|| Section->ProcIndexBuffer.Num() != (Section->ProcVertexBuffer.Num() - 2) * 6)

@@ -11,6 +11,8 @@ class UOrbitalTerrainMesh final : public UProceduralMeshComponent
 {
 	GENERATED_BODY()
 public:
+	// Caldera outer plates share an origin. Use the original site before fracture.
+	FVector PlateSiteDir = FVector::ZeroVector;
 	virtual void GetMeshId(FString& OutMeshId) override { OutMeshId = GeometryKey; }
 	void IdentifySurface(const TArray<FVector>& Positions, const TArray<int32>& Indices);
 
