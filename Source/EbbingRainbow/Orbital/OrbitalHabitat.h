@@ -177,6 +177,9 @@ private:
 
 	UPROPERTY(Transient, DuplicateTransient)
 	TArray<TObjectPtr<USceneComponent>> PillarLinksPreviewComponents;
+
+	UPROPERTY(Transient, DuplicateTransient)
+	TWeakObjectPtr<USceneComponent> MeridianZiplinePreview;
 #endif
 
 	bool bAxialLightsActive = true;

@@ -137,6 +137,13 @@ void UOrbitalMovementComponent::TickComponent(
 			// A tilting wall transitions from walkable to a slide. Air braking
 			// cancels the tangential gravity every frame if applied at contact.
 			// Scope the override to this movement step, leaving free flight alone.
+			if (IsFalling() && OrbitalChar->IsInRadialArrivalGlide())
+			{
+				TGuardValue<float> Slide(BrakingDecelerationFalling, 0.f);
+				TGuardValue<float> Friction(FallingLateralFriction, 0.f);
+				Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+				return;
+			}
 			if (IsFalling() && OrbitalChar->GetActiveSurfaceAltitude() < 170.f)
 			{
 				const auto* Stage = OrbitalChar->GetStageActor();

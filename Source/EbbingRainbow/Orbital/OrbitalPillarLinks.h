@@ -5,10 +5,24 @@
 #include "OrbitalPillarLinks.generated.h"
 
 class AOrbitalHabitat;
+class AOrbitalReliquaryActor;
 class UNiagaraComponent;
 class UStaticMeshComponent;
 class UOrbitalPillarLinks;
 struct FOasisPillarSite;
+
+enum class EOrbitalZiplineMode : uint8
+{
+	OasisCylinder,
+	MeridianRadial,
+	ReliquaryCube
+};
+
+struct FReliquaryPillarLinkNode
+{
+	int32 FaceIndex = 0; // 0:-X, 1:+X, 2:+Y, 3:-Y, 4:+Z, 5:-Z
+	UStaticMeshComponent* Tip = nullptr;
+};
 
 struct FOrbitalZiplineEdge
 {
@@ -31,7 +45,7 @@ struct FOrbitalZiplineHit
 	float AimAngleDeg = 0.f;
 };
 
-/** Unified habitat pillar laser network: 12 stems, per-strip nearest-neighbor links, and cross-strip endpoint triangles. */
+/** Unified habitat/station pillar laser network (Oasis cylinder, Meridian radial shuttles, Reliquary cube loop). */
 UCLASS(Transient)
 class UOrbitalPillarLinks final : public USceneComponent
 {
@@ -43,6 +57,19 @@ public:
 		USceneComponent* Parent, AOrbitalHabitat* Habitat,
 		TConstArrayView<FOasisPillarSite> Sites,
 		TConstArrayView<UStaticMeshComponent*> TipsBySite,
+		bool bPreview);
+
+	/** Creates the 3 symmetric radial shuttle ziplines on Meridian (60/180/300 deg, staggered from 0/120/240 trusses). */
+	static UOrbitalPillarLinks* CreateForMeridian(
+		USceneComponent* Parent,
+		const FVector& HullScale,
+		bool bPreview);
+
+	/** Creates the 24-pillar Reliquary zipline network: 6 faces x 4 pillars, with cross-face loop on +Z/+Y/-Z/-Y. */
+	static UOrbitalPillarLinks* CreateForReliquary(
+		USceneComponent* Parent,
+		AOrbitalReliquaryActor* StyleSourceReliquary,
+		TConstArrayView<FReliquaryPillarLinkNode> Nodes,
 		bool bPreview);
 
 	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
@@ -72,15 +99,21 @@ public:
 
 	int32 GetOverheadEdgeCount() const { return OverheadEdgeCount; }
 	int32 GetTotalEdgeCount() const { return Edges.Num(); }
+	EOrbitalZiplineMode GetMode() const { return Mode; }
+	bool IsRadialShuttle() const { return Mode == EOrbitalZiplineMode::MeridianRadial; }
+	UNiagaraComponent* GetBeamComponent() const { return Beams.Get(); }
 
 private:
 	void Build();
+	void BuildMeridian(const FVector& HullScale);
+	void BuildReliquary(TConstArrayView<FReliquaryPillarLinkNode> Nodes);
 	void CreateBeams(bool bPreview);
 	void UpdateBeams(bool bInitialize);
 	FVector GetNodeLocal(int32 NodeIndex) const;
 
 	TArray<TWeakObjectPtr<UStaticMeshComponent>> Tips;
 	TWeakObjectPtr<AOrbitalHabitat> StyleSource;
+	TWeakObjectPtr<AOrbitalReliquaryActor> ReliquaryStyleSource;
 	TWeakObjectPtr<UNiagaraComponent> Beams;
 	FLinearColor LastStyle = FLinearColor::Transparent;
 	TArray<FVector> TipNodes;
@@ -89,4 +122,5 @@ private:
 	TArray<FOrbitalZiplineEdge> Edges;
 	TArray<TArray<int32>> IncidentOverheadEdges;
 	int32 OverheadEdgeCount = 0;
+	EOrbitalZiplineMode Mode = EOrbitalZiplineMode::OasisCylinder;
 };

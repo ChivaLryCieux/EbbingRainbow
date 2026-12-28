@@ -12,7 +12,12 @@
 #include "Orbital/OrbitalGravitySubsystem.h"
 #include "Orbital/OrbitalHabitat.h"
 #include "Orbital/OrbitalMonolithCube.h"
+#include "Orbital/OrbitalPillarLinks.h"
 #include "Orbital/OrbitalSolarSystem.h"
+#include "Camera/CameraComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Core/ERLog.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/World.h"
@@ -96,10 +101,31 @@ void AOrbitalStageActor::BuildStage(int32 Seed)
 	Zones.Reset();
 	Targets.Reset();
 	MonolithCubes.Reset();
+	Reliquary.Shutdown();
 	OasisTrial.Reset();
 	CalderaFracture.Reset();
 	CalderaShifter.Reset();
 	GlacierAtmosphere.Reset();
+	if (UOrbitalPillarLinks* Links = MeridianZiplines.Get())
+	{
+		Links->DestroyComponent();
+	}
+	MeridianZiplines.Reset();
+	if (CanopySun)
+	{
+		CanopySun->DestroyComponent();
+		CanopySun = nullptr;
+	}
+	if (LocalSolarSun)
+	{
+		LocalSolarSun->DestroyComponent();
+		LocalSolarSun = nullptr;
+	}
+	if (SolarSyncComp)
+	{
+		SolarSyncComp->DestroyComponent();
+		SolarSyncComp = nullptr;
+	}
 
 	FOrbitalBuilder Builder(*this);
 	Builder.BuildSky();
@@ -138,9 +164,78 @@ void AOrbitalStageActor::BuildStage(int32 Seed)
 
 void AOrbitalStageActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (UOrbitalPillarLinks* Links = MeridianZiplines.Get())
+	{
+		Links->DestroyComponent();
+	}
+	MeridianZiplines.Reset();
+	if (SolarKey.IsValid() && OasisWindows && SolarKey->LightFunctionMaterial == OasisWindows)
+	{
+		SolarKey->SetLightFunctionMaterial(nullptr);
+	}
+	if (SolarSyncComp)
+	{
+		SolarSyncComp->DestroyComponent();
+		SolarSyncComp = nullptr;
+	}
+	if (LocalSolarSun)
+	{
+		LocalSolarSun->DestroyComponent();
+		LocalSolarSun = nullptr;
+	}
+	if (CanopySun)
+	{
+		CanopySun->DestroyComponent();
+		CanopySun = nullptr;
+	}
 	Satellite.Shutdown();
+	Reliquary.Shutdown();
 	OasisTrial.Reset();
 	Super::EndPlay(EndPlayReason);
+}
+
+bool AOrbitalStageActor::FindAimedZipline(const AOrbitalCharacter& Hero, FOrbitalZiplineHit& OutHit) const
+{
+	if (OasisTrial.FindAimedZipline(Hero, OutHit))
+	{
+		return true;
+	}
+	if (const UOrbitalPillarLinks* Links = MeridianZiplines.Get())
+	{
+		if (!Hero.IsPiloting() && !Hero.IsRidingZipline() && Hero.GetZiplineReboardCooldown() <= 0.f)
+		{
+			const FVector LocalHero = Links->GetComponentTransform().InverseTransformPosition(Hero.GetActorLocation());
+			const double Radial = FMath::Sqrt(LocalHero.Y * LocalHero.Y + LocalHero.Z * LocalHero.Z);
+			if (FMath::Abs(LocalHero.X) <= 25000.0 && Radial <= 86000.0)
+			{
+				if (const UCameraComponent* Cam = Hero.GetFirstPersonCameraComponent())
+				{
+					return Links->FindAimedZipline(Cam->GetComponentLocation(), Hero.GetViewQuat().GetForwardVector(), &Hero, OutHit);
+				}
+			}
+		}
+	}
+	if (const UOrbitalPillarLinks* Links = Reliquary.GetPillarLinks())
+	{
+		if (!Hero.IsPiloting() && !Hero.IsRidingZipline() && Hero.GetZiplineReboardCooldown() <= 0.f)
+		{
+			const FVector LocalHero = Links->GetComponentTransform().InverseTransformPosition(Hero.GetActorLocation());
+			if (LocalHero.GetAbsMax() <= 96000.0 && !FOrbitalReliquary::IsInsideCore(LocalHero))
+			{
+				if (const UCameraComponent* Cam = Hero.GetFirstPersonCameraComponent())
+				{
+					return Links->FindAimedZipline(Cam->GetComponentLocation(), Hero.GetViewQuat().GetForwardVector(), &Hero, OutHit);
+				}
+			}
+		}
+	}
+	return false;
+}
+
+bool AOrbitalStageActor::TryBoardZipline(AOrbitalCharacter& Hero) const
+{
+	FOrbitalZiplineHit Hit;
+	return FindAimedZipline(Hero, Hit) && Hero.BoardZipline(Hit);
 }
 
 void AOrbitalStageActor::Tick(float DeltaSeconds)

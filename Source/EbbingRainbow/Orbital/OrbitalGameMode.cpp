@@ -14,6 +14,7 @@
 #include "Orbital/OrbitalHabitat.h"
 #include "Orbital/OrbitalOasisHall.h"
 #include "Orbital/OrbitalHUD.h"
+#include "Orbital/OrbitalJetpackComponent.h"
 #include "Orbital/OrbitalMovementComponent.h"
 #include "Orbital/OrbitalOasisGameplay.h"
 #include "Orbital/OrbitalPlayerController.h"
@@ -264,14 +265,14 @@ void AOrbitalGameMode::ShowFrontEnd(APlayerController* PC, bool bFromPause)
 		{
 			TArray<UERHallHUD::FERFrontEndDebugAction> DebugActions;
 
-			// 1. Toggle God Mode (invincibility)
+			// 1. Toggle God Mode (invincibility and unlimited suit fuel)
 			{
 				UERHallHUD::FERFrontEndDebugAction Act;
 				Act.Id = TEXT("ToggleGodMode");
 				Act.LabelProvider = [this]() -> FText
 				{
 					const UERRunSubsystem* RunSub = UERRunSubsystem::Get(this);
-					return (RunSub && RunSub->IsGodMode()) ? INVTEXT("无敌：已开启（点击关闭）") : INVTEXT("开启无敌");
+					return (RunSub && RunSub->IsGodMode()) ? INVTEXT("关闭无敌与无限体力") : INVTEXT("开启无敌与无限体力");
 				};
 				Act.ActiveProvider = [this]() -> bool
 				{
@@ -284,6 +285,14 @@ void AOrbitalGameMode::ShowFrontEnd(APlayerController* PC, bool bFromPause)
 					{
 						const bool bNext = !RunSub->IsGodMode();
 						RunSub->SetGodMode(bNext);
+						if (bNext)
+						{
+							// The pause menu stops the normal jetpack update.
+							if (auto* Hero = Cast<AOrbitalCharacter>(UGameplayStatics::GetPlayerPawn(this, 0)))
+							{
+								if (auto* Jet = Hero->GetJetpackComponent()) Jet->ResetFuel();
+							}
+						}
 						UE_LOG(LogERWFC, Log, TEXT("[Orbital] Debug GodMode -> %s"), bNext ? TEXT("ON") : TEXT("OFF"));
 					}
 				};
@@ -540,7 +549,7 @@ void AOrbitalGameMode::SpawnOrbitalDrones(int32 Seed)
 	const FOrbitalDroneSpec Specs[] = {
 		{ 0, FVector(0.f, 0.f, 30500.f), 2200.f, EDroneKind::Concept },         // Orbit 1: Caldera
 		{ 1, FVector(-34000.f, 0.f, 0.f), 2600.f, EDroneKind::SciFi },          // Orbit 2: Oasis interior void
-		{ 2, FVector(28500.f, 0.f, 6500.f), 2400.f, EDroneKind::Concept },      // Orbit 3: Glacier ring gap
+		{ 2, FVector(26000.f, 0.f, 6500.f), 2400.f, EDroneKind::Concept },      // Orbit 3: keep the full patrol below the low-tide shell
 		{ 3, FVector(-142000.f, 0.f, 7500.f), 2800.f, EDroneKind::SciFi }       // Orbit 4: Meridian docking approach
 	};
 	for (int32 I = 0; I < int32(UE_ARRAY_COUNT(Specs)); ++I)
@@ -682,7 +691,7 @@ bool AOrbitalGameMode::HandleLayerInteract(APlayerController* PC)
 		return StageActor->GetOasisTrial().TryRepairSkiff(*Hero, *Skiff);
 	}
 	if (Hero && Skiff && Hero->TogglePilot(*Skiff)) return true;
-	if (StageActor && Hero && StageActor->GetOasisTrial().TryBoardZipline(*Hero)) return true;
+	if (StageActor && Hero && StageActor->TryBoardZipline(*Hero)) return true;
 	return false;
 }
 

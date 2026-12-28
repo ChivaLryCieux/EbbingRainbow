@@ -14,6 +14,7 @@
 #include "Orbital/OrbitalMovementComponent.h"
 #include "Orbital/OrbitalPillarLinks.h"
 #include "Orbital/OrbitalReferenceFrameComponent.h"
+#include "Orbital/OrbitalReliquary.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalSeismicBomb.h"
 #include "Orbital/OrbitalSkiff.h"
@@ -287,11 +288,42 @@ const FOrbitalZiplineTuning& AOrbitalCharacter::GetActiveZiplineTuning() const
 	return DefaultTuning;
 }
 
-FVector AOrbitalCharacter::ComputeZiplineHangPosLocal(const FVector& RailPointLocal, bool bIsStem) const
+FVector AOrbitalCharacter::ComputeZiplineRailUpLocal(const FVector& RailPointLocal, const FVector& TravelDirLocal, EOrbitalZiplineMode Mode) const
+{
+	if (Mode == EOrbitalZiplineMode::MeridianRadial)
+	{
+		const FVector R = FVector(0.0, RailPointLocal.Y, RailPointLocal.Z).GetSafeNormal();
+		const FVector Tangent = FVector::CrossProduct(FVector::ForwardVector, R).GetSafeNormal();
+		return (FVector::DotProduct(TravelDirLocal, R) >= 0.0) ? Tangent : -Tangent;
+	}
+	if (Mode == EOrbitalZiplineMode::ReliquaryCube)
+	{
+		const double H = FOrbitalReliquary::Half;
+		const FVector Clamped(
+			FMath::Clamp(RailPointLocal.X, -H, H),
+			FMath::Clamp(RailPointLocal.Y, -H, H),
+			FMath::Clamp(RailPointLocal.Z, -H, H));
+		const FVector Outward = (RailPointLocal - Clamped).GetSafeNormal();
+		return Outward.IsNearlyZero() ? RailPointLocal.GetSafeNormal() : Outward;
+	}
+	return FVector(0.0, -RailPointLocal.Y, -RailPointLocal.Z).GetSafeNormal();
+}
+
+FVector AOrbitalCharacter::ComputeZiplineHangPosLocal(const FVector& RailPointLocal, const FVector& TravelDirLocal, bool bIsStem, EOrbitalZiplineMode Mode) const
 {
 	if (bIsStem)
 	{
 		return RailPointLocal;
+	}
+	if (Mode == EOrbitalZiplineMode::MeridianRadial)
+	{
+		const FVector RailUpLocal = ComputeZiplineRailUpLocal(RailPointLocal, TravelDirLocal, Mode);
+		return RailPointLocal - RailUpLocal * FMath::Min(double(ZiplineHangOffset), 110.0);
+	}
+	if (Mode == EOrbitalZiplineMode::ReliquaryCube)
+	{
+		const FVector RailUpLocal = ComputeZiplineRailUpLocal(RailPointLocal, TravelDirLocal, Mode);
+		return RailPointLocal - RailUpLocal * double(ZiplineHangOffset);
 	}
 	const FVector Outward = FVector(0.0, RailPointLocal.Y, RailPointLocal.Z).GetSafeNormal();
 	return RailPointLocal + Outward * double(ZiplineHangOffset);
@@ -321,6 +353,7 @@ bool AOrbitalCharacter::BoardZipline(const FOrbitalZiplineHit& Hit)
 	StopJumping();
 	bJumpHeld = false;
 	ZiplineDismountDragTimer = 0.f;
+	RadialArrivalGlideTimer = 0.f;
 	SetBase(static_cast<FMovementBaseInterfaceData*>(nullptr));
 	Move->EnterZipline();
 	if (UOrbitalJetpackComponent* Jet = GetJetpackComponent())
@@ -337,7 +370,8 @@ bool AOrbitalCharacter::BoardZipline(const FOrbitalZiplineHit& Hit)
 	ZiplineLastTravelDirLocal = Hit.ChosenTravelDirLocal.GetSafeNormal();
 	ZiplineRiderLocalPos = Net->GetComponentTransform().InverseTransformPosition(GetActorLocation());
 
-	const FVector TargetPos = ComputeZiplineHangPosLocal(FMath::Lerp(A, B, ZiplineSegmentT), bIsStem);
+	const EOrbitalZiplineMode ZipMode = Net->GetMode();
+	const FVector TargetPos = ComputeZiplineHangPosLocal(FMath::Lerp(A, B, ZiplineSegmentT), ZiplineLastTravelDirLocal, bIsStem, ZipMode);
 	const double DistToRail = FVector::Distance(ZiplineRiderLocalPos, TargetPos);
 	ZiplineLatchSpeed = float(FMath::Max(7500.0, DistToRail / 0.45));
 	ZiplineSpeed = FMath::Max(2800.f, float(Move->Velocity.Size()));
@@ -439,6 +473,9 @@ void AOrbitalCharacter::TickZipline(float DeltaSeconds)
 	const double InitEdgeLen = FMath::Max(1.0, InitEdgeVec.Size());
 	ZiplineLastTravelDirLocal = (InitEdgeVec / InitEdgeLen) * double(ZiplineTravelSign);
 	const bool bWasStem = bIsStem;
+	const EOrbitalZiplineMode ZipMode = Net->GetMode();
+	const bool bRadial = (ZipMode == EOrbitalZiplineMode::MeridianRadial);
+	bool bReachedShuttleEnd = false;
 
 	auto AdvanceAlongRail = [&](double StepCm)
 	{
@@ -470,6 +507,10 @@ void AOrbitalCharacter::TickZipline(float DeltaSeconds)
 			if (NextEdge == INDEX_NONE)
 			{
 				ZiplineSegmentT = (ZiplineTravelSign > 0) ? 1.0 : 0.0;
+				if (bRadial)
+				{
+					bReachedShuttleEnd = true;
+				}
 				break;
 			}
 
@@ -489,9 +530,12 @@ void AOrbitalCharacter::TickZipline(float DeltaSeconds)
 
 	if (ZiplinePhase == EZiplinePhase::Latching)
 	{
-		AdvanceAlongRail(double(ZiplineSpeed) * 0.35 * double(DeltaSeconds));
+		if (!bRadial)
+		{
+			AdvanceAlongRail(double(ZiplineSpeed) * 0.35 * double(DeltaSeconds));
+		}
 		Net->GetEdgeEndpointsLocal(ZiplineEdgeIndex, A, B, NodeA, NodeB, bIsStem);
-		const FVector TargetLocal = ComputeZiplineHangPosLocal(FMath::Lerp(A, B, ZiplineSegmentT), bIsStem);
+		const FVector TargetLocal = ComputeZiplineHangPosLocal(FMath::Lerp(A, B, ZiplineSegmentT), ZiplineLastTravelDirLocal, bIsStem, ZipMode);
 		const FVector ToTarget = TargetLocal - ZiplineRiderLocalPos;
 		const double Dist = ToTarget.Size();
 		const double PullStep = double(ZiplineLatchSpeed) * double(DeltaSeconds);
@@ -508,8 +552,23 @@ void AOrbitalCharacter::TickZipline(float DeltaSeconds)
 	else
 	{
 		AdvanceAlongRail(double(ZiplineSpeed) * double(DeltaSeconds));
+		if (bRadial)
+		{
+			constexpr double InnerStopT = 250.0 / 33900.0;
+			constexpr double OuterStopT = 1.0 - (100.0 / 33900.0);
+			if (ZiplineTravelSign < 0 && ZiplineSegmentT <= InnerStopT)
+			{
+				ZiplineSegmentT = InnerStopT;
+				bReachedShuttleEnd = true;
+			}
+			else if (ZiplineTravelSign > 0 && ZiplineSegmentT >= OuterStopT)
+			{
+				ZiplineSegmentT = OuterStopT;
+				bReachedShuttleEnd = true;
+			}
+		}
 		Net->GetEdgeEndpointsLocal(ZiplineEdgeIndex, A, B, NodeA, NodeB, bIsStem);
-		ZiplineRiderLocalPos = ComputeZiplineHangPosLocal(FMath::Lerp(A, B, ZiplineSegmentT), bIsStem);
+		ZiplineRiderLocalPos = ComputeZiplineHangPosLocal(FMath::Lerp(A, B, ZiplineSegmentT), ZiplineLastTravelDirLocal, bIsStem, ZipMode);
 	}
 
 	const FVector TargetWorld = NetT.TransformPosition(ZiplineRiderLocalPos);
@@ -518,6 +577,34 @@ void AOrbitalCharacter::TickZipline(float DeltaSeconds)
 	{
 		Move->Velocity = NetT.TransformVectorNoScale(ZiplineLastTravelDirLocal).GetSafeNormal() * ZiplineSpeed;
 		Move->SyncSavedBaseTransform();
+	}
+
+	if (bRadial && bReachedShuttleEnd && ZiplinePhase == EZiplinePhase::Riding)
+	{
+		const FVector R = FVector(0.0, ZiplineRiderLocalPos.Y, ZiplineRiderLocalPos.Z).GetSafeNormal();
+		const FVector Tangent = FVector::CrossProduct(FVector::ForwardVector, R).GetSafeNormal();
+		const FVector LookLocal = NetT.InverseTransformVectorNoScale(GetViewQuat().GetForwardVector());
+		const double LookDot = FVector::DotProduct(LookLocal, Tangent);
+		const double TSign = (FMath::Abs(LookDot) >= 0.1)
+			? ((LookDot >= 0.0) ? 1.0 : -1.0)
+			: ((FVector::DotProduct(ZiplineRiderLocalPos, Tangent) >= 0.0) ? 1.0 : -1.0);
+		const FVector ExitLocalVel = (ZiplineTravelSign < 0)
+			? (Tangent * (TSign * 950.0))
+			: (Tangent * (TSign * 500.0));
+		const FVector ExitWorldVel = NetT.TransformVectorNoScale(ExitLocalVel);
+		DismountZipline(false);
+		if (UOrbitalMovementComponent* Move = GetOrbitalMovement())
+		{
+			Move->Velocity = ExitWorldVel;
+			Move->SyncSavedBaseTransform();
+		}
+		ZiplineDismountDragTimer = 0.f;
+		RadialArrivalGlideTimer = (ZiplineTravelSign < 0) ? 2.2f : 1.2f;
+		if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
+		{
+			Audio->PlaySFX2D(ESanctumSFX::DroneStall, 0.38f, 1.2f);
+		}
+		return;
 	}
 
 	if (bWasStem && !bIsStem)
@@ -531,7 +618,7 @@ void AOrbitalCharacter::TickZipline(float DeltaSeconds)
 	else
 	{
 		const FVector RailPointLocal = FMath::Lerp(A, B, ZiplineSegmentT);
-		const FVector RailUpLocal = FVector(0.0, -RailPointLocal.Y, -RailPointLocal.Z).GetSafeNormal();
+		const FVector RailUpLocal = ComputeZiplineRailUpLocal(RailPointLocal, ZiplineLastTravelDirLocal, ZipMode);
 		const FVector RailUpWorld = NetT.TransformVectorNoScale(RailUpLocal).GetSafeNormal();
 		const FVector TravelDirWorld = NetT.TransformVectorNoScale(ZiplineLastTravelDirLocal).GetSafeNormal();
 		const bool bAlignPitchYaw = (ZiplineViewAlignTimer > 0.f);
@@ -819,6 +906,18 @@ void AOrbitalCharacter::Tick(float DeltaSeconds)
 {
 	BombCooldown = FMath::Max(0.f, BombCooldown - DeltaSeconds);
 	ZiplineReboardCooldown = FMath::Max(0.f, ZiplineReboardCooldown - DeltaSeconds);
+	if (RadialArrivalGlideTimer > 0.f)
+	{
+		const UOrbitalMovementComponent* Move = GetOrbitalMovement();
+		if (IsPiloting() || IsInZeroG() || IsRidingZipline() || (Move && Move->IsMovingOnGround()))
+		{
+			RadialArrivalGlideTimer = 0.f;
+		}
+		else
+		{
+			RadialArrivalGlideTimer = FMath::Max(0.f, RadialArrivalGlideTimer - DeltaSeconds);
+		}
+	}
 	PreMovementOrbitalStep(DeltaSeconds);
 	Super::Tick(DeltaSeconds);
 	SyncCameraAndBodyTransform(false);

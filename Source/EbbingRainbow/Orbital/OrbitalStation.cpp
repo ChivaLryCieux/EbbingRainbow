@@ -9,6 +9,7 @@
 #include "Orbital/OrbitalHabitat.h"
 #include "Orbital/OrbitalOasisHall.h"
 #include "Orbital/OrbitalMeadowStreamer.h"
+#include "Orbital/OrbitalPillarLinks.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalSolarSystem.h"
 #include "Orbital/OrbitalTerrainMesh.h"
@@ -397,7 +398,7 @@ void FOrbitalBuilder::BuildOrbit3Glacier(int32 Seed)
 	bool bHasDust = true;
 	const auto* Defaults = GetDefault<AOrbitalPlanetActor>();
 	const float DefaultScale = Radius / Defaults->SurfaceRadius;
-	float DustIn = Defaults->DustRingInner * Defaults->DustRingScale * DefaultScale;
+	float DustIn = Defaults->GetLocalDustInner() * DefaultScale;
 	float DustOut = Defaults->GetLocalDustOuter() * DefaultScale;
 	FRotator DustRot = Defaults->DustRingRotation;
 	int32 ObsCount = 2;
@@ -472,7 +473,7 @@ void FOrbitalBuilder::BuildOrbit3Glacier(int32 Seed)
 
 	if (bHasDust && DustOut > DustIn + 10.f)
 	{
-		DustRing(Pivot, FVector::ZeroVector, DustIn, DustOut, DustRot);
+		DustRing(Pivot, FVector::ZeroVector, DustIn, DustOut, Radius, DustRot);
 		Field->ConfigureDustRing(DustRot.Quaternion().GetAxisZ(), DustIn, DustOut, 0.065f);
 	}
 
@@ -555,6 +556,14 @@ void FOrbitalBuilder::BuildOrbit4Meridian(int32 Seed)
 	FVector Scale = FVector::OneVector;
 	if (MeridianActor)
 	{
+		TInlineComponentArray<UOrbitalPillarLinks*> PreviewLinks(MeridianActor);
+		for (UOrbitalPillarLinks* Comp : PreviewLinks)
+		{
+			if (IsValid(Comp))
+			{
+				Comp->DestroyComponent();
+			}
+		}
 		if (UStaticMeshComponent* Hull = MeridianActor->GetStaticMeshComponent())
 		{
 			Hull->SetMobility(EComponentMobility::Movable);
@@ -566,6 +575,8 @@ void FOrbitalBuilder::BuildOrbit4Meridian(int32 Seed)
 		MeridianActor->AttachToActor(Pivot, FAttachmentTransformRules::KeepWorldTransform);
 		Scale = MeridianActor->GetActorScale3D().GetAbs();
 	}
+
+	Stage.MeridianZiplines = UOrbitalPillarLinks::CreateForMeridian(Pivot->GetRootComponent(), Scale, false);
 
 	TArray<TWeakObjectPtr<AOrbitalGravityZone>> MeridianZones;
 	const auto AddDeck = [&](double Roof, double Floor, double HalfWidth, const TCHAR* Name)

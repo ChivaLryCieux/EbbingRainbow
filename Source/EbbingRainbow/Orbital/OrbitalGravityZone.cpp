@@ -241,8 +241,8 @@ bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbit
 		const double DistSq = ToCenter.SizeSquared();
 		const double EffOuterR = double(OuterRadius) + double(Margin);
 		const bool bOutsideSphere = DistSq > EffOuterR * EffOuterR;
-		const double Half = OrbitalDustRing::HalfThickness(DustOuter);
-		const double Reach = OrbitalDustRing::GravityReach(DustOuter);
+		const double Half = OrbitalDustRing::HalfThickness(SurfaceRadius);
+		const double Reach = OrbitalDustRing::GravityReach(SurfaceRadius);
 		const double HalfDepth = Half + Reach;
 		const double RimBlend = 4. * Half;
 		if (DistSq < 100.0 || (bOutsideSphere && (DustStrengthG <= 0.f

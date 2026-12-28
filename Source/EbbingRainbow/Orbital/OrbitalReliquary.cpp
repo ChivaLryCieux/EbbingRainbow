@@ -3,16 +3,22 @@
 #include "Orbital/OrbitalBuilder.h"
 #include "Orbital/OrbitalGravityZone.h"
 #include "Orbital/OrbitalLocalISM.h"
+#include "Orbital/OrbitalOasisGameplay.h"
+#include "Orbital/OrbitalPillarLinks.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalSpiderBoss.h"
 #include "Sanctum/Architecture/SanctumRoomRegistry.h"
 #include "Components/BoxComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/ERCollisionChannels.h"
 #include "Core/ERLog.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/Package.h"
@@ -1465,7 +1471,7 @@ void FOrbitalBuilder::BuildReliquary(int32 Seed, const FOrbitalKeplerOrbit& Orbi
 	Door->SetRelativeScale3D({.8, ER::Sanctum::DoorHalf * .02, ER::Sanctum::DoorHeight * .01});
 
 	Stage.Reliquary.SetShellReliefSectors(MoveTemp(ReliefSectors));
-	Stage.Reliquary.Initialize(*Pivot, *Door, Seed, RelMats);
+	Stage.Reliquary.Initialize(*Pivot, *Door, Seed, RelMats, PlacedActor);
 	if (AOrbitalSpiderBoss* Boss = Stage.Reliquary.GetSpiderBoss())
 	{
 		Boss->AddTickPrerequisiteActor(&Stage);
@@ -1520,7 +1526,7 @@ FOrbitalReliquary::FExitPlan FOrbitalReliquary::PlanExit(const ER::Sanctum::FFlo
 	return Result;
 }
 
-void FOrbitalReliquary::Initialize(AOrbitalOrbitPivot& Host, UStaticMeshComponent& Door, int32 Seed, const FMaterials& InMaterials)
+void FOrbitalReliquary::Initialize(AOrbitalOrbitPivot& Host, UStaticMeshComponent& Door, int32 Seed, const FMaterials& InMaterials, AOrbitalReliquaryActor* PlacedActor)
 {
 	Pivot = &Host;
 	Shutter = &Door;
@@ -1591,8 +1597,106 @@ void FOrbitalReliquary::Initialize(AOrbitalOrbitPivot& Host, UStaticMeshComponen
 		}
 	}
 
+	InitializePillars(Host, PlacedActor);
 	SyncWakeCubeVisual();
 	SetOpen(false);
+}
+
+void FOrbitalReliquary::Shutdown()
+{
+	if (UOrbitalPillarLinks* Links = PillarLinks.Get())
+	{
+		Links->DestroyComponent();
+	}
+	PillarLinks.Reset();
+	Pillars.Reset();
+	bUsingPlacedPillars = false;
+}
+
+void FOrbitalReliquary::InitializePillars(AOrbitalOrbitPivot& Host, AOrbitalReliquaryActor* PlacedActor)
+{
+	using namespace OrbitalReliquaryLayout;
+	Shutdown();
+	UWorld* World = Host.GetWorld();
+	if (!World) return;
+
+	const FOasisMaterials OasisMats = OrbitalOasisLayout::LoadMaterials(&Host);
+	TArray<AOrbitalReliquaryPillar*> FoundPlaced;
+	for (TActorIterator<AOrbitalReliquaryPillar> It(World); It; ++It)
+	{
+		AOrbitalReliquaryPillar* P = *It;
+		if (!IsValid(P)) continue;
+		const AActor* Parent = P->GetAttachParentActor();
+		if (Parent == PlacedActor || Parent == &Host)
+		{
+			FoundPlaced.Add(P);
+		}
+	}
+
+	TArray<FReliquaryPillarLinkNode> LinkNodes;
+	LinkNodes.Reserve(PillarCount);
+	Pillars.Reserve(PillarCount);
+
+	int32 PerFace[NumFaces] = {};
+	if (FoundPlaced.Num() == PillarCount)
+	{
+		const FTransform HostT = Host.GetActorTransform();
+		for (AOrbitalReliquaryPillar* P : FoundPlaced)
+		{
+			const int32 F = DetectNearestFace(HostT.InverseTransformPosition(P->GetActorLocation()));
+			++PerFace[F];
+		}
+	}
+	bool bPlacedValid = (FoundPlaced.Num() == PillarCount);
+	for (int32 F = 0; F < NumFaces; ++F)
+	{
+		if (PerFace[F] != PillarsPerFace) { bPlacedValid = false; break; }
+	}
+
+	if (bPlacedValid)
+	{
+		bUsingPlacedPillars = true;
+		FoundPlaced.Sort([](const AOrbitalReliquaryPillar& A, const AOrbitalReliquaryPillar& B)
+		{
+			if (A.GetFaceIndex() != B.GetFaceIndex()) return A.GetFaceIndex() < B.GetFaceIndex();
+			return A.GetPillarIndex() < B.GetPillarIndex();
+		});
+		for (int32 I = 0; I < FoundPlaced.Num(); ++I)
+		{
+			AOrbitalReliquaryPillar* Pillar = FoundPlaced[I];
+			Pillar->InitializePlacedPillar(Host, I, OasisMats);
+			Pillars.Add(Pillar);
+			LinkNodes.Add({ Pillar->GetFaceIndex(), Pillar->GetEmitterTetra() });
+		}
+	}
+	else
+	{
+		bUsingPlacedPillars = false;
+		FActorSpawnParameters Params;
+		Params.Owner = &Host;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		for (int32 I = 0; I < PillarCount; ++I)
+		{
+			int32 FaceIdx = 0;
+			int32 SlotIdx = 0;
+			const FTransform LocalPose = ComputeDefaultPillarLocalTransform(I, FaceIdx, SlotIdx);
+			if (AOrbitalReliquaryPillar* Pillar = World->SpawnActor<AOrbitalReliquaryPillar>(FVector::ZeroVector, FRotator::ZeroRotator, Params))
+			{
+				Pillar->InitializePillar(Host, I, FaceIdx, SlotIdx, LocalPose, OasisMats);
+				Pillars.Add(Pillar);
+				LinkNodes.Add({ FaceIdx, Pillar->GetEmitterTetra() });
+			}
+		}
+	}
+
+	if (LinkNodes.Num() == PillarCount)
+	{
+		PillarLinks = UOrbitalPillarLinks::CreateForReliquary(Host.GetRootComponent(), PlacedActor, LinkNodes, false);
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Reliquary pillars initialized count=%d placed=%d edges=%d overhead=%d"),
+			Pillars.Num(), bUsingPlacedPillars ? 1 : 0,
+			PillarLinks.IsValid() ? PillarLinks->GetTotalEdgeCount() : 0,
+			PillarLinks.IsValid() ? PillarLinks->GetOverheadEdgeCount() : 0);
+	}
 }
 
 void FOrbitalReliquary::SetShellReliefSectors(TArray<FShellReliefSector>&& InSectors)
@@ -2093,6 +2197,18 @@ void AOrbitalReliquaryActor::UpdateGravityPreviewBoxes()
 
 void AOrbitalReliquaryActor::ConsumeForRuntime()
 {
+#if WITH_EDITORONLY_DATA
+	for (TObjectPtr<USceneComponent>& Comp : PillarLinksPreviewComponents)
+	{
+		if (IsValid(Comp)) Comp->DestroyComponent();
+	}
+	PillarLinksPreviewComponents.Reset();
+	for (TObjectPtr<USceneComponent>& Comp : FallbackPillarPreviewComponents)
+	{
+		if (IsValid(Comp)) Comp->DestroyComponent();
+	}
+	FallbackPillarPreviewComponents.Reset();
+#endif
 	for (TObjectPtr<USceneComponent>& Comp : PreviewComponents)
 	{
 		if (IsValid(Comp))
@@ -2103,6 +2219,118 @@ void AOrbitalReliquaryActor::ConsumeForRuntime()
 	PreviewComponents.Reset();
 	bBuiltPreview = false;
 }
+
+#if WITH_EDITOR
+void AOrbitalReliquaryActor::PostEditChangeProperty(FPropertyChangedEvent& Event)
+{
+	Super::PostEditChangeProperty(Event);
+	UpdateGravityPreviewBoxes();
+	RefreshPillarLinksPreview();
+}
+
+void AOrbitalReliquaryActor::RefreshPillarLinksPreview()
+{
+	for (TObjectPtr<USceneComponent>& Comp : PillarLinksPreviewComponents)
+	{
+		if (IsValid(Comp)) Comp->DestroyComponent();
+	}
+	PillarLinksPreviewComponents.Reset();
+	for (TObjectPtr<USceneComponent>& Comp : FallbackPillarPreviewComponents)
+	{
+		if (IsValid(Comp)) Comp->DestroyComponent();
+	}
+	FallbackPillarPreviewComponents.Reset();
+
+	const UWorld* World = GetWorld();
+	if (!World || World->IsGameWorld() || IsTemplate() || !GetRootComponent())
+	{
+		return;
+	}
+
+	TArray<AActor*> AttachedActors;
+	GetAttachedActors(AttachedActors);
+	TArray<AOrbitalReliquaryPillar*> PlacedPillars;
+	for (AActor* Child : AttachedActors)
+	{
+		if (AOrbitalReliquaryPillar* P = Cast<AOrbitalReliquaryPillar>(Child))
+		{
+			PlacedPillars.Add(P);
+		}
+	}
+
+	if (PlacedPillars.Num() == OrbitalReliquaryLayout::PillarCount)
+	{
+		const FTransform RelT = GetActorTransform();
+		TArray<FReliquaryPillarLinkNode> LinkNodes;
+		LinkNodes.Reserve(PlacedPillars.Num());
+		for (AOrbitalReliquaryPillar* P : PlacedPillars)
+		{
+			P->EnsureEditorPreview();
+			const int32 Face = OrbitalReliquaryLayout::DetectNearestFace(RelT.InverseTransformPosition(P->GetActorLocation()));
+			LinkNodes.Add({ Face, P->GetEmitterTetra() });
+		}
+		if (UOrbitalPillarLinks* Links = UOrbitalPillarLinks::CreateForReliquary(GetRootComponent(), this, LinkNodes, true))
+		{
+			PillarLinksPreviewComponents.Add(Links);
+		}
+		return;
+	}
+
+	if (!PlacedPillars.IsEmpty())
+	{
+		return;
+	}
+
+	const FOasisMaterials OasisMats = OrbitalOasisLayout::LoadMaterials(GetTransientPackage());
+	UMaterialInstanceDynamic* CoolWhiteMID = nullptr;
+	if (OasisMats.GlowBase)
+	{
+		CoolWhiteMID = UMaterialInstanceDynamic::Create(OasisMats.GlowBase, GetTransientPackage());
+		CoolWhiteMID->SetVectorParameterValue(TEXT("ColorA"), FLinearColor(0.92f, 0.97f, 1.00f));
+		CoolWhiteMID->SetVectorParameterValue(TEXT("ColorB"), FLinearColor(0.66f, 0.84f, 1.00f));
+		CoolWhiteMID->SetScalarParameterValue(TEXT("EmissiveStrength"), 5.2f);
+		CoolWhiteMID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f);
+	}
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	TArray<FReliquaryPillarLinkNode> LinkNodes;
+	LinkNodes.Reserve(OrbitalReliquaryLayout::PillarCount);
+	for (int32 I = 0; I < OrbitalReliquaryLayout::PillarCount; ++I)
+	{
+		int32 FaceIdx = 0;
+		int32 SlotIdx = 0;
+		const FTransform LocalPose = OrbitalReliquaryLayout::ComputeDefaultPillarLocalTransform(I, FaceIdx, SlotIdx);
+		auto* PillarGroup = NewObject<USceneComponent>(this, NAME_None, GEditorPreviewFlags);
+		PillarGroup->SetupAttachment(GetRootComponent());
+		PillarGroup->SetMobility(EComponentMobility::Movable);
+		PillarGroup->SetRelativeTransform(LocalPose);
+		PillarGroup->bIsEditorOnly = true;
+		PillarGroup->RegisterComponent();
+		FallbackPillarPreviewComponents.Add(PillarGroup);
+
+		if (Cube && OasisMats.Basalt)
+		{
+			if (auto* Skirt = OrbitalOasisLayout::SpawnOasisMeshPart(
+				this, PillarGroup, Cube, OasisMats.Basalt,
+				FVector(0., 0., -1225.), FVector(5.0, 5.0, 20.5), FQuat::Identity, false, true, true))
+			{
+				FallbackPillarPreviewComponents.Add(Skirt);
+			}
+		}
+
+		UStaticMeshComponent* Tetra = nullptr;
+		UStaticMeshComponent* Ring = nullptr;
+		TArray<UStaticMeshComponent*> Glows;
+		TArray<USceneComponent*> AllParts;
+		OrbitalOasisLayout::BuildPillarVisuals(this, PillarGroup, I, OasisMats, true, Tetra, Ring, Glows, CoolWhiteMID, &AllParts);
+		for (USceneComponent* Part : AllParts) FallbackPillarPreviewComponents.Add(Part);
+		LinkNodes.Add({ FaceIdx, Tetra });
+	}
+	if (UOrbitalPillarLinks* Links = UOrbitalPillarLinks::CreateForReliquary(GetRootComponent(), this, LinkNodes, true))
+	{
+		PillarLinksPreviewComponents.Add(Links);
+	}
+}
+#endif
 
 void AOrbitalReliquaryActor::BeginPlay()
 {
@@ -2195,5 +2423,410 @@ void AOrbitalReliquaryActor::RebuildEditorPreview()
 	PreviewComponents.Add(WakeCube);
 	if (auto* Halo = UERLightFilaments::Halo(WakeCube)) PreviewComponents.Add(Halo);
 
+#if WITH_EDITOR
+	RefreshPillarLinksPreview();
+#endif
+
 	bBuiltPreview = true;
+}
+
+// =====================================================================
+// OrbitalReliquaryLayout
+// =====================================================================
+namespace OrbitalReliquaryLayout
+{
+	FVector GetFaceOutwardNormal(int32 FaceIndex)
+	{
+		static const FVector Normals[NumFaces] = {
+			-FVector::ForwardVector, // 0: -X (Front)
+			 FVector::ForwardVector, // 1: +X (Back)
+			 FVector::RightVector,   // 2: +Y (Right)
+			-FVector::RightVector,   // 3: -Y (Left)
+			 FVector::UpVector,      // 4: +Z (Top)
+			-FVector::UpVector       // 5: -Z (Bottom)
+		};
+		return Normals[FMath::Clamp(FaceIndex, 0, NumFaces - 1)];
+	}
+
+	FVector GetFaceDefaultTangentX(int32 FaceIndex)
+	{
+		switch (FMath::Clamp(FaceIndex, 0, NumFaces - 1))
+		{
+		case 0:
+		case 1:
+			return FVector::RightVector;   // Y axis
+		case 2:
+		case 3:
+			return FVector::ForwardVector; // X axis
+		case 4:
+		case 5:
+		default:
+			return FVector::ForwardVector; // X axis
+		}
+	}
+
+	int32 DetectNearestFace(const FVector& LocalPosCm)
+	{
+		const double AX = FMath::Abs(LocalPosCm.X);
+		const double AY = FMath::Abs(LocalPosCm.Y);
+		const double AZ = FMath::Abs(LocalPosCm.Z);
+		if (AX >= AY && AX >= AZ)
+		{
+			return (LocalPosCm.X < 0.0) ? 0 : 1;
+		}
+		if (AY >= AZ)
+		{
+			return (LocalPosCm.Y >= 0.0) ? 2 : 3;
+		}
+		return (LocalPosCm.Z >= 0.0) ? 4 : 5;
+	}
+
+	FTransform SnapLocalTransformToFace(
+		const FVector& LocalPosCm,
+		const FQuat& CurrentLocalRot,
+		int32& InOutFaceIndex,
+		bool bUpdateFaceFromPos,
+		bool bSnapPosToSurface)
+	{
+		if (bUpdateFaceFromPos)
+		{
+			InOutFaceIndex = DetectNearestFace(LocalPosCm);
+		}
+		else
+		{
+			InOutFaceIndex = FMath::Clamp(InOutFaceIndex, 0, NumFaces - 1);
+		}
+
+		const FVector N = GetFaceOutwardNormal(InOutFaceIndex);
+		FVector RawX = CurrentLocalRot.GetAxisX();
+		RawX -= N * FVector::DotProduct(RawX, N);
+
+		// Snap projected tangent X strictly to the nearest orthogonal cube axis in the face plane.
+		static const FVector Axes[6] = {
+			 FVector::ForwardVector, -FVector::ForwardVector,
+			 FVector::RightVector,   -FVector::RightVector,
+			 FVector::UpVector,      -FVector::UpVector
+		};
+		FVector SnappedX = GetFaceDefaultTangentX(InOutFaceIndex);
+		if (!RawX.IsNearlyZero(1e-3))
+		{
+			const FVector Dir = RawX.GetSafeNormal();
+			double BestDot = -2.0;
+			for (const FVector& Cand : Axes)
+			{
+				if (FMath::Abs(FVector::DotProduct(Cand, N)) > 0.1) continue;
+				const double D = FVector::DotProduct(Dir, Cand);
+				if (D > BestDot)
+				{
+					BestDot = D;
+					SnappedX = Cand;
+				}
+			}
+		}
+
+		FVector OutPos = LocalPosCm;
+		if (bSnapPosToSurface)
+		{
+			OutPos.X = (InOutFaceIndex == 0) ? -PillarSurfaceHalf : ((InOutFaceIndex == 1) ? PillarSurfaceHalf : FMath::Clamp(OutPos.X, -PillarMaxTangent, PillarMaxTangent));
+			OutPos.Y = (InOutFaceIndex == 3) ? -PillarSurfaceHalf : ((InOutFaceIndex == 2) ? PillarSurfaceHalf : FMath::Clamp(OutPos.Y, -PillarMaxTangent, PillarMaxTangent));
+			OutPos.Z = (InOutFaceIndex == 5) ? -PillarSurfaceHalf : ((InOutFaceIndex == 4) ? PillarSurfaceHalf : FMath::Clamp(OutPos.Z, -PillarMaxTangent, PillarMaxTangent));
+		}
+
+		const FQuat Rot = FRotationMatrix::MakeFromZX(N, SnappedX).ToQuat();
+		return FTransform(Rot, OutPos, FVector::OneVector);
+	}
+
+	FTransform ComputeDefaultPillarLocalTransform(int32 PillarIndex, int32& OutFaceIndex, int32& OutSlotIndex)
+	{
+		static const FVector DefaultPositions[NumFaces][PillarsPerFace] = {
+			// Face 0 (-X Front): monumental arch flanking Boss Dais & entrance bay (no cross-face links)
+			{ {-39800., -26000., -15000.}, {-39800., -18000.,  16000.}, {-39800.,  18000.,  16000.}, {-39800.,  26000., -15000.} },
+			// Face 1 (+X Back): symmetric arch clear of Rift A (no cross-face links)
+			{ { 39800., -26000., -16000.}, { 39800., -18000.,  22000.}, { 39800.,  18000.,  22000.}, { 39800.,  26000., -16000.} },
+			// Face 2 (+Y Right): loop +Z -> -Z
+			{ { -7000.,  39800.,  34500.}, {  8000.,  39800.,  11500.}, { -8000.,  39800., -11500.}, {  9000.,  39800., -34500.} },
+			// Face 3 (-Y Left): loop -Z -> +Z (Slot 1 shifted to X=10000 for rift clearance)
+			{ { -7000., -39800., -34500.}, { 10000., -39800., -11500.}, { -8000., -39800.,  11500.}, {  7000., -39800.,  34500.} },
+			// Face 4 (+Z Top): loop -Y -> +Y
+			{ {  7000., -34500.,  39800.}, { -8000., -11500.,  39800.}, {  8000.,  11500.,  39800.}, { -7000.,  34500.,  39800.} },
+			// Face 5 (-Z Bottom): loop +Y -> -Y
+			{ {  9000.,  34500., -39800.}, { -8000.,  11500., -39800.}, {  8000., -11500., -39800.}, { -7000., -34500., -39800.} }
+		};
+
+		const int32 ClampedIdx = FMath::Clamp(PillarIndex, 0, PillarCount - 1);
+		OutFaceIndex = ClampedIdx / PillarsPerFace;
+		OutSlotIndex = ClampedIdx % PillarsPerFace;
+		const FVector N = GetFaceOutwardNormal(OutFaceIndex);
+		const FVector X = GetFaceDefaultTangentX(OutFaceIndex);
+		return FTransform(FRotationMatrix::MakeFromZX(N, X).ToQuat(), DefaultPositions[OutFaceIndex][OutSlotIndex], FVector::OneVector);
+	}
+}
+
+// =====================================================================
+// AOrbitalReliquaryPillar
+// =====================================================================
+AOrbitalReliquaryPillar::AOrbitalReliquaryPillar()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = true;
+
+	PillarRoot = CreateDefaultSubobject<USceneComponent>(TEXT("PillarRoot"));
+	PillarRoot->SetMobility(EComponentMobility::Movable);
+	RootComponent = PillarRoot;
+
+	HitColumn = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HitColumn"));
+	HitColumn->SetupAttachment(PillarRoot);
+	HitColumn->SetMobility(EComponentMobility::Movable);
+	HitColumn->SetRelativeLocation(FVector(0.0, 0.0, 920.0));
+	HitColumn->SetRelativeScale3D(FVector(3.4, 3.4, 18.4));
+	HitColumn->SetHiddenInGame(true);
+	HitColumn->SetVisibility(false);
+	HitColumn->SetCastShadow(false);
+	HitColumn->SetCanEverAffectNavigation(false);
+	HitColumn->SetCollisionProfileName(UCollisionProfile::BlockAllDynamic_ProfileName);
+	HitColumn->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	HitColumn->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+	HitColumn->SetCollisionResponseToChannel(ER_TRACE_BATTLELOS, ECR_Block);
+	if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+	{
+		HitColumn->SetStaticMesh(Cube);
+	}
+	if (UMaterialInterface* Ashlar = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalAshlar.M_OrbitalAshlar")))
+	{
+		HitColumn->SetMaterial(0, Ashlar);
+	}
+
+	BeaconLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("BeaconLight"));
+	BeaconLight->SetupAttachment(PillarRoot);
+	BeaconLight->SetMobility(EComponentMobility::Movable);
+	BeaconLight->SetRelativeLocation(FVector(0.0, 0.0, 2060.0));
+	BeaconLight->SetCastShadows(false);
+	BeaconLight->SetUseInverseSquaredFalloff(false);
+	BeaconLight->SetLightFalloffExponent(2.0f);
+	BeaconLight->SetIntensity(36.0f);
+	BeaconLight->SetAttenuationRadius(2600.0f);
+	BeaconLight->SetLightColor(FLinearColor(0.92f, 0.97f, 1.00f));
+	BeaconLight->SetMaxDrawDistance(160000.0f);
+}
+
+void AOrbitalReliquaryPillar::ClearVisuals()
+{
+	for (USceneComponent* Comp : VisualComponents)
+	{
+		if (IsValid(Comp))
+		{
+			Comp->DestroyComponent();
+		}
+	}
+	VisualComponents.Reset();
+	TetraMesh = nullptr;
+}
+
+void AOrbitalReliquaryPillar::BuildVisualsInternal(const FOasisMaterials& Mats, bool bEditorPreview)
+{
+	ClearVisuals();
+	if (Mats.GlowBase)
+	{
+		UObject* Outer = bEditorPreview ? static_cast<UObject*>(GetTransientPackage()) : static_cast<UObject*>(this);
+		GlowMID = UMaterialInstanceDynamic::Create(Mats.GlowBase, Outer);
+		GlowMID->SetVectorParameterValue(TEXT("ColorA"), FLinearColor(0.92f, 0.97f, 1.00f));
+		GlowMID->SetVectorParameterValue(TEXT("ColorB"), FLinearColor(0.66f, 0.84f, 1.00f));
+		GlowMID->SetScalarParameterValue(TEXT("EmissiveStrength"), bEditorPreview ? 5.2f : 5.6f);
+		GlowMID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f);
+	}
+	if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+	{
+		if (auto* Skirt = OrbitalOasisLayout::SpawnOasisMeshPart(
+			this, PillarRoot, Cube, Mats.Basalt,
+			FVector(0., 0., -1225.), FVector(5.0, 5.0, 20.5), FQuat::Identity, false, true, bEditorPreview))
+		{
+			VisualComponents.Add(Skirt);
+		}
+	}
+	UStaticMeshComponent* RawTetra = nullptr;
+	UStaticMeshComponent* RawRing = nullptr;
+	TArray<UStaticMeshComponent*> RawGlows;
+	TArray<USceneComponent*> AllParts;
+	OrbitalOasisLayout::BuildPillarVisuals(this, PillarRoot, PillarIndex, Mats, bEditorPreview, RawTetra, RawRing, RawGlows, GlowMID, &AllParts);
+	TetraMesh = RawTetra;
+	for (USceneComponent* Part : AllParts)
+	{
+		VisualComponents.Add(Part);
+	}
+	if (HitColumn && Mats.Basalt)
+	{
+		HitColumn->SetMaterial(0, Mats.Basalt);
+	}
+}
+
+void AOrbitalReliquaryPillar::RebuildEditorPreview()
+{
+#if WITH_EDITOR
+	const UWorld* World = GetWorld();
+	if (!World || World->IsGameWorld() || IsTemplate() || !PillarRoot)
+	{
+		return;
+	}
+	const FOasisMaterials Mats = OrbitalOasisLayout::LoadMaterials(GetTransientPackage());
+	BuildVisualsInternal(Mats, true);
+#endif
+}
+
+void AOrbitalReliquaryPillar::NotifyReliquaryPreviewChanged() const
+{
+#if WITH_EDITOR
+	if (AOrbitalReliquaryActor* Rel = Cast<AOrbitalReliquaryActor>(GetAttachParentActor()))
+	{
+		Rel->RefreshPillarLinksPreview();
+	}
+#endif
+}
+
+void AOrbitalReliquaryPillar::PostRegisterAllComponents()
+{
+	Super::PostRegisterAllComponents();
+	RebuildEditorPreview();
+}
+
+void AOrbitalReliquaryPillar::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+#if WITH_EDITOR
+	if (GetWorld() && !GetWorld()->IsGameWorld())
+	{
+		AlignAndSnapToReliquary(false);
+	}
+#endif
+	RebuildEditorPreview();
+	NotifyReliquaryPreviewChanged();
+}
+
+void AOrbitalReliquaryPillar::BeginPlay()
+{
+	Super::BeginPlay();
+	if (!bRuntimeInitialized)
+	{
+		ClearVisuals();
+	}
+}
+
+#if WITH_EDITOR
+void AOrbitalReliquaryPillar::AlignAndSnapToReliquary(bool bSnapPosToSurface)
+{
+	if (!bAutoSnapOrthogonal || !RootComponent)
+	{
+		return;
+	}
+	if (!Cast<AOrbitalReliquaryActor>(GetAttachParentActor()))
+	{
+		return;
+	}
+	const FVector RelLoc = RootComponent->GetRelativeLocation();
+	const FQuat RelRot = RootComponent->GetRelativeRotation().Quaternion();
+	int32 NewFace = FaceIndex;
+	const FTransform Snapped = OrbitalReliquaryLayout::SnapLocalTransformToFace(RelLoc, RelRot, NewFace, true, bSnapPosToSurface);
+	FaceIndex = NewFace;
+	if (!RelRot.Equals(Snapped.GetRotation(), 1e-4f))
+	{
+		RootComponent->SetRelativeRotation(Snapped.GetRotation());
+	}
+	if (bSnapPosToSurface && !RelLoc.Equals(Snapped.GetLocation(), 0.5))
+	{
+		RootComponent->SetRelativeLocation(Snapped.GetLocation());
+	}
+}
+
+void AOrbitalReliquaryPillar::PostEditChangeProperty(FPropertyChangedEvent& Event)
+{
+	Super::PostEditChangeProperty(Event);
+	AlignAndSnapToReliquary(false);
+	RebuildEditorPreview();
+	NotifyReliquaryPreviewChanged();
+}
+
+void AOrbitalReliquaryPillar::PostEditMove(bool bFinished)
+{
+	Super::PostEditMove(bFinished);
+	AlignAndSnapToReliquary(bFinished);
+	NotifyReliquaryPreviewChanged();
+}
+
+void AOrbitalReliquaryPillar::EnsureEditorPreview()
+{
+	if (!TetraMesh)
+	{
+		RebuildEditorPreview();
+	}
+}
+
+void AOrbitalReliquaryPillar::SnapToReliquaryFace()
+{
+	if (!RootComponent) return;
+	Modify();
+	int32 NewFace = FaceIndex;
+	const FTransform Snapped = OrbitalReliquaryLayout::SnapLocalTransformToFace(
+		RootComponent->GetRelativeLocation(),
+		RootComponent->GetRelativeRotation().Quaternion(),
+		NewFace, true, true);
+	FaceIndex = NewFace;
+	SetActorRelativeTransform(Snapped);
+	NotifyReliquaryPreviewChanged();
+}
+#endif
+
+FTransform AOrbitalReliquaryPillar::GetDefaultPillarLocalTransform(int32 InPillarIndex, int32& OutFaceIndex, int32& OutSlotIndex)
+{
+	return OrbitalReliquaryLayout::ComputeDefaultPillarLocalTransform(InPillarIndex, OutFaceIndex, OutSlotIndex);
+}
+
+void AOrbitalReliquaryPillar::InitializePillar(
+	AOrbitalOrbitPivot& HostPivot,
+	int32 InPillarIndex,
+	int32 InFaceIndex,
+	int32 InSlotIndex,
+	const FTransform& LocalPose,
+	const FOasisMaterials& Mats)
+{
+	Pivot = &HostPivot;
+	PillarIndex = InPillarIndex;
+	FaceIndex = InFaceIndex;
+	SlotIndex = InSlotIndex;
+	BobPhase = float(InPillarIndex) * 0.73f;
+	bRuntimeInitialized = true;
+
+	AttachToActor(&HostPivot, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+	SetActorRelativeTransform(LocalPose);
+	BuildVisualsInternal(Mats, false);
+}
+
+void AOrbitalReliquaryPillar::InitializePlacedPillar(
+	AOrbitalOrbitPivot& HostPivot,
+	int32 InPillarIndex,
+	const FOasisMaterials& Mats)
+{
+	Pivot = &HostPivot;
+	PillarIndex = InPillarIndex;
+	BobPhase = float(InPillarIndex) * 0.73f;
+	bRuntimeInitialized = true;
+
+	AttachToActor(&HostPivot, FAttachmentTransformRules::KeepWorldTransform);
+	FaceIndex = OrbitalReliquaryLayout::DetectNearestFace(HostPivot.GetActorTransform().InverseTransformPosition(GetActorLocation()));
+	BuildVisualsInternal(Mats, false);
+}
+
+void AOrbitalReliquaryPillar::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (!bRuntimeInitialized || !TetraMesh) return;
+	const UWorld* World = GetWorld();
+	const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+	const APawn* Viewer = PC ? PC->GetPawn() : nullptr;
+	if (Viewer && FVector::DistSquared(Viewer->GetActorLocation(), GetActorLocation()) > FMath::Square(260000.0))
+	{
+		return;
+	}
+	SpinAngle = FMath::Fmod(SpinAngle + 24.f * DeltaSeconds, 360.f);
+	BobPhase += DeltaSeconds * 1.35f;
+	const float BobCm = FMath::Sin(BobPhase) * 24.f;
+	TetraMesh->SetRelativeLocationAndRotation(FVector(0.0, 0.0, 2080.0 + BobCm), FRotator(0.f, SpinAngle, 0.f));
 }

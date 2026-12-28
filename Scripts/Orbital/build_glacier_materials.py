@@ -67,7 +67,7 @@ float3 ray = p - eye;
 float sceneDist = length(ray);
 float3 dir = ray / max(1e-4, sceneDist);
 
-float tMin = 10.0;
+float tMin = 3.0;
 float tMax = sceneDist;
 if (tMax <= tMin) return Scene.rgb;
 
@@ -150,6 +150,33 @@ float cityClearMask = lerp(lerp(1.0, 0.14, smoothstep(0.94, 0.975, seaEyeDot)), 
 float seaEff = (seaLen + seaCapLen * 0.75 + seaShellLen * 1.1) * 0.55 * cityClearMask;
 float seaAlpha = 0.96 * (1.0 - exp(-seaEff * 0.055));
 
+// The opaque back face supplies the ceiling. Scatter along the view ray up to
+// the first visible surface, never through nearby weapons or the cockpit.
+float submersion = 1.0 - smoothstep(ShellRadiusM, ShellRadiusM + 5.0, eyeLen);
+float3 submerged = Scene.rgb;
+if (submersion > 0.0)
+{
+    float travel = min(sceneDist - tMin, 350.0);
+    float3 up = eye / max(eyeLen, 0.01);
+    float overhead = smoothstep(-0.3, 1.0, dot(dir, up));
+    float depth = saturate((ShellRadiusM - eyeLen) / max(1.0, ShellRadiusM - surfR));
+    float sheen = pow(saturate(dot(dir, SunDir)), 5.0) * (1.0 - 0.65 * stormA);
+    float light = (0.20 + 0.62 * overhead + 0.18 * sheen) * (1.0 - 0.42 * depth);
+    float3 scatter = lerp(AbyssBlue, SurfaceBlue, light);
+
+    // Warm wavelengths disappear first. A clear low-tide city still has a blue distance veil.
+    float opticalDepth = travel * (0.023 + 0.007 * stormA) + seaEff * 0.029;
+    // Keep the shell's original amber and teal on both faces. Only fade out the
+    // mist within the clear gap above the tallest structures, allowing for sphere facets.
+    float hitRadius = length(p);
+    opticalDepth *= 1.0 - smoothstep(0.985, 0.992, hitRadius / ShellRadiusM);
+    float3 transmission = exp(-opticalDepth * float3(1.85, 1.12, 0.92));
+    submerged = lerp(scatter, Scene.rgb, transmission);
+    // Cover near-plane clipping at the crossing and any sky pixels without geometry depth.
+    if (hitRadius > ShellRadiusM + 0.5) submerged = scatter;
+    if (submersion >= 1.0) return submerged;
+}
+
 // Subtle ambient atmospheric depth scatter inside [surfR, outerR]
 float outerFade = 1.0 - smoothstep(outerR - 55.0, outerR + 2.0, eyeLen);
 float atmoAlpha = min(0.28, 0.28 * (1.0 - exp(-atmoLen * 0.0022))) * outerFade;
@@ -166,7 +193,7 @@ float3 highCol = lerp(FogColor, float3(0.82, 0.94, 1.0), 0.35 + 0.25 * forwardSc
 col = lerp(col, highCol, saturate(highAlpha * outerFade));
 float3 seaCol = lerp(DeepColor * 1.15, FogColor * 1.08, lerp(0.45, 0.85, saturate(seaCapLen / 20.0 + 0.25)));
 col = lerp(col, seaCol, saturate(seaAlpha * outerFade));
-return col;
+return lerp(col, submerged, submersion);
 """
 
 
@@ -181,8 +208,8 @@ CLOUD_SHELL_SCALARS = {
     "Relief": 2.5,
     "ReliefStep": 1.2 / 536.0,
     "InkFlowSpeed": 1.0,
-    "LimbGlow": 0.42,
-    "EyeGlow": 0.32,
+    "LimbGlow": 0.0,
+    "EyeGlow": 0.0,
     # HDR gain applied after the reference 0..1 linear clamp. 1.6 matches the reference frame
     # brightness in the neutral-exposure editor viewport; Lvl_Cosmos PIE clamps auto exposure at
     # EV100 2..4 (~x0.21), so raise this to ~3.5-4.0 in the MI if the in-flight planet reads dark.
@@ -354,7 +381,7 @@ float3 col = 0.0;
     col = lerp(col, colB, capW);
 }
 
-// Thin cyan limb and a broken, pearly eyewall just outside the sheltered approach.
+// Optional highlights, off by default so the flowing ink has no painted rings.
 float rim = 1.0 - saturate(abs(dot(NWS, VWS)));
 float edge = 1.0 - smoothstep(0.003, 0.022, abs(lat - 0.958));
 float light = 0.35 + 0.65 * saturate(col.g * 3.0);
@@ -420,10 +447,12 @@ def build_atmosphere_material():
         "Centre": ue.LinearColor(0.0, 0.0, 0.0, 1.0),
         "SiteAxis": ue.LinearColor(0.42, -0.58, 0.70, 1.0),
         "SunDir": ue.LinearColor(0.0, 0.0, 1.0, 1.0),
-        "Radii": ue.LinearColor(222.75, 242.75, 432.0, 1.0),
+        "Radii": ue.LinearColor(222.75, 232.75, 432.0, 1.0),
         "FogParams": ue.LinearColor(315.0, 368.0, 0.1, 1.0),
         "FogColor": ue.LinearColor(0.68, 0.85, 0.94, 1.0),
         "DeepColor": ue.LinearColor(0.07, 0.20, 0.34, 1.0),
+        "AbyssBlue": ue.LinearColor(0.008, 0.045, 0.125, 1.0),
+        "SurfaceBlue": ue.LinearColor(0.075, 0.42, 0.64, 1.0),
     }
     for i, (key, default_val) in enumerate(vec_defaults.items()):
         p = mel.create_material_expression(mat, ue.MaterialExpressionVectorParameter, -960, -80 + i * 180)
@@ -431,6 +460,10 @@ def build_atmosphere_material():
         p.set_editor_property("default_value", default_val)
         sources[key] = p
 
+    shell = mel.create_material_expression(mat, ue.MaterialExpressionScalarParameter, -960, 1560)
+    shell.set_editor_property("parameter_name", "ShellRadiusM")
+    shell.set_editor_property("default_value", 300.0)
+    sources["ShellRadiusM"] = shell
     fog = make_custom(mat, ATMO_CODE, list(sources.keys()), ue.CustomMaterialOutputType.CMOT_FLOAT3, -380, 0)
     for key, expr in sources.items():
         assert mel.connect_material_expressions(expr, "", fog, key), f"connect {key}"
@@ -444,7 +477,7 @@ def build_cloud_shell_material():
     mat = load_or_create_material(name)
     mat.set_editor_property("shading_model", ue.MaterialShadingModel.MSM_UNLIT)
     mat.set_editor_property("blend_mode", ue.BlendMode.BLEND_OPAQUE)
-    mat.set_editor_property("two_sided", False)
+    mat.set_editor_property("two_sided", True)
 
     local_pos = mel.create_material_expression(mat, ue.MaterialExpressionLocalPosition, -960, -600)
     local_pos.set_editor_property("local_origin", ue.LocalPositionOrigin.PRIMITIVE)

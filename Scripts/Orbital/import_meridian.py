@@ -166,8 +166,22 @@ def import_hull(package, name, fbx, finishes, length_cm, build_palette):
     return mesh
 
 
+def existing_palette():
+    pane = ue.load_asset(PKG+'/M_MeridianWindow')
+    assert pane, 'Missing M_MeridianWindow'
+    result = {'Glazing': pane}
+    for key in FINISHES:
+        if key == 'Glazing':
+            continue
+        mi = ue.load_asset(PKG+'/MI_Meridian_'+key)
+        assert mi, f'Missing MI_Meridian_{key}'
+        result[key] = mi
+    return result
+
+
 def import_station():
-    return import_hull(PKG, NAME, FBX, FINISHES, 281400, palette)
+    reuse = '-MeridianReusePalette' in ue.SystemLibrary.get_command_line()
+    return import_hull(PKG, NAME, FBX, FINISHES, 281400, existing_palette if reuse else palette)
 
 
 def install(mesh, verify_only):

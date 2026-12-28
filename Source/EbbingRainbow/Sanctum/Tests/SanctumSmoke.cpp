@@ -14,7 +14,9 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
+#include "UI/Common/ERMuralPool.h"
 #include "GameFramework/Character.h"
 #include "NavigationPath.h"
 #include "NavigationSystem.h"
@@ -256,11 +258,30 @@ static bool CheckArt(AActor* Stage,const FFloor& Floor)
 	}
 	TInlineComponentArray<UProceduralMeshComponent*> Posters(Stage);
 	int32 PosterCount = 0;
-	for (const auto* Poster : Posters)
+	for (auto* Poster : Posters)
 	{
 		if (!Poster || !Poster->ComponentHasTag(TEXT("SanctumGiantPoster"))) continue;
 		if (Poster->IsCollisionEnabled() || Poster->CanEverAffectNavigation()) return false;
-		if (!Poster->GetMaterial(0)) return false;
+		UMaterialInterface* PosterMat = Poster->GetMaterial(0);
+		if (!PosterMat) return false;
+		const FProcMeshSection* Sec = Poster->GetProcMeshSection(0);
+		if (!Sec || !Sec->SectionLocalBox.IsValid) return false;
+		const FVector Size = Sec->SectionLocalBox.GetSize();
+		if (Size.Y <= 100.0 || Size.Z <= 100.0) return false;
+		if (const UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(PosterMat))
+		{
+			UTexture* Tex = nullptr;
+			MID->GetTextureParameterValue(TEXT("PosterTexture"), Tex);
+			const FIntPoint Dim = Murals::GetMuralDimensions(Cast<UTexture2D>(Tex));
+			const double ExpectedAspect = double(Dim.X) / double(Dim.Y);
+			const double ActualAspect = Size.Y / Size.Z;
+			if (FMath::Abs(ActualAspect - ExpectedAspect) > 0.02)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Sanctum] Poster aspect mismatch actual=%.4f expected=%.4f size=(%.1f, %.1f) dim=%dx%d"),
+					ActualAspect, ExpectedAspect, Size.Y, Size.Z, Dim.X, Dim.Y);
+				return false;
+			}
+		}
 		const int32 RoomIdx = Floor.Locate(Poster->GetComponentLocation());
 		if (!Floor.Rooms.IsValidIndex(RoomIdx)) return false;
 		++PosterCount;

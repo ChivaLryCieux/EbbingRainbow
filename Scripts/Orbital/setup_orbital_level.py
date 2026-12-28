@@ -110,8 +110,6 @@ def main():
         glacier.set_editor_property("gravity_priority", 3)
         glacier.set_editor_property("accent_color", ue.LinearColor(0.14, 0.80, 1.0, 1.0))
         glacier.set_editor_property("has_dust_ring", True)
-        glacier.set_editor_property("dust_ring_inner", 6330.0)
-        glacier.set_editor_property("dust_ring_outer", 8550.0)
         glacier.set_editor_property("dust_ring_rotation", ue.Rotator(pitch=17.0, yaw=-15.0, roll=32.0))
         glacier.set_editor_property("observatory_count", 2)
 

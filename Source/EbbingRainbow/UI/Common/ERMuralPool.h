@@ -36,6 +36,30 @@ namespace ER::Sanctum::Murals
 		return Paths[Rng.RandRange(0, Paths.Num() - 1)];
 	}
 
+	inline FIntPoint GetMuralDimensions(const UTexture2D* Tex)
+	{
+		if (Tex)
+		{
+			// Prefer source ImportedSize: UE5 async texture compilation exposes a 32x32
+			// square placeholder via GetSizeX/Y() while IsDefaultTexture() is true.
+			const FIntPoint Imported = Tex->GetImportedSize();
+			if (Imported.X > 0 && Imported.Y > 0)
+			{
+				return Imported;
+			}
+			if (!Tex->IsDefaultTexture())
+			{
+				const int32 SizeX = Tex->GetSizeX();
+				const int32 SizeY = Tex->GetSizeY();
+				if (SizeX > 0 && SizeY > 0)
+				{
+					return FIntPoint(SizeX, SizeY);
+				}
+			}
+		}
+		return FIntPoint(1456, 816);
+	}
+
 	inline UTexture2D* LoadMural(const TCHAR* AssetPath)
 	{
 		if (AssetPath && *AssetPath)

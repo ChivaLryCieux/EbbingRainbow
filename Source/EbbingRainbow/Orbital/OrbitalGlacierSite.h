@@ -11,23 +11,27 @@ namespace OrbitalGlacierSite
 	inline constexpr double TidePeriodSeconds = 180.0;
 	inline constexpr double LowTideHeightM = 10.0;
 	inline constexpr double HighTideHeightM = 60.0;
-	inline constexpr double CloudPreviewRadiusM = 278.0; // near high tide, inside the dust ring
-	// Twice the nominal high-tide silhouette. Never follow the animated sea level.
-	inline constexpr double DustOuterRadiusM = 2.0 * 280.0;
-	inline constexpr double DustOuterScale = DustOuterRadiusM / ReferenceRadius;
+	// The opaque limb encloses the whole site even at ebb. Only the inner sea sweeps the decks.
+	inline constexpr double LowShellRadiusM = 300.0;
+	inline constexpr double HighShellRadiusM = 305.0;
+	inline constexpr double CloudPreviewRadiusM = LowShellRadiusM;
+	inline constexpr double StreamerRiseM = 16.0;
+	inline constexpr double StreamerBobM = 1.5;
+	inline constexpr float MinRingInnerM = float(HighShellRadiusM) + 10.f;
+	inline constexpr float MinRingWidthM = 10.f;
 	inline constexpr double HighCloudBottomM = 315.0; // radial from planet center
 	inline constexpr double HighCloudTopM = 368.0;    // radial from planet center
 
 	// Site-frame anchors (metres; origin sits on local terrain surface, +Z points radially outward).
-	inline const FVector CloudPad(-38., 0., 74.);
+	inline const FVector CloudPad(-38., 0., 66.);
 	inline const FVector MainTower(0., 0., 0.);
 	inline const FVector CrossBridgeMid(22., 0., 38.);
 	inline const FVector SecondTower(44., 0., 0.);
 	inline const FVector CityPlaza(18., 20., 6.);
 	inline const FVector LeewardPad(-24., -26., 6.);
 	inline const FVector IceRuin(26., -42., 2.);
-	inline const FVector AerialIslandA(34., -36., 94.);
-	inline const FVector AerialIslandB(56., -12., 108.);
+	inline const FVector AerialIslandA(34., -36., 47.);
+	inline const FVector AerialIslandB(56., -18., 54.);
 
 	inline FTransform Frame(double GroundRadiusCm, double ScaleRadiusCm)
 	{
@@ -47,6 +51,11 @@ namespace OrbitalGlacierSite
 		float StormAlpha = 0.08f; // 0.08 calm .. 1.0 peak storm
 	};
 
+	inline double ShellRadiusCm(double SurfaceCm, const FGlacierTideState& Tide)
+	{
+		return FMath::Lerp(LowShellRadiusM, HighShellRadiusM, Tide.TideAlpha) * SurfaceCm / ReferenceRadius;
+	}
+
 	struct FGlacierAtmosphereSample
 	{
 		bool bInAtmosphere = false;
@@ -65,7 +74,7 @@ namespace OrbitalGlacierSite
 		double OuterRadiusCm,
 		double SimTimeSeconds);
 
-	// Retreat stair waypoints on MainTower (site metres, from Z=6 up to Z=74).
+	// Retreat stair waypoints on MainTower (site metres, from Z=6 up to CloudPad).
 	TArray<FVector> RetreatStairPath();
 
 	void Build(USceneComponent& Parent, float SurfaceRadiusCm, float GroundRadiusCm, float OuterRadiusCm, bool bPreview);

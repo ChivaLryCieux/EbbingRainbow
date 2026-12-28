@@ -22,6 +22,48 @@ AOrbitalGlacierAtmosphere::AOrbitalGlacierAtmosphere()
 	RootComponent = AtmoBounds;
 }
 
+UPostProcessComponent* AOrbitalGlacierAtmosphere::CreateMist(UBoxComponent& Bounds, bool bPreview, UMaterialInstanceDynamic*& OutMist)
+{
+	OutMist = nullptr;
+	auto* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_GlacierAtmosphere.M_GlacierAtmosphere"));
+	if (!Base)
+	{
+		UE_LOG(LogERWFC, Error, TEXT("[Orbital] Missing Glacier atmosphere material"));
+		return nullptr;
+	}
+	auto* Effect = NewObject<UPostProcessComponent>(Bounds.GetOwner(), NAME_None,
+		RF_Transient | RF_DuplicateTransient | RF_TextExportTransient);
+#if WITH_EDITORONLY_DATA
+	Effect->bIsEditorOnly = bPreview;
+#endif
+	Effect->SetupAttachment(&Bounds);
+	Effect->bUnbound = false;
+	Effect->BlendRadius = 0.f;
+	Effect->Priority = 6.f;
+	OutMist = UMaterialInstanceDynamic::Create(Base, Effect);
+	Effect->Settings.AddBlendable(OutMist, 1.f);
+	Effect->RegisterComponent();
+	return Effect;
+}
+
+void AOrbitalGlacierAtmosphere::UpdateMist(UMaterialInstanceDynamic& Mist, const FTransform& Planet, const FVector& SunLocation,
+	double SurfaceCm, double GroundCm, double OuterCm, const OrbitalGlacierSite::FGlacierTideState& Tide)
+{
+	using namespace OrbitalGlacierSite;
+	const FVector Centre = Planet.GetLocation();
+	const double Scale = SurfaceCm / (100. * ReferenceRadius);
+	auto SetVec = [&Mist](FName Name, const FVector& V)
+	{
+		Mist.SetVectorParameterValue(Name, FLinearColor(V.X, V.Y, V.Z));
+	};
+	SetVec(TEXT("Centre"), Centre);
+	SetVec(TEXT("SiteAxis"), Planet.TransformVectorNoScale(SiteNormal));
+	SetVec(TEXT("SunDir"), (SunLocation - Centre).GetSafeNormal(1.e-4, FVector::UpVector));
+	SetVec(TEXT("Radii"), FVector(GroundCm * .01, GroundCm * .01 + Tide.TideHeightM * Scale, OuterCm * .01));
+	SetVec(TEXT("FogParams"), FVector(HighCloudBottomM * Scale, HighCloudTopM * Scale, Tide.StormAlpha));
+	Mist.SetScalarParameterValue(TEXT("ShellRadiusM"), float(ShellRadiusCm(SurfaceCm, Tide) * .01));
+}
+
 void AOrbitalGlacierAtmosphere::Configure(float InSurfaceRadiusCm, float InGroundRadiusCm, float InOuterRadiusCm)
 {
 	using namespace OrbitalGlacierSite;
@@ -43,17 +85,11 @@ void AOrbitalGlacierAtmosphere::Configure(float InSurfaceRadiusCm, float InGroun
 		return UMaterialInstanceDynamic::Create(Base, this);
 	};
 
-	if (!MistMID) MistMID = MakeMID(TEXT("/Game/Orbital/Materials/M_GlacierAtmosphere.M_GlacierAtmosphere"));
-	if (!Volume && MistMID)
+	if (!Volume)
 	{
-		Volume = NewObject<UPostProcessComponent>(this, NAME_None, RF_Transient | RF_DuplicateTransient);
-		Volume->SetupAttachment(RootComponent);
-		Volume->bUnbound = false;
-		Volume->BlendRadius = 0.f;
-		Volume->Priority = 6.f;
-		Volume->Settings.AddBlendable(MistMID.Get(), 1.f);
-		Volume->bEnabled = true;
-		Volume->RegisterComponent();
+		UMaterialInstanceDynamic* Mist = nullptr;
+		Volume = CreateMist(*AtmoBounds, false, Mist);
+		MistMID = Mist;
 	}
 
 	UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
@@ -71,7 +107,7 @@ void AOrbitalGlacierAtmosphere::Configure(float InSurfaceRadiusCm, float InGroun
 		CloudShellMesh->SetMobility(EComponentMobility::Movable);
 		CloudShellMesh->SetStaticMesh(Sphere);
 		CurrentCloudSeaRadiusCm = float(GroundRadiusCm + LowTideHeightM * Unit);
-		CloudShellMesh->SetRelativeScale3D(FVector(CurrentCloudSeaRadiusCm / 50.f));
+		CloudShellMesh->SetRelativeScale3D(FVector(GetCloudShellRadiusCm() / 50.));
 		CloudShellMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 		CloudShellMesh->SetCanEverAffectNavigation(false);
 		CloudShellMesh->SetGenerateOverlapEvents(false);
@@ -140,7 +176,8 @@ void AOrbitalGlacierAtmosphere::Configure(float InSurfaceRadiusCm, float InGroun
 		{
 			const double Angle = UE_TWO_PI * double(I) / 36.0 + Stream.FRandRange(-0.12f, 0.12f);
 			const double R = Stream.FRandRange(18.f, 78.f) * Unit;
-			const double Z = Stream.FRandRange(14.f, 96.f) * Unit;
+			// Leave room for the 17.5m bob, the crystal tips and the curvature at R=78m.
+			const double Z = Stream.FRandRange(14.f, 42.f) * Unit;
 			const FVector Pos(R * FMath::Cos(Angle), R * FMath::Sin(Angle), Z);
 			const double Len = Stream.FRandRange(2.4f, 6.5f) * Unit / 100.0;
 			const double Thick = 0.14 * Unit / 100.0;
@@ -172,7 +209,7 @@ void AOrbitalGlacierAtmosphere::Configure(float InSurfaceRadiusCm, float InGroun
 		for (int32 I = 0; I < 6; ++I)
 		{
 			const double Angle = UE_TWO_PI * double(I) / 6.0;
-			const FVector SitePos(110. * FMath::Cos(Angle), 110. * FMath::Sin(Angle), 75.);
+			const FVector SitePos(110. * FMath::Cos(Angle), 110. * FMath::Sin(Angle), 32.);
 			const FQuat Q = Site.GetRotation() * FQuat(FVector::UpVector, Angle) * FRotator(14. * (I % 2 ? 1. : -1.), 0., 20.).Quaternion();
 			StormArcs->AddInstance(FTransform(Q, Site.TransformPosition(SitePos), FVector(.45, .45, 36.) * Unit / 100.), false);
 		}
@@ -190,7 +227,7 @@ void OrbitalDustRing::SetEclipse(UPrimitiveComponent& Ring, const FVector& SunLo
 void AOrbitalGlacierAtmosphere::BindDustRing(UPrimitiveComponent* Ring, const FVector& SunLocation)
 {
 	DustRing = Ring;
-	if (Ring) OrbitalDustRing::SetEclipse(*Ring, SunLocation, CurrentCloudSeaRadiusCm);
+	if (Ring) OrbitalDustRing::SetEclipse(*Ring, SunLocation, GetCloudShellRadiusCm());
 }
 
 void AOrbitalGlacierAtmosphere::Update(double SimTimeSeconds, const FVector& SunWorldLocation, const FVector& ViewerWorldLocation)
@@ -199,10 +236,11 @@ void AOrbitalGlacierAtmosphere::Update(double SimTimeSeconds, const FVector& Sun
 	const double Unit = double(SurfaceRadiusCm) / ReferenceRadius;
 	LastTide = EvaluateTide(SimTimeSeconds);
 	CurrentCloudSeaRadiusCm = float(GroundRadiusCm + LastTide.TideHeightM * Unit);
+	const double ShellRadiusCm = GetCloudShellRadiusCm();
 	// The planet's shadow is visible from orbit, beyond the local weather cutoff.
 	if (UPrimitiveComponent* Ring = DustRing.Get())
 	{
-		OrbitalDustRing::SetEclipse(*Ring, SunWorldLocation, CurrentCloudSeaRadiusCm);
+		OrbitalDustRing::SetEclipse(*Ring, SunWorldLocation, ShellRadiusCm);
 	}
 
 	const FVector Centre = GetActorLocation();
@@ -211,19 +249,15 @@ void AOrbitalGlacierAtmosphere::Update(double SimTimeSeconds, const FVector& Sun
 
 	if (CloudShellMesh)
 	{
-		// Opaque single-sided shell: solid from space/orbit, automatically backface-culled from inside.
-		const float TargetScale = CurrentCloudSeaRadiusCm / 50.f;
-		if (!FMath::IsNearlyEqual(float(CloudShellMesh->GetRelativeScale3D().X), TargetScale, 0.05f))
-		{
-			CloudShellMesh->SetRelativeScale3D(FVector(TargetScale));
-		}
+		// Both sides of the opaque shell share the same ink field and simulation clock.
+		CloudShellMesh->SetRelativeScale3D(FVector(ShellRadiusCm / 50.));
 		// Slot 0 is time + 1 (zero selects the editor clock), slot 1 is the weather envelope.
 		// Preserve the authored MI. Both slots follow pauses and simulation time jumps.
 		CloudShellMesh->SetCustomPrimitiveDataVector2(0, FVector2D(1. + SimTimeSeconds, LastTide.StormAlpha));
 	}
 
 	// The inner translucent sea is completely occluded from orbit. Keep a buffer for camera offsets.
-	const bool bSeeSea = ViewerDistSq <= FMath::Square(CurrentCloudSeaRadiusCm + 40. * Unit);
+	const bool bSeeSea = ViewerDistSq <= FMath::Square(ShellRadiusCm + 40. * Unit);
 	if (CloudSeaMesh && CloudSeaMesh->IsVisible() != bSeeSea) CloudSeaMesh->SetVisibility(bSeeSea);
 	if (IceStreamers && IceStreamers->IsVisible() != bNearAtmosphere) IceStreamers->SetVisibility(bNearAtmosphere);
 	if (!bNearAtmosphere)
@@ -235,7 +269,6 @@ void AOrbitalGlacierAtmosphere::Update(double SimTimeSeconds, const FVector& Sun
 		return;
 	}
 
-	const FVector SiteAxisWorld = GetActorQuat().RotateVector(SiteNormal);
 	const FVector SunDirWorld = (SunWorldLocation - Centre).GetSafeNormal(1e-4f, FVector::UpVector);
 	if (CloudSeaMesh && bSeeSea)
 	{
@@ -251,17 +284,7 @@ void AOrbitalGlacierAtmosphere::Update(double SimTimeSeconds, const FVector& Sun
 
 	if (MistMID && ViewerDistSq < FMath::Square((OuterRadiusCm + 4000.) * 2.))
 	{
-		auto SetVec = [this](FName Name, const FVector& V)
-		{
-			MistMID->SetVectorParameterValue(Name, FLinearColor(V.X, V.Y, V.Z));
-		};
-		SetVec(TEXT("Centre"), Centre);
-		SetVec(TEXT("SiteAxis"), SiteAxisWorld);
-		SetVec(TEXT("SunDir"), SunDirWorld);
-		SetVec(TEXT("Radii"), FVector(GroundRadiusCm * 0.01, CurrentCloudSeaRadiusCm * 0.01, OuterRadiusCm * 0.01));
-		SetVec(TEXT("FogParams"), FVector(HighCloudBottomM * (Unit / 100.0), HighCloudTopM * (Unit / 100.0), LastTide.StormAlpha));
-		MistMID->SetVectorParameterValue(TEXT("FogColor"), FLinearColor(.68f, .85f, .94f));
-		MistMID->SetVectorParameterValue(TEXT("DeepColor"), FLinearColor(.07f, .20f, .34f));
+		UpdateMist(*MistMID, GetActorTransform(), SunWorldLocation, SurfaceRadiusCm, GroundRadiusCm, OuterRadiusCm, LastTide);
 	}
 
 	if (StreamerRoot && IceStreamers)
@@ -269,7 +292,7 @@ void AOrbitalGlacierAtmosphere::Update(double SimTimeSeconds, const FVector& Sun
 		// A bounded phase modulation prevents reversals and jumps when the tide turns.
 		const double Phase = UE_TWO_PI * LastTide.CycleTime / TidePeriodSeconds;
 		const double SwirlDeg = 8. * LastTide.CycleTime - 105. * FMath::Sin(Phase - 0.75);
-		const double BobM = 16. * LastTide.TideAlpha + FMath::Sin(SimTimeSeconds * 0.6) * 1.5;
+		const double BobM = StreamerRiseM * LastTide.TideAlpha + FMath::Sin(SimTimeSeconds * 0.6) * StreamerBobM;
 		const FTransform Site = Frame(GroundRadiusCm, SurfaceRadiusCm);
 		StreamerRoot->SetRelativeLocation(Site.TransformPosition({0., 0., BobM}));
 		StreamerRoot->SetRelativeRotation(Site.GetRotation() * FQuat(FVector::UpVector, FMath::DegreesToRadians(SwirlDeg)));

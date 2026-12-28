@@ -170,111 +170,286 @@ def deck(r, half, n):
 
 
 def gallery(outer):
-    # The inward face of the deck is the walking surface. The two rings
-    # share an angular velocity, and all hatches open flush onto that face.
-    floor, roof, half, count = (686, 664, 20, 120) if outer else (353, 341, 12, 72)
-    step = tau/count
-    mid, height = (floor+roof)/2, floor-roof
-    deck(floor, half+4, count*8)
-    for i in range(count):
-        a = UP+(i+.5)*step
-        hatch = i % 8 == 4
-        skylight = i % 2 == 0
-        skin = WHITE if outer and i % 5 != 1 else PEARL if i % 2 == 0 else STEEL
-        # All boundaries use the same angular grid, including the panes.
-        def tile(mat, x, r, w, h, start=0, stop=8, cut=0):
-            arc(mat, a+step*((start+stop)/16-.5), step*(stop-start)/8,
-                x, r, w, h, cut, max(1, round(stop-start)))
+    # The inward face of the floor (r = floor) is the flush walking surface.
+    # Both rings share a 3-fold symmetric 4-phase enclosure (2 bays per block,
+    # starting from phase 0 and advancing in +i):
+    #   phase 0: all glass (except truss frame)  -- centered on 60/180/300 deg (ziplines)
+    #   phase 1: left/right glass, top/bot opaque
+    #   phase 2: all opaque                      -- centered on 0/120/240 deg (truss arms)
+    #   phase 3: top/bot glass, left/right opaque
+    if outer:
+        floor, roof, half, count = 686, 664, 20, 120
+        sector = 40
+        chord = 1.8
+        deck_t = 1.8
+        wall_t = 2.4
+        roof_t = 1.8
+        bot_open_half_x, bot_open_u = 7.0, 1.5     # 14.0 m x 13.5 m at 0/120/240
+        top_open_half_x, top_open_u = 8.0, 1.8     # 16.0 m x 15.7 m at 60/180/300
+        side_open_u = 2.0                          # ~17.7 m wide x 17.2 m tall at 30/150/270 & 90/210/330
+        inner_long_x = 8.0
+    else:
+        floor, roof, half, count = 353, 341, 12, 72
+        sector = 24
+        chord = 1.2
+        deck_t = 1.2
+        wall_t = 1.8
+        roof_t = 1.2
+        bot_open_half_x, bot_open_u = 4.5, 1.2     # 9.0 m x 9.2 m at 60/180/300 (zipline portal)
+        top_open_half_x, top_open_u = 5.0, 1.6     # 10.0 m x 11.9 m at 60/180/300 (hub portal)
+        side_open_u = 2.0                          # ~15.1 m wide x 9.4 m tall at 30/150/270 & 90/210/330
+        inner_long_x = 5.0
 
-        # Recessed roof glass, opaque ledges to either side and deep light wells.
-        lightwell = half*.56
-        if skylight:
-            for s in SIGNS:
-                tile(skin, s*(half+lightwell)/2, roof-1, half-lightwell, 2)
-                tile(DARK, s*(lightwell+.25), roof-.9, .52, 2.4, 1, 7)
-                tile(STEEL, s*(lightwell-.09), roof-.88, .22, .4, 1, 7)
-            for start in (0, 7):
-                tile(PEARL, 0, roof-1, 2*lightwell, 2, start, start+1)
-            tile(GLASS, 0, roof-.9, 2*lightwell, .08, 1, 7)
-            for b in (2.5, 5.5):
-                tile(IRON, 0, roof-.9, 2*lightwell, .55, b-.04, b+.04)
+    step = tau / count
+    mid, height = (floor + roof) / 2, floor - roof
+    glass_t = 0.14
+    outer_masts = {4, 16, 24, 36, 44, 56}
+    inner_fins = {4, 8, 16, 20, 28, 32}
+
+    def trim_collar(tile_fn, x, r, w, h, start, stop, mat_glow, mat_dark):
+        tile_fn(mat_dark, x, r, w, h, start, stop)
+        tile_fn(mat_glow, x, r, max(0.18, w * 0.45), max(0.18, h * 0.45), start, stop)
+
+    for i in range(count):
+        a = UP + (i + 0.5) * step
+        block = ((i + 1) % count) // 2
+        phase = (block + 2) % 4
+        sb = i % sector
+
+        top_glass = phase in (0, 3)
+        bot_glass = phase in (0, 3)
+        side_glass = phase in (0, 1)
+
+        skin = WHITE if (outer and block % 3 == 0) else (PEARL if i % 2 == 0 else STEEL)
+        dark_trim = DARK
+
+        # Opening windows are centered on the seam between the two bays of a phase block.
+        # (left/right/top/bot use only u in [6..8] of first bay or [0..2] of second bay,
+        # so bay center u = 4 is always pure panel/glass.)
+        u_ranges_bot = None
+        u_ranges_top = None
+        u_range_left = None
+        u_range_right = None
+        if outer:
+            if sb == sector - 1:
+                u_ranges_bot = (8.0 - bot_open_u, 8.0)
+            elif sb == 0:
+                u_ranges_bot = (0.0, bot_open_u)
+            if sb == 9:
+                u_range_left = (8.0 - side_open_u, 8.0)
+            elif sb == 10:
+                u_range_left = (0.0, side_open_u)
+            if sb == 19:
+                u_ranges_top = (8.0 - top_open_u, 8.0)
+            elif sb == 20:
+                u_ranges_top = (0.0, top_open_u)
+            if sb == 29:
+                u_range_right = (8.0 - side_open_u, 8.0)
+            elif sb == 30:
+                u_range_right = (0.0, side_open_u)
         else:
-            tile(PEARL, 0, roof-1, 2*half, 2)
-            tile(IRON, 0, roof, 4, .28)
-            tile(STRIP, 0, roof+.15, .72, .1, 1, 7)
-        for s in SIGNS:
-            # Increasing Blender angle maps to UE (+Y at the top). With
-            # gravity pointing outward the left wall is local -X.
-            window = (i % 4 == 1 and s == -1) or (i % 4 == 3 and s == 1)
-            x = s*(half+1.6)
-            if hatch or window:
-                for start in (0, 6):
-                    tile(skin, x, mid, 3.2, height, start, start+2)
-                sill = 0 if hatch else .9
-                opening = height*.71
-                header = height-opening-sill
-                tile(skin, x, roof+header/2, 3.2, header, 2, 6)
-                if window:
-                    tile(IRON, x, floor-sill/2, 3.2, sill, 2, 6)
-                    tile(GLASS, x, floor-sill-opening/2, .08, opening, 2, 6)
-                    for b in (3, 5):
-                        tile(DARK, x, floor-sill-opening/2, .64, opening, b-.04, b+.04)
-                    tile(STEEL, x, floor-sill, 3.55, .16, 2, 6)
-                # Large luminous perimeter distinguishes open portals from glass.
-                for b in (1.85, 6.15):
-                    tile(DARK, x, mid, 3.8, height, b-.14, b+.14)
-                    tile(SIGNAL if hatch else STEEL, x, floor-(opening+sill)/2, 4,
-                         opening+sill, b-.064, b+.064)
-                tile(SIGNAL if hatch else DARK, x, roof+header-.27, 4, .54, 2, 6)
-                if hatch:
-                    for b in (1.3, 6.7):
-                        tile(WHITE, s*(half+4.5), mid, 3.4, height+3, b-.24, b+.24, .45)
-                        tile(STRIP, s*(half+6.23), mid, .31, height, b-.15, b+.15)
+            if sb == 5:
+                u_range_left = (8.0 - side_open_u, 8.0)
+            elif sb == 6:
+                u_range_left = (0.0, side_open_u)
+            if sb == 11:
+                u_ranges_bot = (8.0 - bot_open_u, 8.0)
+                u_ranges_top = (8.0 - top_open_u, 8.0)
+            elif sb == 12:
+                u_ranges_bot = (0.0, bot_open_u)
+                u_ranges_top = (0.0, top_open_u)
+            if sb == 17:
+                u_range_right = (8.0 - side_open_u, 8.0)
+            elif sb == 18:
+                u_range_right = (0.0, side_open_u)
+
+        def tile(mat, x, r, w, h, start=0.0, stop=8.0, cut=0.0):
+            if stop - start <= 1e-4 or w <= 1e-4 or h <= 1e-4:
+                return
+            steps = max(1, int(round(stop - start)))
+            arc(mat, a + step * ((start + stop) / 16.0 - 0.5), step * (stop - start) / 8.0,
+                x, r, w, h, cut, steps)
+
+        def solid_segments(open_u):
+            if not open_u:
+                return [(0.0, 8.0)]
+            segs = []
+            if open_u[0] > 0.01:
+                segs.append((0.0, open_u[0]))
+            if open_u[1] < 7.99:
+                segs.append((open_u[1], 8.0))
+            return segs
+
+        # ------------------------------------------------------------------
+        # 1. Four continuous corner space-frame truss chords (strictly outside bore)
+        # ------------------------------------------------------------------
+        for sx in SIGNS:
+            tile(WHITE if sx > 0 else STEEL, sx * (half + chord * 0.5), roof - chord * 0.5, chord, chord, 0, 8, chord * 0.16)
+            tile(IRON, sx * (half + chord * 0.5), floor + chord * 0.5, chord, chord, 0, 8, chord * 0.16)
+
+        # Circumferential ring-truss ribs at bay start (u = 0..0.32), omitted where a portal crosses the seam.
+        rib_u = 0.28
+        rib_h = 0.55 if outer else 0.40
+        has_top_seam_open = (u_ranges_top is not None and u_ranges_top[0] == 0.0)
+        has_bot_seam_open = (u_ranges_bot is not None and u_ranges_bot[0] == 0.0)
+        has_left_seam_open = (u_range_left is not None and u_range_left[0] == 0.0)
+        has_right_seam_open = (u_range_right is not None and u_range_right[0] == 0.0)
+
+        if not has_top_seam_open:
+            tile(STEEL, 0, roof - roof_t - rib_h * 0.5 if not top_glass else roof - 0.55, 2 * half, rib_h, 0.0, rib_u)
+        else:
+            for sx in SIGNS:
+                w = half - top_open_half_x
+                tile(STEEL, sx * (half + top_open_half_x) * 0.5, roof - 0.55, w, rib_h, 0.0, rib_u)
+
+        if not has_bot_seam_open:
+            tile(IRON, 0, floor + (deck_t if not bot_glass else 0.30) + rib_h * 0.5, 2 * half, rib_h, 0.0, rib_u)
+        else:
+            for sx in SIGNS:
+                w = half - bot_open_half_x
+                tile(IRON, sx * (half + bot_open_half_x) * 0.5, floor + (deck_t if not bot_glass else 0.30) + rib_h * 0.5, w, rib_h, 0.0, rib_u)
+
+        for sx, seam_open in ((-1, has_left_seam_open), (1, has_right_seam_open)):
+            if not seam_open:
+                tile(STEEL, sx * (half + (wall_t if not side_glass else 0.45) + rib_h * 0.5), mid, rib_h, height, 0.0, rib_u)
             else:
-                tile(skin, x, mid, 3.2, height)
-                tile(IRON, s*(half+3.2), mid, .45, height*.58, .5, 7.5)
-                for j in range(6):
-                    tile(CABIN if (j+i) % 4 else DARK, s*(half+3.45), mid, .34,
-                         1.15, 1+j, 1.59+j)
-                tile(DARK, s*(half-.09), mid, .23, height*.52, 1, 7)
-                tile(STEEL, s*(half-.24), mid, .16, height*.43, 1.1, 6.9)
-            # Continuous illuminated rails at shoulder and ceiling. Keep floor
-            # clear of decorations across the entire width of every doorway.
-            tile(IRON, s*(half-.52), roof+.39, 1.24, .88)
-            tile(CABIN, s*(half-.67), roof+.84, .36, .085, .2, 7.8)
-            if not hatch:
-                tile(DARK, s*(half-.12), floor-.39, .38, .8)
-                tile(STRIP, s*(half-.31), floor-.59, .09, .15)
-            tile(DARK, s*(half+1), roof-1.38, 4, 3.1)
-            tile(STEEL, s*(half+2), roof-3.2, 2, .91)
-            # External armor and expansion clamps stay outside the pressure volume.
-            tile(skin, s*(half+2), floor+2.1, 5, 4.2, 0, 8, .88)
-            tile(DARK, s*(half+3.4), mid, 1.1, height+5, 0, .36)
-            tile(WHITE, s*(half+3.9), mid, 1.2, height+6, .085, .277)
-            tile(STRIP if i % 3 else STEEL, s*(half+4.5), floor+1.6, .32, .53, .5, 7.5)
-        tile(IRON, 0, roof+.26, 2*half, .69, 0, .29)
-        tile(STEEL, 0, roof-2.3, 2*half+7, 1.2, 0, .37)
-        tile(skin, 0, floor+3.5, 2*half, 4, .26, 7.8, 1.25)
-        tile(DARK, 0, floor+5.45, half*1.58, .51, 1, 7)
-        if i % 4 == 2:
-            for j in range(8):
-                tile(STEEL, 0, floor+5.83, half*1.44, .52, 1.2+j*.73, 1.46+j*.73)
+                header = height - height * 0.78
+                tile(STEEL, sx * (half + 0.55), roof + header * 0.5, rib_h, header, 0.0, rib_u)
+
+        # ------------------------------------------------------------------
+        # 2. Floor (r = floor flush inward surface across entire width)
+        # ------------------------------------------------------------------
+        if u_ranges_bot:
+            # Always leave continuous walkable catwalks on both -X and +X flanks.
+            flank_w = half - bot_open_half_x
+            for sx in SIGNS:
+                if bot_glass:
+                    tile(GLASS, sx * (half + bot_open_half_x) * 0.5, floor + glass_t * 0.5, flank_w, glass_t)
+                    tile(STEEL, sx * (bot_open_half_x + 0.48), floor + 0.46, 0.36, 0.32, 0, 8)
+                else:
+                    tile(IRON, sx * (half + bot_open_half_x) * 0.5, floor + deck_t * 0.5, flank_w, deck_t)
+                # Non-overlapping flush hazard border along opening edge (strictly at r >= floor).
+                tile(SIGNAL, sx * (bot_open_half_x + 0.16), floor + 0.07, 0.32, 0.14, u_ranges_bot[0], u_ranges_bot[1])
+                tile(DARK, sx * (bot_open_half_x + 0.16), floor + 0.66, 0.32, 1.00, u_ranges_bot[0], u_ranges_bot[1])
+            for seg_a, seg_b in solid_segments(u_ranges_bot):
+                if bot_glass:
+                    tile(GLASS, 0, floor + glass_t * 0.5, 2 * bot_open_half_x, glass_t, seg_a, seg_b)
+                    tile(IRON, 0, floor + 0.42, 2 * bot_open_half_x, 0.28, seg_a, min(seg_b, seg_a + 0.16))
+                else:
+                    tile(IRON, 0, floor + deck_t * 0.5, 2 * bot_open_half_x, deck_t, seg_a, seg_b)
+            # Transverse end collar right on the opening aperture edge (outside aperture, non-overlapping).
+            end_u = u_ranges_bot[0] if u_ranges_bot[1] == 8.0 else u_ranges_bot[1]
+            c_a, c_b = (end_u - 0.18, end_u) if u_ranges_bot[1] == 8.0 else (end_u, end_u + 0.18)
+            tile(SIGNAL, 0, floor + 0.07, 2 * bot_open_half_x, 0.14, c_a, c_b)
+            tile(DARK, 0, floor + 0.66, 2 * bot_open_half_x, 1.00, c_a, c_b)
+        elif bot_glass:
+            # Walkable full-width glass floor with thin under-glass truss ribs at r >= floor + 0.30.
+            tile(GLASS, 0, floor + glass_t * 0.5, 2 * half, glass_t, 0, 8)
+            for sx in SIGNS:
+                tile(STEEL, sx * inner_long_x, floor + 0.46, 0.36, 0.32, 0, 8)
+                tile(STRIP, sx * inner_long_x, floor + 0.64, 0.14, 0.08, 0.25, 7.75)
+            for mu in (2.0, 6.0):
+                tile(IRON, 0, floor + 0.46, 2 * half, 0.32, mu - 0.08, mu + 0.08)
         else:
-            tile(skin, 0, floor+5.8, half*1.4, .6, 1.35, 6.65)
-        if hatch:
-            tile(WHITE, 0, floor+6.6, 2*half+9, 3.4, 1, 7, 1.3)
-            tile(DARK, 0, floor+8.5, 2*half, .71, 3, 5)
-            tile(SIGNAL, 0, floor+9, 2*half-2, .43, 3.55, 4.45)
-        if i % 20 == 10 and outer:
+            tile(IRON, 0, floor + deck_t * 0.5, 2 * half, deck_t, 0, 8)
+            for sx in SIGNS:
+                tile(DARK, sx * inner_long_x, floor + deck_t + 0.45, 0.9, 0.9, 0, 8)
+                tile(skin, sx * (half + inner_long_x) * 0.5, floor + deck_t + 0.55, half - inner_long_x - 0.8, 1.1, 0.3, 7.7)
+            tile(STRIP if i % 4 == 2 else STEEL, 0, floor + deck_t + 0.25, 0.72, 0.50, 0.5, 7.5)
+
+        # ------------------------------------------------------------------
+        # 3. Roof / Top (r = roof flush inward surface across entire width)
+        # ------------------------------------------------------------------
+        if u_ranges_top:
+            flank_w = half - top_open_half_x
+            for sx in SIGNS:
+                if top_glass:
+                    tile(GLASS, sx * (half + top_open_half_x) * 0.5, roof - glass_t * 0.5, flank_w, glass_t, 0, 8)
+                    tile(STEEL, sx * (top_open_half_x + 0.22), roof - 0.45, 0.44, 0.90, 0, 8)
+                else:
+                    tile(skin, sx * (half + top_open_half_x) * 0.5, roof - roof_t * 0.5, flank_w, roof_t, 0, 8)
+                tile(SIGNAL, sx * (top_open_half_x + 0.22), roof - 0.07, 0.44, 0.14, u_ranges_top[0], u_ranges_top[1])
+                tile(DARK, sx * (top_open_half_x + 0.22), roof - 0.66, 0.44, 1.00, u_ranges_top[0], u_ranges_top[1])
+            for seg_a, seg_b in solid_segments(u_ranges_top):
+                if top_glass:
+                    tile(GLASS, 0, roof - glass_t * 0.5, 2 * top_open_half_x, glass_t, seg_a, seg_b)
+                else:
+                    tile(skin, 0, roof - roof_t * 0.5, 2 * top_open_half_x, roof_t, seg_a, seg_b)
+            end_u = u_ranges_top[0] if u_ranges_top[1] == 8.0 else u_ranges_top[1]
+            c_a, c_b = (end_u - 0.20, end_u) if u_ranges_top[1] == 8.0 else (end_u, end_u + 0.20)
+            tile(SIGNAL, 0, roof - 0.07, 2 * top_open_half_x, 0.14, c_a, c_b)
+            tile(DARK, 0, roof - 0.66, 2 * top_open_half_x, 1.00, c_a, c_b)
+        elif top_glass:
+            tile(GLASS, 0, roof - glass_t * 0.5, 2 * half, glass_t, 0, 8)
+            for sx in SIGNS:
+                tile(STEEL, sx * inner_long_x, roof - 0.42, 0.36, 0.28, 0, 8)
+            for mu in (2.0, 6.0):
+                tile(IRON, 0, roof - 0.42, 2 * half, 0.28, mu - 0.08, mu + 0.08)
+        else:
+            tile(skin, 0, roof - roof_t * 0.5, 2 * half, roof_t, 0, 8)
+            tile(IRON, 0, roof - roof_t - 0.28, 2 * inner_long_x, 0.56, 0.3, 7.7)
+            tile(STRIP, 0, roof - roof_t - 0.52, 0.68, 0.16, 1.0, 7.0)
+
+        # ------------------------------------------------------------------
+        # 4. Left (-X) and Right (+X) walls
+        # ------------------------------------------------------------------
+        for sx, open_u in ((-1, u_range_left), (1, u_range_right)):
+            if open_u:
+                opening = height * 0.78
+                header = height - opening
+                tile(skin, sx * (half + wall_t * 0.5), roof + header * 0.5, wall_t, header, open_u[0], open_u[1])
+                for seg_a, seg_b in solid_segments(open_u):
+                    if side_glass:
+                        tile(GLASS, sx * (half + glass_t * 0.5), mid, glass_t, height, seg_a, seg_b)
+                        tile(STEEL, sx * (half + 0.36), roof + 0.4, 0.28, 0.8, seg_a, seg_b)
+                    else:
+                        tile(skin, sx * (half + wall_t * 0.5), mid, wall_t, height, seg_a, seg_b)
+                end_u = open_u[0] if open_u[1] == 8.0 else open_u[1]
+                c_a, c_b = (end_u - 0.22, end_u) if open_u[1] == 8.0 else (end_u, end_u + 0.22)
+                tile(DARK, sx * (half + wall_t * 0.5 + 0.16), roof + header + opening * 0.5, wall_t, opening, c_a, c_b)
+                tile(SIGNAL, sx * (half + 0.05), roof + header + opening * 0.5, 0.14, opening, c_a, c_b)
+                tile(SIGNAL, sx * (half + 0.05), roof + header - 0.14, 0.14, 0.28, open_u[0], open_u[1])
+            elif side_glass:
+                tile(GLASS, sx * (half + glass_t * 0.5), mid, glass_t, height, 0, 8)
+                for mu in (2.0, 6.0):
+                    tile(IRON, sx * (half + 0.42), mid, 0.30, height, mu - 0.08, mu + 0.08)
+                tile(CABIN, sx * (half + 0.45), roof + 0.35, 0.16, 0.22, 0.4, 7.6)
+            else:
+                tile(skin, sx * (half + wall_t * 0.5), mid, wall_t, height, 0, 8)
+                tile(IRON, sx * (half + wall_t + 0.22), mid, 0.44, height * 0.58, 0.5, 7.5)
+                tile(CABIN if i % 2 == 0 else DARK, sx * (half + wall_t + 0.45), mid, 0.22, 0.90, 1.0, 7.0)
+
+        # ------------------------------------------------------------------
+        # 5. Physical Zipline anchors at 60 / 180 / 300 deg (seam between 19|20 or 11|12)
+        # ------------------------------------------------------------------
+        if outer and sb == 20:
+            a_seam = UP + i * step
+            # Sleek low-profile receiver pad on the Outer Wheel floor (r = 684.6..686.0)
+            box(DARK, a_seam, 0, 685.3, 0, 2.8, 1.4, 2.8, 0.35)
+            box(WHITE, a_seam, 0, 684.55, 0, 1.9, 0.35, 1.9, 0.08)
+            box(SIGNAL, a_seam, 0, 684.3, 0, 1.35, 0.2, 1.35, 0.04)
+        if not outer and sb == 12:
+            a_seam = UP + i * step
+            # Thin horizontal emitter crossbar across the Top opening at r = 343.6 m
+            box(IRON, a_seam, 0, 343.6, 0, top_open_half_x * 2.0, 0.45, 0.45)
+            for sx in SIGNS:
+                box(STEEL, a_seam, sx * (top_open_half_x - 0.18), 342.3, 0, 0.36, 2.6, 0.42)
+            box(DARK, a_seam, 0, 343.9, 0, 1.4, 0.65, 0.95, 0.18)
+            box(SIGNAL, a_seam, 0, 344.28, 0, 1.05, 0.22, 0.72, 0.04)
+
+        # ------------------------------------------------------------------
+        # 6. External masts & solar fins (strictly on phase-2 opaque non-opening bays)
+        # ------------------------------------------------------------------
+        if outer and block in outer_masts and i % 2 == 0:
             box(IRON, a, 0, 698, 0, 22, 15, 10, 3)
             strut(STEEL, point(a, 702), point(a, 751), 1.45)
             box(SIGNAL, a, 0, 751, 0, 3, 4, 3)
-        if not outer and i % 12 == 6:
-            for s in SIGNS:
-                box(TRIM, a, s*29, 358, 0, 32, 4, 5)
+        if not outer and block in inner_fins and i % 2 == 0:
+            for sx in SIGNS:
+                box(TRIM, a, sx * 29, 358, 0, 32, 4, 5)
                 for k in range(3):
-                    box(CELL, a, s*(48+k*11), 358, 0, 10, 2, 24)
-                    box(STEEL, a, s*(48+k*11), 358, 0, 11.3, 2.8, 1.5)
+                    box(CELL, a, sx * (48 + k * 11), 358, 0, 10, 2, 24)
+                    box(STEEL, a, sx * (48 + k * 11), 358, 0, 11.3, 2.8, 1.5)
 
 
 def web():

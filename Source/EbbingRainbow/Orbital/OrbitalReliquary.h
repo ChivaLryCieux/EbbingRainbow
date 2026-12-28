@@ -5,6 +5,7 @@
 #include "Math/RandomStream.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/WeakObjectPtr.h"
+#include "Orbital/OrbitalHabitat.h"
 #include "Orbital/OrbitalSolarSystem.h"
 #include "Sanctum/Architecture/SanctumBuilder.h"
 #include "Sanctum/SanctumPlan.h"
@@ -12,15 +13,38 @@
 
 class AOrbitalOrbitPivot;
 class AOrbitalReliquaryActor;
+class AOrbitalReliquaryPillar;
 class AOrbitalSpiderBoss;
 class UBoxComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UOrbitalLocalISM;
+class UOrbitalPillarLinks;
 class UPointLightComponent;
 class USceneComponent;
 class UStaticMeshComponent;
+struct FOasisMaterials;
+
+namespace OrbitalReliquaryLayout
+{
+	inline constexpr int32 NumFaces = 6; // 0:-X, 1:+X, 2:+Y, 3:-Y, 4:+Z, 5:-Z
+	inline constexpr int32 PillarsPerFace = 4;
+	inline constexpr int32 PillarCount = NumFaces * PillarsPerFace; // 24
+	inline constexpr double PillarSurfaceHalf = 39800.0;
+	inline constexpr double PillarMaxTangent = 39000.0;
+
+	FVector GetFaceOutwardNormal(int32 FaceIndex);
+	FVector GetFaceDefaultTangentX(int32 FaceIndex);
+	int32 DetectNearestFace(const FVector& LocalPosCm);
+	FTransform SnapLocalTransformToFace(
+		const FVector& LocalPosCm,
+		const FQuat& CurrentLocalRot,
+		int32& InOutFaceIndex,
+		bool bUpdateFaceFromPos,
+		bool bSnapPosToSurface);
+	FTransform ComputeDefaultPillarLocalTransform(int32 PillarIndex, int32& OutFaceIndex, int32& OutSlotIndex);
+}
 
 // Distances are in the pivot's coordinate frame, in cm. The shell, ring trench,
 // entrance deck and airlock never depend on the graph seed; the post-clear exit
@@ -97,7 +121,8 @@ struct FOrbitalReliquary
 		bool bCollisionActive = false;
 	};
 
-	void Initialize(AOrbitalOrbitPivot& Host, UStaticMeshComponent& Door, int32 Seed, const FMaterials& InMaterials);
+	void Initialize(AOrbitalOrbitPivot& Host, UStaticMeshComponent& Door, int32 Seed, const FMaterials& InMaterials, AOrbitalReliquaryActor* PlacedActor = nullptr);
+	void Shutdown();
 	void SetShellReliefSectors(TArray<FShellReliefSector>&& InSectors);
 	void UpdateShellReliefCollision(const FVector& LocalViewer, bool bForceSync = false);
 	int32 GetShellReliefSectorCount() const { return ShellReliefSectors.Num(); }
@@ -121,8 +146,12 @@ struct FOrbitalReliquary
 	UStaticMeshComponent* GetEntranceShutter() const { return Shutter.Get(); }
 	UStaticMeshComponent* GetExitInnerShutter() const { return ExitInnerShutter.Get(); }
 	UStaticMeshComponent* GetExitOuterShutter() const { return ExitOuterShutter.Get(); }
+	UOrbitalPillarLinks* GetPillarLinks() const { return PillarLinks.Get(); }
+	const TArray<TWeakObjectPtr<AOrbitalReliquaryPillar>>& GetPillars() const { return Pillars; }
+	bool IsUsingPlacedPillars() const { return bUsingPlacedPillars; }
 
 private:
+	void InitializePillars(AOrbitalOrbitPivot& Host, AOrbitalReliquaryActor* PlacedActor);
 	void SetOpen(bool bReady);
 	void SyncEntranceDoor();
 	void SyncWakeCubeVisual();
@@ -141,6 +170,8 @@ private:
 	TWeakObjectPtr<AActor> ExitTunnelActor;
 	TWeakObjectPtr<UStaticMeshComponent> ExitInnerShutter;
 	TWeakObjectPtr<UStaticMeshComponent> ExitOuterShutter;
+	TArray<TWeakObjectPtr<AOrbitalReliquaryPillar>> Pillars;
+	TWeakObjectPtr<UOrbitalPillarLinks> PillarLinks;
 	TArray<FShellReliefSector> ShellReliefSectors;
 	FMaterials Mats;
 	ER::Sanctum::FFloor Layout;
@@ -151,8 +182,103 @@ private:
 	bool bLoading = false;
 	bool bOpen = false;
 	bool bExitOpen = false;
+	bool bUsingPlacedPillars = false;
 	int32 CachedDoorClosed = -1;
 	int32 CachedWakeVisualMode = -1;
+};
+
+/**
+ * Editable brutalist energy pillar mounted orthogonally on any of the 6 Reliquary cube faces.
+ * Reuses Oasis pillar visuals and feeds UOrbitalPillarLinks in ReliquaryCube mode.
+ * Moving the actor in the editor automatically snaps to the nearest face normal & 90-degree axes.
+ */
+UCLASS(Placeable)
+class EBBINGRAINBOW_API AOrbitalReliquaryPillar : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AOrbitalReliquaryPillar();
+	virtual void BeginPlay() override;
+	virtual void PostRegisterAllComponents() override;
+	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual void Tick(float DeltaSeconds) override;
+
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
+	virtual void PostEditMove(bool bFinished) override;
+
+	/** 将当前圣匣能量柱吸附到最近的立方体表面并严格正交对齐（法线与切向 90°），刷新滑索激光预览。 */
+	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Reliquary|Pillar")
+	void SnapToReliquaryFace();
+
+	void EnsureEditorPreview();
+#endif
+
+	UFUNCTION(BlueprintCallable, Category = "Reliquary|Pillar")
+	static FTransform GetDefaultPillarLocalTransform(int32 InPillarIndex, int32& OutFaceIndex, int32& OutSlotIndex);
+
+	void InitializePillar(
+		AOrbitalOrbitPivot& HostPivot,
+		int32 InPillarIndex,
+		int32 InFaceIndex,
+		int32 InSlotIndex,
+		const FTransform& LocalPose,
+		const FOasisMaterials& Mats);
+
+	void InitializePlacedPillar(
+		AOrbitalOrbitPivot& HostPivot,
+		int32 InPillarIndex,
+		const FOasisMaterials& Mats);
+
+	int32 GetPillarIndex() const { return PillarIndex; }
+	int32 GetFaceIndex() const { return FaceIndex; }
+	int32 GetSlotIndex() const { return SlotIndex; }
+	UStaticMeshComponent* GetEmitterTetra() const { return TetraMesh.Get(); }
+
+private:
+	void ClearVisuals();
+	void RebuildEditorPreview();
+	void BuildVisualsInternal(const FOasisMaterials& Mats, bool bEditorPreview);
+	void NotifyReliquaryPreviewChanged() const;
+#if WITH_EDITOR
+	void AlignAndSnapToReliquary(bool bSnapPosToSurface);
+#endif
+
+	UPROPERTY()
+	TObjectPtr<USceneComponent> PillarRoot;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> HitColumn;
+
+	UPROPERTY()
+	TObjectPtr<UPointLightComponent> BeaconLight;
+
+	UPROPERTY(Transient, DuplicateTransient)
+	TArray<TObjectPtr<USceneComponent>> VisualComponents;
+
+	UPROPERTY(Transient, DuplicateTransient)
+	TObjectPtr<UStaticMeshComponent> TetraMesh;
+
+	UPROPERTY(Transient, DuplicateTransient)
+	TObjectPtr<UMaterialInstanceDynamic> GlowMID;
+
+	TWeakObjectPtr<AOrbitalOrbitPivot> Pivot;
+	bool bRuntimeInitialized = false;
+	float SpinAngle = 0.f;
+	float BobPhase = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reliquary|Pillar", meta = (AllowPrivateAccess = "true", ClampMin = "0", ClampMax = "23"))
+	int32 PillarIndex = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reliquary|Pillar", meta = (AllowPrivateAccess = "true", ClampMin = "0", ClampMax = "5"))
+	int32 FaceIndex = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reliquary|Pillar", meta = (AllowPrivateAccess = "true", ClampMin = "0", ClampMax = "3"))
+	int32 SlotIndex = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Reliquary|Pillar", meta = (AllowPrivateAccess = "true", DisplayName = "移动时自动吸附正交"))
+	bool bAutoSnapOrthogonal = true;
 };
 
 /**
@@ -174,6 +300,11 @@ public:
 	void ConsumeForRuntime();
 	int32 GetPreviewComponentCount() const { return PreviewComponents.Num(); }
 
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
+	void RefreshPillarLinksPreview();
+#endif
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Reliquary", meta = (ClampMin = "0.1"))
 	float GravityScale = FOrbitalReliquary::DefaultGravityScale;
 
@@ -182,6 +313,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Reliquary", meta = (ClampMin = "41000.0"))
 	float GravityOuterHalf = FOrbitalReliquary::DefaultGravityOuterHalf;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Reliquary|Zipline", meta = (DisplayName = "Zipline | 黑白故障光束"))
+	FOrbitalZiplineVisuals ZiplineVisuals;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Orbit")
 	bool bUseOrbit = true;
@@ -199,6 +333,12 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Orbital|Reliquary")
 	TObjectPtr<UBoxComponent> OuterGravityPreviewBox;
+
+	UPROPERTY(Transient, DuplicateTransient)
+	TArray<TObjectPtr<USceneComponent>> FallbackPillarPreviewComponents;
+
+	UPROPERTY(Transient, DuplicateTransient)
+	TArray<TObjectPtr<USceneComponent>> PillarLinksPreviewComponents;
 #endif
 
 	UPROPERTY(Transient)

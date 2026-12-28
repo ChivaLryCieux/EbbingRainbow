@@ -32,7 +32,16 @@ public:
 	OrbitalGlacierSite::FGlacierAtmosphereSample SampleAtWorld(const FVector& WorldPoint, double SimTimeSeconds) const;
 	bool HasLocalEffect() const;
 
+	// Runtime and the transient low-tide preview use the same bounded blendable.
+	static UPostProcessComponent* CreateMist(UBoxComponent& Bounds, bool bPreview, UMaterialInstanceDynamic*& OutMist);
+	static void UpdateMist(UMaterialInstanceDynamic& Mist, const FTransform& Planet, const FVector& SunLocation,
+		double SurfaceCm, double GroundCm, double OuterCm, const OrbitalGlacierSite::FGlacierTideState& Tide);
+
 	float GetCurrentCloudSeaRadiusCm() const { return CurrentCloudSeaRadiusCm; }
+	double GetCloudShellRadiusCm() const
+	{
+		return OrbitalGlacierSite::ShellRadiusCm(SurfaceRadiusCm, LastTide);
+	}
 	float GetSurfaceRadiusCm() const { return SurfaceRadiusCm; }
 	float GetGroundRadiusCm() const { return GroundRadiusCm; }
 	float GetOuterRadiusCm() const { return OuterRadiusCm; }

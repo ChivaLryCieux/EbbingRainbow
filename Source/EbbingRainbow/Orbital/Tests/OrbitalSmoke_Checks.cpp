@@ -1365,14 +1365,21 @@ namespace ER::OrbitalSmoke
 			const double Outer = Section->ProcVertexBuffer[1].Position.Size2D();
 			const double Width = Outer - Inner;
 			const double Mid = (Outer + Inner) * 0.5;
-			const double Unit = Body.PrimaryZone->GetSurfaceRadius() / OrbitalGlacierSite::ReferenceRadius;
-			if (Inner < HighSeaCm * 1.1 || Width <= 0. || FMath::Abs(Outer - 560. * Unit) > 1.
-				|| Body.FrameCaptureRadius < Outer + 6400. || FMath::Abs(Outer - HighSeaCm * 2.) > Unit * 2.) return false;
+			const double Surface = Body.PrimaryZone->GetSurfaceRadius();
+			const double Unit = OrbitalDustRing::UnitsPerMetre(Surface);
+			const auto* Planet = Cast<AOrbitalPlanetActor>(Body.PrimaryActor.Get());
+			if (!Planet) Planet = GetDefault<AOrbitalPlanetActor>();
+			if (Inner + 1. < OrbitalGlacierSite::MinRingInnerM * Unit
+				|| Inner < HighSeaCm * 1.1 || Width + 1. < OrbitalGlacierSite::MinRingWidthM * Unit
+				|| FMath::Abs(Inner - Planet->GlacierRingInnerRadius * Unit) > 1.
+				|| FMath::Abs(Outer - Planet->GlacierRingOuterRadius * Unit) > 1.
+				|| Body.FrameCaptureRadius < Outer + 6400.) return false;
 			const FTransform& Belt = Ring->GetComponentTransform();
-			const double Half = OrbitalDustRing::HalfThickness(Outer);
+			const double Half = OrbitalDustRing::HalfThickness(Surface);
+			if (FMath::Abs(Section->ProcVertexBuffer[0].Position.Z - Half) > 1.) return false;
 			const FVector Axis = Ring->GetUpVector();
-			// Both inner (inside planetary gravity) and outer decks must own the gravity direction.
-			for (double R : {370. * Unit, Mid, Outer - 60. * Unit})
+			// Probe both faces across the authored width, even if the whole ring lies beyond the atmosphere.
+			for (double R : {Inner + .20 * Width, Mid, Outer - .20 * Width})
 			{
 				for (double Side : {-1., 1.})
 				{
@@ -1390,10 +1397,13 @@ namespace ER::OrbitalSmoke
 						|| FMath::Abs(((Hit.ImpactPoint - Centre) | Up) - Half) > 2.) return false;
 				}
 			}
-			if (Body.PrimaryZone->ContainsWorldPoint(Belt.TransformPosition({Mid, 0., Half + 36. * Unit}))
-				|| Body.PrimaryZone->ContainsWorldPoint(Belt.TransformPosition({Outer + 5. * Unit, 0., 900.}))) return false;
-			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Glacier ring PASS (%.2f..%.2fm, clearance %.2fm, two faces, 6 hull sweeps)"),
-				Inner * .01, Outer * .01, (Inner - HighSeaCm) * .01);
+			for (const FVector& P : {FVector(Mid, 0., Half + 36. * Unit), FVector(Outer + 5. * Unit, 0., 900.)})
+			{
+				// Beyond ring gravity, a smaller ring can still be inside the planet's own field.
+				if (Body.PrimaryZone->ContainsWorldPoint(Belt.TransformPosition(P)) != (P.Size() <= Body.PrimaryZone->GetOuterRadius())) return false;
+			}
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Glacier ring PASS (%.2f..%.2fm, shell clearance %.2fm, two faces, 6 hull sweeps)"),
+				Inner * .01, Outer * .01, (Inner - OrbitalGlacierSite::HighShellRadiusM * Unit) * .01);
 			return true;
 		}
 		return false;
@@ -1418,6 +1428,42 @@ namespace ER::OrbitalSmoke
 			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Glacier ring clearance, collision or two-sided gravity invalid"));
 			return false;
 		}
+
+		// Check all eight corners, including off-axis trim and the full vertical travel of the crystals.
+		const double Unit = SurfaceR / ReferenceRadius;
+		double MaxRadius = 0.;
+		int32 Parts = 0;
+		TInlineComponentArray<UInstancedStaticMeshComponent*> Batches(Body.Pivot.Get());
+		Batches.Append(TInlineComponentArray<UInstancedStaticMeshComponent*>(Atmo));
+		for (const auto* Batch : Batches)
+		{
+			const bool bCrystal = Batch->GetFName() == TEXT("GlacierIceStreamers");
+			if (!bCrystal && Batch->GetFName() != TEXT("GlacierStormArcs") && !Batch->ComponentHasTag(TEXT("GlacierSite"))) continue;
+			if (!Batch->GetStaticMesh()) return false;
+			const FBox Box = Batch->GetStaticMesh()->GetBoundingBox();
+			for (int32 I = 0; I < Batch->GetInstanceCount(); ++I)
+			{
+				FTransform Part;
+				if (!Batch->GetInstanceTransform(I, Part, !bCrystal)) return false;
+				for (int32 J = 0; J < 8; ++J)
+				{
+					const FVector P = Part.TransformPosition({J & 1 ? Box.Max.X : Box.Min.X,
+						J & 2 ? Box.Max.Y : Box.Min.Y, J & 4 ? Box.Max.Z : Box.Min.Z});
+					// The streamer root only rotates about the radial axis, so its yaw cannot affect distance.
+					const FVector Radius = bCrystal ? P + FVector(0., 0., GroundR + (StreamerRiseM + StreamerBobM) * Unit)
+						: P - Body.Pivot->GetActorLocation();
+					MaxRadius = FMath::Max(MaxRadius, Radius.Size());
+				}
+				++Parts;
+			}
+		}
+		const double Clearance = LowShellRadiusM - MaxRadius / Unit;
+		if (!Parts || Clearance < 4.)
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Glacier shell clearance failed (parts=%d, margin=%.2fm)"), Parts, Clearance);
+			return false;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Glacier shell PASS (parts=%d, low tide margin=%.2fm)"), Parts, Clearance);
 
 		// Tide periodicity, C1 boundaries, height ordering, and airflow signs.
 		const auto T0 = EvaluateTide(0.0);
@@ -1540,15 +1586,22 @@ namespace ER::OrbitalSmoke
 		const double Deck = Field.GetRingOuterRadius();
 		const double Roof = Field.GetRingInnerRadius();
 		const FVector Axis = Hub.GetUnitAxis(EAxis::X);
-		FCollisionQueryParams Params;
+		const bool bOuter = (Count >= 100);
+		const double WalkX = HalfWidth * 0.65;
+		const double ProbeX = HalfWidth * 0.60;
+		const int32 SectorBays = Count / 3;
+
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(MeridianDeckCheck), false);
 		Params.bReturnFaceIndex = true;
 		const FCollisionShape Capsule = FCollisionShape::MakeCapsule(48, 100);
-		FVector Last = Hub.TransformPosition({0., 0., Deck - 125.});
+
+		// 1. Continuous 360-degree walkable corridor sweep along the intact side deck.
+		FVector Last = Hub.TransformPosition({WalkX, 0., Deck - 125.});
 		for (int32 I = 1; I <= Count * 8; ++I)
 		{
 			const double A = UE_TWO_PI * I / (Count * 8);
 			const FVector Out = Hub.TransformVectorNoScale({0, FMath::Sin(A), FMath::Cos(A)});
-			const FVector Here = Hub.GetLocation() + Out * (Deck - 125);
+			const FVector Here = Hub.GetLocation() + Out * (Deck - 125) + Axis * WalkX;
 			const FQuat Rotation = FQuat::FindBetweenNormals(FVector::UpVector, -Out);
 			FHitResult Support;
 			if (World->SweepTestByChannel(Last, Here, Rotation, ECC_Pawn, Capsule)
@@ -1560,48 +1613,113 @@ namespace ER::OrbitalSmoke
 			}
 			Last = Here;
 		}
+
+		auto CheckFace = [&](const FVector& Start, const FVector& End, bool bExpectGlass, int32 Bay, const TCHAR* FaceName, FHitResult* OutHit = nullptr) -> bool
+		{
+			FHitResult Hit;
+			if (!World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params) || !Hit.GetComponent())
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian %s missing at bay %d/%d"), FaceName, Bay, Count);
+				return false;
+			}
+			int32 Section = INDEX_NONE;
+			const UMaterialInterface* Pane = Hit.GetComponent()->GetMaterialFromCollisionFaceIndex(Hit.FaceIndex, Section);
+			const bool bIsGlass = (Pane && Pane->GetBlendMode() == BLEND_Translucent);
+			if (bIsGlass != bExpectGlass)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian %s bay %d/%d expected glass=%d got=%d (mat=%s face=%d d=%.2f)"),
+					FaceName, Bay, Count, bExpectGlass ? 1 : 0, bIsGlass ? 1 : 0, *GetNameSafe(Pane), Hit.FaceIndex, Hit.Distance);
+				return false;
+			}
+			if (OutHit) *OutHit = Hit;
+			return true;
+		};
+
+		// 2. Gravity envelope + exact 4-phase glass/opaque cadence on Top, Bottom, Left, and Right.
 		for (int32 I = 0; I < Count; ++I)
 		{
-			const double A = UE_TWO_PI * (I + .53) / Count;
+			const double A = UE_TWO_PI * (I + 0.53) / Count;
 			const FVector Out = Hub.TransformVectorNoScale({0, FMath::Sin(A), FMath::Cos(A)});
-			const FVector Probe = Hub.GetLocation() + Out * (Deck - 220) + Axis * 33.;
+			const FVector Probe = Hub.GetLocation() + Out * (Deck - 220) + Axis * ProbeX;
+			const FVector MidProbe = Hub.GetLocation() + Out * ((Deck + Roof) * 0.5);
 			FOrbitalGravitySample Sample;
-			FHitResult Hit;
 			if (!Gravity->SampleGravity(Probe, Sample) || Sample.SourceZone.Get() != &Field
 				|| !Sample.GravityDir.Equals(Out, .001) || Gravity->SampleGravity(Probe + Axis * (HalfWidth + 500), Sample))
 			{
 				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian gravity mismatch %d/%d"), I, Count);
 				return false;
 			}
-			if (!World->LineTraceSingleByChannel(Hit, Probe, Probe + Out * 350, ECC_Visibility)
-				|| !Hit.GetActor() || !Hit.GetActor()->ActorHasTag(TEXT("Orbital_Meridian"))
-				|| FMath::Abs(Hit.Distance - 220) > 4)
+
+			const int32 Block = ((I + 1) % Count) / 2;
+			const int32 Phase = (Block + 2) % 4;
+			const bool bTopGlass = (Phase == 0 || Phase == 3);
+			const bool bBotGlass = (Phase == 0 || Phase == 3);
+			const bool bSideGlass = (Phase == 0 || Phase == 1);
+
+			FHitResult FloorHit;
+			if (!CheckFace(Probe, Probe + Out * 350, bBotGlass, I, TEXT("bottom"), &FloorHit)
+				|| !FloorHit.GetActor() || !FloorHit.GetActor()->ActorHasTag(TEXT("Orbital_Meridian"))
+				|| FMath::Abs(FloorHit.Distance - 220) > 4)
 			{
-				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian floor %d/%d hit=%s d=%.1f"), I, Count, *GetNameSafe(Hit.GetActor()), Hit.Distance);
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian floor %d/%d hit=%s d=%.1f"), I, Count, *GetNameSafe(FloorHit.GetActor()), FloorHit.Distance);
 				return false;
 			}
-			if (I % 8 == 4 && World->SweepTestByChannel(Probe - Axis * (HalfWidth + 850), Probe + Axis * (HalfWidth + 850),
-				FQuat::FindBetweenNormals(FVector::UpVector, -Out), ECC_Pawn, Capsule))
+			if (!CheckFace(Probe, Probe - Out * (Deck - Roof + 150), bTopGlass, I, TEXT("top"))) return false;
+			if (!CheckFace(MidProbe, MidProbe - Axis * (HalfWidth + 300), bSideGlass, I, TEXT("left"))) return false;
+			if (!CheckFace(MidProbe, MidProbe + Axis * (HalfWidth + 300), bSideGlass, I, TEXT("right"))) return false;
+		}
+
+		// 3. Regular openings: 12 per wheel (3 Top, 3 Bottom, 3 Left, 3 Right).
+		int32 OpeningsChecked = 0;
+		auto CheckOpening = [&](int32 SeamBay, const FVector& LocalOffset, const FVector& LocalEnd, const FVector& Out, const TCHAR* Name) -> bool
+		{
+			const FVector Start = Hub.TransformPosition(LocalOffset);
+			const FVector End = Hub.TransformPosition(LocalEnd);
+			const FQuat Rot = FQuat::FindBetweenNormals(FVector::UpVector, -Out);
+			FHitResult Hit;
+			if (World->SweepSingleByChannel(Hit, Start, End, Rot, ECC_Pawn, Capsule))
 			{
-				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian hatch %d/%d blocked"), I, Count);
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian %s opening at bay %d/%d blocked by %s at %.1f cm"),
+					Name, SeamBay, Count, *GetNameSafe(Hit.GetActor()), Hit.Distance);
 				return false;
 			}
-			const FVector End = I % 2 == 0 ? Probe - Out * (Deck - Roof + 100) :
-				Probe + Axis * ((I % 4 == 1 ? -1. : 1.) * (HalfWidth + 500));
-			if (!World->LineTraceSingleByChannel(Hit, Probe, End, ECC_Visibility, Params) || !Hit.GetComponent())
+			++OpeningsChecked;
+			return true;
+		};
+
+		for (int32 S = 0; S < 3; ++S)
+		{
+			const int32 Base = S * SectorBays;
+			auto DirOf = [&](int32 SeamBay) -> FVector
 			{
-				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian glazing missing %d/%d"), I, Count);
-				return false;
+				const double Ang = UE_TWO_PI * SeamBay / Count;
+				return FVector(0., FMath::Sin(Ang), FMath::Cos(Ang));
+			};
+			if (bOuter)
+			{
+				const FVector DBot = DirOf(Base);
+				const FVector DLeft = DirOf(Base + 10);
+				const FVector DTop = DirOf(Base + 20);
+				const FVector DRight = DirOf(Base + 30);
+				if (!CheckOpening(Base, DBot * (Deck - 400.), DBot * (Deck + 500.), Hub.TransformVectorNoScale(DBot), TEXT("bottom"))) return false;
+				if (!CheckOpening(Base + 10, DLeft * (Deck - 400.) - FVector(HalfWidth - 400., 0., 0.), DLeft * (Deck - 400.) - FVector(HalfWidth + 500., 0., 0.), Hub.TransformVectorNoScale(DLeft), TEXT("left"))) return false;
+				if (!CheckOpening(Base + 20, DTop * (Roof + 400.), DTop * (Roof - 500.), Hub.TransformVectorNoScale(DTop), TEXT("top"))) return false;
+				if (!CheckOpening(Base + 30, DRight * (Deck - 400.) + FVector(HalfWidth - 400., 0., 0.), DRight * (Deck - 400.) + FVector(HalfWidth + 500., 0., 0.), Hub.TransformVectorNoScale(DRight), TEXT("right"))) return false;
 			}
-			int32 Section = INDEX_NONE;
-			const auto* Pane = Hit.GetComponent()->GetMaterialFromCollisionFaceIndex(Hit.FaceIndex, Section);
-			if (!Pane || Pane->GetBlendMode() != BLEND_Translucent)
+			else
 			{
-				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Meridian window %d/%d face=%d"), I, Count, Hit.FaceIndex);
-				return false;
+				const FVector DLeft = DirOf(Base + 6);
+				const FVector DZip = DirOf(Base + 12);
+				const FVector TZip = FVector::CrossProduct(FVector::ForwardVector, DZip).GetSafeNormal();
+				const FVector DRight = DirOf(Base + 18);
+				if (!CheckOpening(Base + 6, DLeft * (Deck - 300.) - FVector(HalfWidth - 300., 0., 0.), DLeft * (Deck - 300.) - FVector(HalfWidth + 400., 0., 0.), Hub.TransformVectorNoScale(DLeft), TEXT("left"))) return false;
+				if (!CheckOpening(Base + 12, DZip * (Deck - 300.), DZip * (Deck + 400.), Hub.TransformVectorNoScale(DZip), TEXT("bottom"))) return false;
+				if (!CheckOpening(Base + 12, DZip * (Roof + 300.) + TZip * 200., DZip * (Roof - 400.) + TZip * 200., Hub.TransformVectorNoScale(DZip), TEXT("top"))) return false;
+				if (!CheckOpening(Base + 18, DRight * (Deck - 300.) + FVector(HalfWidth - 300., 0., 0.), DRight * (Deck - 300.) + FVector(HalfWidth + 400., 0., 0.), Hub.TransformVectorNoScale(DRight), TEXT("right"))) return false;
 			}
 		}
-		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Meridian PASS deck=%.0f windows=%d entrances=%d seams=%d"), Deck, Count, Count / 4, Count * 8);
+
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Meridian PASS deck=%.0f bays=%d openings=%d seams=%d"), Deck, Count, OpeningsChecked, Count * 8);
 		return true;
 	}
 }

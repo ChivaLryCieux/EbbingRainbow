@@ -13,6 +13,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Materials/Material.h"
@@ -176,6 +177,11 @@ void AOrbitalHabitat::ClearOasisEditorPreview()
 		if (IsValid(Comp)) Comp->DestroyComponent();
 	}
 	PillarLinksPreviewComponents.Reset();
+	if (USceneComponent* Comp = MeridianZiplinePreview.Get())
+	{
+		Comp->DestroyComponent();
+	}
+	MeridianZiplinePreview.Reset();
 #endif
 }
 
@@ -352,6 +358,19 @@ void AOrbitalHabitat::RebuildOasisEditorPreview()
 		AmberMID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f);
 	}
 	OrbitalOasisLayout::BuildOasisRuinsPreview(this, GetRootComponent(), Mats, AmberMID ? AmberMID : CoolWhiteMID, OasisPreviewComponents);
+
+	// 5. Meridian wheel-to-wheel radial zipline preview (transient editor-only, shared geometry & NS_Zipline with runtime)
+	for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
+	{
+		if (!IsValid(*It) || !It->ActorHasTag(TEXT("Orbital_Meridian"))) continue;
+		TInlineComponentArray<UOrbitalPillarLinks*> OldLinks(*It);
+		for (UOrbitalPillarLinks* Comp : OldLinks)
+		{
+			if (IsValid(Comp)) Comp->DestroyComponent();
+		}
+		MeridianZiplinePreview = UOrbitalPillarLinks::CreateForMeridian(It->GetRootComponent(), FVector::OneVector, true);
+		break;
+	}
 #endif
 }
 

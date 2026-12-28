@@ -1,16 +1,19 @@
 #include "Orbital/OrbitalEditableActors.h"
 #include "Orbital/OrbitalCalderaChapel.h"
 #include "Orbital/OrbitalCalderaRift.h"
+#include "Orbital/OrbitalGlacierAtmosphere.h"
 #include "Orbital/OrbitalGlacierSite.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalTerrain.h"
 #include "Orbital/OrbitalTerrainMesh.h"
+#include "Components/BoxComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
@@ -171,10 +174,34 @@ float AOrbitalPlanetActor::GetUniformScale() const
 	return ComputeUniformActorScale(this);
 }
 
+float AOrbitalPlanetActor::GetLocalDustInner() const
+{
+	using namespace OrbitalGlacierSite;
+	return bIceWorld ? float(FMath::Max(GlacierRingInnerRadius, MinRingInnerM) * SurfaceRadius / ReferenceRadius)
+		: DustRingInner * DustRingScale;
+}
+
 float AOrbitalPlanetActor::GetLocalDustOuter() const
 {
-	return bIceWorld ? float(SurfaceRadius * OrbitalGlacierSite::DustOuterScale) : DustRingOuter * DustRingScale;
+	using namespace OrbitalGlacierSite;
+	if (!bIceWorld) return DustRingOuter * DustRingScale;
+	const float InnerM = FMath::Max(GlacierRingInnerRadius, MinRingInnerM);
+	return float(FMath::Max(GlacierRingOuterRadius, InnerM + MinRingWidthM) * SurfaceRadius / ReferenceRadius);
 }
+
+#if WITH_EDITOR
+void AOrbitalPlanetActor::PostEditChangeProperty(FPropertyChangedEvent& Event)
+{
+	const FName Name = Event.GetPropertyName();
+	if (bIceWorld && (Name == GET_MEMBER_NAME_CHECKED(AOrbitalPlanetActor, GlacierRingInnerRadius)
+		|| Name == GET_MEMBER_NAME_CHECKED(AOrbitalPlanetActor, GlacierRingOuterRadius)))
+	{
+		GlacierRingInnerRadius = FMath::Max(GlacierRingInnerRadius, OrbitalGlacierSite::MinRingInnerM);
+		GlacierRingOuterRadius = FMath::Max(GlacierRingOuterRadius, GlacierRingInnerRadius + OrbitalGlacierSite::MinRingWidthM);
+	}
+	Super::PostEditChangeProperty(Event);
+}
+#endif
 
 int32 AOrbitalPlanetActor::GetClampedSteps() const
 {
@@ -193,6 +220,7 @@ void AOrbitalPlanetActor::ApplyCalderaPalette(UMaterialInstanceDynamic* Surface)
 void AOrbitalPlanetActor::ConsumeForRuntime()
 {
 	PreviewRegolith.Reset();
+	PreviewMist.Reset();
 	if (PreviewRoot)
 	{
 		TArray<USceneComponent*> PreviewChildren;
@@ -246,12 +274,22 @@ void AOrbitalPlanetActor::OnConstruction(const FTransform& Transform)
 	}
 
 	const int32 Steps = GetClampedSteps();
-	const FString Key = FString::Printf(TEXT("%s|%.1f|%.1f|%d|%d|%d|%d|%.1f|%.1f|%s"),
-		*HeightFile, SurfaceRadius, Relief, Steps, bIceWorld ? 1 : 0, int32(CalderaPreviewMode),
-		bHasDustRing ? 1 : 0, DustRingInner * DustRingScale, GetLocalDustOuter(), *DustRingRotation.ToCompactString());
-	if ((PreviewTerrain || PreviewRoot) && BuiltPreviewKey == Key && (bHasDustRing == (PreviewDustRing != nullptr)))
+	auto RefreshMist = [this]()
+	{
+		if (UMaterialInstanceDynamic* Mist = PreviewMist.Get())
+		{
+			TActorIterator<AOrbitalSunActor> Sun(GetWorld());
+			AOrbitalGlacierAtmosphere::UpdateMist(*Mist, GetActorTransform(), Sun ? Sun->GetActorLocation() : FVector::ZeroVector,
+				GetEffectiveRadius(), PreviewGroundRadius * GetUniformScale(), GetEffectiveOuterRadius(), OrbitalGlacierSite::EvaluateTide(0.));
+		}
+	};
+	const FString Key = FString::Printf(TEXT("%s|%.1f|%.1f|%d|%d|%d|%.1f"),
+		*HeightFile, SurfaceRadius, Relief, Steps, bIceWorld ? 1 : 0, int32(CalderaPreviewMode), GravityOuterRadius);
+	if ((PreviewTerrain || PreviewRoot) && BuiltPreviewKey == Key)
 	{
 		ApplyCalderaPalette(PreviewRegolith.Get());
+		RefreshMist();
+		RefreshDustRingPreview();
 		return;
 	}
 
@@ -323,6 +361,23 @@ void AOrbitalPlanetActor::OnConstruction(const FTransform& Transform)
 		{
 			const float GroundRadius = SurfaceRadius + Terrain.Offset(OrbitalGlacierSite::SiteNormal);
 			OrbitalGlacierSite::Build(*PreviewTerrain, SurfaceRadius, GroundRadius, GravityOuterRadius, true);
+			auto* Bounds = NewObject<UBoxComponent>(this, NAME_None, PreviewFlags);
+#if WITH_EDITORONLY_DATA
+			Bounds->bIsEditorOnly = true;
+#endif
+			Bounds->SetupAttachment(RootComponent);
+			Bounds->InitBoxExtent(FVector(GravityOuterRadius));
+			Bounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Bounds->SetGenerateOverlapEvents(false);
+			Bounds->SetCanEverAffectNavigation(false);
+			Bounds->SetVisibility(false);
+			Bounds->RegisterComponent();
+			PreviewRoot = Bounds;
+			UMaterialInstanceDynamic* Mist = nullptr;
+			AOrbitalGlacierAtmosphere::CreateMist(*Bounds, true, Mist);
+			PreviewMist = Mist;
+			PreviewGroundRadius = GroundRadius;
+			RefreshMist();
 			if (UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")))
 			{
 				auto* CloudPreview = NewObject<UStaticMeshComponent>(this, NAME_None, PreviewFlags);
@@ -358,11 +413,28 @@ void AOrbitalPlanetActor::OnConstruction(const FTransform& Transform)
 		for (AActor* Child : Attached)
 			if (auto* Chapel = Cast<AOrbitalCalderaChapel>(Child)) Chapel->RefreshPreviewPose();
 	}
+	RefreshDustRingPreview();
+}
+
+void AOrbitalPlanetActor::RefreshDustRingPreview()
+{
+	// Sliding either radius should not rebuild the terrain, mist or city.
+	const float Inner = GetLocalDustInner();
+	const float Outer = GetLocalDustOuter();
+	if (PreviewDustRing)
+	{
+		const auto* Section = PreviewDustRing->GetProcMeshSection(0);
+		if (bHasDustRing && Section && Section->ProcVertexBuffer.Num() >= 2
+			&& FMath::IsNearlyEqual(Section->ProcVertexBuffer[0].Position.Size2D(), double(Inner))
+			&& FMath::IsNearlyEqual(Section->ProcVertexBuffer[1].Position.Size2D(), double(Outer))
+			&& PreviewDustRing->GetRelativeRotation().Equals(DustRingRotation)) return;
+		PreviewDustRing->DestroyComponent();
+		PreviewDustRing = nullptr;
+	}
 	if (bHasDustRing)
 	{
-		PreviewDustRing = CreateOrbitalDustRingMesh(
-			this, RootComponent, FVector::ZeroVector, DustRingRotation,
-			DustRingInner * DustRingScale, GetLocalDustOuter(), 192, true);
+		PreviewDustRing = CreateOrbitalDustRingMesh(this, RootComponent, FVector::ZeroVector, DustRingRotation,
+			Inner, Outer, SurfaceRadius, 192, true);
 	}
 }
 

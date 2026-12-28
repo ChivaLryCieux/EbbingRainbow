@@ -1513,7 +1513,7 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 		else if (Stage && !Hero->IsPiloting() && !bDrewCenterInteractF)
 		{
 			FOrbitalZiplineHit ZipHit;
-			if (Stage->GetOasisTrial().FindAimedZipline(*Hero, ZipHit))
+			if (Stage->FindAimedZipline(*Hero, ZipHit))
 			{
 				const FLinearColor ZipCol(0.86f, 0.96f, 1.0f);
 				const FVector Proj = Canvas->Project(ZipHit.WorldPoint);

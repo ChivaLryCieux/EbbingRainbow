@@ -3,11 +3,13 @@
 #include "CollisionQueryParams.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
+#include "Materials/MaterialInterface.h"
 #include "NiagaraComponent.h"
 #include "NiagaraDataInterfaceArrayFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Orbital/OrbitalHabitat.h"
 #include "Orbital/OrbitalOasisGameplay.h"
+#include "Orbital/OrbitalReliquary.h"
 
 UOrbitalPillarLinks::UOrbitalPillarLinks(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -69,9 +71,211 @@ TArray<UOrbitalPillarLinks*> UOrbitalPillarLinks::CreateForHabitat(
 	return Result;
 }
 
+UOrbitalPillarLinks* UOrbitalPillarLinks::CreateForMeridian(
+	USceneComponent* Parent,
+	const FVector& HullScale,
+	bool bPreview)
+{
+	if (!Parent || !Parent->GetOwner()) return nullptr;
+	auto* Links = NewObject<UOrbitalPillarLinks>(Parent->GetOwner(), NAME_None,
+		RF_Transient | RF_DuplicateTransient | RF_TextExportTransient);
+#if WITH_EDITORONLY_DATA
+	Links->bIsEditorOnly = bPreview;
+#endif
+	Links->SetupAttachment(Parent);
+	Links->BuildMeridian(HullScale);
+	Links->RegisterComponent();
+	Links->CreateBeams(bPreview);
+	Links->SetComponentTickEnabled(false);
+	return Links;
+}
+
+UOrbitalPillarLinks* UOrbitalPillarLinks::CreateForReliquary(
+	USceneComponent* Parent,
+	AOrbitalReliquaryActor* StyleSourceReliquary,
+	TConstArrayView<FReliquaryPillarLinkNode> Nodes,
+	bool bPreview)
+{
+	if (!Parent || !Parent->GetOwner() || Nodes.Num() != OrbitalReliquaryLayout::PillarCount) return nullptr;
+	int32 PerFace[OrbitalReliquaryLayout::NumFaces] = {};
+	for (const FReliquaryPillarLinkNode& N : Nodes)
+	{
+		if (N.FaceIndex < 0 || N.FaceIndex >= OrbitalReliquaryLayout::NumFaces || !IsValid(N.Tip))
+		{
+			return nullptr;
+		}
+		++PerFace[N.FaceIndex];
+	}
+	for (int32 F = 0; F < OrbitalReliquaryLayout::NumFaces; ++F)
+	{
+		if (PerFace[F] != OrbitalReliquaryLayout::PillarsPerFace) return nullptr;
+	}
+
+	auto* Links = NewObject<UOrbitalPillarLinks>(Parent->GetOwner(), NAME_None,
+		RF_Transient | RF_DuplicateTransient | RF_TextExportTransient);
+#if WITH_EDITORONLY_DATA
+	Links->bIsEditorOnly = bPreview;
+#endif
+	Links->SetupAttachment(Parent);
+	Links->ReliquaryStyleSource = StyleSourceReliquary;
+	Links->RegisterComponent();
+	Links->BuildReliquary(Nodes);
+	Links->CreateBeams(bPreview);
+	return Links;
+}
+
+void UOrbitalPillarLinks::BuildMeridian(const FVector& HullScale)
+{
+	Mode = EOrbitalZiplineMode::MeridianRadial;
+	Tips.Reset();
+	TipNodes.Reset();
+	BendNodes.Reset();
+	Edges.Reset();
+	IncidentOverheadEdges.Reset();
+	IncidentOverheadEdges.SetNum(6);
+	OverheadEdgeCount = 3;
+
+	constexpr double InnerR = 34450.0;
+	constexpr double OuterR = 68350.0;
+	for (int32 I = 0; I < 3; ++I)
+	{
+		const double AngleRad = FMath::DegreesToRadians(60.0 + 120.0 * double(I));
+		const FVector Dir(0.0, FMath::Sin(AngleRad) * HullScale.Y, FMath::Cos(AngleRad) * HullScale.Z);
+		const int32 NodeInner = BendNodes.Add(Dir * InnerR);
+		const int32 NodeOuter = BendNodes.Add(Dir * OuterR);
+		Edges.Add({ NodeInner, NodeOuter, false });
+	}
+}
+
+void UOrbitalPillarLinks::BuildReliquary(TConstArrayView<FReliquaryPillarLinkNode> Nodes)
+{
+	using namespace OrbitalReliquaryLayout;
+	Mode = EOrbitalZiplineMode::ReliquaryCube;
+
+	const FTransform& Frame = GetAttachParent() ? GetAttachParent()->GetComponentTransform() : GetComponentTransform();
+	struct FTipEntry
+	{
+		UStaticMeshComponent* Tip = nullptr;
+		double SortKey = 0.0;
+	};
+	TArray<FTipEntry> Buckets[NumFaces];
+	for (const FReliquaryPillarLinkNode& N : Nodes)
+	{
+		const FVector LocalTip = Frame.InverseTransformPosition(N.Tip->GetComponentLocation());
+		// Sort along the loop direction around X for the 4 side/cap faces (+Z -> +Y -> -Z -> -Y -> +Z).
+		// Front (-X) and Back (+X) sort along Y.
+		double Key = LocalTip.Y;
+		switch (N.FaceIndex)
+		{
+		case 0: Key =  LocalTip.Y; break;
+		case 1: Key =  LocalTip.Y; break;
+		case 2: Key = -LocalTip.Z; break; // +Y: +Z edge -> -Z edge
+		case 3: Key =  LocalTip.Z; break; // -Y: -Z edge -> +Z edge
+		case 4: Key =  LocalTip.Y; break; // +Z: -Y edge -> +Y edge
+		case 5: Key = -LocalTip.Y; break; // -Z: +Y edge -> -Y edge
+		default: break;
+		}
+		Buckets[N.FaceIndex].Add({ N.Tip, Key });
+	}
+
+	Tips.Reset();
+	Tips.Reserve(PillarCount);
+	TipNodes.SetNum(PillarCount);
+	BendNodes.SetNumZeroed(PillarCount);
+	Edges.Reset();
+	IncidentOverheadEdges.Reset();
+	IncidentOverheadEdges.SetNum(PillarCount);
+	OverheadEdgeCount = 0;
+
+	// Taller rise at endpoints clears the 90-degree cube edges by ~28 m while staying inside the 160 m full-G plateau.
+	constexpr double RiseCm[PillarsPerFace] = { 7600., 6000., 6600., 7600. };
+
+	for (int32 Face = 0; Face < NumFaces; ++Face)
+	{
+		Buckets[Face].Sort([](const FTipEntry& A, const FTipEntry& B) { return A.SortKey < B.SortKey; });
+		for (int32 Slot = 0; Slot < PillarsPerFace; ++Slot)
+		{
+			UStaticMeshComponent* Tip = Buckets[Face][Slot].Tip;
+			const int32 FlatIdx = Face * PillarsPerFace + Slot;
+			Tips.Add(Tip);
+			const FVector TipLocal = Frame.InverseTransformPosition(Tip->GetComponentLocation());
+			const FVector LiftWorld = Tip->GetAttachParent()
+				? Tip->GetAttachParent()->GetComponentTransform().TransformVectorNoScale(FVector(0.0, 0.0, RiseCm[Slot]))
+				: (GetFaceOutwardNormal(Face) * RiseCm[Slot]);
+			const FVector BendLocal = TipLocal + Frame.InverseTransformVectorNoScale(LiftWorld);
+			TipNodes[FlatIdx] = TipLocal;
+			BendNodes[FlatIdx] = BendLocal;
+		}
+	}
+
+	auto AddOverheadEdge = [&](int32 FlatA, int32 FlatB)
+	{
+		const int32 EdgeIdx = Edges.Add({ FlatA, FlatB, false });
+		IncidentOverheadEdges[FlatA].Add(EdgeIdx);
+		IncidentOverheadEdges[FlatB].Add(EdgeIdx);
+	};
+
+	// Intra-face pairwise links (3 Kruskal MST spans per face = 18 edges).
+	struct FEdgeCand
+	{
+		int32 A = 0;
+		int32 B = 0;
+		double DistSq = 0.0;
+	};
+	for (int32 Face = 0; Face < NumFaces; ++Face)
+	{
+		const int32 Base = Face * PillarsPerFace;
+		TArray<FEdgeCand> Cands;
+		Cands.Reserve(6);
+		for (int32 I = 0; I < PillarsPerFace; ++I)
+		{
+			for (int32 J = I + 1; J < PillarsPerFace; ++J)
+			{
+				Cands.Add({ I, J, FVector::DistSquared(BendNodes[Base + I], BendNodes[Base + J]) });
+			}
+		}
+		Cands.Sort([](const FEdgeCand& L, const FEdgeCand& R) { return L.DistSq < R.DistSq; });
+
+		int32 Root[PillarsPerFace];
+		for (int32 I = 0; I < PillarsPerFace; ++I) Root[I] = I;
+		auto Find = [&Root](int32 X)
+		{
+			while (Root[X] != X) X = Root[X];
+			return X;
+		};
+		int32 Added = 0;
+		for (const FEdgeCand& E : Cands)
+		{
+			const int32 RA = Find(E.A);
+			const int32 RB = Find(E.B);
+			if (RA == RB) continue;
+			Root[RB] = RA;
+			AddOverheadEdge(Base + E.A, Base + E.B);
+			if (++Added == PillarsPerFace - 1) break;
+		}
+	}
+
+	// Cross-face endpoint loop connecting only the 4 non-front/back faces: +Z -> +Y -> -Z -> -Y -> +Z.
+	// Front (-X, Face 0) and Back (+X, Face 1) remain intentionally unconnected to other faces.
+	static constexpr int32 LoopFaces[4] = { 4, 2, 5, 3 };
+	for (int32 K = 0; K < 4; ++K)
+	{
+		const int32 FaceA = LoopFaces[K];
+		const int32 FaceB = LoopFaces[(K + 1) % 4];
+		AddOverheadEdge(FaceA * PillarsPerFace + (PillarsPerFace - 1), FaceB * PillarsPerFace);
+	}
+
+	OverheadEdgeCount = Edges.Num();
+	for (int32 FlatIdx = 0; FlatIdx < PillarCount; ++FlatIdx)
+	{
+		Edges.Add({ BendNodes.Num() + FlatIdx, FlatIdx, true });
+	}
+}
+
 void UOrbitalPillarLinks::Build()
 {
 	using namespace OrbitalOasisLayout;
+	Mode = EOrbitalZiplineMode::OasisCylinder;
 	// Stagger the bends so near-parallel links can be read from the greenway floor.
 	constexpr double RiseCm[] = {4200., 5800., 4600., 5200.};
 	static_assert(UE_ARRAY_COUNT(RiseCm) == PillarsPerStrip);
@@ -161,7 +365,7 @@ void UOrbitalPillarLinks::Build()
 	OverheadEdgeCount = Edges.Num();
 	for (int32 FlatIdx = 0; FlatIdx < PillarCount; ++FlatIdx)
 	{
-		Edges.Add({ PillarCount + FlatIdx, FlatIdx, true });
+		Edges.Add({ BendNodes.Num() + FlatIdx, FlatIdx, true });
 	}
 }
 
@@ -204,14 +408,21 @@ void UOrbitalPillarLinks::UpdateBeams(bool bInitialize)
 	UNiagaraComponent* FX = Beams.Get();
 	if (!FX) return;
 	const AOrbitalHabitat* Habitat = StyleSource.Get();
-	const FOrbitalZiplineVisuals V = Habitat ? Habitat->ZiplineVisuals : FOrbitalZiplineVisuals{};
-	const FLinearColor Style(FMath::Clamp(V.Jitter, 0.f, 2.f), FMath::Clamp(V.Tempo, 0.f, 3.f),
-		FMath::Clamp(V.Brightness, 0.f, 5.f), FMath::Clamp(V.Width, .35f, 1.8f));
+	const AOrbitalReliquaryActor* Reliquary = ReliquaryStyleSource.Get();
+	const FOrbitalZiplineVisuals V = Habitat ? Habitat->ZiplineVisuals
+		: (Reliquary ? Reliquary->ZiplineVisuals : FOrbitalZiplineVisuals{});
+	const bool bRadial = (Mode == EOrbitalZiplineMode::MeridianRadial);
+	const FLinearColor Style = bRadial
+		? FLinearColor(0.85f, 1.0f, 1.45f, 1.25f)
+		: FLinearColor(FMath::Clamp(V.Jitter, 0.f, 2.f), FMath::Clamp(V.Tempo, 0.f, 3.f),
+			FMath::Clamp(V.Brightness, 0.f, 5.f), FMath::Clamp(V.Width, .35f, 1.8f));
 	if (bInitialize || !LastStyle.Equals(Style))
 	{
 		FX->SetVariableLinearColor(TEXT("User.Style"), Style);
 		LastStyle = Style;
 	}
+
+	if (bRadial && !bInitialize) return;
 
 	// One persistent aligned sprite per edge. The first 15 never move in
 	// habitat space. Keep the buffers in edge order for Niagara's ExecIndex.
@@ -248,7 +459,7 @@ FVector UOrbitalPillarLinks::GetNodeLocal(int32 NodeIndex) const
 	{
 		return BendNodes[NodeIndex];
 	}
-	const int32 TipIdx = NodeIndex - OrbitalOasisLayout::PillarCount;
+	const int32 TipIdx = NodeIndex - BendNodes.Num();
 	if (TipNodes.IsValidIndex(TipIdx)) return TipNodes[TipIdx];
 	return FVector::ZeroVector;
 }
@@ -343,7 +554,9 @@ bool UOrbitalPillarLinks::FindAimedZipline(
 	float BestScore = TNumericLimits<float>::Max();
 	bool bFound = false;
 
+	const bool bRadial = (Mode == EOrbitalZiplineMode::MeridianRadial);
 	FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(OasisZiplineLOS), false, IgnoreActor);
+	TraceParams.bReturnFaceIndex = bRadial;
 
 	for (int32 EdgeIdx = 0; EdgeIdx < Edges.Num(); ++EdgeIdx)
 	{
@@ -376,9 +589,17 @@ bool UOrbitalPillarLinks::FindAimedZipline(
 		FHitResult TraceHit;
 		if (World->LineTraceSingleByChannel(TraceHit, CamLocWorld, WorldPt, ECC_Visibility, TraceParams))
 		{
-			if (TraceHit.bBlockingHit
+			bool bIgnoredGlass = false;
+			if (bRadial && TraceHit.GetComponent())
+			{
+				int32 Section = INDEX_NONE;
+				const UMaterialInterface* HitMat = TraceHit.GetComponent()->GetMaterialFromCollisionFaceIndex(TraceHit.FaceIndex, Section);
+				bIgnoredGlass = (HitMat && HitMat->GetBlendMode() == BLEND_Translucent);
+			}
+			if (!bIgnoredGlass && TraceHit.bBlockingHit
 				&& TraceHit.Distance < float(Dist) - 250.f
-				&& !Cast<AOrbitalEnergyPillar>(TraceHit.GetActor()))
+				&& !Cast<AOrbitalEnergyPillar>(TraceHit.GetActor())
+				&& !Cast<AOrbitalReliquaryPillar>(TraceHit.GetActor()))
 			{
 				continue;
 			}
@@ -390,7 +611,15 @@ bool UOrbitalPillarLinks::FindAimedZipline(
 			? FMath::Clamp(float(FVector::DotProduct(SegPt - A, EdgeVec) / EdgeLenSq), 0.f, 1.f)
 			: 0.f;
 		const FVector EdgeDir = EdgeVec.GetSafeNormal();
-		const int32 TravelSign = E.bIsStem ? 1 : ((FVector::DotProduct(RayDir, EdgeDir) >= 0.0) ? 1 : -1);
+		int32 TravelSign = 1;
+		if (bRadial)
+		{
+			TravelSign = (SegT < 0.15f) ? 1 : ((SegT > 0.85f) ? -1 : ((FVector::DotProduct(RayDir, EdgeDir) >= 0.0) ? 1 : -1));
+		}
+		else
+		{
+			TravelSign = E.bIsStem ? 1 : ((FVector::DotProduct(RayDir, EdgeDir) >= 0.0) ? 1 : -1);
+		}
 
 		OutHit.Network = const_cast<UOrbitalPillarLinks*>(this);
 		OutHit.EdgeIndex = EdgeIdx;

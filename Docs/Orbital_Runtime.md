@@ -146,7 +146,7 @@ $Pillars = Join-Path $Proj 'Scripts/Orbital/place_oasis_pillars.py'
 
 汇总表位于 `Saved/Profiling/SolarShadowBench.csv`。同一时段对照 `old_sun_off/on` 或 `new_sun_off/on` 可分离恒星阴影开销。对照 `new_sun_long_lamps` 与 `new_sun_on` 可分离门廊和祭台灯的距离优化。Y8 是计时结束后四个局部 8×8 采样区的显示亮度，范围为 0–255。地面探针按默认北极摆放选点，移动教堂后遮挡关系会改变。结果只代表这两个镜头。
 
-`FOrbitalBuilder::BuildSky()` 绑定关卡保存的恒星和天空光。靠近 Oasis 时，`AOrbitalStageActor` 将筒内直射光交给始终指向生态筒的投影聚光灯。它与恒星同位置，两个互补的光函数避免重复照明。五段轴灯负责背光区的树影。
+`FOrbitalBuilder::BuildSky()` 绑定关卡保存的恒星和天空光。为消除大尺度公转与自转下 `SolarKey` 六面点光 VSM 立方体阴影贴图（赤砾星约 `1 m/纹素`、圣匣约 `5.4 m/纹素`）产生的锯齿与飞船光影闪烁，`AOrbitalStageActor` 在运行时创建仅作用于光照通道 0、跟随视点对齐太阳方向的 `LocalSolarSun`（`UDirectionalLightComponent`）与 `TG_PostUpdateWork` 同步组件，利用方向光相机居中 VSM Clipmap 提供厘米级近景阴影；`M_OasisSunWindows` 通过 `LocalCenter / LocalRadius / LocalMode` 在 `2.2 km` 内外与 `SolarKey` 互补切分，靠近 Oasis 时筒内直射光仍交给投影聚光灯 `CanopySun`，三者通过互补光函数避免重复照明或能量叠加，关卡仍保持 0 个 `ADirectionalLight` Actor 且 `SolarKey` 全局阴影保持开启。五段轴灯负责背光区的树影。
 
 ### 调节 Oasis 内部光照
 
@@ -167,9 +167,17 @@ $Pillars = Join-Path $Proj 'Scripts/Orbital/place_oasis_pillars.py'
 
 在 Oasis 下选 MeadowStreamer 组件，可在开始游戏前调整草花半径。细草默认到 54 米，近景与中景在 68 到 96 米交接，中景与远景在 155 到 205 米交接。观察者在筒内（与 HUD 筒内判定相同的 `|LocalX| ≤ 1090 m` 且 `Radial ≤ 460 m`，包括零重力轴心）时，远景草花覆盖整个生态筒，不再在固定半径淡出：`OasisFar*` 的实例裁剪距离为 `10000–12000 m`，超过筒内约 `1.98 km` 的最远视线，因此从筒内任意一处看草花都不会被裁剪。离开筒体后所有草花实例清零，再入筒时重新铺设。修改时让相邻层有重叠，避免花草之间露出空圈。
 
+## 第四轨道的子午环站
+
+子午环站（`Orbital_Meridian`）的大小两个轮式舱段由 [`model_meridian.py`](../Scripts/Orbital/model_meridian.py) 生成，[`import_meridian.py`](../Scripts/Orbital/import_meridian.py) 导入更新 `/Game/Orbital/Meridian/SM_Meridian`：
+
+- **四相周期围护与规律开口**：轮式舱段围护按「除了桁架全透明 → 左右透明、上下不透明 → 全不透明 → 上下透明、左右不透明 → 全透明」四相周期循环排布，并保留连续四角空间桁架与平齐地板；每个轮式舱段在上下左右四向各开 3 处出入口（每轮共 12 处，呈 3 重旋转对称）。
+- **三条对称径向滑索**：[`UOrbitalPillarLinks::CreateForMeridian`](../Source/EbbingRainbow/Orbital/OrbitalPillarLinks.cpp) 在大小轮之间架设 3 条对称径向 `NS_Zipline` 穿梭滑索（位于 `60° / 180° / 300°`，与 `0° / 120° / 240°` 的三条桁架臂各成 `60°` 夹角错开）。编辑视口通过 `AOrbitalHabitat` 上的瞬态组件 `MeridianZiplinePreview`（`bIsEditorOnly = true`）与运行时共用同一套几何和材质预览；运行时按 `F` 可在大小轮间双向滑行，瞄准射线自动穿透透明玻璃，抵达端站自动带切向滑行速度离索。
+- **重建与验证**：重新导入已有材质的资产时可加 `-MeridianReusePalette` 避免重建 `M_Meridian`，加 `-MeridianVerify` 执行只读校验；`& ./Scripts/Orbital/orbital_smoke.ps1` 会检查 `Meridian PASS`、`Meridian ziplines PASS` 和 `Meridian ziplines two-way ride PASS`。
+
 ## 第五轨道的圣匣
 
-[`FOrbitalBuilder::BuildReliquary`](../Source/EbbingRainbow/Orbital/OrbitalReliquary.cpp) 在游戏运行时创建边长 800 m 的立方体，编辑器未运行时看不到它。第五轨道半长轴 44.5 km，周期 6600 s，姿态固定，无轴向自转。轨道参数见 [OrbitalStation.cpp](../Source/EbbingRainbow/Orbital/OrbitalStation.cpp)。外壳、泊位、门、定向重力和室内各段共享一个运动根。局部 −X 面留出 88 m 方形开口，向内 35 m 后进入人工重力区。星图用双层方框表示圣匣。
+`Lvl_Cosmos` 中已摆放持久化的 `AOrbitalReliquaryActor`（编辑器内通过瞬态组件预览外壳、泊位、门禁与滑索，运行时由 [`FOrbitalBuilder::BuildReliquary`](../Source/EbbingRainbow/Orbital/OrbitalReliquary.cpp) 接管并销毁预览）生成边长 800 m 的立方体。第五轨道半长轴 44.5 km，周期 6600 s，姿态固定，无轴向自转。轨道参数见 [OrbitalStation.cpp](../Source/EbbingRainbow/Orbital/OrbitalStation.cpp)。外壳、泊位、门、定向重力和室内各段共享一个运动根。局部 −X 面留出 88 m 方形开口，向内 35 m 后进入人工重力区。星图用双层方框表示圣匣。
 
 [`FSanctumStructure`](../Source/EbbingRainbow/Sanctum/Architecture/SanctumStructure.cpp) 负责房间与走廊。圣匣只在施工副本的降临室西墙增加外部端口，原图仍按同一套楼层规则验证。室内实例使用局部坐标、独立照明通道和可移动碰撞。全局雾只在 `Lvl_Sanctum` 场景测试关卡生成，圣匣不依赖它。
 
@@ -180,6 +188,15 @@ $Pillars = Join-Path $Proj 'Scripts/Orbital/place_oasis_pillars.py'
 距立方体中心 2.5 km 内开始逐帧创建，每帧一个房间，最后一帧建连接走廊。内门在全层就绪后开放。泊位和走廊保持可通行，房间碰撞以各自中心为原点，在局部各轴距离都小于等于 96 m 时启用，任一轴超过 115 m 时释放。守卫在 74 m 内首次生成或唤醒，超过 90 m 时停止模拟。离开 3.1 km 后关门，每帧回收一段建筑。保留本局布局与遭遇状态，折返可继续。可在 Insights 中查看 `Orbital_StreamReliquary`。单帧构建时间仍取决于房型和首次资产加载，需在渲染环境测量。
 
 圣匣姿态固定，弹丸跟随公转根平移，步枪只叠加一次公转位移。弹丸回池时解除挂接。打开三选一只清理当前战斗区域的弹丸。玩家离开时收回室内弹丸、暂停试炼，远处未拾取的掉落停止物理模拟并随圣匣移动。
+
+### 圣匣能量柱与跨面滑索
+
+在 `Lvl_Cosmos` 的世界大纲中，圣匣 Actor 下的 `能量柱` 文件夹内摆放着 24 根可手动编辑的持久化 [`AOrbitalReliquaryPillar`](../Source/EbbingRainbow/Orbital/OrbitalReliquary.h) Actor（六个面每面 4 根，`Reliquary | 能量柱 正面(-X) 01..04` 至 `底面(-Z) 01..04`）。能量柱复用生态筒 `BuildPillarVisuals` 造型与局部空间材质（`M_OrbitalPrecast` / `M_OrbitalAshlar` / `M_OrbitalInlay` / `M_OrbitalGlow`），底部带有延伸至 `37600 cm` 岩基的深玄武岩基座，避免在凹陷浮雕处悬空。
+
+- **编辑器手动微调与自动正交吸附**：直接拖动任意能量柱时，`bAutoSnapOrthogonal`（「移动时自动吸附正交」，默认开启）会自动识别最近的立方体表面（`0:-X, 1:+X, 2:+Y, 3:-Y, 4:+Z, 5:-Z`），将本地 `+Z` 对齐外法线、本地 `+X/+Y` 正交吸附至最近的 90° 立方体轴向，并在松手时吸附回表面 `±39800 cm`；细节面板提供 **SnapToReliquaryFace** 一键吸附按钮，移动时自动刷新 `AOrbitalReliquaryActor` 上的瞬态激光滑索预览。选中圣匣 Actor 还可展开 **Orbital → Reliquary → Zipline → Zipline | 黑白故障光束**（`ZiplineVisuals`）实时调节光束样式。
+- **滑索网络拓扑（46 条激光边）**：[`UOrbitalPillarLinks::CreateForReliquary`](../Source/EbbingRainbow/Orbital/OrbitalPillarLinks.cpp)（`EOrbitalZiplineMode::ReliquaryCube`，共用 `/Game/Orbital/VFX/NS_Zipline`）维护 24 条垂直光束（沿面外法线射出，端点高 `76 m`、中部错落为 `60 m / 66 m`）、18 条面内两两连线（每面 4 柱按 Kruskal 最小生成树连接 3 条），以及 **4 条跨棱连线**，将四个非正反面首尾相连成闭环：**`+Z (顶面) → +Y (右侧) → -Z (底面) → -Y (左侧) → +Z`**（越过 90° 棱边净空约 `28 m`，位于 `160 m` 满重力高度带内）。正反面（`-X` 正面 / `+X` 背面）暂保持不与其他面相连。
+- **立方体表面乘坐与平滑跨棱**：仅在圣匣外部（`|local| ≤ 96000 cm` 且不在核心内）可按 `F` 瞄准搭乘；[`AOrbitalCharacter`](../Source/EbbingRainbow/Orbital/OrbitalCharacter.cpp) 在 `ReliquaryCube` 模式下使用连续立方体外法线 `(P - Clamp(P, -H, +H)).GetSafeNormal()` 计算悬挂偏移与视角上方向，确保各面及跨越 90° 棱边滑行时视角与重力平滑过渡。
+- **烘焙与验证**：[`place_reliquary_pillars.py`](../Scripts/Orbital/place_reliquary_pillars.py) 用于将 24 根能量柱烘焙进 `Lvl_Cosmos.umap`（加 `-ReliquaryPillarsVerify` 只读校验，加 `-ReliquaryPillarsRelocate` 恢复默认正交坐标并保存）。运行 `& ./Scripts/Orbital/orbital_smoke.ps1 -ReliquaryOnly` 会校验 `Reliquary ziplines PASS`（24 根正交烘焙柱、46 条边与 Niagara 数组、正反面 0 跨面连线及 `+Z→+Y` 实乘跨棱）以及 `Reliquary materials PASS`。
 
 ### 单独刷新箱庭
 

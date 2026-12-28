@@ -41,7 +41,7 @@ private:
 	void PanelFlutes(EFinish Finish, FVector LocalOrigin, FVector LocalNormal, FVector LocalUp,
 		double W, double H, double MaxDepth, double Span, FRandomStream& Stream);
 	void Lamp(FVector Local, EFinish Light);
-	void DustRing(AActor* Owner, FVector LocalCenter, float InnerRadius, float OuterRadius, FRotator Rotation);
+	void DustRing(AActor* Owner, FVector LocalCenter, float InnerRadius, float OuterRadius, float SurfaceRadius, FRotator Rotation);
 	void Rib(FVector Base, double Height, double Width, int32 Depth);
 	void Satellite(FRandomStream Stream, bool bObjective, int32 Index);
 	void Observatory(EFinish Light, FRandomStream Stream, bool bSpawnTarget = true);

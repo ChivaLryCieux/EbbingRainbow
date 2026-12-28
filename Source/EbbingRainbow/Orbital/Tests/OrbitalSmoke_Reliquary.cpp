@@ -24,6 +24,8 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/Material.h"
+#include "NiagaraComponent.h"
+#include "NiagaraDataInterfaceArrayFunctionLibrary.h"
 #include "ProceduralMeshComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -39,6 +41,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Orbital/OrbitalMeadowStreamer.h"
 #include "Orbital/OrbitalMovementComponent.h"
+#include "Orbital/OrbitalPillarLinks.h"
 #include "Orbital/OrbitalPlayerController.h"
 #include "Orbital/OrbitalSceneBuilder.h"
 #include "Orbital/OrbitalSpiderBoss.h"
@@ -154,7 +157,175 @@ void UERSmokeDriverSubsystem::TickOrbitalReliquarySmoke(
 		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Reliquary 6-face gravity PASS (+X/-X/+Y/-Y/+Z/-Z, edge wrap, smooth falloff %.2f->%.2f->%.2f->%.2f->%.4f, space 0G)"),
 			GPlateau, GF1, GF2, GF3, GEdge);
 
-		// 3) Verify the Spider Boss starts dormant, has 6 legs, and locks the entrance shutter.
+		// 3) Verify Reliquary 24 editable orthogonal energy pillars & 46-edge Niagara zipline network.
+		{
+			if (!Interior.IsUsingPlacedPillars() || Interior.GetPillars().Num() != OrbitalReliquaryLayout::PillarCount)
+			{
+				Fail(FString::Printf(TEXT("Expected 24 placed AOrbitalReliquaryPillar actors (placed=%d count=%d)"),
+					Interior.IsUsingPlacedPillars() ? 1 : 0, Interior.GetPillars().Num()));
+				return;
+			}
+			int32 PerFace[OrbitalReliquaryLayout::NumFaces] = {};
+			for (const auto& PillarWeak : Interior.GetPillars())
+			{
+				const AOrbitalReliquaryPillar* P = PillarWeak.Get();
+				if (!P)
+				{
+					Fail(TEXT("Null Reliquary pillar reference"));
+					return;
+				}
+				const FTransform LocalT = P->GetActorTransform().GetRelativeTransform(T);
+				const int32 Face = OrbitalReliquaryLayout::DetectNearestFace(LocalT.GetLocation());
+				++PerFace[Face];
+				const FVector ExpectedUp = OrbitalReliquaryLayout::GetFaceOutwardNormal(Face);
+				if (FVector::DotProduct(LocalT.GetUnitAxis(EAxis::Z), ExpectedUp) < 0.9999)
+				{
+					Fail(FString::Printf(TEXT("Reliquary pillar %d not orthogonal to face %d normal"), P->GetPillarIndex(), Face));
+					return;
+				}
+				const FVector LocalFwd = LocalT.GetUnitAxis(EAxis::X);
+				if (FMath::Max3(FMath::Abs(LocalFwd.X), FMath::Abs(LocalFwd.Y), FMath::Abs(LocalFwd.Z)) < 0.9999)
+				{
+					Fail(FString::Printf(TEXT("Reliquary pillar %d tangent not orthogonal to cube axes"), P->GetPillarIndex()));
+					return;
+				}
+			}
+			for (int32 F = 0; F < OrbitalReliquaryLayout::NumFaces; ++F)
+			{
+				if (PerFace[F] != OrbitalReliquaryLayout::PillarsPerFace)
+				{
+					Fail(FString::Printf(TEXT("Reliquary face %d pillar count=%d expected=4"), F, PerFace[F]));
+					return;
+				}
+			}
+
+			UOrbitalPillarLinks* Links = Interior.GetPillarLinks();
+			if (!Links || Links->GetMode() != EOrbitalZiplineMode::ReliquaryCube
+				|| Links->GetOverheadEdgeCount() != 22 || Links->GetTotalEdgeCount() != 46)
+			{
+				Fail(FString::Printf(TEXT("Reliquary zipline graph mismatch (valid=%d overhead=%d total=%d)"),
+					Links ? 1 : 0,
+					Links ? Links->GetOverheadEdgeCount() : -1,
+					Links ? Links->GetTotalEdgeCount() : -1));
+				return;
+			}
+
+			int32 CrossFaceCount = 0;
+			int32 TestEdgeIdx = INDEX_NONE;
+			FVector TestA = FVector::ZeroVector, TestB = FVector::ZeroVector;
+			for (int32 EIdx = 0; EIdx < Links->GetOverheadEdgeCount(); ++EIdx)
+			{
+				FVector A, B;
+				int32 NodeA = INDEX_NONE, NodeB = INDEX_NONE;
+				bool bIsStem = false;
+				if (!Links->GetEdgeEndpointsLocal(EIdx, A, B, NodeA, NodeB, bIsStem) || bIsStem)
+				{
+					Fail(FString::Printf(TEXT("Reliquary overhead edge %d invalid"), EIdx));
+					return;
+				}
+				const int32 FA = OrbitalReliquaryLayout::DetectNearestFace(A);
+				const int32 FB = OrbitalReliquaryLayout::DetectNearestFace(B);
+				if (FA != FB)
+				{
+					if (FA == 0 || FA == 1 || FB == 0 || FB == 1)
+					{
+						Fail(FString::Printf(TEXT("Front/Back face (%d<->%d) must not have cross-face zipline links"), FA, FB));
+						return;
+					}
+					const FVector Mid = (A + B) * 0.5;
+					if (Mid.GetAbsMax() < 41500.0)
+					{
+						Fail(FString::Printf(TEXT("Cross-face edge %d (%d<->%d) midpoint %.0f clips cube edge"), EIdx, FA, FB, Mid.GetAbsMax()));
+						return;
+					}
+					++CrossFaceCount;
+					if ((FA == 4 && FB == 2) || (FA == 2 && FB == 4))
+					{
+						TestEdgeIdx = EIdx;
+						if (FA == 4) { TestA = A; TestB = B; }
+						else { TestA = B; TestB = A; }
+					}
+				}
+			}
+			if (CrossFaceCount != 4 || TestEdgeIdx == INDEX_NONE)
+			{
+				Fail(FString::Printf(TEXT("Expected 4 cross-face edges including +Z<->+Y (got %d)"), CrossFaceCount));
+				return;
+			}
+
+			if (UNiagaraComponent* FX = Links->GetBeamComponent())
+			{
+				using FArrays = UNiagaraDataInterfaceArrayFunctionLibrary;
+				const TArray<FVector> Centers = FArrays::GetNiagaraArrayPosition(FX, TEXT("User.Centers"));
+				const TArray<FVector> Axes = FArrays::GetNiagaraArrayVector(FX, TEXT("User.Axes"));
+				if (Centers.Num() != 46 || Axes.Num() != 46)
+				{
+					Fail(FString::Printf(TEXT("Reliquary NS_Zipline arrays expected 46/46 got %d/%d"), Centers.Num(), Axes.Num()));
+					return;
+				}
+				for (int32 I = 0; I < Axes.Num(); ++I)
+				{
+					if (Axes[I].SizeSquared() < 100.0)
+					{
+						Fail(FString::Printf(TEXT("Reliquary NS_Zipline edge %d has degenerate axis"), I));
+						return;
+					}
+				}
+			}
+
+			// Board the +Z -> +Y cross-face zipline and verify riding smoothly across the 90-degree cube edge.
+			const FVector DirToY = (TestB - TestA).GetSafeNormal();
+			const FVector TargetLocal = FMath::Lerp(TestA, TestB, 0.20);
+			const FVector HeroLocal = TargetLocal - DirToY * 1400.0 - FVector(0., 0., 250.);
+			Hero->SetActorLocation(T.TransformPosition(HeroLocal), false, nullptr, ETeleportType::TeleportPhysics);
+			Move->StopMovementImmediately();
+			Hero->RefreshOrbitalFrameAfterTeleport();
+			const FVector WorldTarget = T.TransformPosition(TargetLocal);
+			const FVector CamWorld = Hero->GetFirstPersonCameraComponent()
+				? Hero->GetFirstPersonCameraComponent()->GetComponentLocation()
+				: Hero->GetActorLocation();
+			Hero->SetSmokeViewDirection((WorldTarget - CamWorld).GetSafeNormal());
+
+			FOrbitalZiplineHit Hit;
+			if (!StageActor->FindAimedZipline(*Hero, Hit) || Hit.Network.Get() != Links || !StageActor->TryBoardZipline(*Hero) || !Hero->IsRidingZipline())
+			{
+				Fail(TEXT("Failed to aim and board Reliquary +Z->+Y cross-face zipline"));
+				return;
+			}
+		}
+		SmokePhase = 48;
+		SmokePhaseTime = 0.f;
+		return;
+	}
+	case 48:
+	{
+		const auto& Cube = *StageActor->GetBody(4);
+		const auto& Interior = StageActor->GetReliquary();
+		const FTransform& T = Cube.CurrTransform;
+		if (!Hero->IsRidingZipline())
+		{
+			Fail(TEXT("Hero unexpectedly dismounted while riding Reliquary +Z->+Y cross-face zipline"));
+			return;
+		}
+		const FVector Local = T.InverseTransformPosition(Hero->GetActorLocation());
+		if (Local.GetAbsMax() < 40000.0)
+		{
+			Fail(FString::Printf(TEXT("Reliquary zipline rider penetrated cube shell: local=%s"), *Local.ToCompactString()));
+			return;
+		}
+		if (Local.Y <= Local.Z)
+		{
+			if (SmokePhaseTime > 6.0f)
+			{
+				Fail(FString::Printf(TEXT("Timed out crossing Reliquary +Z->+Y corner: local=%s"), *Local.ToCompactString()));
+				return;
+			}
+			break;
+		}
+		Hero->DismountZipline(false);
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Reliquary ziplines PASS (24 placed orthogonal pillars, 46 edges: 24 stems + 18 intra-face + 4 cross-face, 0 front/back cross-links, +Z->+Y ride OK)"));
+
+		// 4) Verify the Spider Boss starts dormant, has 6 legs, and locks the entrance shutter.
 		AOrbitalSpiderBoss* Boss = Interior.GetSpiderBoss();
 		if (!Boss || !Boss->IsDormant() || Boss->IsDefeated() || Boss->GetLegCount() != 6 || Interior.IsEntranceOpen())
 		{

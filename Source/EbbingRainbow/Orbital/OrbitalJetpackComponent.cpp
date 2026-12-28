@@ -66,6 +66,21 @@ void UOrbitalJetpackComponent::UpdateThrustersAndFuel(
 {
 	bRidingCalderaWell = false;
 
+	const UERRunSubsystem* RunSub = UERRunSubsystem::Get(&Owner);
+	const float FuelMult = RunSub ? FMath::Max(0.5f, RunSub->GetStats().JetpackFuelMult) : 1.0f;
+#if !UE_BUILD_SHIPPING
+	const bool bUnlimitedFuel = RunSub && RunSub->IsGodMode();
+	if (bUnlimitedFuel) ResetFuel(); // Refill before checking the ignition thresholds.
+#endif
+	auto ConsumeFuel = [&](float Rate, float Delay)
+	{
+#if !UE_BUILD_SHIPPING
+		if (bUnlimitedFuel) return;
+#endif
+		JetpackFuel = FMath::Max(0.f, JetpackFuel - (Rate / FuelMult) * DeltaSeconds);
+		FuelRegenDelay = Delay;
+	};
+
 	const bool bInputBlocked = PC && (PC->bShowMouseCursor || PC->IsMoveInputIgnored());
 	const bool bDeepSpace = (Owner.GetReferenceBodyIndex() == INDEX_NONE);
 	const FQuat& ViewQuat = Owner.GetViewQuat();
@@ -170,15 +185,10 @@ void UOrbitalJetpackComponent::UpdateThrustersAndFuel(
 		const FVector WorldAccel = bApplyThrust ? (ThrustDir * AccelMag) : FVector::ZeroVector;
 		Move.SetZeroGThrustInput(WorldAccel, bBoostActive, bApplyBrake, CruiseCap);
 
-		const UERRunSubsystem* RunSub = UERRunSubsystem::Get(&Owner);
-		const float FuelMult = RunSub ? FMath::Max(0.5f, RunSub->GetStats().JetpackFuelMult) : 1.0f;
-
 		if (bApplyThrust || bApplyBrake)
 		{
 			const float BaseDrain = bBoostActive ? (bDeepSpace ? 0.075f : 0.12f) : (bApplyThrust ? 0.045f : 0.035f);
-			const float DrainRate = BaseDrain / FuelMult;
-			JetpackFuel = FMath::Max(0.f, JetpackFuel - DrainRate * DeltaSeconds);
-			FuelRegenDelay = 0.75f;
+			ConsumeFuel(BaseDrain, 0.75f);
 
 			if (UOrbitalAudioSubsystem* Audio = UOrbitalAudioSubsystem::Get(&Owner))
 			{
@@ -202,9 +212,6 @@ void UOrbitalJetpackComponent::UpdateThrustersAndFuel(
 		bBoostActive = false;
 		bThrusterActive = false;
 
-		const UERRunSubsystem* RunSub = UERRunSubsystem::Get(&Owner);
-		const float FuelMult = RunSub ? FMath::Max(0.5f, RunSub->GetStats().JetpackFuelMult) : 1.0f;
-
 		const bool bSpaceHeld = PC && !bInputBlocked && PC->IsInputKeyDown(EKeys::SpaceBar);
 		const bool bBrakeHeld = PC && !bInputBlocked
 			&& (PC->IsInputKeyDown(EKeys::RightMouseButton) || PC->IsInputKeyDown(EKeys::X));
@@ -222,8 +229,7 @@ void UOrbitalJetpackComponent::UpdateThrustersAndFuel(
 				const float Speed = Move.Velocity.Size();
 				const float NewSpeed = FMath::Max(0.f, Speed - 2400.f * DeltaSeconds);
 				Move.Velocity *= (NewSpeed / Speed);
-				JetpackFuel = FMath::Max(0.f, JetpackFuel - (0.18f / FuelMult) * DeltaSeconds);
-				FuelRegenDelay = 0.5f;
+				ConsumeFuel(0.18f, 0.5f);
 				bRetroBrakeActive = true;
 				bUsedFuel = true;
 				if (UOrbitalAudioSubsystem* Audio = UOrbitalAudioSubsystem::Get(&Owner))
@@ -239,8 +245,7 @@ void UOrbitalJetpackComponent::UpdateThrustersAndFuel(
 				{
 					const FVector UpVec = -Owner.GetActiveGravityDir().GetSafeNormal();
 					Move.Velocity += UpVec * 1450.f * DeltaSeconds;
-					JetpackFuel = FMath::Max(0.f, JetpackFuel - (0.24f / FuelMult) * DeltaSeconds);
-					FuelRegenDelay = 0.5f;
+					ConsumeFuel(0.24f, 0.5f);
 					bThrusterActive = true;
 					LocalThrustAxes.Z = 1.f;
 					bUsedFuel = true;

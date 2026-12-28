@@ -17,8 +17,18 @@ WINDOWS = """
 float3 delta = Position - Centre;
 float3 p = float3(dot(delta,RowX),dot(delta,RowY),dot(delta,RowZ));
 float r2 = dot(p.yz,p.yz);
+bool bInOasis = (dot(RowX,RowX) > 1.e-8) && (r2 <= 450.*450. && abs(p.x) <= 880.);
+// LocalMode > 0.5: LocalSolarSun (near-field VSM clipmap), < -0.5: SolarKey (far-field complement), 0: disabled.
+float localFactor = 1.;
+if (LocalRadius > 1. && abs(LocalMode) > .5)
+{
+    float dist = length(Position - LocalCenter);
+    float fade = max(1000., LocalRadius * .14);
+    float insideLocal = 1. - smoothstep(LocalRadius - fade, LocalRadius, dist);
+    localFactor = LocalMode > 0. ? insideLocal : (1. - insideLocal);
+}
 // SunPass -1 is exterior only, +1 is the shadowed interior, 0 is the distant combined pass.
-if (r2 > 450.*450. || abs(p.x)>880.) return SunPass > .5 ? 0. : 1.;
+if (!bInOasis) return SunPass > .5 ? 0. : localFactor;
 if (SunPass < -.5) return 0.;
 float3 d = normalize(SunLocal - p);
 float a = max(1.e-7,dot(d.yz,d.yz));
@@ -40,7 +50,8 @@ float spread = max(1.,along*SunSlope);
 float spine = smoothstep(12.-spread,12.+spread,miss);
 // Leave the deep penumbra alone. Even at high gain the hull cannot admit more than open space.
 float direct = pane * spine;
-return saturate(direct * Transmission * lerp(1., SunlitGain, smoothstep(.08,.82,direct)));
+float oasisMask = saturate(direct * Transmission * lerp(1., SunlitGain, smoothstep(.08,.82,direct)));
+return oasisMask * localFactor;
 """
 
 # Only the six long bars and the five radial collars follow the dimmer.
@@ -86,6 +97,12 @@ def material(name, code, light_function):
                                      parameter_name='SunlitGain', default_value=1.65)
         sources['SunPass'] = node(ue.MaterialExpressionScalarParameter, -940, 1020,
                                   parameter_name='SunPass', default_value=0.)
+        sources['LocalCenter'] = node(ue.MaterialExpressionVectorParameter, -940, 1170,
+                                      parameter_name='LocalCenter', default_value=ue.LinearColor(0., 0., 0., 0.))
+        sources['LocalRadius'] = node(ue.MaterialExpressionScalarParameter, -940, 1350,
+                                      parameter_name='LocalRadius', default_value=0.)
+        sources['LocalMode'] = node(ue.MaterialExpressionScalarParameter, -940, 1500,
+                                    parameter_name='LocalMode', default_value=0.)
     else:
         sources = {
             'LocalCm': node(ue.MaterialExpressionLocalPosition, -940, 100,

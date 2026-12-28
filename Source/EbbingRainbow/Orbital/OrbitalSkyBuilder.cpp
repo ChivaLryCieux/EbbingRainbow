@@ -16,7 +16,7 @@
 
 namespace
 {
-	void BuildAnnulusMesh(UProceduralMeshComponent* Proc, float InnerRadius, float OuterRadius, int32 Segments, bool bCollision)
+	void BuildAnnulusMesh(UProceduralMeshComponent* Proc, float InnerRadius, float OuterRadius, double Half, int32 Segments, bool bCollision)
 	{
 		if (!Proc)
 		{
@@ -27,7 +27,6 @@ namespace
 		TArray<FVector> Normals;
 		TArray<FVector2D> UVs;
 
-		const double Half = OrbitalDustRing::HalfThickness(OuterRadius);
 		Verts.Reserve((Segments + 1) * 4);
 		Normals.Reserve((Segments + 1) * 4);
 		UVs.Reserve((Segments + 1) * 4);
@@ -180,10 +179,11 @@ UProceduralMeshComponent* CreateOrbitalDustRingMesh(
 	const FRotator& LocalRot,
 	float InnerRadius,
 	float OuterRadius,
+	float SurfaceRadius,
 	int32 Segments,
 	bool bTransientPreview)
 {
-	if (!Owner || !Parent || OuterRadius <= InnerRadius + 10.f)
+	if (!Owner || !Parent || SurfaceRadius <= 0.f || OuterRadius <= InnerRadius + 10.f)
 	{
 		return nullptr;
 	}
@@ -210,9 +210,10 @@ UProceduralMeshComponent* CreateOrbitalDustRingMesh(
 	Dust->SetVisibleInRayTracing(false);
 	Dust->ComponentTags.Add(TEXT("OrbitalDustRing"));
 	Dust->SetCastShadow(false);
-	BuildAnnulusMesh(Dust, InnerRadius, OuterRadius, FMath::Clamp(Segments, 32, 256), !bTransientPreview);
+	BuildAnnulusMesh(Dust, InnerRadius, OuterRadius, OrbitalDustRing::HalfThickness(SurfaceRadius),
+		FMath::Clamp(Segments, 32, 256), !bTransientPreview);
 	if (Base) Dust->SetMaterial(0, Base);
-	const double UnitsPerMetre = OuterRadius / OrbitalGlacierSite::DustOuterRadiusM;
+	const double UnitsPerMetre = OrbitalDustRing::UnitsPerMetre(SurfaceRadius);
 	Dust->SetCustomPrimitiveDataFloat(4, float(1. / UnitsPerMetre));
 	Dust->RegisterComponent();
 	if (bTransientPreview)
@@ -224,10 +225,11 @@ UProceduralMeshComponent* CreateOrbitalDustRingMesh(
 	return Dust;
 }
 
-void FOrbitalBuilder::DustRing(AActor* Owner, FVector LocalCenter, float InnerRadius, float OuterRadius, FRotator Rotation)
+void FOrbitalBuilder::DustRing(AActor* Owner, FVector LocalCenter, float InnerRadius, float OuterRadius, float SurfaceRadius, FRotator Rotation)
 {
 	AActor* TargetOwner = Owner ? Owner : static_cast<AActor*>(&Stage);
-	auto* Ring = CreateOrbitalDustRingMesh(TargetOwner, TargetOwner->GetRootComponent(), LocalCenter, Rotation, InnerRadius, OuterRadius, 192, false);
+	auto* Ring = CreateOrbitalDustRingMesh(TargetOwner, TargetOwner->GetRootComponent(), LocalCenter, Rotation,
+		InnerRadius, OuterRadius, SurfaceRadius, 192, false);
 	if (AOrbitalGlacierAtmosphere* Atmo = Stage.GetGlacierAtmosphere())
 	{
 		Atmo->BindDustRing(Ring, Stage.GetSunLocation());

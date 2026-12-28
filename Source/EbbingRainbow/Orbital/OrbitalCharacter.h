@@ -14,6 +14,7 @@ class UOrbitalMovementComponent;
 class UOrbitalPillarLinks;
 class UOrbitalReferenceFrameComponent;
 class UOrbitalTargetingComponent;
+enum class EOrbitalZiplineMode : uint8;
 struct FOrbitalZiplineHit;
 struct FOrbitalZiplineTuning;
 
@@ -52,6 +53,7 @@ public:
 	int32 GetZiplineEdgeIndex() const { return ZiplineEdgeIndex; }
 	int32 GetZiplineTravelSign() const { return ZiplineTravelSign; }
 	float GetZiplineReboardCooldown() const { return ZiplineReboardCooldown; }
+	bool IsInRadialArrivalGlide() const { return RadialArrivalGlideTimer > 0.f; }
 	void ToggleInertialDampeners();
 	void ToggleTargetLock();
 	void SetLockedTargetIndex(int32 InTargetIndex);
@@ -113,7 +115,8 @@ private:
 	void OnThrowBombPressed();
 	void LeaveSeat(AOrbitalSkiff& Skiff);
 	void TickZipline(float DeltaSeconds);
-	FVector ComputeZiplineHangPosLocal(const FVector& RailPointLocal, bool bIsStem) const;
+	FVector ComputeZiplineRailUpLocal(const FVector& RailPointLocal, const FVector& TravelDirLocal, EOrbitalZiplineMode Mode) const;
+	FVector ComputeZiplineHangPosLocal(const FVector& RailPointLocal, const FVector& TravelDirLocal, bool bIsStem, EOrbitalZiplineMode Mode) const;
 	const FOrbitalZiplineTuning& GetActiveZiplineTuning() const;
 	void EnsureStageBinding();
 	void SyncCameraAndBodyTransform(bool bTeleport = false);
@@ -139,6 +142,7 @@ private:
 	float ZiplineHangOffset = 145.f;
 	float ZiplineReboardCooldown = 0.f;
 	float ZiplineDismountDragTimer = 0.f;
+	float RadialArrivalGlideTimer = 0.f;
 	float ZiplineViewAlignTimer = 0.f;
 	FVector ZiplineRiderLocalPos = FVector::ZeroVector;
 	FVector ZiplineLastTravelDirLocal = FVector::ForwardVector;

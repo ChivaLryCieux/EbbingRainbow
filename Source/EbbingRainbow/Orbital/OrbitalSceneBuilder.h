@@ -9,20 +9,35 @@
 #include "Orbital/OrbitalTargetCore.h"
 #include "OrbitalSceneBuilder.generated.h"
 
+class AOrbitalCharacter;
 class AOrbitalGlacierAtmosphere;
 class AOrbitalGravityZone;
 class AOrbitalMonolithCube;
 struct FOrbitalGravitySample;
+struct FOrbitalZiplineHit;
 class AOrbitalSunActor;
+class UDirectionalLightComponent;
 class UMaterialInstanceDynamic;
 class UOrbitalCalderaFractureComponent;
 class UOrbitalCalderaShiftComponent;
+class UOrbitalPillarLinks;
+class UOrbitalSolarSyncComponent;
 class UPointLightComponent;
 class USpotLightComponent;
 class UProceduralMeshComponent;
 class USceneComponent;
 class USphereComponent;
 class UStaticMeshComponent;
+
+UCLASS()
+class UOrbitalSolarSyncComponent final : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UOrbitalSolarSyncComponent();
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+};
 
 EBBINGRAINBOW_API UProceduralMeshComponent* CreateOrbitalDustRingMesh(
 	AActor* Owner,
@@ -31,6 +46,7 @@ EBBINGRAINBOW_API UProceduralMeshComponent* CreateOrbitalDustRingMesh(
 	const FRotator& LocalRot,
 	float InnerRadius,
 	float OuterRadius,
+	float SurfaceRadius,
 	int32 Segments = 192,
 	bool bTransientPreview = false);
 
@@ -58,6 +74,8 @@ public:
 	AOrbitalSunActor* GetSunActor() const { return SunActor.Get(); }
 	AOrbitalGravityZone* GetSunGravityZone() const { return SunGravityZone.Get(); }
 	const USpotLightComponent* GetCanopySun() const { return CanopySun; }
+	const UDirectionalLightComponent* GetLocalSolarSun() const { return LocalSolarSun; }
+	void SyncLocalSolarLight();
 	UOrbitalCalderaFractureComponent* GetCalderaFracture() const { return CalderaFracture.Get(); }
 	UOrbitalCalderaShiftComponent* GetCalderaShifter() const { return CalderaShifter.Get(); }
 	AOrbitalGlacierAtmosphere* GetGlacierAtmosphere() const { return GlacierAtmosphere.Get(); }
@@ -71,6 +89,9 @@ public:
 	const FOrbitalReliquary& GetReliquary() const { return Reliquary; }
 	const FOrbitalOasisTrial& GetOasisTrial() const { return OasisTrial; }
 	FOrbitalOasisTrial& GetOasisTrialMutable() { return OasisTrial; }
+	UOrbitalPillarLinks* GetMeridianZiplines() const { return MeridianZiplines.Get(); }
+	bool FindAimedZipline(const AOrbitalCharacter& Hero, FOrbitalZiplineHit& OutHit) const;
+	bool TryBoardZipline(AOrbitalCharacter& Hero) const;
 	bool RequestReliquaryLayout(int32 Seed);
 	void SetReliquaryExitOpen(bool bShouldOpen);
 	bool CanWakeReliquaryBoss() const;
@@ -130,12 +151,19 @@ private:
 	TWeakObjectPtr<UOrbitalCalderaFractureComponent> CalderaFracture;
 	TWeakObjectPtr<UOrbitalCalderaShiftComponent> CalderaShifter;
 	TWeakObjectPtr<AOrbitalGlacierAtmosphere> GlacierAtmosphere;
+	TWeakObjectPtr<UOrbitalPillarLinks> MeridianZiplines;
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> OasisWindows;
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> CanopyWindows;
 	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> LocalSolarWindows;
+	UPROPERTY(Transient)
 	TObjectPtr<USpotLightComponent> CanopySun;
+	UPROPERTY(Transient)
+	TObjectPtr<UDirectionalLightComponent> LocalSolarSun;
+	UPROPERTY(Transient)
+	TObjectPtr<UOrbitalSolarSyncComponent> SolarSyncComp;
 	void InitOasisSunlight();
 	void UpdateOasisSunlight();
 	void StreamDetails();

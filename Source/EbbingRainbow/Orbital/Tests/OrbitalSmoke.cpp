@@ -23,6 +23,7 @@
 #include "Engine/DirectionalLight.h"
 #include "Engine/PostProcessVolume.h"
 #include "EngineUtils.h"
+#include "Components/DirectionalLightComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/ArrowComponent.h"
 #include "Components/BoxComponent.h"
@@ -30,6 +31,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/PostProcessComponent.h"
 #include "Orbital/OrbitalOasisAtmosphere.h"
 #include "Components/LocalFogVolumeComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -2217,8 +2219,27 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		static float EntrySpeed = 0.f;
 		static FVector ParkedRelPos = FVector::ZeroVector;
 		static float LowSeaR = 0.f, HighSeaR = 0.f;
+		auto CheckInteriorMist = [&]()
+		{
+			const auto* Volume = Atmo->FindComponentByClass<UPostProcessComponent>();
+			if (!Volume || Volume->bUnbound || !Volume->bEnabled || Volume->Settings.WeightedBlendables.Array.Num() != 1) return false;
+			auto* Fog = Cast<UMaterialInstanceDynamic>(Volume->Settings.WeightedBlendables.Array[0].Object);
+			if (!Fog || FMath::Abs(Fog->K2_GetScalarParameterValue(TEXT("ShellRadiusM")) * 100. - Atmo->GetCloudShellRadiusCm()) > .1
+				|| FMath::Abs(Fog->K2_GetVectorParameterValue(TEXT("Radii")).G * 100. - Atmo->GetCurrentCloudSeaRadiusCm()) > .1) return false;
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Glacier interior mist PASS (shell=%.2fm, sea=%.2fm)"),
+				Atmo->GetCloudShellRadiusCm() * .01, Atmo->GetCurrentCloudSeaRadiusCm() * .01);
+			return true;
+		};
 		auto CheckRingEclipse = [&]()
 		{
+			const auto* Shell = FindObjectFast<UStaticMeshComponent>(Atmo, TEXT("GlacierCloudShell"));
+			if (!Shell || !Shell->IsVisible() || FMath::Abs(Shell->GetComponentScale().X * 50. - Atmo->GetCloudShellRadiusCm()) > .1) return false;
+			const auto* Material = Shell->GetMaterial(0);
+			if (!Material || !Material->IsTwoSided() || Material->GetBlendMode() != BLEND_Opaque)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Glacier needs an opaque two-sided cloud shell"));
+				return false;
+			}
 			TInlineComponentArray<UProceduralMeshComponent*> Meshes(Glacier->Pivot.Get());
 			for (const auto* Ring : Meshes)
 			{
@@ -2227,7 +2248,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				if (Data.Num() < 5 || !Ring->GetMaterial(0) || Ring->GetMaterial(0)->GetFName() != TEXT("M_GlacierRing")) return false;
 				const FVector Expected = (StageActor->GetSunLocation() - Ring->GetComponentLocation()).GetSafeNormal();
 				const FVector Actual = Ring->GetComponentQuat().RotateVector(FVector(Data[0], Data[1], Data[2]));
-				if (!Actual.Equals(Expected, .0001) || FMath::Abs(Data[3] - Atmo->GetCurrentCloudSeaRadiusCm()) > .1f
+				if (!Actual.Equals(Expected, .0001) || FMath::Abs(Data[3] - Atmo->GetCloudShellRadiusCm()) > .1f
 					|| FMath::Abs(Data[4] * SurfaceR - ReferenceRadius) > .01) return false;
 				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Glacier ring eclipse PASS (cloud %.2fm, local sun %.3f %.3f %.3f)"),
 					Data[3] * .01, Data[0], Data[1], Data[2]);
@@ -2267,6 +2288,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			}
 			if (DistCm < 35000.f || SmokePhaseTime > 2.2f)
 			{
+				if (!CheckInteriorMist()) { Fail(TEXT("Glacier low tide mist")); return; }
 				const float SpeedNow = Move->Velocity.Size();
 				if (SpeedNow >= EntrySpeed * 0.90f)
 				{
@@ -2286,13 +2308,24 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			if (Move->Velocity.Size() < 200.f || SmokePhaseTime > 2.0f)
 			{
 				Hero->SetSmokeControlOverride(false, FVector::ZeroVector, false, false, 0.f);
-				const FVector PadSpot = Site.TransformPosition(CloudPad + FVector(0., 0., 2.5));
-				Hero->SetActorLocation(PadSpot, false, nullptr, ETeleportType::TeleportPhysics);
+				// Leaving the seat no longer freezes an airborne hull. Start the drift check on the deck.
+				const FVector PadUp = Site.GetUnitAxis(EAxis::Z);
+				const FVector AbovePad = Site.TransformPosition(CloudPad) + PadUp * 500.;
+				Hero->GetReferenceFrameComponent()->EnterSkiffAttitude(Site.GetRotation());
+				Hero->SetActorLocationAndRotation(AbovePad, Site.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
+				FVector Descent = -PadUp * 500.;
+				FVector LandingVelocity = -PadUp * 50.;
+				FSkiffContactResult Landing;
+				Ship->ResolveFlightTravel(Descent, LandingVelocity, -PadUp, 980.f, 0.f, false, Landing);
+				if (!Landing.bGrounded || (Landing.GroundNormal | PadUp) < .99) { Fail(TEXT("Glacier CloudPad landing failed")); return; }
+				Hero->SetActorLocation(AbovePad + Descent, false, nullptr, ETeleportType::TeleportPhysics);
+				Hero->RefreshOrbitalFrameAfterTeleport();
 				Move->StopMovementImmediately();
 				if (!Hero->TogglePilot(*Ship)) { Fail(TEXT("Could not exit Skiff on CloudPad")); return; }
 				ParkedRelPos = Glacier->CurrTransform.InverseTransformPosition(Ship->GetActorLocation());
 				StageActor->SetSmokeSolarSimTime(115.0); // Peak high tide storm
 				HighSeaR = Atmo->GetCurrentCloudSeaRadiusCm();
+				if (!CheckInteriorMist()) { Fail(TEXT("Glacier high tide mist")); return; }
 				if (!CheckRingEclipse()) { Fail(TEXT("Glacier ring high tide eclipse")); return; }
 				if (HighSeaR <= LowSeaR + 3000.f)
 				{
@@ -2335,9 +2368,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		{
 			static TWeakObjectPtr<UProceduralMeshComponent> Deck;
 			const double Side = SmokePhase == 5 ? 1. : -1.;
-			const double Unit = SurfaceR / ReferenceRadius;
-			const double Radius = (Side > 0. ? 370. : 500.) * Unit;
-			const double Half = OrbitalDustRing::HalfThickness(DustOuterRadiusM * Unit);
+			const double Half = OrbitalDustRing::HalfThickness(SurfaceR);
 			if (SmokePhaseTime <= DeltaSeconds + .0001f)
 			{
 				Deck = nullptr;
@@ -2347,6 +2378,10 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 					if (Mesh->ComponentHasTag(TEXT("OrbitalDustRing"))) Deck = Mesh;
 				}
 				if (!Deck.IsValid()) { Fail(TEXT("Glacier ring mesh missing")); return; }
+				const auto* Section = Deck->GetProcMeshSection(0);
+				if (!Section || Section->ProcVertexBuffer.Num() < 2) { Fail(TEXT("Glacier ring section missing")); return; }
+				const double Radius = FMath::Lerp(Section->ProcVertexBuffer[0].Position.Size2D(),
+					Section->ProcVertexBuffer[1].Position.Size2D(), Side > 0. ? .25 : .75);
 				Hero->SetActorLocation(Deck->GetComponentTransform().TransformPosition({Radius, 0., Side * (Half + 250.)}),
 					false, nullptr, ETeleportType::TeleportPhysics);
 				Move->StopMovementImmediately();
@@ -2395,7 +2430,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		return;
 	}
 
-	const float MaxPhaseTime = (SmokePhase >= 50 && SmokePhase <= 56) ? 18.f : 12.f;
+	const float MaxPhaseTime = ((SmokePhase >= 50 && SmokePhase <= 56) || SmokePhase == 80 || SmokePhase == 81) ? 18.f : 12.f;
 	if (SmokePhaseTime > MaxPhaseTime || SmokeFrames > 6000 + FMath::CeilToInt(50.f / FMath::Max(DeltaSeconds, .001f)))
 	{
 		Fail(TEXT("Timeout"));
@@ -2613,6 +2648,45 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				return;
 			}
 			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis solar shadow split and local atmosphere PASS"));
+			{
+				const UDirectionalLightComponent* LocalSun = StageActor->GetLocalSolarSun();
+				auto* LocalMask = LocalSun ? Cast<UMaterialInstanceDynamic>(LocalSun->LightFunctionMaterial.Get()) : nullptr;
+				const APlayerController* CheckPC = World->GetFirstPlayerController();
+				const AActor* CheckTarget = CheckPC ? CheckPC->GetViewTarget() : nullptr;
+				const FVector AnchorPos = CheckTarget ? CheckTarget->GetActorLocation() : (CheckPC && CheckPC->GetPawn() ? CheckPC->GetPawn()->GetActorLocation() : HabIt->GetActorLocation());
+				const FVector SunToAnchor = (AnchorPos - SolarKey->GetComponentLocation()).GetSafeNormal();
+				const double DistMeters = FMath::Max(1.0, (AnchorPos - SolarKey->GetComponentLocation()).Size() * 0.01);
+				const double ExpectedLux = double(OrbitalLighting::SolarKeyCandelas) / (DistMeters * DistMeters);
+				if (!LocalSun || !LocalSun->IsVisible() || !LocalSun->CastShadows || !LocalSun->CastDynamicShadows ||
+					!LocalSun->LightingChannels.bChannel0 || LocalSun->LightingChannels.bChannel1 || LocalSun->LightingChannels.bChannel2 ||
+					LocalSun->IndirectLightingIntensity != 0.f || !LocalMask ||
+					LocalMask->GetMaterial()->GetFName() != TEXT("M_OasisSunWindows") ||
+					LocalMask->K2_GetScalarParameterValue(TEXT("LocalMode")) != 1.f ||
+					LocalMask->K2_GetScalarParameterValue(TEXT("LocalRadius")) <= 100000.f ||
+					Windows->K2_GetScalarParameterValue(TEXT("LocalMode")) != -1.f ||
+					!FMath::IsNearlyEqual(Windows->K2_GetScalarParameterValue(TEXT("LocalRadius")), LocalMask->K2_GetScalarParameterValue(TEXT("LocalRadius")), 1.f) ||
+					(LocalSun->GetForwardVector() | SunToAnchor) < 0.999 ||
+					FMath::Abs(double(LocalSun->Intensity) - ExpectedLux) > ExpectedLux * 0.05)
+				{
+					Fail(FString::Printf(TEXT("LocalSolarSun partition check failed: valid=%d vis=%d shadow=%d ch=(%d,%d,%d) gi=%.2f dot=%.5f lux=%.2f exp=%.2f localMode=%.1f keyMode=%.1f localRad=%.0f"),
+						LocalSun ? 1 : 0,
+						LocalSun && LocalSun->IsVisible() ? 1 : 0,
+						LocalSun && LocalSun->CastShadows ? 1 : 0,
+						LocalSun && LocalSun->LightingChannels.bChannel0 ? 1 : 0,
+						LocalSun && LocalSun->LightingChannels.bChannel1 ? 1 : 0,
+						LocalSun && LocalSun->LightingChannels.bChannel2 ? 1 : 0,
+						LocalSun ? LocalSun->IndirectLightingIntensity : -1.f,
+						LocalSun ? (LocalSun->GetForwardVector() | SunToAnchor) : 0.0,
+						LocalSun ? LocalSun->Intensity : -1.f,
+						ExpectedLux,
+						LocalMask ? LocalMask->K2_GetScalarParameterValue(TEXT("LocalMode")) : 99.f,
+						Windows ? Windows->K2_GetScalarParameterValue(TEXT("LocalMode")) : 99.f,
+						LocalMask ? LocalMask->K2_GetScalarParameterValue(TEXT("LocalRadius")) : -1.f));
+					return;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Local solar VSM clipmap partition PASS lux=%.2f angle=%.3f rad=%.0f"),
+					LocalSun->Intensity, LocalSun->LightSourceAngle, LocalMask->K2_GetScalarParameterValue(TEXT("LocalRadius")));
+			}
 			if (Haze.Num() != 18)
 			{
 				Fail(TEXT("Missing Oasis local haze volumes"));
@@ -3668,6 +3742,81 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			}
 		}
 
+		// Verify Meridian's 3 symmetric radial shuttle ziplines (60/180/300 deg, staggered 60 deg from 0/120/240 trusses).
+		{
+			const UOrbitalPillarLinks* MerZip = StageActor->GetMeridianZiplines();
+			if (!MerZip || !MerZip->IsRegistered() || !MerZip->IsRadialShuttle()
+				|| MerZip->GetOverheadEdgeCount() != 3 || MerZip->GetTotalEdgeCount() != 3)
+			{
+				Fail(TEXT("Meridian radial ziplines missing or invalid edge count"));
+				return;
+			}
+			auto* FX = Cast<UNiagaraComponent>(MerZip->GetChildComponent(0));
+			using FArrays = UNiagaraDataInterfaceArrayFunctionLibrary;
+			if (!FX || !FX->IsRegistered() || !FX->GetAsset() || FX->GetAsset()->GetFName() != TEXT("NS_Zipline")
+				|| FArrays::GetNiagaraArrayPosition(FX, TEXT("User.Centers")).Num() != 3
+				|| FArrays::GetNiagaraArrayVector(FX, TEXT("User.Axes")).Num() != 3)
+			{
+				Fail(TEXT("Meridian zipline Niagara FX missing or wrong edge count"));
+				return;
+			}
+			FVector ZipDirs[3];
+			const FTransform& ZipT = MerZip->GetComponentTransform();
+			const FCollisionShape SweepCap = FCollisionShape::MakeCapsule(48.f, 100.f);
+			FCollisionQueryParams SweepParams(SCENE_QUERY_STAT(MeridianZiplineClear), false, Hero);
+			for (int32 Z = 0; Z < 3; ++Z)
+			{
+				FVector A, B;
+				int32 NA = INDEX_NONE, NB = INDEX_NONE;
+				bool bStem = false;
+				if (!MerZip->GetEdgeEndpointsLocal(Z, A, B, NA, NB, bStem) || bStem
+					|| FMath::Abs(A.X) > 1.0 || FMath::Abs(B.X) > 1.0
+					|| FMath::Abs(A.Size() - 34450.0) > 5.0 || FMath::Abs(B.Size() - 68350.0) > 5.0)
+				{
+					Fail(FString::Printf(TEXT("Meridian zipline %d endpoints invalid: A=%s B=%s"), Z, *A.ToString(), *B.ToString()));
+					return;
+				}
+				ZipDirs[Z] = B.GetSafeNormal();
+				const FVector StartW = ZipT.TransformPosition(ZipDirs[Z] * 35000.0);
+				const FVector EndW = ZipT.TransformPosition(ZipDirs[Z] * 68000.0);
+				const FVector TangentLocal = FVector::CrossProduct(FVector::ForwardVector, ZipDirs[Z]).GetSafeNormal();
+				const FQuat RotW = FQuat::FindBetweenNormals(FVector::UpVector, ZipT.TransformVectorNoScale(TangentLocal).GetSafeNormal());
+				FHitResult BlockHit;
+				if (World->SweepSingleByChannel(BlockHit, StartW, EndW, RotW, ECC_Pawn, SweepCap, SweepParams))
+				{
+					Fail(FString::Printf(TEXT("Meridian zipline %d span blocked by %s at %.1f cm"), Z, *GetNameSafe(BlockHit.GetActor()), BlockHit.Distance));
+					return;
+				}
+			}
+			for (int32 I = 0; I < 3; ++I)
+			{
+				for (int32 J = I + 1; J < 3; ++J)
+				{
+					if (FMath::Abs(FVector::DotProduct(ZipDirs[I], ZipDirs[J]) + 0.5) > 0.005)
+					{
+						Fail(TEXT("Meridian ziplines are not 120-degree symmetric"));
+						return;
+					}
+				}
+				int32 Adjacent60 = 0;
+				int32 Opposite180 = 0;
+				for (int32 T = 0; T < 3; ++T)
+				{
+					const double Ang = FMath::DegreesToRadians(120.0 * double(T));
+					const FVector TrussDir(0.0, FMath::Sin(Ang), FMath::Cos(Ang));
+					const double Dot = FVector::DotProduct(ZipDirs[I], TrussDir);
+					if (FMath::Abs(Dot - 0.5) <= 0.005) ++Adjacent60;
+					else if (FMath::Abs(Dot + 1.0) <= 0.005) ++Opposite180;
+				}
+				if (Adjacent60 != 2 || Opposite180 != 1)
+				{
+					Fail(TEXT("Meridian ziplines do not make a uniform 60-degree angle with adjacent truss arms"));
+					return;
+				}
+			}
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Meridian ziplines PASS (3 symmetric radial links, 60 deg from trusses, clear spans)"));
+		}
+
 		// Caldera starts intact with borehole -> verify intact -> throw real seismic bomb -> shatter -> verify 4 layers.
 		// Glacier retains its welded cube-sphere validation here.
 		if (const FOrbitalBodyRuntime* CalderaBody = StageActor->GetBody(0))
@@ -3823,6 +3972,105 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		}
 		break;
 	}
+	case 80: // Ride Meridian radial zipline Outer (Big Wheel) -> Inner (Small Wheel) and verify landing
+	{
+		const FOrbitalBodyRuntime* MeridianBody = StageActor->GetBody(3);
+		const AOrbitalGravityZone* InnerMeridian = (MeridianBody && MeridianBody->Zones.Num() >= 2) ? MeridianBody->Zones[1].Get() : nullptr;
+		const AOrbitalGravityZone* OuterMeridian = (MeridianBody && MeridianBody->Zones.Num() >= 1) ? MeridianBody->Zones[0].Get() : nullptr;
+		const UOrbitalPillarLinks* MerZip = StageActor->GetMeridianZiplines();
+		if (!InnerMeridian || !OuterMeridian || !MerZip)
+		{
+			Fail(TEXT("Missing Meridian zones or ziplines during Outer->Inner ride"));
+			return;
+		}
+		if (Hero->IsRidingZipline())
+		{
+			if (SmokePhaseTime > 12.f) Fail(TEXT("Meridian Outer->Inner zipline ride timed out"));
+			return;
+		}
+		if (!Move->IsMovingOnGround())
+		{
+			if (SmokePhaseTime > 16.f)
+			{
+				const FVector L = MerZip->GetComponentTransform().InverseTransformPosition(Hero->GetActorLocation());
+				const double Rad = FMath::Sqrt(L.Y * L.Y + L.Z * L.Z);
+				Fail(FString::Printf(TEXT("Meridian Outer->Inner landing failed: mode=%d zone=%s local=%s r=%.1f"),
+					int32(Move->MovementMode), *GetNameSafe(Hero->GetActiveZone()), *L.ToCompactString(), Rad));
+			}
+			return;
+		}
+		if (Hero->GetActiveZone() != InnerMeridian)
+		{
+			Fail(FString::Printf(TEXT("Meridian Outer->Inner landed in wrong zone: %s"), *GetNameSafe(Hero->GetActiveZone())));
+			return;
+		}
+		// Now stage the reverse ride Inner (Small Wheel) -> Outer (Big Wheel).
+		const FTransform& ZipT = MerZip->GetComponentTransform();
+		const double Ang = FMath::DegreesToRadians(60.0);
+		const FVector Dir0(0.0, FMath::Sin(Ang), FMath::Cos(Ang));
+		const FVector StandLocal = Dir0 * (35300.0 - 230.0) + FVector(700.0, 0.0, 0.0);
+		Hero->SetActorLocation(ZipT.TransformPosition(StandLocal), false, nullptr, ETeleportType::TeleportPhysics);
+		Move->StopMovementImmediately();
+		Hero->RefreshOrbitalFrameAfterTeleport();
+		const FVector TargetWorld = ZipT.TransformPosition(Dir0 * 34450.0);
+		Hero->SetSmokeViewDirection((TargetWorld - Hero->GetFirstPersonCameraComponent()->GetComponentLocation()).GetSafeNormal());
+		FOrbitalZiplineHit Hit;
+		if (!StageActor->FindAimedZipline(*Hero, Hit) || Hit.Network.Get() != MerZip || Hit.EdgeIndex != 0 || Hit.TravelSign != 1)
+		{
+			Fail(FString::Printf(TEXT("Meridian Inner->Outer aim failed: edge=%d sign=%d dist=%.1f ang=%.2f"),
+				Hit.EdgeIndex, Hit.TravelSign, Hit.DistanceCm, Hit.AimAngleDeg));
+			return;
+		}
+		if (!GM->HandleLayerInteract(PC) || !Hero->IsRidingZipline())
+		{
+			Fail(TEXT("Meridian Inner->Outer zipline board failed"));
+			return;
+		}
+		SmokePhase = 81;
+		SmokePhaseTime = 0.f;
+		return;
+	}
+	case 81: // Ride Meridian radial zipline Inner (Small Wheel) -> Outer (Big Wheel) and verify landing
+	{
+		const FOrbitalBodyRuntime* MeridianBody = StageActor->GetBody(3);
+		const AOrbitalGravityZone* InnerMeridian = (MeridianBody && MeridianBody->Zones.Num() >= 2) ? MeridianBody->Zones[1].Get() : nullptr;
+		const AOrbitalGravityZone* OuterMeridian = (MeridianBody && MeridianBody->Zones.Num() >= 1) ? MeridianBody->Zones[0].Get() : nullptr;
+		const UOrbitalPillarLinks* MerZip = StageActor->GetMeridianZiplines();
+		if (!InnerMeridian || !OuterMeridian)
+		{
+			Fail(TEXT("Missing Meridian zones during Inner->Outer ride"));
+			return;
+		}
+		if (Hero->IsRidingZipline())
+		{
+			if (SmokePhaseTime > 12.f) Fail(TEXT("Meridian Inner->Outer zipline ride timed out"));
+			return;
+		}
+		if (!Move->IsMovingOnGround())
+		{
+			if (SmokePhaseTime > 16.f)
+			{
+				const FVector L = MerZip ? MerZip->GetComponentTransform().InverseTransformPosition(Hero->GetActorLocation()) : FVector::ZeroVector;
+				const double Rad = FMath::Sqrt(L.Y * L.Y + L.Z * L.Z);
+				Fail(FString::Printf(TEXT("Meridian Inner->Outer landing failed: mode=%d zone=%s local=%s r=%.1f"),
+					int32(Move->MovementMode), *GetNameSafe(Hero->GetActiveZone()), *L.ToCompactString(), Rad));
+			}
+			return;
+		}
+		if (Hero->GetActiveZone() != OuterMeridian)
+		{
+			Fail(FString::Printf(TEXT("Meridian Inner->Outer landed in wrong zone: %s"), *GetNameSafe(Hero->GetActiveZone())));
+			return;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Meridian ziplines two-way ride PASS (Outer->Inner->Outer)"));
+		Hero->SetActorLocation(InnerMeridian->GetActorTransform().TransformPosition({0, InnerMeridian->GetRingOuterRadius() - 230, 0}),
+			false, nullptr, ETeleportType::TeleportPhysics);
+		Move->StopMovementImmediately();
+		Hero->RefreshOrbitalFrameAfterTeleport();
+		SmokePhase = 9;
+		SmokePhaseTime = 0.f;
+		return;
+	}
 	case 8:
 	case 9:
 	case 10:
@@ -3841,12 +4089,34 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		const FOrbitalBodyRuntime* OasisBody = StageActor->GetBody(1);
 		if (SmokePhase == 8)
 		{
-			const AOrbitalGravityZone* InnerMeridian = MeridianBody->Zones[1].Get();
-			Hero->SetActorLocation(InnerMeridian->GetActorTransform().TransformPosition({0, InnerMeridian->GetRingOuterRadius() - 230, 0}),
-				false, nullptr, ETeleportType::TeleportPhysics);
+			const UOrbitalPillarLinks* MerZip = StageActor->GetMeridianZiplines();
+			if (!MerZip)
+			{
+				Fail(TEXT("Missing Meridian ziplines before Outer->Inner ride"));
+				return;
+			}
+			const FTransform& ZipT = MerZip->GetComponentTransform();
+			const double Ang = FMath::DegreesToRadians(60.0);
+			const FVector Dir0(0.0, FMath::Sin(Ang), FMath::Cos(Ang));
+			const FVector StandLocal = Dir0 * (68600.0 - 230.0) + FVector(1200.0, 0.0, 0.0);
+			Hero->SetActorLocation(ZipT.TransformPosition(StandLocal), false, nullptr, ETeleportType::TeleportPhysics);
 			Move->StopMovementImmediately();
 			Hero->RefreshOrbitalFrameAfterTeleport();
-			++SmokePhase;
+			const FVector TargetWorld = ZipT.TransformPosition(Dir0 * 68350.0);
+			Hero->SetSmokeViewDirection((TargetWorld - Hero->GetFirstPersonCameraComponent()->GetComponentLocation()).GetSafeNormal());
+			FOrbitalZiplineHit Hit;
+			if (!StageActor->FindAimedZipline(*Hero, Hit) || Hit.Network.Get() != MerZip || Hit.EdgeIndex != 0 || Hit.TravelSign != -1)
+			{
+				Fail(FString::Printf(TEXT("Meridian Outer->Inner aim failed: edge=%d sign=%d dist=%.1f ang=%.2f"),
+					Hit.EdgeIndex, Hit.TravelSign, Hit.DistanceCm, Hit.AimAngleDeg));
+				return;
+			}
+			if (!GM->HandleLayerInteract(PC) || !Hero->IsRidingZipline())
+			{
+				Fail(TEXT("Meridian Outer->Inner zipline board failed"));
+				return;
+			}
+			SmokePhase = 80;
 			SmokePhaseTime = 0.f;
 			return;
 		}
@@ -4027,7 +4297,29 @@ void UERSmokeDriverSubsystem::TickOrbitalFrontEndSmoke(float DeltaSeconds)
 				FailFrontEnd(TEXT("Missing RunSub, Stage, or Skiff for pause debug verification"));
 				return;
 			}
-			// 1. God Mode toggle
+			// 1. Exercise suit thrust while paused without actually moving the player.
+			auto* Hero = Cast<AOrbitalCharacter>(Pawn);
+			auto* Jet = Hero ? Hero->GetJetpackComponent() : nullptr;
+			auto* Move = Hero ? Hero->GetOrbitalMovement() : nullptr;
+			if (!Jet || !Move || Hero->IsInZeroG())
+			{
+				FailFrontEnd(TEXT("Expected a jetpack in Oasis gravity"));
+				return;
+			}
+			auto BurnFuel = [&]()
+			{
+				TGuardValue<TEnumAsByte<EMovementMode>> Mode(Move->MovementMode, MOVE_Falling);
+				TGuardValue<FVector> Velocity(Move->Velocity, FVector::ZeroVector);
+				Jet->MarkCapturedAirborne();
+				Jet->UpdateThrustersAndFuel(*Hero, *Move, nullptr, 0.f, 0.f, true, .25f);
+				Jet->ClearAirborneHold();
+				return Jet->IsThrusterActive() && !Move->Velocity.IsNearlyZero();
+			};
+			if (!BurnFuel() || Jet->GetJetpackFuel() >= 1.f)
+			{
+				FailFrontEnd(TEXT("Expected normal jetpack consumption before GodMode"));
+				return;
+			}
 			const int32 StartHP = RunSub->GetHealth();
 			if (!Front->ClickDebugAction(TEXT("ToggleGodMode")) || !RunSub->IsGodMode()
 				|| RunSub->ApplyDamage(50) != 0 || RunSub->GetHealth() != StartHP)
@@ -4035,13 +4327,20 @@ void UERSmokeDriverSubsystem::TickOrbitalFrontEndSmoke(float DeltaSeconds)
 				FailFrontEnd(TEXT("Debug GodMode ON failed to block damage"));
 				return;
 			}
-			if (!Front->ClickDebugAction(TEXT("ToggleGodMode")) || RunSub->IsGodMode()
-				|| RunSub->ApplyDamage(10) != 10)
+			if (Jet->GetJetpackFuel() != 1.f || !BurnFuel() || Jet->GetJetpackFuel() != 1.f)
 			{
-				FailFrontEnd(TEXT("Debug GodMode OFF failed to restore damage"));
+				FailFrontEnd(TEXT("Debug GodMode did not refill and sustain jetpack thrust"));
 				return;
 			}
+			if (!Front->ClickDebugAction(TEXT("ToggleGodMode")) || RunSub->IsGodMode()
+				|| RunSub->ApplyDamage(10) != 10 || !BurnFuel() || Jet->GetJetpackFuel() >= 1.f)
+			{
+				FailFrontEnd(TEXT("Debug GodMode OFF failed to restore damage and fuel drain"));
+				return;
+			}
+			Jet->ResetFuel();
 			RunSub->HealToFull();
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] GodMode unlimited jetpack PASS (refill, thrust, normal drain restored)"));
 
 			// 2. Repair Skiff (auto-resumes)
 			if (!Front->ClickDebugAction(TEXT("RepairSkiff")) || !Skiff->IsRepaired() || !GM->IsEntered() || UGameplayStatics::IsGamePaused(World))

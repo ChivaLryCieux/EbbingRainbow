@@ -20,7 +20,7 @@ class EBBINGRAINBOW_API UOrbitalJetpackComponent : public UActorComponent
 public:
 	UOrbitalJetpackComponent();
 
-	void ResetFuel() { JetpackFuel = 1.0f; }
+	void ResetFuel() { JetpackFuel = 1.0f; FuelRegenDelay = 0.f; }
 	void ClearAirborneHold() { AirborneHoldTime = 0.f; }
 	void MarkCapturedAirborne() { AirborneHoldTime = 0.25f; }
 	void ClearCalderaWell() { bRidingCalderaWell = false; }

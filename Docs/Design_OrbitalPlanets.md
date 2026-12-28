@@ -84,7 +84,7 @@
 
 | 自外向内 | 玩家行为 | 首版实现 |
 | --- | --- | --- |
-| 高空冰晶云层 | 从太空找出风暴眼，沿亮边减速进入 | 青蓝临边辉光、流动云带、可识别的进入方向 |
+| 高空冰晶云层 | 从太空找出风暴眼，沿旋涡减速进入 | 旋涡墨纹、流动云带、可识别的进入方向 |
 | 云上世界 | 飞出云幕，选择黑塔旁的浮冰泊位 | 一座固定冰山、一座黑塔、一条无障碍制动航线 |
 | 潮汐云海 | 观察塔身刻度，跟随冰晶判断升降流 | 局部雾层改变高度，固定建筑逐层显露 |
 | 云下世界 | 退潮时下降，沿塔身抵达城市入口 | 以既有高度图为冰原，补充冰柱、回廊和停船平台 |
@@ -214,33 +214,35 @@
 
 ### 冰川星 B1–B3 穿云、大气潮汐与沉城 · 试玩与维护
 
-在 `Lvl_Cosmos` 定位 `Planet_Glacier`（索引 2）。从太空寻找带珍珠白亮边的风暴眼，其中心沿行星局部 `SiteNormal = (0.42, -0.58, 0.70)` 的归一化方向，对应黑塔进场区。距星心 432 m 开始进入大气，阻力和速度上限平滑生效（`130 m/s → 35 / 60 m/s`）。外层云壳保持不透明、无光照、单面，进入球内后背面剔除。
+在 `Lvl_Cosmos` 定位 `Planet_Glacier`（索引 2）。从太空寻找云纹旋转的风暴眼，其中心沿行星局部 `SiteNormal = (0.42, -0.58, 0.70)` 的归一化方向，对应黑塔进场区。距星心 432 m 开始进入大气，阻力和速度上限平滑生效（`130 m/s → 35 / 60 m/s`）。距星心 300–305 m 的可见云壳使用双面不透明无光照材质。内外共用同一套墨纹、色标、浮雕、风暴眼和模拟时钟。抬头可见与外侧一致的琥珀黄与青蓝流纹，云壳遮住星空。
 
-**动态墨纹。** `M_GlacierCloudShell` 对 `LocalPosition(Primitive)` 的球面方向做绕风暴眼的差速旋转，再沿用原双投影、经线混合和二级域扭曲 fBm（5 octave、8 个梯度、五次 fade）。保留 `Seed=7 / ViewScale=3.2 / Warp=1.2 / Contrast=1.4 / Relief=2.5 / ReliefStep=1.2/536` 和青黑、深青、青绿、琥珀、奶油五色。默认每 360 s 转一圈，纬向形变周期为 180 s。运行时通过云壳的自定义图元数据 0、1 传入模拟秒数加一和风暴强度，暂停时冻结。编辑器实时视口用材质时间预览流动，半径固定在 278 m。
+**壳内蓝雾。** `M_GlacierAtmosphere` 在相机进入云壳前的最后 5 m 平滑过渡到深海雾。近处 3 m 保持清晰，远处先衰减暖色，穿过潮汐云海的视线更浑浊。蓝雾随可见表面到达云壳而淡出，避免吸收墨纹的暖色。超出云壳的远景由雾色覆盖。`AbyssBlue` 和 `SurfaceBlue` 分别控制深处和头顶散射色。运行时和编辑器共用 `UpdateMist`，后者按低潮预览。
 
-直接调整 `MI_GlacierCloudShell` 的 `InkFlowSpeed`（默认 1，0 冻结墨纹）、`LimbGlow`（青蓝临边，0.42）和 `EyeGlow`（风暴眼，0.32）。保留原实例的色标和 `EmissiveScale=1.6`。远处浮雕小于像素后逐渐淡出，完全淡出时每张投影只求一次扭曲场。内侧半透明云海仅在距星心小于云壳半径加 40 m 时更新和显示，冰晶流线与电弧限于大气外半径的四倍以内。
+**动态墨纹。** `M_GlacierCloudShell` 对 `LocalPosition(Primitive)` 的球面方向做绕风暴眼的差速旋转，再沿用原双投影、经线混合和二级域扭曲 fBm（5 octave、8 个梯度、五次 fade）。保留 `Seed=7 / ViewScale=3.2 / Warp=1.2 / Contrast=1.4 / Relief=2.5 / ReliefStep=1.2/536` 和青黑、深青、青绿、琥珀、奶油五色。默认每 360 s 转一圈，纬向形变周期为 180 s。运行时通过云壳的自定义图元数据 0、1 传入模拟秒数加一和风暴强度，暂停时冻结。编辑器实时视口用材质时间预览流动，半径固定在低潮的 300 m。
 
-**尘埃环。** 星环外缘固定为高潮云壳标称半径的两倍（`2 × 280 m = 560 m`），只随行星整体缩放，不随潮汐伸缩。冰川星的 `DustRingScale=1.10` 只控制内缘，内半径约 313.34 m，高潮净空约 33.8 m。倾角沿用关卡配置。两面和内外侧壁组成厚 2 m 的封闭环形冰层，两道暗带也能承重。运行时用同一份三角面阻挡角色与 Skiff。中央空洞可以通行，编辑器瞬态预览不启用碰撞。
+直接调整 `MI_GlacierCloudShell` 的 `InkFlowSpeed`（默认 1，0 冻结墨纹）、`LimbGlow`（青蓝临边，默认关闭）和 `EyeGlow`（风暴眼白环，默认关闭）。保留原实例的色标和 `EmissiveScale=1.6`。远处浮雕小于像素后逐渐淡出，完全淡出时每张投影只求一次扭曲场。内侧半透明云海仅在距星心小于外层云壳半径加 40 m 时更新和显示，冰晶流线与电弧限于大气外半径的四倍以内。
 
-**环纹与投影。** 从内向外依次是薄纱内缘（313–335 m）、暖白主环（335–395 m）、第一道石墨暗带（395–410 m）、琥珀矿脉带（410–475 m）、第二道暗带（475–495 m）与逐渐稀疏的外缘（495–560 m）。贴近环面时冰晶断口与细金纹逐渐显现，暗带提高不透明度，方便判断落脚点。冰川星在环上的软阴影根据恒星方向和云壳半径计算，编辑器预览用 278 m，运行时跟随潮汐。星环向沉城投影仍属后续构想。
+**尘埃环。** 选中 `Planet_Glacier`，在细节面板的 `Orbital → Planet` 下独立调整「星环内半径」和「星环外半径」。默认分别为 400 m 和 760 m，高潮时与云壳相隔 95 m。半径以当前冰川星规格的米数填写，随行星整体缩放，不随潮汐改变。内半径下限为 315 m，环宽至少 10 m。修改半径只刷新星环预览。倾角沿用关卡配置。两面和内外侧壁组成厚 2 m 的封闭环形冰层，两道暗带也能承重。运行时用同一份三角面阻挡角色与 Skiff。中央空洞可以通行，编辑器瞬态预览不启用碰撞。
+
+**环纹与投影。** 从内向外依次是薄纱内缘、暖白主环、第一道石墨暗带、琥珀矿脉带、第二道暗带与逐渐稀疏的外缘。各带随环宽等比变化，近景冰裂的尺寸保持不变。贴近环面时冰晶断口与细金纹逐渐显现，暗带提高不透明度，方便判断落脚点。冰川星在环上的软阴影根据恒星方向和云壳半径计算，编辑器预览用 300 m，运行时跟随外层云壳在 300–305 m 之间变化。星环向沉城投影仍属后续构想。
 
 **双面低重力。** 正反两面各有 0.065 G 指向脚下，步行时随冰川星共转。距任一面 24.5 m 以内保持垂直引力，普通起跳可以落回原面。再往外过渡到 35 m 后恢复当地原有引力。越过内外边缘后有 0.5 m 的支撑余量，到 4 m 完成过渡。星环内段压低了行星径向分量，避免玩家滑向星心。大气外半径保持 432 m，参考系平移捕获半径覆盖外缘并留 65 m 余量。
 
-大气潮汐按 `180 s` C¹ 连续周期驱动主云海半径（低潮地表 `+10 m` ≈ 230 m / 高潮 `+60 m` ≈ 280 m）、风暴眼升降流（涨潮 `+14 m/s`、退潮 `-10 m/s`）、冰晶流线漂移与高潮远处电弧预兆。主黑塔（`-10..104 m`）每 `8 m` 设有发光水位刻度，外侧为半径 `14.5 m` 的四段环塔撤离楼梯（坡度约 `36°`），直通高潮线以上的云顶安全泊位（`Z = 74 m`）。退潮时依次露出横桥（`Z = 38 m`）、第二座塔、下沉街区（`Z = 6 m`）、长阶与冰原避风泊位/封闭遗迹；两座空中浮冰支路（`Z = 94 / 108 m`）可借上升流或 Skiff 抵达。两架巡逻无人机分别驻守下沉街区与冰原遗迹。
+大气潮汐按 `180 s` C¹ 连续周期驱动主云海半径（低潮地表 `+10 m` ≈ 230 m / 高潮 `+60 m` ≈ 280 m）、风暴眼升降流（涨潮 `+14 m/s`、退潮 `-10 m/s`）、冰晶流线漂移与高潮远处电弧预兆。外层云壳始终包住塔冠、浮冰、冰晶和电弧，退潮揭城在壳内发生。主黑塔（含灯顶 `-10..74 m`）每 `8 m` 设有发光水位刻度，外侧为半径 `14.5 m` 的四段环塔撤离楼梯（末段坡度放缓），直通高潮线以上的云顶安全泊位（`Z = 66 m`）。退潮时依次露出横桥（`Z = 38 m`）、第二座塔、下沉街区（`Z = 6 m`）、长阶与冰原避风泊位/封闭遗迹；两座空中浮冰支路（`Z = 47 / 54 m`）可借上升流或 Skiff 抵达。两架巡逻无人机分别驻守下沉街区与冰原遗迹。
 
 | 维护对象 | 代码与资产 |
 | :--- | :--- |
-| 建筑与大气采样 | [OrbitalGlacierSite.h](../Source/EbbingRainbow/Orbital/OrbitalGlacierSite.h) / [OrbitalGlacierSite.cpp](../Source/EbbingRainbow/Orbital/OrbitalGlacierSite.cpp) 统一提供 `LowTideHeightM`（10 m）、`HighTideHeightM`（60 m）、`CloudPreviewRadiusM`（278 m）、`EvaluateTide`、`SampleAtmosphere`、`RetreatStairPath` 与 `Build`（编辑器预览与运行时共用，标签 `GlacierSite`）。 |
-| 编辑器预览 | [OrbitalEditableActors.cpp](../Source/EbbingRainbow/Orbital/OrbitalEditableActors.cpp) 在 `AOrbitalPlanetActor::OnConstruction`（`bIceWorld == true`）下创建瞬态 `bIsEditorOnly` 球体组件（标签 `GlacierSite`）并直接绑定 `MI_GlacierCloudShell`，进入 PIE 时由 `ConsumeForRuntime()` 自动销毁，不写入 `.umap`。 |
-| 云壳、云海与局部雾 | [OrbitalGlacierAtmosphere.h](../Source/EbbingRainbow/Orbital/OrbitalGlacierAtmosphere.h) / [OrbitalGlacierAtmosphere.cpp](../Source/EbbingRainbow/Orbital/OrbitalGlacierAtmosphere.cpp) 在运行时管理有界 `UPostProcessComponent`（`bUnbound=false`）、直接绑定 `MI_GlacierCloudShell` 并随潮汐动态缩放的不透明 `CloudShellMesh`、退至内侧 `-1.5 m` / `OpacityScale=0.32` 的 `CloudSeaMesh`、36 道冰晶流线与 6 处高潮电弧。 |
-| 材质资产 | [build_glacier_materials.py](../Scripts/Orbital/build_glacier_materials.py) 幂等生成 `/Game/Orbital/Materials/M_GlacierAtmosphere`、`M_GlacierCloudShell`（动态墨纹、浮雕与临边辉光）、可调实例 `MI_GlacierCloudShell` 与 `M_GlacierCloudSea`（均位于 `DirectoriesToAlwaysCook`）。命令行追加 `-GlacierShellOnly` 可单独重建云壳，保留已有实例调参。 |
+| 建筑与大气采样 | [OrbitalGlacierSite.h](../Source/EbbingRainbow/Orbital/OrbitalGlacierSite.h) / [OrbitalGlacierSite.cpp](../Source/EbbingRainbow/Orbital/OrbitalGlacierSite.cpp) 统一提供 `LowTideHeightM`（10 m）、`HighTideHeightM`（60 m）、`CloudPreviewRadiusM`（300 m）、`EvaluateTide`、`SampleAtmosphere`、`RetreatStairPath` 与 `Build`（编辑器预览与运行时共用，标签 `GlacierSite`）。 |
+| 编辑器预览 | [OrbitalEditableActors.cpp](../Source/EbbingRainbow/Orbital/OrbitalEditableActors.cpp) 在 `AOrbitalPlanetActor::OnConstruction`（`bIceWorld == true`）下创建瞬态 `bIsEditorOnly` 球体组件（标签 `GlacierSite`）并直接绑定 `MI_GlacierCloudShell`，同级瞬态包围盒承载局部后处理。进入 PIE 时由 `ConsumeForRuntime()` 自动销毁，不写入 `.umap`。 |
+| 云壳、云海与局部雾 | [OrbitalGlacierAtmosphere.h](../Source/EbbingRainbow/Orbital/OrbitalGlacierAtmosphere.h) / [OrbitalGlacierAtmosphere.cpp](../Source/EbbingRainbow/Orbital/OrbitalGlacierAtmosphere.cpp) 在运行时管理有界 `UPostProcessComponent`（`bUnbound=false`）、直接绑定 `MI_GlacierCloudShell` 并随潮汐动态缩放的不透明 `CloudShellMesh`、位于潮位下方 `1.5 m` / `OpacityScale=0.32` 的 `CloudSeaMesh`、36 道冰晶流线与 6 处高潮电弧。 |
+| 材质资产 | [build_glacier_materials.py](../Scripts/Orbital/build_glacier_materials.py) 幂等生成 `/Game/Orbital/Materials/M_GlacierAtmosphere`、`M_GlacierCloudShell`（动态墨纹、浮雕与可选辉光）、可调实例 `MI_GlacierCloudShell` 与 `M_GlacierCloudSea`（均位于 `DirectoriesToAlwaysCook`）。命令行追加 `-GlacierShellOnly` 可单独重建云壳，保留已有实例调参。 |
 | 阻力与风场 | [OrbitalMovementComponent.cpp](../Source/EbbingRainbow/Orbital/OrbitalMovementComponent.cpp) 与 [OrbitalJetpackComponent.cpp](../Source/EbbingRainbow/Orbital/OrbitalJetpackComponent.cpp) 仅在驾驶 Skiff 位于冰川星大气内时施加相对空气阻力与风速；离座、召回与离境立即清零。 |
 | 星环 | [OrbitalSkyBuilder.cpp](../Source/EbbingRainbow/Orbital/OrbitalSkyBuilder.cpp) 共用预览和运行时网格。`BuildOrbit3Glacier` 将相同的倾角与半径交给 [OrbitalGravityZone.cpp](../Source/EbbingRainbow/Orbital/OrbitalGravityZone.cpp) 的 `ConfigureDustRing`。 |
 | 星环材质 | [build_glacier_ring.py](../Scripts/Orbital/build_glacier_ring.py) 独立生成 `M_GlacierRing`、极坐标环纹 `T_GlacierFilaments` 和局部冰裂 `T_GlacierFacets`。两张 BC7 纹理含 mip，距镜头深度 12–85 m 淡出近景冰裂。星环自定义图元数据 0–2 为局部恒星方向，3 为局部云壳半径，4 将网格单位换算为设计米数。`-GlacierTest` 在低潮和高潮分别检查 `Glacier ring eclipse PASS`。 |
-| 回归 | `CheckGlacierSite` 校验局部雾、潮汐连续性、静风区、进场净空、8 座平台、89 点楼梯与无人机。`CheckGlacierRing` 从网格取样，校验高潮净空、环面两侧重力、船体扫掠和环外衰减。`-GlacierTest` 还检查穿云减速、高潮停船漂移小于 5 cm、升降流方向、两面着陆步行及召回。 |
+| 回归 | `CheckGlacierSite` 校验模型和天气特效在最低云壳内的净空、局部雾、潮汐连续性、静风区、进场净空、8 座平台、86 个楼梯采样点与无人机。`CheckGlacierRing` 从网格取样，校验高潮净空、环面两侧重力、船体扫掠和环外衰减。`-GlacierTest` 还检查双面不透明材质、低潮与高潮的雾效半径同步、穿云减速、船体扫掠确认着地后高潮停船漂移小于 5 cm、升降流方向、两面着陆步行及召回。 |
 
-- [x] 冰川星专项 `-GlacierTest` 在 NullRHI 固定 30 / 60 Hz 和 D3D12 离屏固定 60 Hz 下均通过 6 次船体扫掠和双面落地步行。核对 `Glacier ring PASS`、`Glacier ring walk PASS side=1`（370 m）、`Glacier ring walk PASS side=-1`（500 m）和 `Glacier flight & tide PASS`。独立 `-GravityTest` 通过。全轨道回归另有 Oasis 植被检查失败，见 `OrbitalSmoke.log` 的 `Oasis unexpected skinned foliage`。
-- [x] 编辑器视口 `Planet_Glacier` 预览已直接绑定 `MI_GlacierCloudShell`（`BLEND_OPAQUE`，缩放 `123.556` / 半径 `278 m`，地图无脏改）。
+- [x] 冰川星专项 `-GlacierTest` 在 NullRHI 固定 60 Hz 下通过 6 次船体扫掠和双面落地步行。最低潮时 196 个部件的包围盒距云壳至少 5.48 m。核对 `Glacier ring PASS`、`Glacier ring walk PASS side=1`（环宽 25%）、`Glacier ring walk PASS side=-1`（环宽 75%）和 `Glacier flight & tide PASS`。独立 `-GravityTest` 通过。全轨道回归另有 Oasis 植被检查失败，见 `OrbitalSmoke.log` 的 `Oasis unexpected skinned foliage`。
+- [x] 编辑器视口 `Planet_Glacier` 预览已直接绑定 `MI_GlacierCloudShell`（`BLEND_OPAQUE`，缩放 `133.333` / 半径 `300 m`，地图无脏改）。
 - [ ] 实机验收不透明云壳观感与 `MI_GlacierCloudShell` 参数微调、入云雾效过渡、低潮/高潮退潮揭城演出与 GPU 帧耗（再决定是否扩径或引入体积云）。
 
 ### 回归验证

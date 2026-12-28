@@ -86,9 +86,13 @@ public:
 	float GetEffectiveRadius() const { return SurfaceRadius * GetUniformScale(); }
 	float GetEffectiveOuterRadius() const { return GravityOuterRadius * GetUniformScale(); }
 	float GetEffectiveRelief() const { return Relief * GetUniformScale(); }
-	float GetEffectiveDustInner() const { return DustRingInner * DustRingScale * GetUniformScale(); }
+	float GetLocalDustInner() const;
+	float GetEffectiveDustInner() const { return GetLocalDustInner() * GetUniformScale(); }
 	float GetLocalDustOuter() const;
 	float GetEffectiveDustOuter() const { return GetLocalDustOuter() * GetUniformScale(); }
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
+#endif
 	int32 GetClampedSteps() const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet")
@@ -139,14 +143,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet")
 	bool bHasDustRing = true;
 
-	// On Glacier this scales the inner edge only. The outer edge tracks the high-tide silhouette.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (EditCondition = "bHasDustRing", ClampMin = "0.1"))
+	/** 从星心到冰环内缘的设计半径，随行星整体缩放。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (DisplayName = "星环内半径", Units = "m", EditCondition = "bHasDustRing && bIceWorld", EditConditionHides, ClampMin = "315", UIMax = "1200"))
+	float GlacierRingInnerRadius = 400.f;
+
+	/** 从星心到冰环外缘的设计半径，随行星整体缩放。环宽至少 10 米。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (DisplayName = "星环外半径", Units = "m", EditCondition = "bHasDustRing && bIceWorld", EditConditionHides, ClampMin = "325", UIMax = "1600"))
+	float GlacierRingOuterRadius = 760.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (EditCondition = "bHasDustRing && !bIceWorld", EditConditionHides, ClampMin = "0.1"))
 	float DustRingScale = 1.10f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (EditCondition = "bHasDustRing", ClampMin = "300.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (EditCondition = "bHasDustRing && !bIceWorld", EditConditionHides, ClampMin = "300.0"))
 	float DustRingInner = 6330.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (EditCondition = "bHasDustRing && !bIceWorld", ClampMin = "400.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (EditCondition = "bHasDustRing && !bIceWorld", EditConditionHides, ClampMin = "400.0"))
 	float DustRingOuter = 8550.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (EditCondition = "bHasDustRing"))
@@ -172,7 +183,10 @@ private:
 	TObjectPtr<UProceduralMeshComponent> PreviewDustRing;
 
 	TWeakObjectPtr<UMaterialInstanceDynamic> PreviewRegolith;
+	TWeakObjectPtr<UMaterialInstanceDynamic> PreviewMist;
+	float PreviewGroundRadius = 0.f;
 	FString BuiltPreviewKey;
+	void RefreshDustRingPreview();
 };
 
 /**

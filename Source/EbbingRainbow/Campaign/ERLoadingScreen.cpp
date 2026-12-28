@@ -287,14 +287,13 @@ void USanctumLoadingScreen::ApplyMuralTexture()
 
 	if (MuralImage && Tex)
 	{
-		const int32 RawW = Tex->GetSizeX() > 0 ? Tex->GetSizeX() : Tex->GetImportedSize().X;
-		const int32 RawH = Tex->GetSizeY() > 0 ? Tex->GetSizeY() : Tex->GetImportedSize().Y;
+		const FIntPoint Dim = ER::Sanctum::Murals::GetMuralDimensions(Tex);
 		FSlateBrush Brush;
 		Brush.SetResourceObject(Tex);
 		Brush.DrawAs = ESlateBrushDrawType::Image;
 		Brush.ImageSize = FVector2D(
-			FMath::Max(1.0f, static_cast<float>(RawW)),
-			FMath::Max(1.0f, static_cast<float>(RawH)));
+			FMath::Max(1.0f, static_cast<float>(Dim.X)),
+			FMath::Max(1.0f, static_cast<float>(Dim.Y)));
 		Brush.TintColor = FSlateColor(FLinearColor::White);
 		MuralImage->SetBrush(Brush);
 	}

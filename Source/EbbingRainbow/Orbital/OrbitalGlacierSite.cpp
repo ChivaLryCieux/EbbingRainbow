@@ -152,8 +152,7 @@ FGlacierAtmosphereSample SampleAtmosphere(
 
 TArray<FVector> RetreatStairPath()
 {
-	// Continuous wraparound exterior staircase hugging MainTower at radius 14.5m from Z=6 to CloudPad (Z=74).
-	// Every ramp leg runs strictly edge-to-edge (~36 deg) with zero overlap inside flat landings.
+	// Wrap around MainTower, with a shallower final ramp to the landing pad.
 	return {
 		{14.5, 14.5, 6.},
 		{14.5, 11.4, 6.},
@@ -166,9 +165,9 @@ TArray<FVector> RetreatStairPath()
 		{-14.5, 11.4, 57.},
 		{-14.5, 14.5, 57.},
 		{-17.6, 14.5, 57.},
-		{-34.9, 14.5, 74.},
-		{-38., 14.5, 74.},
-		{-38., 11.0, 74.}
+		{-34.9, 14.5, CloudPad.Z},
+		{-38., 14.5, CloudPad.Z},
+		{-38., 11.0, CloudPad.Z}
 	};
 }
 
@@ -252,7 +251,7 @@ void Build(USceneComponent& Parent, float SurfaceRadiusCm, float GroundRadiusCm,
 		}
 	};
 
-	// 1. Cloud-Top Safe Iceberg Pad (Z = 74m, 6m above high tide) + approach gate + skybridge.
+	// 1. Cloud-Top Safe Iceberg Pad (6m above high tide) + approach gate + skybridge.
 	Dark.Add(CloudPad - FVector(0., 0., 2.), {24., 24., 4.});
 	IceWide.Add(CloudPad - FVector(0., 0., 14.), {26., 24., 22.});
 	IceTall.Add(CloudPad - FVector(0., 0., 28.), {15., 14., 22.});
@@ -264,28 +263,27 @@ void Build(USceneComponent& Parent, float SurfaceRadiusCm, float GroundRadiusCm,
 	}
 	for (double Side : {-1., 1.})
 	{
-		// Tall approach gate pylons framing the -X braking corridor.
-		Dark.Add(CloudPad + FVector(-11.2, Side * 8.8, 9.), {1.8, 2.2, 18.});
-		Beacon.Add(CloudPad + FVector(-10.2, Side * 8.8, 9.), {.18, .35, 17.2});
-		Trim.Add(CloudPad + FVector(-11.2, Side * 8.8, 18.4), {2.4, 2.8, .9});
+		// Low pylons framing the -X braking corridor.
+		Dark.Add(CloudPad + FVector(-11.2, Side * 8.8, 2.), {1.8, 2.2, 4.});
+		Beacon.Add(CloudPad + FVector(-10.2, Side * 8.8, 2.), {.18, .35, 3.6});
+		Trim.Add(CloudPad + FVector(-11.2, Side * 8.8, 4.2), {2.4, 2.8, .5});
 	}
 	// Skybridge connecting CloudPad (+X edge -26) to MainTower upper terrace (-7).
-	Dark.Add({-16.5, 0., 73.2}, {19.4, 6.4, 1.6});
+	Dark.Add({-16.5, 0., CloudPad.Z - .8}, {19.4, 6.4, 1.6});
 	for (double Side : {-1., 1.})
 	{
-		Beacon.Add({-16.5, Side * 3.0, 74.05}, {19.0, .14, .08});
-		Trim.Add({-16.5, Side * 3.2, 72.1}, {19.0, .35, .6});
+		Beacon.Add({-16.5, Side * 3.0, CloudPad.Z + .05}, {19.0, .14, .08});
+		Trim.Add({-16.5, Side * 3.2, CloudPad.Z - 1.9}, {19.0, .35, .6});
 	}
 
-	// 2. Main Black Tower (Z = -10..104m) with glowing waterline刻度 bars every 8m.
-	Dark.Add({0., 0., 47.}, {14., 14., 114.});
-	Dark.Add({0., 0., 106.5}, {9.5, 9.5, 5.});
-	Beacon.Add({0., 0., 110.5}, {2.6, 2.6, 3.5});
-	// Upper landing ring terrace at Z=74m (wraps around tower sides for skybridge + retreat stair).
-	Dark.Add({-8.2, 0., 73.2}, {4.4, 10., 1.6});
-	for (double Z = 16.; Z <= 88.1; Z += 8.)
+	// 2. Main Black Tower with a low stepped crown and waterline bars every 8m.
+	Dark.Add({0., 0., 30.}, {14., 14., 80.});
+	Dark.Add({0., 0., 71.}, {9.5, 9.5, 2.});
+	Beacon.Add({0., 0., 73.}, {2.6, 2.6, 2.});
+	Dark.Add({-8.2, 0., CloudPad.Z - .8}, {4.4, 10., 1.6});
+	for (double Z = 16.; Z <= 64.; Z += 8.)
 	{
-		const bool bMajor = FMath::IsNearlyEqual(FMath::Fmod(Z, 24.), 0., 0.1) || FMath::IsNearlyEqual(Z, 72., 0.1);
+		const bool bMajor = FMath::IsNearlyEqual(FMath::Fmod(Z, 24.), 0., 0.1);
 		const double BarH = bMajor ? .55 : .28;
 		const double BarW = bMajor ? 10.6 : 6.4;
 		for (int32 D = 0; D < 4; ++D)
@@ -300,7 +298,7 @@ void Build(USceneComponent& Parent, float SurfaceRadiusCm, float GroundRadiusCm,
 	Dark.Add({14.5, -14.5, 22.2}, {6.2, 6.2, 1.6});
 	Dark.Add({-14.5, -14.5, 39.2}, {6.2, 6.2, 1.6});
 	Dark.Add({-14.5, 14.5, 56.2}, {6.2, 6.2, 1.6});
-	Dark.Add({-38., 14.5, 73.2}, {6.2, 6.2, 1.6}); // north arrival lip flush with CloudPad
+	Dark.Add({-38., 14.5, CloudPad.Z - .8}, {6.2, 6.2, 1.6}); // north arrival lip flush with CloudPad
 	Ramp(Stair[1], Stair[2], 4.4);
 	Ramp(Stair[4], Stair[5], 4.4);
 	Ramp(Stair[7], Stair[8], 4.4);

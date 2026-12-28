@@ -500,19 +500,18 @@ void DecorateGiantPoster(FSanctumBuilder& B, FRoomBuildContext& Ctx)
 	UMaterialInterface* PosterBaseMat = LoadObject<UMaterialInterface>(
 		nullptr, TEXT("/Game/Sanctum/Art/M_SanctumPoster.M_SanctumPoster"));
 
-	double Aspect = 1456.0 / 816.0;
-	if (PortraitTex)
-	{
-		const int32 TexW = PortraitTex->GetSizeX() > 0 ? PortraitTex->GetSizeX() : PortraitTex->GetImportedSize().X;
-		const int32 TexH = PortraitTex->GetSizeY() > 0 ? PortraitTex->GetSizeY() : PortraitTex->GetImportedSize().Y;
-		if (TexW > 0 && TexH > 0)
-		{
-			Aspect = double(TexW) / double(TexH);
-		}
-	}
+	const FIntPoint MuralDim = ER::Sanctum::Murals::GetMuralDimensions(PortraitTex);
+	const double Aspect = double(MuralDim.X) / double(MuralDim.Y);
 
-	const double Width = FMath::Min(2400.0, double(R.Half) * 0.64);
-	const double Height = Width / Aspect;
+	const double MaxWidth = FMath::Min(2400.0, double(R.Half) * 0.64);
+	const double MaxHeight = FMath::Max(600.0, double(R.Height) - 960.0);
+	double Width = MaxWidth;
+	double Height = Width / Aspect;
+	if (Height > MaxHeight)
+	{
+		Height = MaxHeight;
+		Width = Height * Aspect;
+	}
 	const double MinCenterZ = 480.0 + Height * 0.5;
 	const double MaxCenterZ = FMath::Max(MinCenterZ, double(R.Height) - 480.0 - Height * 0.5);
 	const double CenterZ = FMath::Clamp(520.0 + Height * 0.55, MinCenterZ, MaxCenterZ);
