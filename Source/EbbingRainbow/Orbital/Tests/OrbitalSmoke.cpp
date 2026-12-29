@@ -1189,7 +1189,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 	if (FParse::Param(FCommandLine::Get(), TEXT("GravityTest")))
 	{
 		if (SmokePhase == 0 && SmokePhaseTime < .4f) return;
-		const auto* Gravity = UOrbitalGravitySubsystem::Get(World);
+		auto* Gravity = UOrbitalGravitySubsystem::Get(World);
 		const auto* Caldera = StageActor ? StageActor->GetBody(0) : nullptr;
 		AOrbitalGravityZone* CalderaZone = Caldera ? Caldera->PrimaryZone.Get() : nullptr;
 		const AOrbitalSunActor* Sun = StageActor ? StageActor->GetSunActor() : nullptr;
@@ -1204,10 +1204,8 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			return;
 		}
 
-		static FQuat GCapViewAtEntry = FQuat::Identity;
-		static FVector GCapFwdAtEntry = FVector::ForwardVector;
-		static FVector GCapUpAtEntry = FVector::UpVector;
-		static FVector GCapUpTarget = FVector::UpVector;
+		static FQuat GIncomingView = FQuat::Identity;
+		static FQuat GExpectedLocalView = FQuat::Identity;
 		static FVector GSkiffLocalNormal = -FVector::ForwardVector;
 		static bool bGCapEntered = false;
 		static uint32 GCapSerialBefore = 0;
@@ -1216,7 +1214,6 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		static float GSkiffMinAlt = 0.f;
 		static float GSkiffPeakRebound = 0.f;
 		static double GSeatStroke = 0.;
-		static FVector GSkiffTestGravityDir = -FVector::UpVector;
 		static FVector GUnpilotedStartLocal = FVector::ZeroVector;
 		static float GUnpilotedStartDist = 0.f;
 		static FVector GSunStartVelDir = FVector::ZeroVector;
@@ -1253,6 +1250,20 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			}
 			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Gravity falloff (%.3fG at -50cm) & hysteresis PASS"), EdgeSample.GravityScale);
 
+			// EndPlay can unregister a streaming zone before its UObject becomes invalid.
+			const FVector ProbeCenter = StageActor->GetSunLocation() + FVector(0, 0, 6000000.);
+			auto* ProbeZone = World->SpawnActor<AOrbitalGravityZone>(ProbeCenter, FRotator::ZeroRotator);
+			if (!ProbeZone) { Fail(TEXT("Gravity probe spawn")); return; }
+			ProbeZone->ConfigureZone(FVector(100.), FVector::DownVector, 1.f, 1, TEXT("Probe"), FLinearColor::White);
+			const FVector Fringe = ProbeCenter + FVector(150., 0, 0);
+			FOrbitalGravitySample Probe;
+			const bool bHeld = Gravity->SampleGravity(Fringe, Probe, ProbeZone) && Probe.SourceZone.Get() == ProbeZone;
+			Gravity->UnregisterZone(ProbeZone);
+			const bool bStale = Gravity->SampleGravity(Fringe, Probe, ProbeZone);
+			ProbeZone->Destroy();
+			if (!bHeld || bStale) { Fail(TEXT("Unregistered gravity zone hysteresis")); return; }
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Gravity unregister PASS preferred zone released immediately"));
+
 			// Position just outside Caldera's outer boundary, pitched -55° and rolled +35°
 			const FVector StartPos = CalderaT.TransformPosition(PadLocalDir * (OuterR + 600.f));
 			Hero->SetActorLocation(StartPos, false, nullptr, ETeleportType::TeleportPhysics);
@@ -1268,9 +1279,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			const FQuat BaseQ = FMatrix(HorizFwd, HorizRight, PadWorldUp, FVector::ZeroVector).ToQuat().GetNormalized();
 			const FQuat TiltedQ = (BaseQ * FRotator(-55.f, 0.f, 35.f).Quaternion()).GetNormalized();
 			Hero->GetReferenceFrameComponent()->ResetPose(TiltedQ);
-			GCapViewAtEntry = TiltedQ;
-			GCapFwdAtEntry = TiltedQ.GetForwardVector();
-			GCapUpAtEntry = TiltedQ.GetUpVector();
+			GIncomingView = TiltedQ;
 			bGCapEntered = false;
 			GCapSerialBefore = Hero->GetGravityCaptureSerial();
 			Move->Velocity = -PadWorldUp * 1400.f;
@@ -1296,16 +1305,22 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Gravity capture title trigger PASS (body=%s)"),
 					*Hero->GetLastCapturedBodyLabel());
 				SmokePhaseTime = 0.f;
-				GCapViewAtEntry = Hero->GetViewQuat();
-				GCapFwdAtEntry = GCapViewAtEntry.GetForwardVector();
-				GCapUpAtEntry = GCapViewAtEntry.GetUpVector();
+				// Preserve the pre-capture gaze so a snap on the very first frame also fails.
+				GExpectedLocalView = CalderaT.GetRotation().Inverse() * GIncomingView;
 			}
 			if (!bGCapEntered)
 			{
 				return;
 			}
-			const float FwdDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Hero->GetViewQuat().GetForwardVector(), GCapFwdAtEntry), -1.f, 1.f)));
-			const float UpDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Hero->GetViewQuat().GetUpVector(), GCapUpAtEntry), -1.f, 1.f)));
+			if (!Hero->IsReferenceCoRotating() || Hero->GetReferenceBodyIndex() != Caldera->BodyIndex)
+			{
+				Fail(TEXT("Airborne gravity capture lost the Caldera frame"));
+				return;
+			}
+			// Caldera's authored spin is adjustable. Only drift relative to the planet is a view error.
+			const FQuat Expected = CalderaT.GetRotation() * GExpectedLocalView;
+			const float FwdDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Hero->GetViewQuat().GetForwardVector().Dot(Expected.GetForwardVector()), -1., 1.)));
+			const float UpDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Hero->GetViewQuat().GetUpVector().Dot(Expected.GetUpVector()), -1., 1.)));
 			if (FwdDeg > 3.0f || UpDeg > 3.0f)
 			{
 				Fail(FString::Printf(TEXT("Airborne gravity capture snapped view: fwd=%.2f deg up=%.2f deg"), FwdDeg, UpDeg));
@@ -1319,8 +1334,8 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 					Fail(FString::Printf(TEXT("Hero did not accelerate inward under Caldera gravity: %.1f"), InwardSpeed));
 					return;
 				}
-				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Airborne gravity capture view continuity PASS (fwd=%.2fdeg up=%.2fdeg v=%.0f)"),
-					FwdDeg, UpDeg, InwardSpeed);
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Airborne gravity capture view continuity PASS (local fwd=%.2fdeg up=%.2fdeg v=%.0f spin=%.2fdeg/s)"),
+					FwdDeg, UpDeg, InwardSpeed, Caldera->Orbit.AxialSpinDegPerSec);
 
 				// Now place 1.5m above Caldera surface with -55° pitch and +35° roll and let land.
 				const FVector LandStart = PadWorldBase + PadWorldUp * 235.f;
@@ -1332,8 +1347,6 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				const FQuat BaseQ = FMatrix(HorizFwd, HorizRight, PadWorldUp, FVector::ZeroVector).ToQuat().GetNormalized();
 				const FQuat TiltedQ = (BaseQ * FRotator(-55.f, 0.f, 35.f).Quaternion()).GetNormalized();
 				Hero->GetReferenceFrameComponent()->RestoreViewAfterDisembark(TiltedQ);
-				GCapFwdAtEntry = TiltedQ.GetForwardVector();
-				GCapUpTarget = PadWorldUp;
 				SmokePhase = 2;
 				SmokePhaseTime = 0.f;
 			}
@@ -1382,9 +1395,8 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				const FQuat BaseQ = FMatrix(HorizFwd, HorizRight, PadWorldUp, FVector::ZeroVector).ToQuat().GetNormalized();
 				const FQuat SkiffTilt = (BaseQ * FRotator(-20.f, 0.f, 15.f).Quaternion()).GetNormalized();
 				Hero->GetReferenceFrameComponent()->RestoreViewAfterDisembark(SkiffTilt);
-				GCapFwdAtEntry = SkiffTilt.GetForwardVector();
+				GExpectedLocalView = CalderaT.GetRotation().Inverse() * SkiffTilt;
 				GSkiffStartDist = FVector::Dist(Hero->GetActorLocation(), CalderaT.GetLocation());
-				GSkiffTestGravityDir = -PadWorldUp;
 				SmokePhase = 3;
 				SmokePhaseTime = 0.f;
 			}
@@ -1398,7 +1410,8 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 					Hero->IsPiloting() ? 1 : 0, Move->IsInZeroG() ? 1 : 0, Hero->GetActiveGravityScale()));
 				return;
 			}
-			const float FwdDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Hero->GetViewQuat().GetForwardVector(), GCapFwdAtEntry), -1.f, 1.f)));
+			const FVector ExpectedFwd = (CalderaT.GetRotation() * GExpectedLocalView).GetForwardVector();
+			const float FwdDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Hero->GetViewQuat().GetForwardVector().Dot(ExpectedFwd), -1., 1.)));
 			if (FwdDeg > 3.0f)
 			{
 				Fail(FString::Printf(TEXT("Skiff view snapped under gravity: %.2f deg"), FwdDeg));
@@ -1406,7 +1419,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			}
 			if (SmokePhaseTime >= 0.45f)
 			{
-				const float DownSpeed = FVector::DotProduct(Move->Velocity, GSkiffTestGravityDir);
+				const float DownSpeed = FVector::DotProduct(Move->Velocity, -PadWorldUp);
 				if (DownSpeed <= 120.f)
 				{
 					Fail(FString::Printf(TEXT("Piloted Skiff did not accelerate under gravity: %.1f cm/s"), DownSpeed));
@@ -2672,7 +2685,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 					(LocalSun->GetForwardVector() | SunToAnchor) < 0.999 ||
 					FMath::Abs(double(LocalSun->Intensity) - ExpectedLux) > ExpectedLux * 0.05)
 				{
-					Fail(FString::Printf(TEXT("LocalSolarSun partition check failed: valid=%d vis=%d shadow=%d ch=(%d,%d,%d) gi=%.2f dot=%.5f lux=%.2f exp=%.2f localMode=%.1f keyMode=%.1f localRad=%.0f"),
+					Fail(FString::Printf(TEXT("LocalSolarSun partition check failed: valid=%d vis=%d shadow=%d ch=(%d,%d,%d) gi=%.2f dot=%.5f lux=%.7f exp=%.7f localMode=%.1f keyMode=%.1f localRad=%.0f"),
 						LocalSun ? 1 : 0,
 						LocalSun && LocalSun->IsVisible() ? 1 : 0,
 						LocalSun && LocalSun->CastShadows ? 1 : 0,
@@ -2688,7 +2701,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 						LocalMask ? LocalMask->K2_GetScalarParameterValue(TEXT("LocalRadius")) : -1.f));
 					return;
 				}
-				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Local solar VSM clipmap partition PASS lux=%.2f angle=%.3f rad=%.0f"),
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Local solar VSM clipmap partition PASS lux=%.7f angle=%.3f rad=%.0f"),
 					LocalSun->Intensity, LocalSun->LightSourceAngle, LocalMask->K2_GetScalarParameterValue(TEXT("LocalRadius")));
 			}
 			if (Haze.Num() != 18)
@@ -3597,6 +3610,27 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 
 		AOrbitalTargetCore* Core0 = StageActor->GetTargets()[0];
 		const FVector CoreLocal = Caldera->CurrTransform.InverseTransformPosition(Core0->GetActorLocation());
+		// Probe without dispatching damage. The projectile starts in the previous frame, not the current one.
+		auto CheckTarget = [&](const AActor* Target, const FVector& Offset, bool bBroken)
+		{
+			const auto* Body = StageActor->FindBodyForActor(Target);
+			if (!Body) return false;
+			const FVector End = Target->GetActorLocation();
+			const FVector Start = Body->PrevTransform.TransformPosition(Body->CurrTransform.InverseTransformPosition(End + Offset));
+			const auto& Index = StageActor->GetProjectileTargets();
+			if (Index.FindHit(*StageActor, Start, End, 5.f, .1f, Hero, nullptr).Actor) return false;
+			const auto Hit = Index.FindHit(*StageActor, Start, End, 5.f, 1.f, Hero, nullptr);
+			return bBroken ? !Hit.Actor : Hit.Actor == Target && Hit.RelativeStart.Equals(End + Offset, .01);
+		};
+		const auto& Cubes = StageActor->GetMonolithCubes();
+		if (!CheckTarget(Core0, Caldera->CurrTransform.GetUnitAxis(EAxis::Z) * 240., false)
+			|| !CheckTarget(Cubes[0], Cubes[0]->GetActorUpVector() * 120., true)
+			|| !CheckTarget(Cubes.Last(), Cubes.Last()->GetActorUpVector() * 120., false))
+		{
+			Fail(TEXT("Rest-frame target query, fraction clipping or broken cube exclusion"));
+			return;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Projectile targets PASS moving core, live/broken cubes, clipped sweep"));
 		const FVector AimPos = Caldera->CurrTransform.TransformPosition(CoreLocal + FVector(0.f, 0.f, 240.f));
 		Hero->SetActorLocation(AimPos, false, nullptr, ETeleportType::TeleportPhysics);
 		Move->StopMovementImmediately();

@@ -95,7 +95,7 @@ public:
 	void SetKeepSixDofOnFoot(bool bKeep) { bKeepSixDofOnFoot = bKeep; }
 	bool ShouldKeepSixDofOnFoot() const { return bKeepSixDofOnFoot; }
 	float GetExitHysteresisMargin() const;
-	float GetBoundingSphereRadius(float BoundaryMargin = 0.f) const;
+	double GetBoundingSphereRadiusSquared() const;
 
 	EOrbitalGravityShape GetShape() const { return Shape; }
 	float GetGravityScale() const { return GravityScale; }

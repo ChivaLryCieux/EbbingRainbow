@@ -50,6 +50,7 @@ public:
 		EProjectileLaunch Launch = EProjectileLaunch::Immediate);
 
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	void Deactivate();
 	bool IsPoolActive() const { return bActive; }
 	bool IsFromPlayer() const { return bFromPlayer; }

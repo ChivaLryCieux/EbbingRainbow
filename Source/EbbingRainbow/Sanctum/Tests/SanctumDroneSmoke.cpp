@@ -52,7 +52,7 @@ void UERSmokeDriverSubsystem::TickDroneSmoke(int32 Frame)
 			Wall->RegisterComponent();
 		}
 		auto* Pool = UERProjectilePoolSubsystem::Get(World);
-		auto* Ball = Pool->AcquireProjectile(Origin, FRotator::ZeroRotator);
+		auto* Ball = Pool->AcquireProjectile(Origin, FRotator::ZeroRotator, GM);
 		Ball->InitProjectile(nullptr, false, FVector(650, 0, 0), 11, 43, FLinearColor::White, 1, FVector(.86), 8, ESanctumRound::Pulse);
 		UMaterialInterface* Ink = Ball->Visual->GetMaterial(0);
 		if (!Ink || Ink->GetName() != TEXT("M_DronePulse")) return Fail(TEXT("pulse material"));
@@ -74,6 +74,48 @@ void UERSmokeDriverSubsystem::TickDroneSmoke(int32 Frame)
 		Reused->Tick(.1f);
 		if (Reused->IsPoolActive()) return Fail(TEXT("tracer reflected"));
 		UE_LOG(LogERWFC, Log, TEXT("[Sanctum] Pulse PASS bounces=%d lifetime=8s recycle=tracer"), Bounces);
+
+		// An oversized last tick must cover exactly the remaining lifetime, even on a recycled actor.
+		auto* FinalShot = Pool->AcquireProjectile(Origin, FRotator::ZeroRotator, Hero);
+		if (FinalShot != Ball) return Fail(TEXT("unexpected pool reuse order"));
+		const bool bNewOwner = FinalShot->GetOwner() == Hero;
+		FinalShot->InitProjectile(Hero, true, FVector(0, 1000, 0), 4, 5, FLinearColor::Red, 9, FVector(.1), .25f);
+		FinalShot->Tick(.2f);
+		FinalShot->Tick(.1f);
+		if (FinalShot->IsPoolActive() || !FinalShot->GetActorLocation().Equals(Origin + FVector(0, 250, 0), .01))
+			return Fail(TEXT("lost or overshot final partial projectile step"));
+		if (!bNewOwner || FinalShot->GetOwner()) return Fail(TEXT("projectile owner leaked across leases"));
+		UE_LOG(LogERWFC, Log, TEXT("[Sanctum] Projectile lifetime PASS final partial step, owner reset"));
+
+		// Fill every retained slot. An externally destroyed active shot must immediately free its slot.
+		auto Launch = [&]()
+		{
+			auto* Shot = Pool->AcquireProjectile(Origin, FRotator::ZeroRotator, Hero);
+			if (Shot) Shot->InitProjectile(Hero, true, FVector(0, 1000, 0), 4, 5, FLinearColor::Red, 9, FVector(.1), 1.f);
+			return Shot;
+		};
+		TSet<ASanctumProjectile*> Live;
+		for (int32 I = 0; I < UERProjectilePoolSubsystem::MaxPooledProjectiles; ++I)
+		{
+			auto* Shot = Launch();
+			if (!Shot || Live.Contains(Shot)) return Fail(TEXT("pool returned a live projectile twice"));
+			Live.Add(Shot);
+		}
+		auto* Overflow = Launch();
+		if (!Overflow || Live.Contains(Overflow)) return Fail(TEXT("no overflow shot"));
+		if (!Live.Remove(FinalShot)) return Fail(TEXT("released projectile missing from pool"));
+		FinalShot->Destroy();
+		auto* Replacement = Launch();
+		if (!Replacement || Live.Contains(Replacement)) return Fail(TEXT("no replacement slot"));
+		Live.Add(Replacement);
+		Pool->DeactivateInFrame(nullptr);
+		if (IsValid(Overflow)) return Fail(TEXT("overflow shot retained"));
+		for (auto* Shot : Live)
+		{
+			if (!IsValid(Shot) || Shot->IsPoolActive() || Shot->GetOwner())
+				return Fail(TEXT("pool slot lost or still active"));
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Sanctum] Projectile pool PASS slots=%d overflow, external destruction, frame cleanup"), Live.Num());
 	}
 	if (Step == 0)
 	{

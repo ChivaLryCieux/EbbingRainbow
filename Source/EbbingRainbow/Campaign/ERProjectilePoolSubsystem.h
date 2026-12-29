@@ -17,13 +17,14 @@ class EBBINGRAINBOW_API UERProjectilePoolSubsystem : public UWorldSubsystem
 	GENERATED_BODY()
 
 public:
+	static constexpr int32 MaxPooledProjectiles = 192;
+
 	static UERProjectilePoolSubsystem* Get(const UObject* WorldContextObject);
 
 	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual void Deinitialize() override;
 
 	ASanctumProjectile* AcquireProjectile(const FVector& Location, const FRotator& Rotation, AActor* FallbackOwner = nullptr);
-	void ReleaseProjectile(ASanctumProjectile* Projectile);
 	void DeactivateInFrame(const AActor* Frame);
 	void DestroyAllProjectiles();
 
@@ -31,17 +32,14 @@ public:
 	UMaterialInterface* GetDronePulseMaterial();
 
 private:
-	static constexpr int32 MaxPooledProjectiles = 192;
+	friend class ASanctumProjectile;
+	void ReleaseProjectile(ASanctumProjectile* Projectile);
+	void ForgetProjectile(ASanctumProjectile* Projectile);
 
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<ASanctumProjectile>> AllProjectiles;
-
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<ASanctumProjectile>> FreeProjectiles;
-
-	UPROPERTY(Transient)
-	TSet<TObjectPtr<ASanctumProjectile>> PooledSet;
-
+	// The level owns the actors. Weak keys keep their identity across destruction and GC.
+	// ActiveSet includes overflow shots. Only members of PooledSet can enter the free list.
+	TSet<TWeakObjectPtr<ASanctumProjectile>> PooledSet;
+	TArray<TWeakObjectPtr<ASanctumProjectile>> FreeProjectiles;
 	TSet<TWeakObjectPtr<ASanctumProjectile>> ActiveSet;
 
 	UPROPERTY(Transient)

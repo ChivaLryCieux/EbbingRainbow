@@ -109,6 +109,7 @@ void AOrbitalStageActor::DestroySpawnedStageActors()
 	Reliquary.Shutdown();
 	OasisTrial.Reset();
 
+	ProjectileTargets.Reset();
 	for (const TObjectPtr<AOrbitalTargetCore>& Target : Targets)
 	{
 		if (IsValid(Target)) Target->Destroy();
@@ -188,6 +189,7 @@ void AOrbitalStageActor::BuildStage(int32 Seed)
 		}
 	}
 
+	ProjectileTargets.Rebuild(*this);
 	UE_LOG(LogERWFC, Log, TEXT("[Orbital] SolarStage seed=%d bodies=%d zones=%d cores=%d build=%.1fms"),
 		Seed, Bodies.Num(), Zones.Num(), Targets.Num(), 1000. * (FPlatformTime::Seconds() - Start));
 }
@@ -206,6 +208,7 @@ void AOrbitalStageActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Satellite.Shutdown();
 	Reliquary.Shutdown();
 	OasisTrial.Reset();
+	ProjectileTargets.Reset();
 	RootedMaterials.Reset();
 	Super::EndPlay(EndPlayReason);
 }
@@ -505,17 +508,6 @@ const FOrbitalBodyRuntime* AOrbitalStageActor::FindBodyForActor(const AActor* Qu
 	return nullptr;
 }
 
-bool AOrbitalStageActor::TryGetBodyTransformsForActor(const AActor* QueryActor, FTransform& OutPrev, FTransform& OutCurr) const
-{
-	if (const FOrbitalBodyRuntime* Body = FindBodyForActor(QueryActor))
-	{
-		OutPrev = Body->PrevTransform;
-		OutCurr = Body->CurrTransform;
-		return true;
-	}
-	return false;
-}
-
 FVector AOrbitalStageActor::GetBodyVelocityForActor(const AActor* QueryActor) const
 {
 	if (const FOrbitalBodyRuntime* Body = FindBodyForActor(QueryActor))
@@ -546,79 +538,8 @@ bool AOrbitalStageActor::TryHitTargetCoreInRestFrame(
 		return false;
 	}
 
-	float BestFrac = MaxFraction + 1e-4f;
-	AOrbitalTargetCore* BestTarget = nullptr;
-	AOrbitalMonolithCube* BestMonolith = nullptr;
-	FVector BestRelStart = Start;
-	FVector BestHitPt = End;
-
-	auto TestRestFrameActor = [&](AActor* Candidate, float CandidateHitRadius, bool bIsMonolith)
-	{
-		FTransform PrevT, CurrT;
-		if (!TryGetBodyTransformsForActor(Candidate, PrevT, CurrT) || CurrT.Equals(PrevT, 1e-4f))
-		{
-			return;
-		}
-		const FVector RelStart = CurrT.TransformPosition(PrevT.InverseTransformPosition(Start));
-		const FVector Seg = End - RelStart;
-		const FVector CoreCenter = Candidate->GetActorLocation();
-		const float HitRad = CandidateHitRadius + Radius;
-
-		const float SegLenSq = Seg.SizeSquared();
-		const float S = (SegLenSq > 1e-4f)
-			? FMath::Clamp(FVector::DotProduct(CoreCenter - RelStart, Seg) / SegLenSq, 0.f, MaxFraction)
-			: 0.f;
-		const FVector ClosestPt = RelStart + Seg * S;
-		if (FVector::DistSquared(ClosestPt, CoreCenter) > FMath::Square(HitRad))
-		{
-			return;
-		}
-
-		FCollisionQueryParams Params(SCENE_QUERY_STAT(OrbitalCoreRestTrace), false);
-		if (ProjectileActor)
-		{
-			Params.AddIgnoredActor(ProjectileActor);
-		}
-		if (ShooterActor)
-		{
-			Params.AddIgnoredActor(ShooterActor);
-		}
-		FHitResult RestHit;
-		const FVector RestEnd = FMath::Lerp(RelStart, End, MaxFraction);
-		const bool bHitRest = World->SweepSingleByChannel(
-			RestHit, RelStart, RestEnd, FQuat::Identity, ECC_Visibility,
-			FCollisionShape::MakeSphere(Radius), Params);
-		if (bHitRest && RestHit.GetActor() != Candidate)
-		{
-			return;
-		}
-
-		if (S < BestFrac)
-		{
-			BestFrac = S;
-			BestTarget = bIsMonolith ? nullptr : Cast<AOrbitalTargetCore>(Candidate);
-			BestMonolith = bIsMonolith ? Cast<AOrbitalMonolithCube>(Candidate) : nullptr;
-			BestRelStart = RelStart;
-			BestHitPt = bHitRest ? FVector(RestHit.ImpactPoint) : ClosestPt;
-		}
-	};
-
-	for (AOrbitalTargetCore* Target : Targets)
-	{
-		if (IsValid(Target) && !Target->IsShattered())
-		{
-			TestRestFrameActor(Target, Target->GetHitRadius(), false);
-		}
-	}
-	for (AOrbitalMonolithCube* Cube : MonolithCubes)
-	{
-		if (IsValid(Cube) && !Cube->IsBroken())
-		{
-			TestRestFrameActor(Cube, Cube->GetHitRadius(), true);
-		}
-	}
-
-	AActor* HitVictim = BestTarget ? static_cast<AActor*>(BestTarget) : static_cast<AActor*>(BestMonolith);
+	const auto Hit = ProjectileTargets.FindHit(*this, Start, End, Radius, MaxFraction, ShooterActor, ProjectileActor);
+	AActor* HitVictim = Hit.Actor;
 	if (!HitVictim)
 	{
 		if (AOrbitalOasisBoss* OasisBoss = OasisTrial.GetBoss(); OasisBoss && OasisBoss->IsEnemyEngaged())
@@ -644,10 +565,11 @@ bool AOrbitalStageActor::TryHitTargetCoreInRestFrame(
 		return false;
 	}
 
-	FHitResult SynthHit(HitVictim, nullptr, BestHitPt, (BestRelStart - End).GetSafeNormal());
+	const FVector Incident = End - Hit.RelativeStart;
+	FHitResult SynthHit(HitVictim, nullptr, Hit.Point, -Incident.GetSafeNormal());
 	if (auto* VFX = World->GetSubsystem<UERCombatVFX>())
-		VFX->Impact(BestHitPt, BestRelStart - End, End - BestRelStart, HitVictim->GetAttachParentActor());
-	FPointDamageEvent DamageEvent(Damage, SynthHit, (End - BestRelStart).GetSafeNormal(), nullptr);
+		VFX->Impact(Hit.Point, -Incident, Incident, HitVictim->GetAttachParentActor());
+	FPointDamageEvent DamageEvent(Damage, SynthHit, Incident.GetSafeNormal(), nullptr);
 	AController* InstigatorCtrl = ShooterActor ? ShooterActor->GetInstigatorController() : nullptr;
 	HitVictim->TakeDamage(Damage, DamageEvent, InstigatorCtrl, ProjectileActor ? ProjectileActor : ShooterActor);
 	return true;

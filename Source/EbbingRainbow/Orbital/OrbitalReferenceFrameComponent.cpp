@@ -399,13 +399,15 @@ void UOrbitalReferenceFrameComponent::UpdateGravityZone(
 
 		int32 BodyKey = INDEX_NONE;
 		FString BodyLabel;
-		if (ResolveGravityCaptureBody(Owner.GetStageActor(), BestZone, BodyKey, BodyLabel))
+		// Resolve attachment and format the label on capture, not every physics step.
+		if ((bInitialSnap || !bPrevHadGrav || bChangedZone || LastCapturedBodyKey == INDEX_NONE)
+			&& ResolveGravityCaptureBody(Stage, BestZone, BodyKey, BodyLabel))
 		{
 			const bool bSameBody = (BodyKey == LastCapturedBodyKey)
 				&& (BodyKey != StandaloneCaptureKey || LastCapturedFallbackZone.Get() == BestZone);
 			LastCapturedBodyKey = BodyKey;
 			LastCapturedFallbackZone = (BodyKey == StandaloneCaptureKey) ? BestZone : nullptr;
-			LastCapturedBodyLabel = BodyLabel;
+			LastCapturedBodyLabel = MoveTemp(BodyLabel);
 			bPendingGravityExitReset = false;
 			if (!bInitialSnap && !bSameBody)
 			{

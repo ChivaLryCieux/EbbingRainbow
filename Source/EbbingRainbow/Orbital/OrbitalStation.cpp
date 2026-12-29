@@ -14,6 +14,7 @@
 #include "Orbital/OrbitalSolarSystem.h"
 #include "Orbital/OrbitalTerrainMesh.h"
 #include "Core/ERLog.h"
+#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMeshActor.h"
@@ -25,14 +26,18 @@
 
 namespace
 {
+#if !UE_BUILD_SHIPPING
+	constexpr float OrbitTestScale = 100.f;
+#endif
+
 	FTransform InitialOrbitPose(FOrbitalKeplerOrbit& Orbit, const FVector& Sun)
 	{
 #if !UE_BUILD_SHIPPING
 		if (FParse::Param(FCommandLine::Get(), TEXT("OrbitalScaleTest")))
 		{
 			// Preserve orbital cruise speeds while exercising real collisions at 100x separation.
-			Orbit.SemiMajorAxis *= 100.0;
-			Orbit.OrbitalPeriodSeconds *= 100.f;
+			Orbit.SemiMajorAxis *= OrbitTestScale;
+			Orbit.OrbitalPeriodSeconds *= OrbitTestScale;
 		}
 #endif
 		return Orbit.EvaluateTransform(0.0, Sun);
@@ -165,7 +170,12 @@ void FOrbitalBuilder::BuildSolarSystem(int32 Seed)
 #if !UE_BUILD_SHIPPING
 	if (FParse::Param(FCommandLine::Get(), TEXT("OrbitalScaleTest")))
 	{
-		UE_LOG(LogERWFC, Log, TEXT("[Orbital] ScaleTest 100x spacing, system envelope %.1f km"), Extent / 100000.0);
+		// Keep the test orbits inside the point light's attenuation window. Intensity stays in candelas.
+		if (UPointLightComponent* Key = Stage.SolarKey.Get())
+		{
+			Key->SetAttenuationRadius(OrbitalLighting::SolarKeyAttenuationRadius * OrbitTestScale);
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] ScaleTest %.0fx spacing, system envelope %.1f km"), OrbitTestScale, Extent / 100000.0);
 	}
 #endif
 }

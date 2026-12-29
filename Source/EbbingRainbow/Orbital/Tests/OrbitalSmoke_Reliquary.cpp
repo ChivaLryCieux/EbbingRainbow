@@ -1018,12 +1018,17 @@ void UERSmokeDriverSubsystem::TickOrbitalReliquarySmoke(
 		if (SmokePhaseTime < 2.f) break;
 		// The random impulse and bounce can legitimately put the cube beyond
 		// the 290 cm pickup radius. Check for drift before approaching it.
-		if (FVector::Dist2D(Drop->GetActorLocation(), Hero->GetActorLocation()) > 650. ||
+		const double Drift = FVector::Dist2D(Drop->GetActorLocation(), Hero->GetActorLocation());
+		if (Drift > 650. ||
 			Room->ToLocal(Drop->GetActorLocation()).Z < -700.)
 		{
-			Fail(TEXT("Loot escaped the room after landing"));
+			Fail(FString::Printf(TEXT("Loot escaped the room after landing: hero=%s drop=%s velocity=%s distance=%.1f"),
+				*Room->ToLocal(Hero->GetActorLocation()).ToCompactString(),
+				*Room->ToLocal(Drop->GetActorLocation()).ToCompactString(),
+				*Drop->GetVelocity().ToCompactString(), Drift));
 			return;
 		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Reliquary loot landing PASS drift=%.1fcm"), Drift);
 		Hero->SetActorLocation(Drop->GetActorLocation() + FVector(0,0,125), false, nullptr, ETeleportType::TeleportPhysics);
 		auto* Pool = UERProjectilePoolSubsystem::Get(World);
 		const auto* Stats = UERRunSubsystem::Get(World);

@@ -10,6 +10,14 @@
 2. **确定角色由谁携带。** [`AOrbitalCharacter`](../Source/EbbingRainbow/Orbital/OrbitalCharacter.cpp) 先按上一参考系随动，再由[引力子系统](../Source/EbbingRainbow/Orbital/OrbitalGravitySubsystem.cpp)一次采样选出主引力场。进入天体引力区时角色随天体平移和旋转；离开引力区但仍在捕获范围内时只跟随平移。当前天体有 45 m 额外退出余量，阑宿五与独立场没有公转宿主。
 3. **切换参考系时保持世界速度连续。** 参考系在角色位置的速度等于天体质心速度加 `ω × r`，仅共转时计入旋转项。按 `新相对速度 = 旧相对速度 + 旧参考系点速度 − 新参考系点速度` 换算。[移动组件](../Source/EbbingRainbow/Orbital/OrbitalMovementComponent.cpp)在手动随动时抑制引擎重复施加基座运动，避免跳跃时再次叠加公转速度。移动后的角色速度保存在当前参考系中。
 
+### 轨道命中与引力查询
+
+公转根的 `BodyIndex` 全部就绪后，Stage 为信标和方柱灯建立 [FOrbitalProjectileTargets](../Source/EbbingRainbow/Orbital/OrbitalProjectileTargets.cpp) 索引。每组保存目标在原数组中的下标，以及能包住全部目标的最大半径。弹丸将上帧起点换算到当前参考系，再用世界碰撞允许的那段弹道检查整组边界。每个天体只换算一次起点，最多补做一次遮挡扫掠。若多个目标命中比例相同，依次按信标、方柱灯和各自原数组顺序选择。
+
+索引仅适用于相对公转根位置和大小固定的目标。新增、移除、换宿主或调整位置后需要重建索引。击碎只改变目标状态，查询会跳过已击碎目标。独立移动的 Boss 继续使用各自的碰撞判定。用轨道烟测的 `Projectile targets PASS` 检查运动补偿、弹道截断和已击碎目标过滤。
+
+引力子系统先比较优先级和包围球半径平方，候选区再做精确采样。只有当前仍注册的引力区能使用退出缓冲，流送注销即生效。`-GravityTest` 的 `Gravity unregister PASS` 检查注销后对象仍有效的情形。
+
 ## 调整赤砾星自转
 
 在 `Lvl_Cosmos` 世界大纲选中 **Planet_Caldera**，保持 **Use Orbit** 勾选，在细节面板搜索 **自转速率**（`Orbit.AxialSpinDegPerSec`）。例如 0.85°/秒约 424 个模拟秒转一圈，5°/秒为 72 秒一圈。设为 0 停转，负值反转。公转周期由 **Orbital Period Seconds** 独立控制。
@@ -189,6 +197,8 @@ $Pillars = Join-Path $Proj 'Scripts/Orbital/place_oasis_pillars.py'
 
 圣匣姿态固定，弹丸跟随公转根平移，步枪只叠加一次公转位移。弹丸回池时解除挂接。打开三选一只清理当前战斗区域的弹丸。玩家离开时收回室内弹丸、暂停试炼，远处未拾取的掉落停止物理模拟并随圣匣移动。
 
+轨道圣匣的试炼奖励方块保留地面和墙体碰撞，忽略 Pawn 碰撞，避免折返时角色胶囊把公转速度传给方块。按 F 拾取仍检查所在战斗区域、距离和视线。`Lvl_Sanctum` 的静止试炼房间保留原有碰撞规则。烟测的 `Reliquary loot landing PASS` 记录折返后玩家与方块的水平距离。
+
 ### 圣匣能量柱与跨面滑索
 
 在 `Lvl_Cosmos` 的世界大纲中，圣匣 Actor 下的 `能量柱` 文件夹内摆放着 24 根可手动编辑的持久化 [`AOrbitalReliquaryPillar`](../Source/EbbingRainbow/Orbital/OrbitalReliquary.h) Actor（六个面每面 4 根，`Reliquary | 能量柱 正面(-X) 01..04` 至 `底面(-Z) 01..04`）。能量柱复用生态筒 `BuildPillarVisuals` 造型与局部空间材质（`M_OrbitalPrecast` / `M_OrbitalAshlar` / `M_OrbitalInlay` / `M_OrbitalGlow`），底部带有延伸至 `37600 cm` 岩基的深玄武岩基座，避免在凹陷浮雕处悬空。
@@ -239,7 +249,7 @@ $Pillars = Join-Path $Proj 'Scripts/Orbital/place_oasis_pillars.py'
 & ./Scripts/Orbital/orbital_smoke.ps1 -Fps 144 -Profile
 ```
 
-`-FrontEndTest` 以正常开局（不跳过 Cosmos 标题前端）验证开局显示复用 Hall 的 `WBP_HallHUD`、不出现加载屏、`继续游戏` 与 `开始新游戏` 都进入玩家 HUD，退出前端后按键 W 能真实推动角色且移动/视角 ignore 计数为空，`设置` 打开空设置界面、`Esc` 先关设置再恢复，以及 `Esc` 暂停 / 恢复。常规烟测末尾同样检查 `Esc` 暂停前端与恢复。`-ScaleTest` 只对本次非 Shipping 进程放大五条轨道的半长轴和周期。它还在独立根节点上注册 10012 条放置，检查每步最多 5 次操作、边界保留、远距离变换、卸载中折返和全部回收。常规烟测检查解析点速度与中心差分的一致性，以及圣匣入口净空、走廊、双向步行和卸载。两种模式都会检查以下日志。
+`-FrontEndTest` 以正常开局（不跳过 Cosmos 标题前端）验证开局显示复用 Hall 的 `WBP_HallHUD`、不出现加载屏、`继续游戏` 与 `开始新游戏` 都进入玩家 HUD，退出前端后按键 W 能真实推动角色且移动/视角 ignore 计数为空，`设置` 打开空设置界面、`Esc` 先关设置再恢复，以及 `Esc` 暂停 / 恢复。常规烟测末尾同样检查 `Esc` 暂停前端与恢复。`-ScaleTest` 只在本次非 Shipping 进程内将五条轨道的半长轴、周期和主点光衰减半径同步放大 100 倍，保持轨道巡航速度和光源坎德拉值不变。它还在独立根节点上注册 10012 条放置，检查每步最多 5 次操作、边界保留、远距离变换、卸载中折返和全部回收。常规烟测检查解析点速度与中心差分的一致性，以及圣匣入口净空、走廊、双向步行和卸载。两种模式都会检查以下日志。
 
 - `Reliquary combat PASS` 覆盖守卫、钥匙、弹丸命中浮印、印记开门、三选一与局部胜利，同时检查太空无人机、压力、信标和弹丸隔离。
 - `Reliquary revisit PASS` 覆盖中途离开、掉落休眠与折返拾取，以及通关后更换种子时保留角色强化和信标进度。

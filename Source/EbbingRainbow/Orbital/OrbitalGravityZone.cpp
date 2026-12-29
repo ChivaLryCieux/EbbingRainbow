@@ -188,34 +188,30 @@ float AOrbitalGravityZone::GetExitHysteresisMargin() const
 	}
 }
 
-float AOrbitalGravityZone::GetBoundingSphereRadius(float BoundaryMargin) const
+double AOrbitalGravityZone::GetBoundingSphereRadiusSquared() const
 {
-	const float Margin = FMath::Max(0.f, BoundaryMargin);
+	// Conservative 1 cm padding per axis. Hysteresis is sampled separately on the preferred zone.
+	constexpr double Pad = 1.;
 	switch (Shape)
 	{
 	case EOrbitalGravityShape::DirectionalBox:
-		return float((BoxExtent + FVector(Margin)).Size()) + 1.f;
+		return (BoxExtent + FVector(Pad)).SizeSquared();
 	case EOrbitalGravityShape::SphericalPoint:
 	{
-		double MaxR = double(OuterRadius) + double(Margin);
+		double MaxRadiusSq = FMath::Square(OuterRadius + Pad);
 		if (DustStrengthG > 0.f)
 		{
 			const double Half = OrbitalDustRing::HalfThickness(SurfaceRadius);
 			const double Reach = OrbitalDustRing::GravityReach(SurfaceRadius);
-			const double DustBound = FMath::Sqrt(
-				FMath::Square(double(DustOuter) + 4.0 * Half) + FMath::Square(Half + Reach));
-			MaxR = FMath::Max(MaxR, DustBound);
+			const double DustRadiusSq = FMath::Square(DustOuter + 4. * Half + Pad) + FMath::Square(Half + Reach + Pad);
+			MaxRadiusSq = FMath::Max(MaxRadiusSq, DustRadiusSq);
 		}
-		return float(MaxR) + 1.f;
+		return MaxRadiusSq;
 	}
 	case EOrbitalGravityShape::CentrifugalRing:
-	{
-		const double MaxR = double(RingOuterRadius) + double(Margin);
-		const double HalfW = double(RingHalfWidth) + double(Margin);
-		return float(FMath::Sqrt(MaxR * MaxR + HalfW * HalfW)) + 1.f;
-	}
+		return FMath::Square(RingOuterRadius + Pad) + FMath::Square(RingHalfWidth + Pad);
 	case EOrbitalGravityShape::CubeSurface:
-		return (CubeOuterHalf + Margin) * UE_SQRT_3 + 1.f;
+		return 3. * FMath::Square(CubeOuterHalf + Pad);
 	default:
 		return 0.f;
 	}
@@ -241,10 +237,13 @@ bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbit
 			MaxOver = FMath::Max(MaxOver, (FMath::Abs(Local.Y) + FMath::Abs(Local.Z)) * UE_DOUBLE_INV_SQRT_2 - BoxExtent.Y);
 			if (MaxOver > 0.) return false; // No residual pull beyond the hatch.
 			Altitude = TNumericLimits<double>::Max();
-			for (int32 I = 0; I < 8; ++I)
+			constexpr double D = UE_DOUBLE_INV_SQRT_2;
+			static const FVector CabinNormals[] = {
+				{0, 1, 0}, {0, D, D}, {0, 0, 1}, {0, -D, D},
+				{0, -1, 0}, {0, -D, -D}, {0, 0, -1}, {0, D, -D}
+			};
+			for (const FVector& N : CabinNormals)
 			{
-				const double A = I * UE_DOUBLE_PI / 4.;
-				const FVector N(0., FMath::Cos(A), FMath::Sin(A));
 				const double Den = N | LocalGravityDir;
 				if (Den > 1.e-6) Altitude = FMath::Min(Altitude, (BoxExtent.Y - (N | Local)) / Den);
 			}

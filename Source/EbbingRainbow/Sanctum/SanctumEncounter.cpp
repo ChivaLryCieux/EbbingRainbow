@@ -104,6 +104,9 @@ void ASanctumEncounter::CompleteTrial(APlayerController* PC, const FVector& Last
 		ASanctumRelicDrop* Drop = Host->SpawnRelicDrop(LastCoreLoc);
 		if (Drop && Motion)
 		{
+			// The drop moves in the room frame. A world-space capsule contact can kick it
+			// at orbital speed when the player returns. Pickup uses distance and LOS.
+			Drop->GetCubeMesh()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 			Drop->SetOwner(this);
 			Drop->AttachToOrbitHost(this);
 			Drop->AddTickPrerequisiteActor(Host);

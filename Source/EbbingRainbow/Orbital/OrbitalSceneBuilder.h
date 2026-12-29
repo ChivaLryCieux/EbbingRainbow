@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Orbital/OrbitalSolarSystem.h"
+#include "Orbital/OrbitalProjectileTargets.h"
 #include "Orbital/OrbitalSatellite.h"
 #include "Orbital/OrbitalOasisGameplay.h"
 #include "Orbital/OrbitalReliquary.h"
@@ -103,7 +104,6 @@ public:
 	}
 	const FOrbitalBodyRuntime* FindBodyByKind(EOrbitalBodyKind Kind) const;
 	const FOrbitalBodyRuntime* FindBodyForActor(const AActor* QueryActor) const;
-	bool TryGetBodyTransformsForActor(const AActor* QueryActor, FTransform& OutPrev, FTransform& OutCurr) const;
 	int32 FindReferenceBody(const FVector& WorldPoint, int32 CurrentBodyIndex, bool& bOutCoRotate,
 		FOrbitalGravitySample* OutGravity = nullptr, const AOrbitalGravityZone* CurrentZone = nullptr) const;
 	FVector GetBodyVelocityAt(int32 BodyIndex, const FVector& WorldPoint, bool bIncludeSpin) const;
@@ -113,6 +113,7 @@ public:
 	const TArray<TObjectPtr<AOrbitalGravityZone>>& GetZones() const { return Zones; }
 	const TArray<TObjectPtr<AOrbitalTargetCore>>& GetTargets() const { return Targets; }
 	const TArray<TObjectPtr<AOrbitalMonolithCube>>& GetMonolithCubes() const { return MonolithCubes; }
+	const FOrbitalProjectileTargets& GetProjectileTargets() const { return ProjectileTargets; }
 	bool TryHitTargetCoreInRestFrame(
 		const FVector& Start,
 		const FVector& End,
@@ -143,6 +144,8 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<AOrbitalMonolithCube>> MonolithCubes;
+
+	FOrbitalProjectileTargets ProjectileTargets;
 
 	/** GC 强引用池：确保由栈临时构造器创建的运行时 MID（如 Reliquary Mats.Mint）在整局内不被回收。 */
 	UPROPERTY(Transient)

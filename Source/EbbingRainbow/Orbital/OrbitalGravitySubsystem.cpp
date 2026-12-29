@@ -51,16 +51,18 @@ bool UOrbitalGravitySubsystem::SampleGravity(const FVector& WorldPoint, FOrbital
 {
 	OutSample = FOrbitalGravitySample();
 	bool bFound = false;
+	bool bPreferredRegistered = false;
 
 	for (const TWeakObjectPtr<AOrbitalGravityZone>& WeakZone : RegisteredZones)
 	{
 		const AOrbitalGravityZone* Zone = WeakZone.Get();
-		if (!IsValid(Zone))
+		if (!Zone)
 		{
 			continue;
 		}
-		const double BoundR = double(Zone->GetBoundingSphereRadius(0.f));
-		if (FVector::DistSquared(WorldPoint, Zone->GetActorLocation()) > BoundR * BoundR)
+		bPreferredRegistered |= (Zone == PreferredZone);
+		if ((bFound && Zone->GetPriority() < OutSample.Priority)
+			|| FVector::DistSquared(WorldPoint, Zone->GetActorLocation()) > Zone->GetBoundingSphereRadiusSquared())
 		{
 			continue;
 		}
@@ -82,7 +84,8 @@ bool UOrbitalGravitySubsystem::SampleGravity(const FVector& WorldPoint, FOrbital
 		}
 	}
 
-	if (!bFound && IsValid(PreferredZone))
+	// A streamed-out zone may still be a valid UObject after EndPlay unregistered it.
+	if (!bFound && bPreferredRegistered)
 	{
 		if (PreferredZone->SampleGravityAtPoint(WorldPoint, OutSample, PreferredZone->GetExitHysteresisMargin()))
 		{

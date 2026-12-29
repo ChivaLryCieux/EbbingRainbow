@@ -85,7 +85,9 @@
 
 ### 战斗与对象生命周期
 
-- 主战斗弹丸统一由 `UERProjectilePoolSubsystem` 复用，敌弹沿 `ER_TRACE_BATTLELOS` 扫掠；不要另建每发都 Spawn / Destroy 的平行池。
+- 主战斗弹丸统一由 `UERProjectilePoolSubsystem` 复用。调用方通过 `AcquireProjectile` 取弹并立即调用 `InitProjectile`，停用时只调用 `Deactivate`。弹丸完成寿命内最后一次扫掠后解除挂接、停用 Tick 并归还，池内弹丸清空 `Owner`，下次取用时设置新所有者。敌弹沿 `ER_TRACE_BATTLELOS` 扫掠。
+- 关卡负责 Actor 生命周期。弹池用弱引用分别记录最多 192 个可复用槽位、空闲栈和在用集合。在用集合也覆盖溢出弹，按战斗区域清场时一起处理。溢出弹停用后销毁，`EndPlay` 注销槽位，外部销毁也经此路径。用 `Scripts/Sanctum/sanctum_smoke.ps1 -Seed 1 -DroneTest` 检查 `Projectile lifetime PASS` 和 `Projectile pool PASS`。
+- `Campaign` 负责弹道和通用碰撞，关卡通过 GameMode 钩子接入特殊命中判定。轨道关的固定目标由 [FOrbitalProjectileTargets](../Source/EbbingRainbow/Orbital/OrbitalProjectileTargets.cpp) 按公转根分组，索引随 Stage 重建，无独立 Tick。伤害、掉落与击碎状态仍由目标 Actor 维护。
 - 生命、藏品、任务核心和结算状态由常驻系统管理。可流送卸载的 Actor 不得成为唯一状态载体，轨道的局部生成边界见[内容接入](Orbital_Runtime.md#为天体增加内容)。
 - 新烟测接入 `ERSmokeDriverSubsystem` 或对应模块 `Tests/`，不污染 GameMode 的正常 PIE 流程。
 

@@ -3,6 +3,7 @@
 #include "Campaign/ERCombatVFX.h"
 #include "Campaign/ERLayerGameModeBase.h"
 #include "Campaign/ERProjectilePoolSubsystem.h"
+#include "Core/ERAssetCatalog.h"
 #include "Core/ERCollisionChannels.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -115,25 +116,17 @@ void ASanctumProjectile::InitProjectile(
 	}
 	else if (Round == ESanctumRound::Pulse)
 	{
-		UMaterialInterface* PulseMat = nullptr;
-		if (UERProjectilePoolSubsystem* Pool = UERProjectilePoolSubsystem::Get(World))
-		{
-			PulseMat = Pool->GetDronePulseMaterial();
-		}
-		if (!PulseMat)
-		{
-			PulseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Sanctum/Art/M_DronePulse.M_DronePulse"));
-		}
+		UERProjectilePoolSubsystem* Pool = UERProjectilePoolSubsystem::Get(World);
+		UMaterialInterface* PulseMat = Pool ? Pool->GetDronePulseMaterial()
+			: UERAssetCatalog::Load<UMaterialInterface>(World, TEXT("/Game/Sanctum/Art/M_DronePulse.M_DronePulse"));
 		Visual->SetMaterial(0, PulseMat);
 	}
 	else if (UERProjectilePoolSubsystem* Pool = UERProjectilePoolSubsystem::Get(World))
 	{
-		if (UMaterialInstanceDynamic* SharedMID = Pool->GetSharedGlowMaterial(Color, EmissiveStrength))
-		{
-			Visual->SetMaterial(0, SharedMID);
-		}
+		// A missing asset must also clear the previous round's override.
+		Visual->SetMaterial(0, Pool->GetSharedGlowMaterial(Color, EmissiveStrength));
 	}
-	else if (UMaterialInterface* GlowBase = LoadObject<UMaterialInterface>(nullptr, GProjectileGlowMatPath))
+	else if (UMaterialInterface* GlowBase = UERAssetCatalog::Load<UMaterialInterface>(World, GProjectileGlowMatPath))
 	{
 		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(GlowBase, this);
 		MID->SetVectorParameterValue(TEXT("ColorA"), Color);
@@ -142,6 +135,15 @@ void ASanctumProjectile::InitProjectile(
 		MID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f);
 		Visual->SetMaterial(0, MID);
 	}
+}
+
+void ASanctumProjectile::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UERProjectilePoolSubsystem* Pool = UERProjectilePoolSubsystem::Get(this))
+	{
+		Pool->ForgetProjectile(this);
+	}
+	Super::EndPlay(EndPlayReason);
 }
 
 void ASanctumProjectile::Deactivate()
@@ -185,7 +187,7 @@ void ASanctumProjectile::Tick(float Dt)
 	}
 	Dt = FMath::Min(Dt, LifeRemaining);
 	LifeRemaining -= Dt;
-	if ((Round != ESanctumRound::Pulse && LifeRemaining <= 0.f) || Velocity.IsNearlyZero())
+	if (Velocity.IsNearlyZero())
 	{
 		Deactivate();
 		return;
@@ -293,6 +295,8 @@ void ASanctumProjectile::Tick(float Dt)
 		Visual->SetRelativeScale3D(CrescentScale(CrescentAge));
 	}
 	SetActorLocation(Next);
+	// Sweep the entire clipped final step before retiring the shot, just like a pulse.
+	if (LifeRemaining <= 0.f) Deactivate();
 }
 
 bool ASanctumProjectile::TryHitPlayer(APawn* Player, const FVector& Start, const FVector& End, const FHitResult& Hit)
