@@ -3,6 +3,7 @@
 #include "Orbital/OrbitalCalderaFracture.h"
 #include "Orbital/OrbitalGravitySubsystem.h"
 #include "Orbital/OrbitalSceneBuilder.h"
+#include "Core/ERAssetCatalog.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
@@ -41,43 +42,48 @@ void AOrbitalSeismicBomb::Launch(AOrbitalStageActor* InStage, AActor* InInstigat
 	StageActor = InStage;
 	ThrowerActor = InInstigator;
 
-	if (UStaticMesh* Tetra = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Sanctum/Art/SM_SanctumTetra/StaticMeshes/SM_SanctumTetra.SM_SanctumTetra")))
+	if (UStaticMesh* Tetra = UERAssetCatalog::Load<UStaticMesh>(this, TEXT("/Game/Sanctum/Art/SM_SanctumTetra/StaticMeshes/SM_SanctumTetra.SM_SanctumTetra")))
 	{
 		BodyMesh->SetStaticMesh(Tetra);
 		const FBox Bounds = Tetra->GetBoundingBox();
 		const double MaxDim = FMath::Max(1.0, Bounds.GetSize().GetMax());
 		BodyMesh->SetRelativeScale3D(FVector(36.0 / MaxDim));
 	}
-	else if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+	else if (UStaticMesh* Cube = UERAssetCatalog::Load<UStaticMesh>(this, TEXT("/Engine/BasicShapes/Cube.Cube")))
 	{
 		BodyMesh->SetStaticMesh(Cube);
 		BodyMesh->SetRelativeScale3D(FVector(0.28f));
 	}
 
-	if (UMaterialInterface* Stone = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalAshlar.M_OrbitalAshlar")))
+	if (UMaterialInterface* Stone = UERAssetCatalog::Load<UMaterialInterface>(this, TEXT("/Game/Orbital/Materials/M_OrbitalAshlar.M_OrbitalAshlar")))
 	{
-		auto* StoneMID = UMaterialInstanceDynamic::Create(Stone, this);
-		StoneMID->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.06f, 0.055f, 0.06f));
-		BodyMesh->SetMaterial(0, StoneMID);
-		if (BodyMesh->GetNumMaterials() > 1)
+		if (auto* StoneMID = UMaterialInstanceDynamic::Create(Stone, this))
 		{
-			BodyMesh->SetMaterial(1, StoneMID);
+			StoneMID->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.06f, 0.055f, 0.06f));
+			BodyMesh->SetMaterial(0, StoneMID);
+			if (BodyMesh->GetNumMaterials() > 1)
+			{
+				BodyMesh->SetMaterial(1, StoneMID);
+			}
 		}
 	}
 
-	if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+	if (UStaticMesh* Cube = UERAssetCatalog::Load<UStaticMesh>(this, TEXT("/Engine/BasicShapes/Cube.Cube")))
 	{
 		BandMesh->SetStaticMesh(Cube);
 		BandMesh->SetRelativeScale3D(FVector(0.32f, 0.32f, 0.065f));
 	}
-	if (UMaterialInterface* Glow = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalGlow.M_OrbitalGlow")))
+	if (UMaterialInterface* Glow = UERAssetCatalog::Load<UMaterialInterface>(this, TEXT("/Game/Orbital/Materials/M_OrbitalGlow.M_OrbitalGlow")))
 	{
 		GlowMID = UMaterialInstanceDynamic::Create(Glow, this);
-		GlowMID->SetVectorParameterValue(TEXT("ColorA"), FLinearColor(1.0f, 0.48f, 0.08f));
-		GlowMID->SetVectorParameterValue(TEXT("ColorB"), FLinearColor(0.9f, 0.16f, 0.02f));
-		GlowMID->SetScalarParameterValue(TEXT("EmissiveStrength"), 5.5f);
-		GlowMID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.0f);
-		BandMesh->SetMaterial(0, GlowMID);
+		if (GlowMID)
+		{
+			GlowMID->SetVectorParameterValue(TEXT("ColorA"), FLinearColor(1.0f, 0.48f, 0.08f));
+			GlowMID->SetVectorParameterValue(TEXT("ColorB"), FLinearColor(0.9f, 0.16f, 0.02f));
+			GlowMID->SetScalarParameterValue(TEXT("EmissiveStrength"), 5.5f);
+			GlowMID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.0f);
+			BandMesh->SetMaterial(0, GlowMID);
+		}
 	}
 
 	SetActorLocation(WorldLoc, false, nullptr, ETeleportType::TeleportPhysics);
@@ -198,10 +204,13 @@ void AOrbitalSeismicBomb::Tick(float DeltaSeconds)
 
 	if (bHit)
 	{
-		const FVector RestWorld = Hit.ImpactPoint + Hit.ImpactNormal * 19.5f;
+		const FVector PushNormal = Hit.bStartPenetrating ? Hit.Normal : Hit.ImpactNormal;
+		const FVector RestWorld = Hit.bStartPenetrating
+			? (OldWorld + PushNormal * (FMath::Max(0.f, Hit.PenetrationDepth) + 1.5f))
+			: (Hit.ImpactPoint + PushNormal * 19.5f);
 		SetActorLocation(RestWorld, false, nullptr, ETeleportType::None);
 
-		const FVector LocalN = HostT.InverseTransformVectorNoScale(Hit.ImpactNormal).GetSafeNormal();
+		const FVector LocalN = HostT.InverseTransformVectorNoScale(PushNormal).GetSafeNormal();
 		const double VDotN = FVector::DotProduct(LocalVelocity, LocalN);
 		if (VDotN < 0.0)
 		{
@@ -233,7 +242,9 @@ void AOrbitalSeismicBomb::Tick(float DeltaSeconds)
 			{
 				bLatchedInVent = true;
 				LatchTime = 0.0f;
-				if (const FOrbitalBodyRuntime* Caldera = Stage->GetBody(0); Caldera && Caldera->Pivot)
+				const FOrbitalBodyRuntime* Caldera = Stage->FindBodyForActor(Fracture->GetOwner());
+				if (!Caldera) Caldera = Stage->GetBody(0);
+				if (Caldera && Caldera->Pivot.IsValid())
 				{
 					HostActor = Caldera->Pivot.Get();
 					AttachToActor(Caldera->Pivot.Get(), FAttachmentTransformRules::KeepWorldTransform);

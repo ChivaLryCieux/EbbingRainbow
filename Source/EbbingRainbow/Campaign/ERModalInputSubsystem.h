@@ -50,11 +50,12 @@ public:
 	bool WasEscapeConsumedThisFrame(const UObject* WorldContextObject) const;
 
 	/** 按具名 Token 施加/释放移动与视角锁定，只在 0<->1 边沿切换底层计数，杜绝泄漏。 */
-	void SetInputLockToken(APlayerController* PC, FName Token, bool bLocked);
+	void SetInputLockToken(APlayerController* PC, FName Token, bool bLocked, bool bStopMovement = true);
 	void ClearAllInputLocks(APlayerController* PC);
 	bool HasAnyInputLock() const { return !ActiveLockTokens.IsEmpty(); }
 
 private:
 	TSet<FName> ActiveLockTokens;
+	bool bLockAppliedToPC = false;
 	uint64 LastEscapeConsumedFrame = MAX_uint64;
 };

@@ -13,7 +13,9 @@
 #include "Orbital/OrbitalHabitat.h"
 #include "Orbital/OrbitalMonolithCube.h"
 #include "Orbital/OrbitalPillarLinks.h"
+#include "Orbital/OrbitalSolarLightingSubsystem.h"
 #include "Orbital/OrbitalSolarSystem.h"
+#include "Orbital/OrbitalZiplineSubsystem.h"
 #include "Camera/CameraComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/PointLightComponent.h"
@@ -92,51 +94,74 @@ AOrbitalStageActor::AOrbitalStageActor()
 	RootComponent = Root;
 }
 
-void AOrbitalStageActor::BuildStage(int32 Seed)
+void AOrbitalStageActor::DestroySpawnedStageActors()
 {
-	const double Start = FPlatformTime::Seconds();
-	SolarSimTime = 0.0;
-	Satellite.Shutdown();
-	Bodies.Reset();
-	Zones.Reset();
-	Targets.Reset();
-	MonolithCubes.Reset();
-	Reliquary.Shutdown();
-	OasisTrial.Reset();
-	CalderaFracture.Reset();
-	CalderaShifter.Reset();
-	GlacierAtmosphere.Reset();
 	if (UOrbitalPillarLinks* Links = MeridianZiplines.Get())
 	{
 		Links->DestroyComponent();
 	}
 	MeridianZiplines.Reset();
-	if (CanopySun)
+	if (UOrbitalSolarLightingSubsystem* LightSub = UOrbitalSolarLightingSubsystem::Get(this))
 	{
-		CanopySun->DestroyComponent();
-		CanopySun = nullptr;
+		LightSub->Shutdown();
 	}
-	if (LocalSolarSun)
+	Satellite.Shutdown();
+	Reliquary.Shutdown();
+	OasisTrial.Reset();
+
+	for (const TObjectPtr<AOrbitalTargetCore>& Target : Targets)
 	{
-		LocalSolarSun->DestroyComponent();
-		LocalSolarSun = nullptr;
+		if (IsValid(Target)) Target->Destroy();
 	}
-	if (SolarSyncComp)
+	for (const TObjectPtr<AOrbitalMonolithCube>& Cube : MonolithCubes)
 	{
-		SolarSyncComp->DestroyComponent();
-		SolarSyncComp = nullptr;
+		if (IsValid(Cube)) Cube->Destroy();
 	}
+	for (const TObjectPtr<AOrbitalGravityZone>& Zone : Zones)
+	{
+		if (IsValid(Zone)) Zone->Destroy();
+	}
+	for (FOrbitalBodyRuntime& Body : Bodies)
+	{
+		if (AOrbitalOrbitPivot* Pivot = Body.Pivot.Get(); IsValid(Pivot))
+		{
+			Pivot->Destroy();
+		}
+	}
+	if (AOrbitalGlacierAtmosphere* Atmo = GlacierAtmosphere.Get(); IsValid(Atmo))
+	{
+		Atmo->Destroy();
+	}
+	Bodies.Reset();
+	Zones.Reset();
+	Targets.Reset();
+	MonolithCubes.Reset();
+	RootedMaterials.Reset();
+	CalderaFracture.Reset();
+	CalderaShifter.Reset();
+	GlacierAtmosphere.Reset();
+}
+
+void AOrbitalStageActor::BuildStage(int32 Seed)
+{
+	const double Start = FPlatformTime::Seconds();
+	SolarSimTime = 0.0;
+	DestroySpawnedStageActors();
 
 	FOrbitalBuilder Builder(*this);
 	Builder.BuildSky();
 	Builder.BuildSolarSystem(Seed);
-	InitOasisSunlight();
+	if (UOrbitalSolarLightingSubsystem* LightSub = UOrbitalSolarLightingSubsystem::Get(this))
+	{
+		LightSub->InitializeForStage(*this, SolarKey.Get());
+	}
 
 	if (const FOrbitalBodyRuntime* OasisBody = FindBodyByKind(EOrbitalBodyKind::BarrelStation))
 	{
-		if (OasisBody->Pivot)
+		if (OasisBody->Pivot.IsValid())
 		{
-			Satellite.Initialize(*this, *OasisBody, Bodies.Num());
+			// 恒星目标锁定固定占用 Bodies.Num()，伴飞卫星使用 Bodies.Num() + 1 避免 BodyIndex 冲突！
+			Satellite.Initialize(*this, *OasisBody, Bodies.Num() + 1);
 			if (auto* Field = Satellite.Frame.PrimaryZone.Get()) Zones.Add(Field);
 			OasisTrial.Initialize(*this, *OasisBody->Pivot, Cast<AOrbitalHabitat>(OasisBody->PrimaryActor.Get()), Seed);
 		}
@@ -144,7 +169,9 @@ void AOrbitalStageActor::BuildStage(int32 Seed)
 
 	for (FOrbitalBodyRuntime& Body : Bodies)
 	{
-		Body.Pivot->BodyIndex = Body.BodyIndex;
+		AOrbitalOrbitPivot* Pivot = Body.Pivot.Get();
+		if (!IsValid(Pivot)) continue;
+		Pivot->BodyIndex = Body.BodyIndex;
 		if (AActor* Source = Body.PrimaryActor.Get())
 		{
 			TInlineComponentArray<UOrbitalDetailSource*> Sources(Source);
@@ -152,7 +179,10 @@ void AOrbitalStageActor::BuildStage(int32 Seed)
 			{
 				for (const FOrbitalDetailPlacement& Placement : Details->Placements)
 				{
-					Body.Pivot->DetailGrid->RegisterDetail(Placement);
+					if (Pivot->DetailGrid)
+					{
+						Pivot->DetailGrid->RegisterDetail(Placement);
+					}
 				}
 			}
 		}
@@ -169,73 +199,33 @@ void AOrbitalStageActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		Links->DestroyComponent();
 	}
 	MeridianZiplines.Reset();
-	if (SolarKey.IsValid() && OasisWindows && SolarKey->LightFunctionMaterial == OasisWindows)
+	if (UOrbitalSolarLightingSubsystem* LightSub = UOrbitalSolarLightingSubsystem::Get(this))
 	{
-		SolarKey->SetLightFunctionMaterial(nullptr);
-	}
-	if (SolarSyncComp)
-	{
-		SolarSyncComp->DestroyComponent();
-		SolarSyncComp = nullptr;
-	}
-	if (LocalSolarSun)
-	{
-		LocalSolarSun->DestroyComponent();
-		LocalSolarSun = nullptr;
-	}
-	if (CanopySun)
-	{
-		CanopySun->DestroyComponent();
-		CanopySun = nullptr;
+		LightSub->Shutdown();
 	}
 	Satellite.Shutdown();
 	Reliquary.Shutdown();
 	OasisTrial.Reset();
+	RootedMaterials.Reset();
 	Super::EndPlay(EndPlayReason);
 }
 
 bool AOrbitalStageActor::FindAimedZipline(const AOrbitalCharacter& Hero, FOrbitalZiplineHit& OutHit) const
 {
-	if (OasisTrial.FindAimedZipline(Hero, OutHit))
+	if (UOrbitalZiplineSubsystem* ZipSub = UOrbitalZiplineSubsystem::Get(this))
 	{
-		return true;
-	}
-	if (const UOrbitalPillarLinks* Links = MeridianZiplines.Get())
-	{
-		if (!Hero.IsPiloting() && !Hero.IsRidingZipline() && Hero.GetZiplineReboardCooldown() <= 0.f)
-		{
-			const FVector LocalHero = Links->GetComponentTransform().InverseTransformPosition(Hero.GetActorLocation());
-			const double Radial = FMath::Sqrt(LocalHero.Y * LocalHero.Y + LocalHero.Z * LocalHero.Z);
-			if (FMath::Abs(LocalHero.X) <= 25000.0 && Radial <= 86000.0)
-			{
-				if (const UCameraComponent* Cam = Hero.GetFirstPersonCameraComponent())
-				{
-					return Links->FindAimedZipline(Cam->GetComponentLocation(), Hero.GetViewQuat().GetForwardVector(), &Hero, OutHit);
-				}
-			}
-		}
-	}
-	if (const UOrbitalPillarLinks* Links = Reliquary.GetPillarLinks())
-	{
-		if (!Hero.IsPiloting() && !Hero.IsRidingZipline() && Hero.GetZiplineReboardCooldown() <= 0.f)
-		{
-			const FVector LocalHero = Links->GetComponentTransform().InverseTransformPosition(Hero.GetActorLocation());
-			if (LocalHero.GetAbsMax() <= 96000.0 && !FOrbitalReliquary::IsInsideCore(LocalHero))
-			{
-				if (const UCameraComponent* Cam = Hero.GetFirstPersonCameraComponent())
-				{
-					return Links->FindAimedZipline(Cam->GetComponentLocation(), Hero.GetViewQuat().GetForwardVector(), &Hero, OutHit);
-				}
-			}
-		}
+		return ZipSub->FindAimedZipline(Hero, OutHit, false);
 	}
 	return false;
 }
 
 bool AOrbitalStageActor::TryBoardZipline(AOrbitalCharacter& Hero) const
 {
-	FOrbitalZiplineHit Hit;
-	return FindAimedZipline(Hero, Hit) && Hero.BoardZipline(Hit);
+	if (UOrbitalZiplineSubsystem* ZipSub = UOrbitalZiplineSubsystem::Get(this))
+	{
+		return ZipSub->TryBoardZipline(Hero);
+	}
+	return false;
 }
 
 void AOrbitalStageActor::Tick(float DeltaSeconds)
@@ -271,11 +261,11 @@ void AOrbitalStageActor::Tick(float DeltaSeconds)
 		}
 		if (AOrbitalGlacierAtmosphere* Atmo = GlacierAtmosphere.Get())
 		{
-			const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+			const UWorld* World = GetWorld();
+			const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
 			const APawn* Viewer = PC ? PC->GetPawn() : nullptr;
 			Atmo->Update(SolarSimTime, GetSunLocation(), Viewer ? Viewer->GetActorLocation() : FVector::ZeroVector);
 		}
-		UpdateOasisSunlight();
 		StreamDetails();
 		return;
 	}
@@ -300,12 +290,13 @@ void AOrbitalStageActor::Tick(float DeltaSeconds)
 	// Publish all ephemerides before any component transform or overlap callbacks run.
 	for (FOrbitalBodyRuntime& Body : Bodies)
 	{
-		if (!IsValid(Body.Pivot)) continue;
+		AOrbitalOrbitPivot* Pivot = Body.Pivot.Get();
+		if (!IsValid(Pivot)) continue;
 		TRACE_CPUPROFILER_EVENT_SCOPE(Orbital_MoveHierarchy);
 		const FTransform& NextTransform = Body.CurrTransform;
 		// Use ETeleportType::None during continuous orbital revolution so UE5 preserves PreviousLocalToWorld
 		// for TSR and Motion Blur velocity buffers (making co-moving trees/structures stationary in the pilot's view).
-		Body.Pivot->SetActorLocationAndRotation(
+		Pivot->SetActorLocationAndRotation(
 			NextTransform.GetLocation(),
 			NextTransform.GetRotation(),
 			false,
@@ -313,10 +304,10 @@ void AOrbitalStageActor::Tick(float DeltaSeconds)
 			ETeleportType::None);
 	}
 	Satellite.Publish(EffectiveDt);
-	UpdateOasisSunlight();
+	const UWorld* World = GetWorld();
+	const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
 	if (UOrbitalCalderaFractureComponent* Fracture = CalderaFracture.Get())
 	{
-		const APlayerController* PC = GetWorld()->GetFirstPlayerController();
 		AOrbitalCharacter* Hero = PC ? Cast<AOrbitalCharacter>(PC->GetPawn()) : nullptr;
 		Fracture->Update(EffectiveDt, Hero);
 	}
@@ -326,7 +317,6 @@ void AOrbitalStageActor::Tick(float DeltaSeconds)
 	}
 	if (AOrbitalGlacierAtmosphere* Atmo = GlacierAtmosphere.Get())
 	{
-		const APlayerController* PC = GetWorld()->GetFirstPlayerController();
 		const APawn* Viewer = PC ? PC->GetPawn() : nullptr;
 		Atmo->Update(SolarSimTime, SunLoc, Viewer ? Viewer->GetActorLocation() : FVector::ZeroVector);
 	}
@@ -343,17 +333,20 @@ void AOrbitalStageActor::SetSmokeSolarSimTime(double NewTime)
 	}
 	if (AOrbitalGlacierAtmosphere* Atmo = GlacierAtmosphere.Get())
 	{
-		const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+		const UWorld* World = GetWorld();
+		const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
 		const APawn* Viewer = PC ? PC->GetPawn() : nullptr;
 		Atmo->Update(SolarSimTime, GetSunLocation(), Viewer ? Viewer->GetActorLocation() : FVector::ZeroVector);
 	}
+	SyncLocalSolarLight();
 }
 #endif
 
 bool AOrbitalStageActor::RequestReliquaryLayout(int32 Seed)
 {
 	const auto* Cube = FindBodyByKind(EOrbitalBodyKind::Reliquary);
-	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	const UWorld* World = GetWorld();
+	const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
 	const APawn* Viewer = PC ? PC->GetPawn() : nullptr;
 	return Cube && Viewer && Reliquary.RequestLayout(Seed,
 		Cube->CurrTransform.InverseTransformPositionNoScale(Viewer->GetActorLocation()));
@@ -384,7 +377,8 @@ bool AOrbitalStageActor::TryWakeReliquaryBoss()
 
 void AOrbitalStageActor::StreamDetails()
 {
-	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	const UWorld* World = GetWorld();
+	const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
 	const APawn* Viewer = PC ? PC->GetPawn() : nullptr;
 	if (!Viewer || Bodies.IsEmpty()) return;
 
@@ -398,8 +392,9 @@ void AOrbitalStageActor::StreamDetails()
 	for (int32 I = 0; I < Bodies.Num() && RemainingOps > 0; ++I)
 	{
 		const FOrbitalBodyRuntime& Body = Bodies[(FirstStreamBody + I) % Bodies.Num()];
-		if (!IsValid(Body.Pivot)) continue;
-		Body.Pivot->DetailGrid->UpdateViewer(Body.CurrTransform.InverseTransformPositionNoScale(Location), RemainingOps);
+		AOrbitalOrbitPivot* Pivot = Body.Pivot.Get();
+		if (!IsValid(Pivot) || !Pivot->DetailGrid) continue;
+		Pivot->DetailGrid->UpdateViewer(Body.CurrTransform.InverseTransformPositionNoScale(Location), RemainingOps);
 	}
 	FirstStreamBody = (FirstStreamBody + 1) % Bodies.Num();
 }

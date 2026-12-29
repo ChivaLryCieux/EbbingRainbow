@@ -13,7 +13,10 @@ class UERCombatVFX : public UTickableWorldSubsystem
 {
 	GENERATED_BODY()
 public:
+	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+	virtual bool IsTickable() const override { return !Plumes.IsEmpty(); }
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override;
 	void Muzzle(USceneComponent& Mount, const FVector& Tip, const FVector& Direction, float Scale,
@@ -37,8 +40,12 @@ private:
 	{
 		FVector Velocity;
 		uint64 LaunchFrame;
+		TWeakObjectPtr<USceneComponent> ExpectedParent;
+		bool bAttached = false;
 	};
 	TMap<TWeakObjectPtr<UNiagaraComponent>, FPlume> Plumes;
+	TArray<FVector> ScratchImpactPositions;
+	TArray<FVector> ScratchImpactNormals;
 	uint64 ImpactFrame = 0;
 	int32 HitsThisFrame = 0;
 };

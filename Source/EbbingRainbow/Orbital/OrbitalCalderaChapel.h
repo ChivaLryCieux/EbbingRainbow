@@ -58,6 +58,7 @@ private:
 	void UpdateNightLight();
 	TWeakObjectPtr<USpotLightComponent> NightLight;
 	TWeakObjectPtr<AOrbitalSolarPointLight> SolarLight;
+	bool bSearchedSolarLight = false;
 	TArray<float> BuiltShape;
 	TWeakObjectPtr<USceneComponent> Geometry;
 	TWeakObjectPtr<UOrbitalTerrainMesh> IntactSurface, Plate;

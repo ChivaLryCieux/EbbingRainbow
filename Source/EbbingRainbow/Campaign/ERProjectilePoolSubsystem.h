@@ -39,7 +39,9 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ASanctumProjectile>> FreeProjectiles;
 
+	UPROPERTY(Transient)
 	TSet<TObjectPtr<ASanctumProjectile>> PooledSet;
+
 	TSet<TWeakObjectPtr<ASanctumProjectile>> ActiveSet;
 
 	UPROPERTY(Transient)

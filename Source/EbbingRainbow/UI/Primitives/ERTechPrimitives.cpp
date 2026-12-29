@@ -437,6 +437,7 @@ void UERTechFrame::SetMotionState(float InRevealAlpha, float InHoverAlpha, float
 		MyLeaf->RevealAlpha = RevealAlpha;
 		MyLeaf->HoverAlpha = HoverAlpha;
 		MyLeaf->SweepAlpha = SweepAlpha;
+		MyLeaf->Invalidate(EInvalidateWidgetReason::Paint);
 	}
 }
 
@@ -532,7 +533,11 @@ void UERTechDivider::SynchronizeProperties()
 void UERTechDivider::SetRevealAlpha(float InAlpha)
 {
 	RevealAlpha = InAlpha;
-	if (MyLeaf.IsValid()) { MyLeaf->RevealAlpha = RevealAlpha; }
+	if (MyLeaf.IsValid())
+	{
+		MyLeaf->RevealAlpha = RevealAlpha;
+		MyLeaf->Invalidate(EInvalidateWidgetReason::Paint);
+	}
 }
 
 void UERTechDivider::SetDividerColors(FLinearColor InLine, FLinearColor InAnchor)
@@ -761,7 +766,11 @@ void UERCornerReticle::SynchronizeProperties()
 void UERCornerReticle::SetRevealAlpha(float InAlpha)
 {
 	RevealAlpha = InAlpha;
-	if (MyLeaf.IsValid()) { MyLeaf->RevealAlpha = RevealAlpha; }
+	if (MyLeaf.IsValid())
+	{
+		MyLeaf->RevealAlpha = RevealAlpha;
+		MyLeaf->Invalidate(EInvalidateWidgetReason::Paint);
+	}
 }
 
 void UERCornerReticle::SetCodes(const FString& InTopRight, const FString& InBottomRight)

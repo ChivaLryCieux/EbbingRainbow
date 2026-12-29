@@ -19,7 +19,7 @@ namespace
 bool ANatureHUD::ShouldDrawLayerHUD(const AERLayerGameModeBase* GM) const
 {
 	const ANatureGameMode* NatureGM = Cast<ANatureGameMode>(GM);
-	return NatureGM != nullptr && NatureGM->IsEntered();
+	return NatureGM != nullptr && NatureGM->ShouldDrawHUD();
 }
 
 void ANatureHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H, float S)

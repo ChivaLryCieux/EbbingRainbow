@@ -317,8 +317,12 @@ void FSanctumBuilder::DetailOrders(const FRoom& R, const TStaticArray<int32, Cou
 		const UStaticMesh* Model = Mesh[Order];
 		if (!Model || Parts[Order].Num() == First[Order]) continue;
 		const FName StoneSlot = Order == Rib ? TEXT("Ivory") : TEXT("Stone");
-		UMaterialInterface* Facing = Model->GetMaterial(Model->GetMaterialIndex(StoneSlot));
-		UMaterialInterface* Core = Order == Tower ? Model->GetMaterial(Model->GetMaterialIndex(TEXT("Graphite"))) : nullptr;
+		const int32 StoneIdx = Model->GetMaterialIndex(StoneSlot);
+		UMaterialInterface* Facing = (StoneIdx != INDEX_NONE) ? Model->GetMaterial(StoneIdx) : nullptr;
+		if (!Facing) Facing = Mat[Stone];
+		const int32 CoreIdx = (Order == Tower) ? Model->GetMaterialIndex(TEXT("Graphite")) : INDEX_NONE;
+		UMaterialInterface* Core = (CoreIdx != INDEX_NONE) ? Model->GetMaterial(CoreIdx) : nullptr;
+		if (Order == Tower && !Core) Core = Mat[Ink];
 		for (int32 I = First[Order]; I < Parts[Order].Num(); ++I)
 		{
 			const FTransform& T = Parts[Order][I];

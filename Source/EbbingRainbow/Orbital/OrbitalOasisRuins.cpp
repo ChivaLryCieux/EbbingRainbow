@@ -559,7 +559,7 @@ void FOrbitalBuilder::BuildOasisRuins(const UOrbitalMeadowStreamer& Meadow, FVec
 		const FVector Base = X * U;
 		// Keep plinths radial even under a fallen frame. The outer skin is only
 		// five metres below the nominal ground, so don't bury the tilted corners.
-		const FVector P = Frame.TransformPosition(Base * 100.) / HullScale;
+		const FVector P = Frame.TransformPosition(Base * 100.) / HullScale.ComponentMax(FVector(0.001));
 		const FVector LocalUp = Frame.GetRotation().UnrotateVector(Inward(P));
 		const FQuat Plinth = FRotationMatrix::MakeFromZX(LocalUp, X).ToQuat();
 		Block(Basalt, Base + LocalUp * 4., {W * 1.35, W * 1.35, 13.}, true, Plinth);

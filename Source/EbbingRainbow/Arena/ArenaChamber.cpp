@@ -1,5 +1,6 @@
 #include "Arena/ArenaChamber.h"
 #include "Arena/ArenaEffects.h"
+#include "Core/ERAssetCatalog.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -24,11 +25,31 @@ AArenaChamber::AArenaChamber()
 	SetRootComponent(SceneRoot);
 }
 
-UMaterialInterface* AArenaChamber::LoadArenaMaterial(FName MaterialName) const
+void AArenaChamber::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	for (const TObjectPtr<AActor>& EnvActor : EnvironmentActors)
+	{
+		if (IsValid(EnvActor))
+		{
+			EnvActor->Destroy();
+		}
+	}
+	EnvironmentActors.Reset();
+	CachedMaterials.Reset();
+	Super::EndPlay(EndPlayReason);
+}
+
+UMaterialInterface* AArenaChamber::LoadArenaMaterial(FName MaterialName)
+{
+	if (TObjectPtr<UMaterialInterface>* Found = CachedMaterials.Find(MaterialName))
+	{
+		return Found->Get();
+	}
 	const FString Name = MaterialName.ToString();
 	const FString Path = FString::Printf(TEXT("/Game/Arena/Materials/MI_Arena_%s.MI_Arena_%s"), *Name, *Name);
-	return LoadObject<UMaterialInterface>(nullptr, *Path);
+	UMaterialInterface* Mat = UERAssetCatalog::Load<UMaterialInterface>(this, *Path);
+	CachedMaterials.Add(MaterialName, Mat);
+	return Mat;
 }
 
 UStaticMesh* AArenaChamber::GetShapeMesh(ArenaLayout::EShape Shape)
@@ -170,10 +191,11 @@ void AArenaChamber::BuildLighting()
 		if (USkyLightComponent* SkyComp = Sky->GetLightComponent())
 		{
 			SkyComp->SetMobility(EComponentMobility::Movable);
-			SkyComp->SetRealTimeCapture(true);
+			SkyComp->SetRealTimeCapture(false);
 			SkyComp->SetIntensity(0.9f);
 			SkyComp->SetLightColor(FLinearColor(0.72f, 0.82f, 1.f));
 			SkyComp->SetLowerHemisphereColor(FLinearColor(0.016f, 0.022f, 0.034f));
+			SkyComp->RecaptureSky();
 		}
 	}
 

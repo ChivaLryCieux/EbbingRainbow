@@ -188,6 +188,39 @@ float AOrbitalGravityZone::GetExitHysteresisMargin() const
 	}
 }
 
+float AOrbitalGravityZone::GetBoundingSphereRadius(float BoundaryMargin) const
+{
+	const float Margin = FMath::Max(0.f, BoundaryMargin);
+	switch (Shape)
+	{
+	case EOrbitalGravityShape::DirectionalBox:
+		return float((BoxExtent + FVector(Margin)).Size()) + 1.f;
+	case EOrbitalGravityShape::SphericalPoint:
+	{
+		double MaxR = double(OuterRadius) + double(Margin);
+		if (DustStrengthG > 0.f)
+		{
+			const double Half = OrbitalDustRing::HalfThickness(SurfaceRadius);
+			const double Reach = OrbitalDustRing::GravityReach(SurfaceRadius);
+			const double DustBound = FMath::Sqrt(
+				FMath::Square(double(DustOuter) + 4.0 * Half) + FMath::Square(Half + Reach));
+			MaxR = FMath::Max(MaxR, DustBound);
+		}
+		return float(MaxR) + 1.f;
+	}
+	case EOrbitalGravityShape::CentrifugalRing:
+	{
+		const double MaxR = double(RingOuterRadius) + double(Margin);
+		const double HalfW = double(RingHalfWidth) + double(Margin);
+		return float(FMath::Sqrt(MaxR * MaxR + HalfW * HalfW)) + 1.f;
+	}
+	case EOrbitalGravityShape::CubeSurface:
+		return (CubeOuterHalf + Margin) * UE_SQRT_3 + 1.f;
+	default:
+		return 0.f;
+	}
+}
+
 bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbitalGravitySample& OutSample, float BoundaryMargin) const
 {
 	OutSample = FOrbitalGravitySample();
@@ -214,6 +247,10 @@ bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbit
 				const FVector N(0., FMath::Cos(A), FMath::Sin(A));
 				const double Den = N | LocalGravityDir;
 				if (Den > 1.e-6) Altitude = FMath::Min(Altitude, (BoxExtent.Y - (N | Local)) / Den);
+			}
+			if (Altitude == TNumericLimits<double>::Max())
+			{
+				Altitude = FMath::Max(0., BoxExtent.Y);
 			}
 		}
 		if (MaxOver > double(Margin))
@@ -275,9 +312,15 @@ bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbit
 		// Avoid a terrain lookup and any inward slide on the inner part of the ring.
 		if (Weight >= 1. || bOutsideSphere)
 		{
+			const float RingScale = float(Weight * DustStrengthG);
+			if (RingScale <= 0.f)
+			{
+				return false;
+			}
 			OutSample.bHasGravity = true;
+			OutSample.bKeepSixDof = bKeepSixDofOnFoot;
 			OutSample.GravityDir = DeckDown;
-			OutSample.GravityScale = float(Weight * DustStrengthG);
+			OutSample.GravityScale = RingScale;
 			OutSample.SurfaceAltitude = float(DeckAltitude);
 			OutSample.Priority = Priority;
 			OutSample.Shape = Shape;
@@ -324,6 +367,11 @@ bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbit
 			OutSample.GravityScale = float(Combined.Size());
 			OutSample.GravityDir = Combined.GetSafeNormal(UE_SMALL_NUMBER, RadialDir);
 			OutSample.SurfaceAltitude = FMath::Lerp(OutSample.SurfaceAltitude, float(DeckAltitude), float(Weight));
+		}
+		if (OutSample.GravityScale <= 0.f)
+		{
+			OutSample = FOrbitalGravitySample();
+			return false;
 		}
 		OutSample.Priority = Priority;
 		OutSample.Shape = Shape;
@@ -434,8 +482,9 @@ bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbit
 		{
 			if (MaxAxis >= double(CubeOuterHalf))
 			{
-				// Gravity has already reached zero smoothly at CubeOuterHalf; do not jump back up inside hysteresis margin.
-				EffectiveScale = 0.f;
+				// Gravity has already reached zero smoothly at CubeOuterHalf; exit cleanly to Zero-G
+				// instead of reporting bHasGravity=true with GravityScale=0 (which traps pawns in MOVE_Falling).
+				return false;
 			}
 			else
 			{
@@ -443,6 +492,10 @@ bool AOrbitalGravityZone::SampleGravityAtPoint(const FVector& WorldPoint, FOrbit
 				const float T = FMath::Clamp(float(MaxAxis - double(FalloffStart)) / Span, 0.f, 1.f);
 				EffectiveScale = GravityScale * (1.f - FMath::SmoothStep(0.f, 1.f, T));
 			}
+		}
+		if (EffectiveScale <= 0.f)
+		{
+			return false;
 		}
 		OutSample.bHasGravity = true;
 		OutSample.bKeepSixDof = bKeepSixDofOnFoot;

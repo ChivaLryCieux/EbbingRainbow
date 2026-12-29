@@ -1,11 +1,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CanvasItem.h"
 #include "Sanctum/SanctumHUD.h"
 #include "OrbitalHUD.generated.h"
 
 class AOrbitalCharacter;
 class AOrbitalStageActor;
+class UTexture2D;
+struct FOrbitalBodyRuntime;
 
 /**
  * 第三层（轨道失重区）HUD：
@@ -44,10 +47,12 @@ private:
 		bool bFullMap);
 
 	/** 面罩边框：柔和边缘暗角 + 曲面发丝 + 受光照薄膜彩虹干涉（不走曲面映射） */
-	void DrawVisorFrame(const AOrbitalStageActor* Stage, const AOrbitalCharacter* Hero, float W, float H, float S);
+	void DrawVisorFrame(const AOrbitalStageActor* Stage, const FOrbitalBodyRuntime* OasisBody, const AOrbitalCharacter* Hero, float W, float H, float S);
 
 	/** 受强光（恒星阑宿五/近距强光源）照度、遮挡与直视角度驱动的局部面罩彩虹折射（隐形女力场式淡红黄蓝光晕） */
-	void DrawVisorIridescence(const AOrbitalStageActor* Stage, const AOrbitalCharacter* Hero, float W, float H, float S);
+	void DrawVisorIridescence(const AOrbitalStageActor* Stage, const FOrbitalBodyRuntime* OasisBody, const AOrbitalCharacter* Hero, float W, float H, float S);
+
+	UTexture2D* GetOrCreateVisorIridescenceTexture();
 
 	/** 6DOF 运动仪：底部三根平移刻度 + 三段转动弧 + 速度读数 + 燃料发丝线 */
 	void DrawSixDofCluster(const AOrbitalCharacter* Hero, const FVector& LocalVelocity, float W, float H, float S);
@@ -93,10 +98,22 @@ private:
 
 	TWeakObjectPtr<const AOrbitalStageActor> CachedOrbitStage;
 	FVector CachedOrbitSunLoc = FVector::ZeroVector;
+	double CachedFirstSemiMajorAxis = -1.0;
 	TArray<FCachedOrbitSamples> CachedOrbitPaths;
 	mutable bool bCachedInSanctum = false;
 	mutable uint64 CachedSanctumFrame = MAX_uint64;
 	bool IsInSanctumCached() const;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> VisorIridescenceTex;
+
+	// Per-frame reusable scratch buffers to avoid Canvas/Visor heap churn.
+	TArray<FCanvasUVTri> ScratchVignetteTris;
+	TArray<FCanvasUVTri> ScratchIridescenceTris;
+	TArray<FVector2D> ScratchOrbitLoop;
+	TArray<FVector2D> ScratchFramePts;
+	TArray<FLinearColor> ScratchFrameCols;
+	TArray<FVector2D> ScratchPolyPts;
 
 	TWeakObjectPtr<const AOrbitalCharacter> ObservedCaptureHero;
 	uint32 SeenGravityCaptureSerial = 0;

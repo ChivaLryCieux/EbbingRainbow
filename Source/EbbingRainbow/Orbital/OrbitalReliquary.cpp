@@ -11,8 +11,10 @@
 #include "Components/BoxComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/ERAssetCatalog.h"
 #include "Core/ERCollisionChannels.h"
 #include "Core/ERLog.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -1340,7 +1342,7 @@ namespace
 	{
 		if (!Comp) return;
 		Comp->SetVisibility(bClosed);
-		Comp->SetCollisionEnabled(bClosed ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
+		Comp->SetCollisionEnabled(bClosed ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
 	}
 }
 
@@ -1540,7 +1542,7 @@ void FOrbitalReliquary::Initialize(AOrbitalOrbitPivot& Host, UStaticMeshComponen
 	RebuildWallHost();
 
 	// Simple floating wake cube at the entrance deck (press [F] to awaken the guardian Spider Boss).
-	if (auto* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+	if (auto* Cube = UERAssetCatalog::Load<UStaticMesh>(&Host, TEXT("/Engine/BasicShapes/Cube.Cube")))
 	{
 		auto* WakeCube = NewObject<UStaticMeshComponent>(&Host);
 		WakeCube->SetupAttachment(Host.GetRootComponent());
@@ -1552,7 +1554,7 @@ void FOrbitalReliquary::Initialize(AOrbitalOrbitPivot& Host, UStaticMeshComponen
 		WakeCube->SetCanEverAffectNavigation(false);
 		WakeCube->SetGenerateOverlapEvents(false);
 		WakeCube->SetCastShadow(false);
-		if (UMaterialInterface* GlowBase = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalGlow.M_OrbitalGlow")))
+		if (UMaterialInterface* GlowBase = UERAssetCatalog::Load<UMaterialInterface>(&Host, TEXT("/Game/Orbital/Materials/M_OrbitalGlow.M_OrbitalGlow")))
 		{
 			WakeCubeMID = UMaterialInstanceDynamic::Create(GlowBase, &Host);
 			WakeCube->SetMaterial(0, WakeCubeMID.Get());
@@ -1602,21 +1604,72 @@ void FOrbitalReliquary::Initialize(AOrbitalOrbitPivot& Host, UStaticMeshComponen
 	SetOpen(false);
 }
 
-void FOrbitalReliquary::Shutdown()
+void FOrbitalReliquary::ClearPillars()
 {
 	if (UOrbitalPillarLinks* Links = PillarLinks.Get())
 	{
 		Links->DestroyComponent();
 	}
 	PillarLinks.Reset();
+	if (!bUsingPlacedPillars)
+	{
+		for (const TWeakObjectPtr<AOrbitalReliquaryPillar>& WeakP : Pillars)
+		{
+			if (AOrbitalReliquaryPillar* P = WeakP.Get())
+			{
+				P->Destroy();
+			}
+		}
+	}
 	Pillars.Reset();
 	bUsingPlacedPillars = false;
+}
+
+void FOrbitalReliquary::Shutdown()
+{
+	ClearPillars();
+	if (AOrbitalSpiderBoss* Boss = SpiderBoss.Get())
+	{
+		Boss->OnDefeated.Unbind();
+		Boss->Destroy();
+	}
+	SpiderBoss.Reset();
+	DestroyExitTunnel();
+	if (AActor* OldWall = WallHost.Get())
+	{
+		OldWall->Destroy();
+	}
+	WallHost.Reset();
+	for (const TWeakObjectPtr<AActor>& WeakSec : Sections)
+	{
+		if (AActor* Sec = WeakSec.Get())
+		{
+			Sec->Destroy();
+		}
+	}
+	Sections.Reset();
+	CachedStructure.Reset();
+	CachedStructureSeed = INDEX_NONE;
+	PendingLayout.Reset();
+	ShellReliefSectors.Reset();
+	WakeCubeMesh.Reset();
+	WakeCubeLight.Reset();
+	WakeCubeMID.Reset();
+	Shutter.Reset();
+	ExitInnerShutter.Reset();
+	ExitOuterShutter.Reset();
+	Pivot.Reset();
+	bLoading = false;
+	bOpen = false;
+	bExitOpen = false;
+	CachedDoorClosed = -1;
+	CachedWakeVisualMode = -1;
 }
 
 void FOrbitalReliquary::InitializePillars(AOrbitalOrbitPivot& Host, AOrbitalReliquaryActor* PlacedActor)
 {
 	using namespace OrbitalReliquaryLayout;
-	Shutdown();
+	ClearPillars();
 	UWorld* World = Host.GetWorld();
 	if (!World) return;
 
@@ -1638,9 +1691,9 @@ void FOrbitalReliquary::InitializePillars(AOrbitalOrbitPivot& Host, AOrbitalReli
 	Pillars.Reserve(PillarCount);
 
 	int32 PerFace[NumFaces] = {};
+	const FTransform HostT = Host.GetActorTransform();
 	if (FoundPlaced.Num() == PillarCount)
 	{
-		const FTransform HostT = Host.GetActorTransform();
 		for (AOrbitalReliquaryPillar* P : FoundPlaced)
 		{
 			const int32 F = DetectNearestFace(HostT.InverseTransformPosition(P->GetActorLocation()));
@@ -1656,9 +1709,11 @@ void FOrbitalReliquary::InitializePillars(AOrbitalOrbitPivot& Host, AOrbitalReli
 	if (bPlacedValid)
 	{
 		bUsingPlacedPillars = true;
-		FoundPlaced.Sort([](const AOrbitalReliquaryPillar& A, const AOrbitalReliquaryPillar& B)
+		FoundPlaced.Sort([&HostT](const AOrbitalReliquaryPillar& A, const AOrbitalReliquaryPillar& B)
 		{
-			if (A.GetFaceIndex() != B.GetFaceIndex()) return A.GetFaceIndex() < B.GetFaceIndex();
+			const int32 FaceA = DetectNearestFace(HostT.InverseTransformPosition(A.GetActorLocation()));
+			const int32 FaceB = DetectNearestFace(HostT.InverseTransformPosition(B.GetActorLocation()));
+			if (FaceA != FaceB) return FaceA < FaceB;
 			return A.GetPillarIndex() < B.GetPillarIndex();
 		});
 		for (int32 I = 0; I < FoundPlaced.Num(); ++I)
@@ -2037,11 +2092,14 @@ void FOrbitalReliquary::Update(const FVector& LocalViewer)
 {
 	AOrbitalOrbitPivot* Host = Pivot.Get();
 	if (!Host) return;
-	// Stream Brutalist facade relief collision sectors near the viewer (even while approaching from space).
-	UpdateShellReliefCollision(LocalViewer);
 	// Hysteresis and a single section per tick also cover reversals mid-load.
 	const double RangeSq = LocalViewer.SizeSquared();
 	const bool bNearReliquary = RangeSq <= FMath::Square(350000.0);
+	// Stream Brutalist facade relief collision sectors near the viewer (skip distant deep-space probes once released).
+	if (bNearReliquary || GetActiveShellReliefSectorCount() > 0)
+	{
+		UpdateShellReliefCollision(LocalViewer);
+	}
 	if (bNearReliquary)
 	{
 		if (UStaticMeshComponent* Cube = WakeCubeMesh.Get())
@@ -2070,6 +2128,8 @@ void FOrbitalReliquary::Update(const FVector& LocalViewer)
 		{
 			Layout = MoveTemp(PendingLayout.GetValue());
 			PendingLayout.Reset();
+			CachedStructure.Reset();
+			CachedStructureSeed = INDEX_NONE;
 			ExitPlan = PlanExit(Layout);
 			bExitOpen = false;
 			RebuildWallHost();
@@ -2106,14 +2166,20 @@ void FOrbitalReliquary::Update(const FVector& LocalViewer)
 		return;
 	}
 
-	// Add the external Arrival west port and the sealed post-clear Gate side port
-	// only to the construction copy. The playable graph stays untouched.
-	ER::Sanctum::FFloor BuildPlan = Layout;
-	BuildPlan.Rooms[0].Doors |= 1 << 2;
-	if (ExitPlan.IsValid() && BuildPlan.Rooms.IsValidIndex(BuildPlan.Exit))
-		BuildPlan.Rooms[BuildPlan.Exit].Doors |= 1 << ExitPlan.GateWallDir;
-	const ER::Sanctum::FSanctumStructure Structure(BuildPlan);
-	AActor* Section = Host->GetWorld()->SpawnActor<AActor>();
+	// Cache FSanctumStructure + its backing FFloor across multi-frame section streaming.
+	if (!CachedStructure.IsValid() || CachedStructureSeed != Layout.Seed)
+	{
+		CachedStructure.Reset();
+		CachedBuildPlan = Layout;
+		CachedBuildPlan.Rooms[0].Doors |= 1 << 2;
+		if (ExitPlan.IsValid() && CachedBuildPlan.Rooms.IsValidIndex(CachedBuildPlan.Exit))
+			CachedBuildPlan.Rooms[CachedBuildPlan.Exit].Doors |= 1 << ExitPlan.GateWallDir;
+		CachedStructure = MakeUnique<ER::Sanctum::FSanctumStructure>(CachedBuildPlan);
+		CachedStructureSeed = Layout.Seed;
+	}
+	UWorld* World = Host->GetWorld();
+	if (!World) return;
+	AActor* Section = World->SpawnActor<AActor>();
 	if (!Section) return;
 	Section->SetActorEnableCollision(NeedsCollision(Sections.Num(), false));
 	auto* Root = NewObject<USceneComponent>(Section);
@@ -2124,7 +2190,7 @@ void FOrbitalReliquary::Update(const FVector& LocalViewer)
 	Root->RegisterComponent();
 
 	ER::Sanctum::FSanctumBuilder Builder(Section, UOrbitalLocalISM::StaticClass(), true);
-	Structure.BuildSection(Builder, Sections.Num());
+	CachedStructure->BuildSection(Builder, Sections.Num());
 	Builder.Flush();
 	// The streaming builder is discarded after this section. Keep the
 	// monolith records here so the shared encounter can spawn the same
@@ -2132,8 +2198,9 @@ void FOrbitalReliquary::Update(const FVector& LocalViewer)
 	if (Sections.IsEmpty()) MonolithSpawns.Reset();
 	MonolithSpawns.Append(Builder.MonolithSpawns);
 	Sections.Add(Section);
-	if (Sections.Num() == Structure.NumSections())
+	if (Sections.Num() == CachedStructure->NumSections())
 	{
+		CachedStructure.Reset();
 		SetOpen(true);
 		if (bExitOpen) EnsureExitTunnel();
 		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Reliquary ready seed=%d rooms=%d links=%d exitFace=%d exitCoord=%.0f"),
@@ -2587,13 +2654,15 @@ AOrbitalReliquaryPillar::AOrbitalReliquaryPillar()
 	HitColumn->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 	HitColumn->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
 	HitColumn->SetCollisionResponseToChannel(ER_TRACE_BATTLELOS, ECR_Block);
-	if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (CubeFinder.Succeeded())
 	{
-		HitColumn->SetStaticMesh(Cube);
+		HitColumn->SetStaticMesh(CubeFinder.Object);
 	}
-	if (UMaterialInterface* Ashlar = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalAshlar.M_OrbitalAshlar")))
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> AshlarFinder(TEXT("/Game/Orbital/Materials/M_OrbitalAshlar.M_OrbitalAshlar"));
+	if (AshlarFinder.Succeeded())
 	{
-		HitColumn->SetMaterial(0, Ashlar);
+		HitColumn->SetMaterial(0, AshlarFinder.Object);
 	}
 
 	BeaconLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("BeaconLight"));
@@ -2634,7 +2703,7 @@ void AOrbitalReliquaryPillar::BuildVisualsInternal(const FOasisMaterials& Mats, 
 		GlowMID->SetScalarParameterValue(TEXT("EmissiveStrength"), bEditorPreview ? 5.2f : 5.6f);
 		GlowMID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.f);
 	}
-	if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+	if (UStaticMesh* Cube = UERAssetCatalog::Load<UStaticMesh>(this, TEXT("/Engine/BasicShapes/Cube.Cube")))
 	{
 		if (auto* Skirt = OrbitalOasisLayout::SpawnOasisMeshPart(
 			this, PillarRoot, Cube, Mats.Basalt,
@@ -2748,7 +2817,10 @@ void AOrbitalReliquaryPillar::PostEditMove(bool bFinished)
 {
 	Super::PostEditMove(bFinished);
 	AlignAndSnapToReliquary(bFinished);
-	NotifyReliquaryPreviewChanged();
+	if (bFinished)
+	{
+		NotifyReliquaryPreviewChanged();
+	}
 }
 
 void AOrbitalReliquaryPillar::EnsureEditorPreview()

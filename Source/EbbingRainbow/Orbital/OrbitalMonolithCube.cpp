@@ -4,6 +4,7 @@
 #include "Campaign/ERLayerGameModeBase.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/ERAssetCatalog.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -39,6 +40,7 @@ AOrbitalMonolithCube::AOrbitalMonolithCube()
 	GlowLight->SetAttenuationRadius(1240.f);
 	GlowLight->SetSourceRadius(12.f);
 	GlowLight->SetCastShadows(false);
+	GlowLight->SetMaxDrawDistance(80000.f);
 	GlowLight->SetRelativeLocation(FVector(0.f, 0.f, 44.f));
 }
 
@@ -48,7 +50,7 @@ void AOrbitalMonolithCube::InitMonolithCube(const FLinearColor& InColor, const F
 	CubeMesh->SetRelativeScale3D(SafeSize * 0.01f);
 	HitRadius = FMath::Max(26.f, float(SafeSize.GetMax()) * 0.72f);
 
-	if (UMaterialInterface* GlowBase = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalGlow.M_OrbitalGlow")))
+	if (UMaterialInterface* GlowBase = UERAssetCatalog::Load<UMaterialInterface>(this, TEXT("/Game/Orbital/Materials/M_OrbitalGlow.M_OrbitalGlow")))
 	{
 		CubeMID = UMaterialInstanceDynamic::Create(GlowBase, this);
 		CubeMID->SetVectorParameterValue(TEXT("ColorA"), InColor);

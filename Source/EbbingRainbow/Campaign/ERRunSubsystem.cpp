@@ -278,9 +278,24 @@ TArray<int32> UERRunSubsystem::RollRelicOptionIndices(int32 Count, FName LayerTa
 
 	for (const FSanctumRelicRow& Row : Rows)
 	{
-		if (!LayerStr.IsEmpty() && !Row.AllowedLayers.IsEmpty() && !Row.AllowedLayers.Contains(LayerStr))
+		if (!LayerStr.IsEmpty() && !Row.AllowedLayers.IsEmpty())
 		{
-			continue;
+			TArray<FString> Tokens;
+			Row.AllowedLayers.ParseIntoArray(Tokens, TEXT(","), true);
+			bool bAllowed = false;
+			for (FString& Tok : Tokens)
+			{
+				Tok.TrimStartAndEndInline();
+				if (Tok.Equals(LayerStr, ESearchCase::IgnoreCase))
+				{
+					bAllowed = true;
+					break;
+				}
+			}
+			if (!bAllowed)
+			{
+				continue;
+			}
 		}
 		Pool.Add(Row.OptionIndex);
 	}
@@ -396,7 +411,7 @@ void UERRunSubsystem::RecalculateStats()
 		}
 	}
 
-	Next.WeaponDamage = FMath::Max(1.f, 24.f + 9.f * float(CurrentState.Power) + ExtraDamage);
+	Next.WeaponDamage = FMath::Max(1.f, FERComputedStats::BaseWeaponDamage + 9.f * float(CurrentState.Power) + ExtraDamage);
 	Next.FireRateMult = FMath::Max(0.25f, (1.f + 0.18f * float(CurrentState.Haste)) * (1.f + ExtraFireRate));
 	Next.ReloadSpeedMult = FMath::Max(0.25f, (1.f + 0.18f * float(CurrentState.Haste)) * (1.f + ExtraReload));
 	Next.MagazineBonus = FMath::Max(0, ExtraMagazine);

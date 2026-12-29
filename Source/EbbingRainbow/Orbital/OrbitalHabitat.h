@@ -183,4 +183,5 @@ private:
 #endif
 
 	bool bAxialLightsActive = true;
+	bool bMovableHierarchyApplied = false;
 };

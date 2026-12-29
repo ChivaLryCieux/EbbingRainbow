@@ -46,6 +46,7 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 
 	// ---- 解锁 / 装备状态 ----
+	void ResetForNewCampaign();
 	bool IsWeaponKnown(FName WeaponId) const;
 	bool IsUnlocked(FName WeaponId) const;
 	void SetWeaponUnlocked(FName WeaponId, bool bUnlocked);
@@ -54,6 +55,7 @@ public:
 	FName GetEquippedWeaponId() const { return EquippedWeaponId; }
 	const FERWeaponRow* GetEquippedWeaponRow() const;
 	TArray<FName> GetUnlockedWeaponIds() const;
+	void GetUnlockedWeaponIds(TArray<FName>& OutIds) const;
 	int32 GetUnlockedWeaponCount() const;
 
 	FOnERWeaponEquippedChanged OnEquippedWeaponChanged;

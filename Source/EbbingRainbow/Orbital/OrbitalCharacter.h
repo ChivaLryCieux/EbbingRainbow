@@ -6,22 +6,19 @@
 #include "OrbitalCharacter.generated.h"
 
 class AOrbitalStageActor;
-class AOrbitalHabitat;
 class AOrbitalSkiff;
 class AOrbitalSeismicBomb;
 class UOrbitalJetpackComponent;
 class UOrbitalMovementComponent;
-class UOrbitalPillarLinks;
 class UOrbitalReferenceFrameComponent;
 class UOrbitalTargetingComponent;
-enum class EOrbitalZiplineMode : uint8;
+class UOrbitalZiplineRiderComponent;
 struct FOrbitalZiplineHit;
-struct FOrbitalZiplineTuning;
 
 /**
  * First-person shooter character for Lvl_Cosmos.
- * Coordinates UOrbitalReferenceFrameComponent, UOrbitalJetpackComponent, and
- * UOrbitalTargetingComponent while handling input forwarding and Skiff seating.
+ * Coordinates UOrbitalReferenceFrameComponent, UOrbitalJetpackComponent,
+ * UOrbitalTargetingComponent, and UOrbitalZiplineRiderComponent while handling input forwarding and Skiff seating.
  */
 UCLASS()
 class EBBINGRAINBOW_API AOrbitalCharacter : public ASanctumCharacter
@@ -48,12 +45,12 @@ public:
 	AOrbitalSkiff* GetPilotedSkiff() const;
 	bool BoardZipline(const FOrbitalZiplineHit& Hit);
 	void DismountZipline(bool bApplyExitMomentum = true);
-	bool IsRidingZipline() const { return ZiplinePhase != EZiplinePhase::None; }
-	bool IsZiplineLatching() const { return ZiplinePhase == EZiplinePhase::Latching; }
-	int32 GetZiplineEdgeIndex() const { return ZiplineEdgeIndex; }
-	int32 GetZiplineTravelSign() const { return ZiplineTravelSign; }
-	float GetZiplineReboardCooldown() const { return ZiplineReboardCooldown; }
-	bool IsInRadialArrivalGlide() const { return RadialArrivalGlideTimer > 0.f; }
+	bool IsRidingZipline() const;
+	bool IsZiplineLatching() const;
+	int32 GetZiplineEdgeIndex() const;
+	int32 GetZiplineTravelSign() const;
+	float GetZiplineReboardCooldown() const;
+	bool IsInRadialArrivalGlide() const;
 	void ToggleInertialDampeners();
 	void ToggleTargetLock();
 	void SetLockedTargetIndex(int32 InTargetIndex);
@@ -93,6 +90,7 @@ public:
 	UOrbitalReferenceFrameComponent* GetReferenceFrameComponent() const { return ReferenceFrame.Get(); }
 	UOrbitalJetpackComponent* GetJetpackComponent() const { return Jetpack.Get(); }
 	UOrbitalTargetingComponent* GetTargetingComponent() const { return Targeting.Get(); }
+	UOrbitalZiplineRiderComponent* GetZiplineRiderComponent() const { return ZiplineRider.Get(); }
 	AOrbitalStageActor* GetStageActor() const { return StageActor.Get(); }
 
 #if !UE_BUILD_SHIPPING
@@ -110,14 +108,8 @@ protected:
 	virtual void UpdateMovementFeedback(float DeltaSeconds) override;
 
 private:
-	enum class EZiplinePhase : uint8 { None = 0, Latching, Riding };
-
 	void OnThrowBombPressed();
-	void LeaveSeat(AOrbitalSkiff& Skiff);
-	void TickZipline(float DeltaSeconds);
-	FVector ComputeZiplineRailUpLocal(const FVector& RailPointLocal, const FVector& TravelDirLocal, EOrbitalZiplineMode Mode) const;
-	FVector ComputeZiplineHangPosLocal(const FVector& RailPointLocal, const FVector& TravelDirLocal, bool bIsStem, EOrbitalZiplineMode Mode) const;
-	const FOrbitalZiplineTuning& GetActiveZiplineTuning() const;
+	void LeaveSeat(AOrbitalSkiff* Skiff);
 	void EnsureStageBinding();
 	void SyncCameraAndBodyTransform(bool bTeleport = false);
 
@@ -130,25 +122,14 @@ private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UOrbitalTargetingComponent> Targeting;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UOrbitalZiplineRiderComponent> ZiplineRider;
+
 	TWeakObjectPtr<AOrbitalSkiff> PilotedSkiff;
+	bool bSeatVisualsApplied = false;
 	bool bSuitDampeners = false;
-	EZiplinePhase ZiplinePhase = EZiplinePhase::None;
-	TWeakObjectPtr<UOrbitalPillarLinks> ZiplineNetwork;
-	int32 ZiplineEdgeIndex = INDEX_NONE;
-	double ZiplineSegmentT = 0.0;
-	int32 ZiplineTravelSign = 1;
-	float ZiplineSpeed = 0.f;
-	float ZiplineLatchSpeed = 9000.f;
-	float ZiplineHangOffset = 145.f;
-	float ZiplineReboardCooldown = 0.f;
-	float ZiplineDismountDragTimer = 0.f;
-	float RadialArrivalGlideTimer = 0.f;
-	float ZiplineViewAlignTimer = 0.f;
-	FVector ZiplineRiderLocalPos = FVector::ZeroVector;
-	FVector ZiplineLastTravelDirLocal = FVector::ForwardVector;
 	FVector StandingCameraOffset = FVector::ZeroVector;
 	TWeakObjectPtr<AOrbitalStageActor> StageActor;
-	mutable TWeakObjectPtr<AOrbitalHabitat> CachedOasisHabitat;
 
 	float PendingMoveForward = 0.f;
 	float PendingMoveRight = 0.f;

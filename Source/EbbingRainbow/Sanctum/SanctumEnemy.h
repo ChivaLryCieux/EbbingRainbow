@@ -187,6 +187,7 @@ private:
 
 	bool bEngaged = false;
 	bool bTelegraphing = false;
+	bool bJustWokenFromSleep = false;
 	float LostSightTimer = 0.f;
 	float AttackCooldown = 1.5f;
 	float TelegraphTimer = 0.f;

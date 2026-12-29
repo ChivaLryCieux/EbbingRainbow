@@ -149,10 +149,12 @@ void UOrbitalReferenceFrameComponent::UpdateReferenceFrame(
 	}
 
 	// Guard against external teleports (smoke tests or recall) so we never carry by the old body's delta.
+	// Scale the tolerance by frame travel so high-speed Skiff frame hitches do not falsely strip orbital carry.
 	if (ReferenceBodyIndex != INDEX_NONE)
 	{
 		const FOrbitalBodyRuntime* PrevBody = Stage->GetBody(ReferenceBodyIndex);
-		if (!PrevBody || !PrevBody->ContainsReferencePoint(Owner.GetActorLocation(), 12000.f, true))
+		const float TeleportMargin = FMath::Max(12000.f, Move.Velocity.Size() * FMath::Max(DeltaSeconds, 0.f) + 12000.f);
+		if (!PrevBody || !PrevBody->ContainsReferencePoint(Owner.GetActorLocation(), TeleportMargin, true))
 		{
 			ReferenceBodyIndex = Stage->FindReferenceBody(Owner.GetActorLocation(), INDEX_NONE, bRefCoRotating, &OutSample, nullptr);
 			Move.SetSuppressBuiltInBaseMovement(ReferenceBodyIndex != INDEX_NONE);
@@ -306,7 +308,7 @@ void UOrbitalReferenceFrameComponent::UpdateGravityZone(
 				AltimeterParams.AddIgnoredActor(Ship);
 			}
 			const FVector End = bInCabin ? Start + TargetG*(Sample.SurfaceAltitude+2.) : BestZone->GetActorLocation();
-			if (Owner.GetWorld()->LineTraceSingleByChannel(Hit, Start, End,
+			if (UWorld* World = Owner.GetWorld(); World && World->LineTraceSingleByChannel(Hit, Start, End,
 				ECC_Pawn, AltimeterParams))
 			{
 				ActiveSurfaceAltitude = Hit.Distance;
@@ -775,7 +777,12 @@ void UOrbitalReferenceFrameComponent::SetSmokeViewDirection(AOrbitalCharacter& O
 		FVector FloorFwd = FVector::VectorPlaneProject(Fwd, TargetUp).GetSafeNormal();
 		if (FloorFwd.IsNearlyZero())
 		{
-			FloorFwd = BodyQuat.GetForwardVector();
+			FloorFwd = FVector::VectorPlaneProject(BodyQuat.GetForwardVector(), TargetUp).GetSafeNormal();
+		}
+		if (FloorFwd.IsNearlyZero())
+		{
+			FVector FallbackRight;
+			TargetUp.FindBestAxisVectors(FloorFwd, FallbackRight);
 		}
 		const FVector FloorRight = FVector::CrossProduct(TargetUp, FloorFwd).GetSafeNormal();
 		BodyQuat = FMatrix(FloorFwd, FloorRight, TargetUp, FVector::ZeroVector).ToQuat().GetNormalized();

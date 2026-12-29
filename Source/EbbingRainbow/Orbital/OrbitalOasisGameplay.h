@@ -216,7 +216,8 @@ private:
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> GlowMID;
 
-	TArray<UStaticMeshComponent*> LeafColliders;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> LeafColliders;
 	float OpenAlpha = 0.f;
 	bool bOpen = false;
 	bool bCollisionDisabled = false;
@@ -512,6 +513,11 @@ private:
 	bool bLaserAppliedHit = false;
 	FVector LaserAimLocal = FVector::ZeroVector;
 	int32 FiredLaserCount = 0;
+
+	EOasisBossState CachedEmissiveState = EOasisBossState::Defeated;
+	FLinearColor CachedEmissiveColA = FLinearColor::Transparent;
+	float CachedEmissiveStrength = -1.f;
+	float CachedLightCd = -1.f;
 };
 
 /**
@@ -553,7 +559,7 @@ struct FOrbitalOasisTrial
 	AOrbitalOasisDoor* GetDoor() const { return Door.Get(); }
 	AOrbitalOasisBoss* GetBoss() const { return Boss.Get(); }
 	AOrbitalEnergyPillar* GetActiveDefensePillar() const { return ActiveDefensePillar.Get(); }
-	const TArray<TObjectPtr<AOrbitalEnergyPillar>>& GetPillars() const { return Pillars; }
+	const TArray<TWeakObjectPtr<AOrbitalEnergyPillar>>& GetPillars() const { return Pillars; }
 	const TArray<FOasisPillarSite>& GetActivePillarSites() const { return ActivePillarSites; }
 
 private:
@@ -565,9 +571,9 @@ private:
 	TWeakObjectPtr<AOrbitalStageActor> StageActor;
 	TWeakObjectPtr<AOrbitalOrbitPivot> Pivot;
 	TWeakObjectPtr<AOrbitalGameMode> CachedGM;
-	TObjectPtr<AOrbitalOasisDoor> Door;
-	TObjectPtr<AOrbitalOasisBoss> Boss;
-	TArray<TObjectPtr<AOrbitalEnergyPillar>> Pillars;
+	TWeakObjectPtr<AOrbitalOasisDoor> Door;
+	TWeakObjectPtr<AOrbitalOasisBoss> Boss;
+	TArray<TWeakObjectPtr<AOrbitalEnergyPillar>> Pillars;
 	TArray<FOasisPillarSite> ActivePillarSites;
 	TArray<TWeakObjectPtr<class UOrbitalPillarLinks>> PillarLinks;
 	TWeakObjectPtr<AOrbitalEnergyPillar> ActiveDefensePillar;

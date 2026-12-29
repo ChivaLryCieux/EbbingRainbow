@@ -221,6 +221,7 @@ APostProcessVolume* UPainterlyStyleSubsystem::EnsureVolume(UWorld* World)
 	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	SpawnParams.ObjectFlags |= RF_Transient;
 	SpawnParams.Name = TEXT("PainterlyStyleVolume");
+	SpawnParams.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Requested;
 
 	Volume = World->SpawnActor<APostProcessVolume>(
 		APostProcessVolume::StaticClass(), FTransform::Identity, SpawnParams);
@@ -266,8 +267,11 @@ bool UPainterlyStyleSubsystem::SetScalarParameter(const FName& ParameterName, fl
 		return false;
 	}
 
-	// Unknown names are simply ignored by the material, but they are almost always
-	// typos, so keep a note in the log.
+	float ExistingValue = 0.0f;
+	if (!StyleMID->GetScalarParameterValue(FHashedMaterialParameterInfo(ParameterName), ExistingValue))
+	{
+		return false;
+	}
 	StyleMID->SetScalarParameterValue(ParameterName, Value);
 	UE_LOG(LogPainterlyStyle, Log, TEXT("%s = %.3f"), *ParameterName.ToString(), Value);
 	return true;

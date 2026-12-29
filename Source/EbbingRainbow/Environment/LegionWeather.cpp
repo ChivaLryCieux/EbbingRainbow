@@ -83,12 +83,14 @@ FString FLegionWeatherSystem::GetPresetName(ELegionWeatherPreset Preset)
 
 ELegionWeatherPreset FLegionWeatherSystem::SelectPreset(int32 Seed, int32 SectorId, float ConflictIntensity, int32 DangerRating)
 {
+#if !UE_BUILD_SHIPPING
 	int32 Forced = -1;
 	if (FParse::Value(FCommandLine::Get(), TEXT("-LegionWeather="), Forced) &&
 		Forced >= 0 && Forced < UE_ARRAY_COUNT(GWeatherTable))
 	{
 		return static_cast<ELegionWeatherPreset>(Forced);
 	}
+#endif
 
 	// 按星区与冲突烈度分配权重: 烈度越高, 硝烟/骤雨/浓雾占比越高
 	float Weights[UE_ARRAY_COUNT(GWeatherTable)] = { 24.0f, 18.0f, 18.0f, 16.0f, 12.0f, 8.0f };
@@ -144,60 +146,60 @@ void FLegionWeatherSystem::Apply(UWorld* World, ELegionWeatherPreset Preset, flo
 		BattleAxisYawDeg + Spec.SunYawOffsetDeg * MirrorSide + Rng.FRandRange(-14.0f, 14.0f));
 	const float SunPitch = FMath::Clamp(Spec.SunPitchDeg + Rng.FRandRange(-3.0f, 3.0f), -65.0f, -11.0f);
 
-	for (TActorIterator<AActor> It(World); It; ++It)
+	for (TActorIterator<ADirectionalLight> It(World); It; ++It)
 	{
-		AActor* A = *It;
-		if (!A) { continue; }
-
-		if (ADirectionalLight* Sun = Cast<ADirectionalLight>(A))
+		if (UDirectionalLightComponent* LC = Cast<UDirectionalLightComponent>(It->GetLightComponent()))
 		{
-			if (UDirectionalLightComponent* LC = Cast<UDirectionalLightComponent>(Sun->GetLightComponent()))
-			{
-				// 关卡原灯光常为 Stationary, 切 Movable 后运行时旋转与调光才完全生效
-				LC->SetMobility(EComponentMobility::Movable);
-				Sun->SetActorRotation(FRotator(SunPitch, SunYaw, 0.0f));
-				LC->SetIntensity(Spec.SunIntensity);
-				LC->SetLightColor(Spec.SunColor);
-			}
+			// 关卡原灯光常为 Stationary, 切 Movable 后运行时旋转与调光才完全生效
+			LC->SetMobility(EComponentMobility::Movable);
+			It->SetActorRotation(FRotator(SunPitch, SunYaw, 0.0f));
+			LC->SetIntensity(Spec.SunIntensity);
+			LC->SetLightColor(Spec.SunColor);
 		}
-		else if (ASkyLight* Sky = Cast<ASkyLight>(A))
+	}
+	for (TActorIterator<ASkyLight> It(World); It; ++It)
+	{
+		if (USkyLightComponent* SC = It->GetLightComponent())
 		{
-			if (USkyLightComponent* SC = Sky->GetLightComponent())
-			{
-				SC->SetMobility(EComponentMobility::Movable);
-				SC->SetIntensity(Spec.SkyIntensity);
-				SC->SetLightColor(Spec.SkyColor);
-				SC->RecaptureSky();
-			}
+			SC->SetMobility(EComponentMobility::Movable);
+			SC->SetIntensity(Spec.SkyIntensity);
+			SC->SetLightColor(Spec.SkyColor);
+			SC->RecaptureSky();
 		}
-		else if (AExponentialHeightFog* Fog = Cast<AExponentialHeightFog>(A))
+	}
+	for (TActorIterator<AExponentialHeightFog> It(World); It; ++It)
+	{
+		if (UExponentialHeightFogComponent* FC = It->GetComponent())
 		{
-			if (UExponentialHeightFogComponent* FC = Fog->GetComponent())
-			{
-				FC->SetMobility(EComponentMobility::Movable);
-				FC->SetFogDensity(Spec.FogDensity);
-				FC->SetFogHeightFalloff(Spec.FogHeightFalloff);
-				FC->SetStartDistance(Spec.FogStartDistance);
-				FC->SetFogInscatteringColor(Spec.FogInscatter);
-				FC->SetVolumetricFog(Spec.bVolumetricFog);
-				FC->SetVolumetricFogExtinctionScale(Spec.VolumetricExtinction);
-				FC->SetVolumetricFogAlbedo(Spec.VolumetricAlbedo);
-			}
+			FC->SetMobility(EComponentMobility::Movable);
+			FC->SetFogDensity(Spec.FogDensity);
+			FC->SetFogHeightFalloff(Spec.FogHeightFalloff);
+			FC->SetStartDistance(Spec.FogStartDistance);
+			FC->SetFogInscatteringColor(Spec.FogInscatter);
+			FC->SetVolumetricFog(Spec.bVolumetricFog);
+			FC->SetVolumetricFogExtinctionScale(Spec.VolumetricExtinction);
+			FC->SetVolumetricFogAlbedo(Spec.VolumetricAlbedo);
 		}
-		else if (APostProcessVolume* PPV = Cast<APostProcessVolume>(A))
+	}
+	for (TActorIterator<APostProcessVolume> It(World); It; ++It)
+	{
+		APostProcessVolume* PPV = *It;
+		// 跳过 UPainterlyStyleSubsystem 管理的瞬态油画后处理卷，避免天气覆盖画风参数
+		if (PPV->HasAnyFlags(RF_Transient) || PPV->GetFName() == TEXT("PainterlyStyleVolume"))
 		{
-			PPV->Settings.bOverride_BloomIntensity = true;
-			PPV->Settings.BloomIntensity = Spec.BloomIntensity;
-			PPV->Settings.bOverride_ColorSaturation = true;
-			PPV->Settings.ColorSaturation = FVector4(Spec.Saturation, Spec.Saturation, Spec.Saturation, 1.0f);
+			continue;
 		}
-		else if (ALandscapeProxy* Land = Cast<ALandscapeProxy>(A))
+		PPV->Settings.bOverride_BloomIntensity = true;
+		PPV->Settings.BloomIntensity = Spec.BloomIntensity;
+		PPV->Settings.bOverride_ColorSaturation = true;
+		PPV->Settings.ColorSaturation = FVector4(Spec.Saturation, Spec.Saturation, Spec.Saturation, 1.0f);
+	}
+	for (TActorIterator<ALandscapeProxy> It(World); It; ++It)
+	{
+		if (It->bUseDynamicMaterialInstance)
 		{
-			if (Land->bUseDynamicMaterialInstance)
-			{
-				Land->SetLandscapeMaterialScalarParameterValue(TEXT("MW_RoughnessMultiplier"), Spec.LandscapeRoughnessMul);
-				Land->SetLandscapeMaterialScalarParameterValue(TEXT("MW_SnowWorldPosition"), 4000.0f + Spec.LandscapeSnowOffsetCm);
-			}
+			It->SetLandscapeMaterialScalarParameterValue(TEXT("MW_RoughnessMultiplier"), Spec.LandscapeRoughnessMul);
+			It->SetLandscapeMaterialScalarParameterValue(TEXT("MW_SnowWorldPosition"), 4000.0f + Spec.LandscapeSnowOffsetCm);
 		}
 	}
 

@@ -149,22 +149,40 @@ void UOrbitalJetpackComponent::UpdateThrustersAndFuel(
 
 		if (auto* Ship = Owner.GetPilotedSkiff())
 		{
+			// Suit fuel still recharges naturally while flying the skiff so dismounting does not leave the pilot dry.
+			FuelRegenDelay = FMath::Max(0.f, FuelRegenDelay - DeltaSeconds);
+			if (FuelRegenDelay <= 0.f)
+			{
+				JetpackFuel = FMath::Min(1.0f, JetpackFuel + 0.25f * FuelMult * DeltaSeconds);
+			}
+
 			Move.ClearAtmosphereForce();
 			float CruiseCap = bDeepSpace ? 100000.f : 13000.f;
 			if (!bDeepSpace)
 			{
 				const AOrbitalStageActor* Stage = Owner.GetStageActor();
 				const AOrbitalGlacierAtmosphere* GlacierAtmo = Stage ? Stage->GetGlacierAtmosphere() : nullptr;
-				const FOrbitalBodyRuntime* Glacier = (Stage && GlacierAtmo) ? Stage->FindBodyForActor(GlacierAtmo) : nullptr;
-				if (Glacier && Glacier->BodyIndex == Owner.GetReferenceBodyIndex())
+				if (Stage && GlacierAtmo)
 				{
-					const auto Sample = GlacierAtmo->SampleAtWorld(Owner.GetActorLocation(), Stage->GetSolarSimTime());
-					if (Sample.bInAtmosphere)
+					if (CachedGlacierAtmo.Get() != GlacierAtmo || CachedGlacierBodyIndex == INDEX_NONE)
 					{
-						const float AtmoCap = bBoostActive ? 6000.f : 3500.f;
-						CruiseCap = FMath::Lerp(13000.f, AtmoCap, Sample.DensityAlpha);
-						const FVector WindWorld = Glacier->CurrTransform.TransformVectorNoScale(Sample.WindVelocityLocalCm);
-						Move.SetAtmosphereForce(Sample.DragRate, WindWorld);
+						CachedGlacierAtmo = GlacierAtmo;
+						const FOrbitalBodyRuntime* Found = Stage->FindBodyForActor(GlacierAtmo);
+						CachedGlacierBodyIndex = Found ? Found->BodyIndex : INDEX_NONE;
+					}
+					if (CachedGlacierBodyIndex == Owner.GetReferenceBodyIndex())
+					{
+						if (const FOrbitalBodyRuntime* Glacier = Stage->GetBody(CachedGlacierBodyIndex))
+						{
+							const auto Sample = GlacierAtmo->SampleAtWorld(Owner.GetActorLocation(), Stage->GetSolarSimTime());
+							if (Sample.bInAtmosphere)
+							{
+								const float AtmoCap = bBoostActive ? 6000.f : 3500.f;
+								CruiseCap = FMath::Lerp(13000.f, AtmoCap, Sample.DensityAlpha);
+								const FVector WindWorld = Glacier->CurrTransform.TransformVectorNoScale(Sample.WindVelocityLocalCm);
+								Move.SetAtmosphereForce(Sample.DragRate, WindWorld);
+							}
+						}
 					}
 				}
 			}

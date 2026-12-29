@@ -127,6 +127,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void ClearInventory();
 
+	/** 从存档按原槽位恢复 50 格布局（保留顶部 1-0 快捷栏位置）。 */
+	void RestoreSlots(const TArray<FERInventorySlot>& SavedSlots);
+
 	/** 将所有未满堆叠合并并按目录 SortOrder 紧凑排序。 */
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	void QuickSortInventory();

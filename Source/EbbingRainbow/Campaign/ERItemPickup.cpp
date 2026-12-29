@@ -121,6 +121,7 @@ void AERItemPickup::RefreshVisuals()
 	}
 	PickupMesh->SetRelativeScale3D(Scale);
 
+	PickupMID = nullptr;
 	if (UERWorldRegistrySubsystem* Registry = UERWorldRegistrySubsystem::Get(this))
 	{
 		if (UMaterialInstanceDynamic* SharedMID = Registry->GetOrCreatePickupMaterial(ItemId, Tint))
@@ -253,7 +254,9 @@ void AERItemPickup::SetRoomAwake(bool bAwake)
 		DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 		SafeOrigin += OrbitHost->GetActorLocation() - LastHostLocation;
 		LastHostLocation = OrbitHost->GetActorLocation();
+		bMagnetizing = false;
 		SetActorEnableCollision(true);
+		PickupMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 		PickupMesh->SetSimulatePhysics(true);
 		PickupMesh->SetPhysicsLinearVelocity(StoredVelocity);
 		PickupMesh->SetPhysicsAngularVelocityInRadians(StoredSpin);

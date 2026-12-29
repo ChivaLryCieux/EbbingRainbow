@@ -22,6 +22,8 @@ public:
 	/** 世界上下文取目录; 无世界时返回 nullptr */
 	static UERAssetCatalog* Get(const UObject* WorldContextObject);
 
+	virtual void Deinitialize() override;
+
 	/** 同步加载 + 缓存。失败返回 nullptr 并打一条警告 (同一路径只告警一次) */
 	UObject* LoadAsset(const TCHAR* Path);
 	UObject* LoadAsset(const FSoftObjectPath& Path);
@@ -29,7 +31,20 @@ public:
 	template<typename T>
 	T* LoadAsset(const TCHAR* Path) { return Cast<T>(LoadAsset(Path)); }
 
+	/** 便捷静态入口：有 GameInstance 时走目录缓存，否则回退到 LoadObject<T>（用于编辑器预览等无 GameInstance 场景）。 */
+	template<typename T>
+	static T* Load(const UObject* WorldContextObject, const TCHAR* Path)
+	{
+		if (UERAssetCatalog* Catalog = Get(WorldContextObject))
+		{
+			return Catalog->LoadAsset<T>(Path);
+		}
+		return (Path && *Path) ? LoadObject<T>(nullptr, Path) : nullptr;
+	}
+
 private:
 	/** 已解析路径 -> 弱引用对象 */
 	TMap<FSoftObjectPath, TWeakObjectPtr<UObject>> Cache;
+	/** 已确认加载失败的路径集合，防止反复 TryLoad 卡顿 */
+	TSet<FSoftObjectPath> FailedPaths;
 };

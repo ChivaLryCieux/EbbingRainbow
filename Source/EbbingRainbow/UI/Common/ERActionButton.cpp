@@ -272,14 +272,24 @@ void UERActionButton::ApplyStyle(float DeltaTime)
 	const bool bHovered = bEnabledState && HitButton && HitButton->IsHovered();
 	const bool bPressed = bEnabledState && HitButton && HitButton->IsPressed();
 
+	const bool bStateChanged = (bHovered != bWasHovered) || (bPressed != bWasPressed);
 	if (bHovered && !bWasHovered)
 	{
 		SweepProgress = 0.01f;
 	}
 	bWasHovered = bHovered;
+	bWasPressed = bPressed;
 
 	HoverSpring.SetTarget(bHovered ? 1.0f : 0.0f);
 	PressSpring.SetTarget(bPressed ? 1.0f : 0.0f);
+
+	const bool bAnimActive = bUrgent || SweepProgress < 1.0f || !HoverSpring.IsSettled() || !PressSpring.IsSettled();
+	if (DeltaTime > 0.0f && !bStateChanged && !bStyleDirty && !bAnimActive)
+	{
+		return;
+	}
+	bStyleDirty = false;
+
 	const float HoverA = (DeltaTime > 0.0f) ? HoverSpring.Tick(DeltaTime) : (bHovered ? 1.0f : 0.0f);
 	const float PressA = (DeltaTime > 0.0f) ? PressSpring.Tick(DeltaTime) : 0.0f;
 	const float H01 = FMath::Clamp(HoverA, 0.0f, 1.0f);
@@ -289,7 +299,7 @@ void UERActionButton::ApplyStyle(float DeltaTime)
 		SweepProgress = FMath::Min(1.0f, SweepProgress + DeltaTime / 0.38f);
 	}
 
-	if (!IsDesignTime())
+	if (!IsDesignTime() && (bStateChanged || DeltaTime <= 0.0f))
 	{
 		BP_OnStateUpdated(bEnabledState, bUrgent, bHovered);
 	}
@@ -336,18 +346,39 @@ void UERActionButton::ApplyStyle(float DeltaTime)
 			: (bUrgent ? T->Accent : FLinearColor(0.99f, 0.99f, 0.98f, FMath::Lerp(0.84f, 1.00f, H01)));
 		const FVector2D ShadowOff = FMath::Lerp(FVector2D(2.0f, 3.0f), FVector2D(1.0f, 1.5f), FMath::Clamp(PressA, 0.0f, 1.0f));
 		const float ShadowAlpha = bEnabledState ? 0.86f : 0.45f;
+		const bool bNeedFont = !bResonantFontApplied || AppliedResonantFontSize != FontSize;
 
 		if (LabelText)
 		{
-			ERUI::ApplyResonantText(LabelText, FontSize, true, 120, TextCol, ShadowOff, ShadowAlpha);
+			if (bNeedFont)
+			{
+				ERUI::ApplyResonantText(LabelText, FontSize, true, 120, TextCol, ShadowOff, ShadowAlpha);
+			}
+			else
+			{
+				LabelText->SetColorAndOpacity(FSlateColor(TextCol));
+				LabelText->SetShadowOffset(ShadowOff);
+				LabelText->SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, ShadowAlpha));
+			}
 			LabelText->SetRenderTranslation(FVector2D((bResonantLeftAlign ? 6.0f : -4.0f) * HoverA, 0.0f));
 		}
 		if (ArrowText)
 		{
 			ArrowText->SetVisibility(bShowArrow ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
-			ERUI::ApplyResonantText(ArrowText, FMath::Max(14, FontSize - 2), true, 0, ERUI::Fade(TextCol, 0.85f), ShadowOff, ShadowAlpha);
+			if (bNeedFont)
+			{
+				ERUI::ApplyResonantText(ArrowText, FMath::Max(14, FontSize - 2), true, 0, ERUI::Fade(TextCol, 0.85f), ShadowOff, ShadowAlpha);
+			}
+			else
+			{
+				ArrowText->SetColorAndOpacity(FSlateColor(ERUI::Fade(TextCol, 0.85f)));
+				ArrowText->SetShadowOffset(ShadowOff);
+				ArrowText->SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, ShadowAlpha));
+			}
 			ArrowText->SetRenderTranslation(FVector2D(4.0f * HoverA, 0.0f));
 		}
+		bResonantFontApplied = true;
+		AppliedResonantFontSize = FontSize;
 
 		const float Scale = FMath::Lerp(1.0f, 0.965f, FMath::Clamp(PressA, 0.0f, 1.0f));
 		SetRenderTransformPivot(FVector2D(bResonantLeftAlign ? 0.0f : 1.0f, 0.5f));

@@ -522,7 +522,8 @@ void AOrbitalSkiff::SeatPilot(AOrbitalCharacter& Hero)
 {
 	// Keep the first-person view clear of the helmet. Other views see the
 	// player's own suit, posed once on boarding, independent of the weapon AnimBP.
-	auto* Suit = Hero.GetMesh()->GetSkinnedAsset();
+	USkeletalMeshComponent* HeroMesh = Hero.GetMesh();
+	auto* Suit = HeroMesh ? HeroMesh->GetSkinnedAsset() : nullptr;
 	if (!Suit) return;
 	SetOwner(&Hero);
 	SeatedPilot = NewObject<UPoseableMeshComponent>(this);
@@ -550,9 +551,21 @@ void AOrbitalSkiff::SeatPilot(AOrbitalCharacter& Hero)
 		FTransform C = SeatedPilot->GetBoneTransformByName(End, Space);
 		const FVector Upper = B.GetLocation() - A.GetLocation();
 		const FVector Lower = C.GetLocation() - B.GetLocation();
+		const double UpperLen = Upper.Size();
+		const double LowerLen = Lower.Size();
+		const double MinLen = FMath::Abs(UpperLen - LowerLen) + 0.01;
+		const double MaxLen = UpperLen + LowerLen - 0.01;
+		if (UpperLen <= 1e-3 || LowerLen <= 1e-3 || MaxLen <= MinLen)
+		{
+			return;
+		}
 		const FVector Axis = SeatedPilot->GetBoneLocationByName(Tip, Space) - C.GetLocation();
 		const FVector Delta = Pelvis + Facing.UnrotateVector((Target-Hip)*Scale) - A.GetLocation();
-		const double D = FMath::Clamp(Delta.Size(), FMath::Abs(Upper.Size()-Lower.Size())+.01, Upper.Size()+Lower.Size()-.01);
+		const double D = FMath::Clamp(Delta.Size(), MinLen, MaxLen);
+		if (D <= 1e-3)
+		{
+			return;
+		}
 		const FVector Along = Delta.GetSafeNormal();
 		const FVector Bend = FVector::VectorPlaneProject(Facing.UnrotateVector(Pole), Along).GetSafeNormal();
 		const double X = (D*D + Upper.SizeSquared() - Lower.SizeSquared()) / (2*D);
@@ -579,14 +592,19 @@ void AOrbitalSkiff::SeatPilot(AOrbitalCharacter& Hero)
 
 bool AOrbitalSkiff::FindExit(const AOrbitalCharacter& Hero, FVector& OutPosition) const
 {
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(SkiffExit), false, &Hero);
 	Params.AddIgnoredActor(this);
 	const FCollisionShape Capsule = FCollisionShape::MakeCapsule(Hero.GetSimpleCollisionRadius()+2.f, Hero.GetSimpleCollisionHalfHeight()+2.f);
 	for (const FVector& Local : {FVector(192,0,-34), FVector(242,0,25), FVector(0,0,230), FVector(0,155,230), FVector(0,-155,230)})
 	{
 		const FVector Target = GetActorTransform().TransformPosition(Local);
-		if (!GetWorld()->SweepTestByChannel(GetActorLocation(), Target, GetActorQuat(), ECC_Pawn, Capsule, Params)
-			&& !GetWorld()->OverlapBlockingTestByChannel(Target, FQuat::Identity, ECC_Pawn,
+		if (!World->SweepTestByChannel(GetActorLocation(), Target, GetActorQuat(), ECC_Pawn, Capsule, Params)
+			&& !World->OverlapBlockingTestByChannel(Target, FQuat::Identity, ECC_Pawn,
 				FCollisionShape::MakeSphere(Hero.GetSimpleCollisionHalfHeight()+2.f), Params))
 		{
 			OutPosition = Target;
@@ -603,7 +621,8 @@ UOrbitalSkiffTrail* AOrbitalSkiff::GetOrCreateTrail()
 		auto* Debris = NewObject<UOrbitalSkiffTrail>(this, NAME_None,
 			RF_Transient | RF_DuplicateTransient | RF_TextExportTransient);
 #if WITH_EDITOR
-		Debris->bIsEditorOnly = !GetWorld()->IsGameWorld();
+		const UWorld* World = GetWorld();
+		Debris->bIsEditorOnly = (!World || !World->IsGameWorld());
 #endif
 		Debris->RegisterComponent();
 		Trail = Debris;
@@ -613,9 +632,10 @@ UOrbitalSkiffTrail* AOrbitalSkiff::GetOrCreateTrail()
 
 void AOrbitalSkiff::ApplyContact(const FSkiffContactResult& Contact, const FVector& Gravity, AActor* SurfaceFrame)
 {
-	if (!Contact.bHit) return;
+	UWorld* World = GetWorld();
+	if (!Contact.bHit || !World) return;
 	ImpactSpin = (ImpactSpin + Contact.AngularImpulse).GetClampedToMaxSize(3.6);
-	const double Now = GetWorld()->GetTimeSeconds();
+	const double Now = World->GetTimeSeconds();
 	const double Speed = Contact.SlideVelocity.Size();
 	const bool bSkid = Contact.bGrounded && Speed > 125.;
 	const bool bStrike = Contact.ImpactSpeed > 420.f && Now >= NextStrike;
@@ -673,17 +693,30 @@ FQuat AOrbitalSkiff::AdvanceImpactSpin(const FQuat& Attitude, float Dt, bool bGr
 
 bool AOrbitalSkiff::AllowsAttitude(const FQuat& Rotation) const
 {
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return true;
+	}
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(SkiffAttitude), false, this);
 	if (APawn* ParentPawn = Cast<APawn>(GetAttachParentActor()))
 	{
 		Params.AddIgnoredActor(ParentPawn);
 	}
-	const FTransform Pose(Rotation, GetActorLocation(), GetActorScale3D());
+	const FVector Loc = GetActorLocation();
+	const FVector AbsScale = GetActorScale3D().GetAbs();
+	// Conservative bounding sphere containing all 11 FlightSections (max corner <= 482cm unscaled).
+	const float CoarseRadius = 560.f * float(AbsScale.GetMax());
+	if (!World->OverlapBlockingTestByChannel(Loc, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(CoarseRadius), Params))
+	{
+		return true;
+	}
+	const FTransform Pose(Rotation, Loc, GetActorScale3D());
 	for (const auto& Section : FlightSections(CanopyTravel))
 	{
 		const FVector P = Pose.TransformPosition(Section.Offset);
-		const auto Box = FCollisionShape::MakeBox(Section.Half * Pose.GetScale3D().GetAbs());
-		if (GetWorld()->OverlapBlockingTestByChannel(P, Rotation, ECC_Pawn, Box, Params))
+		const auto Box = FCollisionShape::MakeBox(Section.Half * AbsScale);
+		if (World->OverlapBlockingTestByChannel(P, Rotation, ECC_Pawn, Box, Params))
 		{
 			return false;
 		}
@@ -730,12 +763,20 @@ void AOrbitalSkiff::ResolveFlightTravel(
 	const FVector AbsScale = GetActorScale3D().GetAbs();
 
 	const auto Sections = FlightSections(CanopyTravel);
+	const float CoarseRadius = 560.f * float(AbsScale.GetMax());
+	const FCollisionShape CoarseSphere = FCollisionShape::MakeSphere(CoarseRadius);
 	FVector WingArm = FVector::ZeroVector;
 	auto SweepSections = [&](const FVector& Offset, const FVector& Move, FHitResult& OutFirst)
 	{
 		OutFirst = FHitResult(1.f);
 		WingArm = FVector::ZeroVector;
 		if (Move.IsNearlyZero(1e-4))
+		{
+			return false;
+		}
+		// Single broadphase sphere sweep eliminates 11 narrow-phase box sweeps in open space.
+		const FVector Center = ActorT.GetLocation() + Offset;
+		if (!World->SweepTestByChannel(Center, Center + Move, FQuat::Identity, ECC_Pawn, CoarseSphere, Params))
 		{
 			return false;
 		}

@@ -38,8 +38,6 @@ namespace
 		}
 	}
 
-	static uint8 GWeaponRoundRobin[static_cast<int32>(EWeaponAudioProfile::Count)] = {};
-
 	struct FHeavyShotSpec
 	{
 		float DurationSec = 0.34f;
@@ -132,7 +130,7 @@ void USanctumAudioSubsystem::PlaySFXAtLocation(ESanctumSFX Kind, const FVector& 
 void USanctumAudioSubsystem::PlayWeaponFire(EWeaponAudioProfile Profile, float Volume, float Pitch)
 {
 	const int32 ProfIdx = FMath::Clamp(static_cast<int32>(Profile), 0, static_cast<int32>(EWeaponAudioProfile::Count) - 1);
-	uint8& RR = GWeaponRoundRobin[ProfIdx];
+	uint8& RR = WeaponRoundRobin[ProfIdx];
 	ESanctumSFX Chosen = ESanctumSFX::RifleShot;
 
 	switch (Profile)

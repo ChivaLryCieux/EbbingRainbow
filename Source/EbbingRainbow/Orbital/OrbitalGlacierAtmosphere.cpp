@@ -250,7 +250,12 @@ void AOrbitalGlacierAtmosphere::Update(double SimTimeSeconds, const FVector& Sun
 	if (CloudShellMesh)
 	{
 		// Both sides of the opaque shell share the same ink field and simulation clock.
-		CloudShellMesh->SetRelativeScale3D(FVector(ShellRadiusCm / 50.));
+		const double ShellScale = ShellRadiusCm / 50.;
+		if (!FMath::IsNearlyEqual(ShellScale, LastCloudShellScale, 1e-4))
+		{
+			LastCloudShellScale = ShellScale;
+			CloudShellMesh->SetRelativeScale3D(FVector(ShellScale));
+		}
 		// Slot 0 is time + 1 (zero selects the editor clock), slot 1 is the weather envelope.
 		// Preserve the authored MI. Both slots follow pauses and simulation time jumps.
 		CloudShellMesh->SetCustomPrimitiveDataVector2(0, FVector2D(1. + SimTimeSeconds, LastTide.StormAlpha));
@@ -273,7 +278,12 @@ void AOrbitalGlacierAtmosphere::Update(double SimTimeSeconds, const FVector& Sun
 	if (CloudSeaMesh && bSeeSea)
 	{
 		const float InnerSeaR = FMath::Max(GroundRadiusCm, CurrentCloudSeaRadiusCm - 150.f);
-		CloudSeaMesh->SetRelativeScale3D(FVector(InnerSeaR / 50.f));
+		const float SeaScale = InnerSeaR / 50.f;
+		if (!FMath::IsNearlyEqual(SeaScale, LastCloudSeaScale, 1e-4f))
+		{
+			LastCloudSeaScale = SeaScale;
+			CloudSeaMesh->SetRelativeScale3D(FVector(SeaScale));
+		}
 		if (CloudSeaMID)
 		{
 			CloudSeaMID->SetScalarParameterValue(TEXT("SimTime"), float(SimTimeSeconds));

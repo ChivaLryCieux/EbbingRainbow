@@ -34,9 +34,9 @@ void AOrbitalPlayerController::SetupInputComponent()
 	}
 }
 
-void AOrbitalPlayerController::SetFrontEndInputMode()
+void AOrbitalPlayerController::SetFrontEndInputMode(bool bStopMovement)
 {
-	SetMovementPaused(true);
+	SetMovementPaused(true, TEXT("FrontEnd"), bStopMovement);
 	bShowMouseCursor = true;
 	bEnableClickEvents = true;
 	bEnableMouseOverEvents = true;
@@ -64,7 +64,7 @@ void AOrbitalPlayerController::UpdateRotation(float DeltaTime)
 		const float RollDeg = RotationInput.Roll;
 		RotationInput = FRotator::ZeroRotator;
 
-		if (!IsLookInputIgnored() && !bShowMouseCursor)
+		if (!IsPaused() && !IsLookInputIgnored() && !bShowMouseCursor)
 		{
 			Hero->ApplyLookDelta(YawDeg, PitchDeg, RollDeg);
 		}

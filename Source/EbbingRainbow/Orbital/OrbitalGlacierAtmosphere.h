@@ -53,6 +53,8 @@ private:
 	float GroundRadiusCm = 22275.f;
 	float OuterRadiusCm = 43200.f;
 	float CurrentCloudSeaRadiusCm = 24275.f;
+	double LastCloudShellScale = -1.0;
+	float LastCloudSeaScale = -1.f;
 	OrbitalGlacierSite::FGlacierTideState LastTide;
 
 	UPROPERTY(VisibleAnywhere, Category = "Glacier")

@@ -35,14 +35,17 @@ AArenaTestDrone::AArenaTestDrone()
 	DroneMesh->SetCollisionProfileName(TEXT("NoCollision"));
 	DroneMesh->SetCanEverAffectNavigation(false);
 	DroneMesh->SetCastShadow(true);
-	if (UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr,
-		TEXT("/Game/Fab/Sci_Fi_Drone/sci_fi_drone/StaticMeshes/sci_fi_drone.sci_fi_drone")))
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> DroneMeshFinder(
+		TEXT("/Game/Fab/Sci_Fi_Drone/sci_fi_drone/StaticMeshes/sci_fi_drone.sci_fi_drone"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> FallbackSphereFinder(
+		TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	if (DroneMeshFinder.Succeeded())
 	{
-		DroneMesh->SetStaticMesh(Mesh);
+		DroneMesh->SetStaticMesh(DroneMeshFinder.Object);
 	}
-	else if (UStaticMesh* Fallback = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")))
+	else if (FallbackSphereFinder.Succeeded())
 	{
-		DroneMesh->SetStaticMesh(Fallback);
+		DroneMesh->SetStaticMesh(FallbackSphereFinder.Object);
 	}
 
 	GlowLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("GlowLight"));

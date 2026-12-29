@@ -71,12 +71,13 @@ public:
 	bool IsCampaign() const { return bCampaign; }
 	int32 GetOrbitalDroneKills() const { return DroneKills; }
 
-	/** Cosmos 标题前端 (复用的 Hall WBP_HallHUD) 是否正在显示 / 是否处于 Esc 暂停态。 */
-	bool IsFrontEndOpen() const { return bFrontEndOpen; }
-	bool IsFrontEndPaused() const { return bFrontEndPaused; }
-	UERHallHUD* GetFrontEndScreen() const { return FrontEndScreen; }
-	/** Esc 请求：标题界面按 Esc 恢复，游玩中按 Esc 打开复用的 Hall 标题/暂停界面。 */
+	/** Cosmos 标题前端 (复用的 Hall WBP_HallHUD) 是否正在显示 / 是否处于 Esc 暂停态（委托 UOrbitalFrontEndSubsystem）。 */
+	bool IsFrontEndOpen() const;
+	bool IsFrontEndPaused() const;
+	UERHallHUD* GetFrontEndScreen() const;
+	/** Esc 请求：委托 UOrbitalFrontEndSubsystem 路由标题/暂停/设置/模态关闭链路。 */
 	void HandleEscapeRequest(class AOrbitalPlayerController* PC);
+	void SetEnteredFromFrontEnd(bool bInEntered) { bEntered = bInEntered; }
 
 protected:
 	friend class UERSmokeDriverSubsystem;
@@ -97,8 +98,6 @@ private:
 	void SpawnOrbitalDrones(int32 Seed);
 	void SpawnGuideRobotNPC(AOrbitalOasisHall* Hall);
 	bool ShouldSkipGuideNPCSpawn() const;
-	void ShowFrontEnd(APlayerController* PC, bool bFromPause);
-	void EnterOrbitalFromFrontEnd();
 
 	UPROPERTY()
 	TObjectPtr<AOrbitalStageActor> StageActor;
@@ -113,14 +112,10 @@ private:
 	TArray<TObjectPtr<ASanctumDrone>> Drones;
 	TSet<TWeakObjectPtr<ASanctumDrone>> OasisStickDrones;
 
-	UPROPERTY(Transient)
-	TObjectPtr<UERHallHUD> FrontEndScreen;
-
 	UPROPERTY() TObjectPtr<ASanctumEncounter> Interior;
 	bool bInReliquary = false;
 	bool bCampaign = false;
 	float ReturnDelay = 0.f;
 	int32 DroneKills = 0;
-	bool bFrontEndOpen = false;
-	bool bFrontEndPaused = false;
+	int32 NextDroneRelicKillThreshold = 2;
 };

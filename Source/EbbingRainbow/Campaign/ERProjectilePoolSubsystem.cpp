@@ -56,6 +56,17 @@ ASanctumProjectile* UERProjectilePoolSubsystem::AcquireProjectile(
 	ASanctumProjectile* Spawned = World->SpawnActor<ASanctumProjectile>(Location, Rotation, SpawnParams);
 	if (Spawned)
 	{
+		if (AllProjectiles.Num() >= MaxPooledProjectiles)
+		{
+			AllProjectiles.RemoveAllSwap([](const TObjectPtr<ASanctumProjectile>& Ptr) { return !IsValid(Ptr); });
+			for (auto It = PooledSet.CreateIterator(); It; ++It)
+			{
+				if (!IsValid(*It))
+				{
+					It.RemoveCurrent();
+				}
+			}
+		}
 		if (AllProjectiles.Num() < MaxPooledProjectiles)
 		{
 			AllProjectiles.Add(Spawned);

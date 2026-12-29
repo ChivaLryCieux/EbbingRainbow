@@ -9,6 +9,7 @@
 #include "Orbital/OrbitalTerrainMesh.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Core/ERAssetCatalog.h"
 #include "Core/ERLog.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
@@ -212,10 +213,10 @@ FOrbitalBuilder::FOrbitalBuilder(AOrbitalStageActor& InStage)
 	for (int32 I = 0; I < Count; ++I)
 	{
 		const TCHAR* Path = Paths[FMath::Min(I, int32(Cyan))];
-		auto* Base = LoadObject<UMaterialInterface>(nullptr, Path);
+		auto* Base = UERAssetCatalog::Load<UMaterialInterface>(&Stage, Path);
 		if (!Base && I == Glass)
 		{
-			Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Voxel/Materials/M_Voxel_Glass.M_Voxel_Glass"));
+			Base = UERAssetCatalog::Load<UMaterialInterface>(&Stage, TEXT("/Game/Voxel/Materials/M_Voxel_Glass.M_Voxel_Glass"));
 		}
 		if (!Base)
 		{
@@ -223,6 +224,11 @@ FOrbitalBuilder::FOrbitalBuilder(AOrbitalStageActor& InStage)
 			continue;
 		}
 		auto* MID = UMaterialInstanceDynamic::Create(Base, &Stage);
+		if (!MID)
+		{
+			continue;
+		}
+		Stage.RegisterRootedMaterial(MID);
 		Materials[I] = MID;
 		if (I < Glass)
 		{
@@ -419,10 +425,15 @@ void FOrbitalBuilder::Lamp(FVector Local, EFinish Light)
 
 AOrbitalGravityZone* FOrbitalBuilder::Zone()
 {
+	UWorld* World = Stage.GetWorld();
+	if (!World)
+	{
+		return nullptr;
+	}
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	const FTransform WorldT = Frame * BodyWorldTransform;
-	auto* Field = Stage.GetWorld()->SpawnActor<AOrbitalGravityZone>(WorldT.GetLocation(), WorldT.Rotator(), Params);
+	auto* Field = World->SpawnActor<AOrbitalGravityZone>(WorldT.GetLocation(), WorldT.Rotator(), Params);
 	if (Field)
 	{
 		if (CurrentAttachmentOwner && CurrentAttachmentOwner != &Stage)
@@ -436,10 +447,15 @@ AOrbitalGravityZone* FOrbitalBuilder::Zone()
 
 void FOrbitalBuilder::Target(FVector Local, EFinish Light)
 {
+	UWorld* World = Stage.GetWorld();
+	if (!World)
+	{
+		return;
+	}
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	const FVector WorldPos = BodyWorldTransform.TransformPosition(Frame.TransformPosition(Local));
-	auto* Core = Stage.GetWorld()->SpawnActor<AOrbitalTargetCore>(WorldPos, FRotator::ZeroRotator, Params);
+	auto* Core = World->SpawnActor<AOrbitalTargetCore>(WorldPos, FRotator::ZeroRotator, Params);
 	if (Core)
 	{
 		if (CurrentAttachmentOwner && CurrentAttachmentOwner != &Stage)
@@ -505,10 +521,15 @@ void FOrbitalBuilder::PlanetMonolith(const AOrbitalGravityZone& Field, FVector U
 	Kit(Tetra, {0, 0, 96 + SpireH + 92}, FVector(0.45), FRotator(0, Stream.FRandRange(0.f, 180.f), 18).Quaternion());
 
 	// 顶部发光方块改为可射击独立 Actor（击碎后熄灭光源并掉落一颗「铀电池」）
+	UWorld* World = Stage.GetWorld();
+	if (!World)
+	{
+		return;
+	}
 	const FTransform CubeWorld = FTransform(FVector(0, 0, 96 + SpireH + 26)) * Frame * BodyWorldTransform;
 	FActorSpawnParameters CubeParams;
 	CubeParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	if (AOrbitalMonolithCube* TopCube = Stage.GetWorld()->SpawnActor<AOrbitalMonolithCube>(
+	if (AOrbitalMonolithCube* TopCube = World->SpawnActor<AOrbitalMonolithCube>(
 		CubeWorld.GetLocation(), CubeWorld.Rotator(), CubeParams))
 	{
 		if (CurrentAttachmentOwner && CurrentAttachmentOwner != &Stage)

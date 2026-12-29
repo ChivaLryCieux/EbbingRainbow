@@ -147,6 +147,10 @@ private:
 	float SweepProgress = 1.0f;
 	float ElapsedTime = 0.0f;
 	bool bWasHovered = false;
+	bool bWasPressed = false;
+	bool bWasEnabled = true;
+	bool bVisualDirty = true;
+	bool bFontApplied = false;
 	bool bBuilt = false;
 	bool bDelegatesBound = false;
 };

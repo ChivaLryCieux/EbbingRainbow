@@ -18,6 +18,7 @@ class EBBINGRAINBOW_API ASanctumRifle : public ASanctumProjectileWeapon
 
 public:
 	ASanctumRifle();
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	void DisableMuzzleLight();
 	const TSubclassOf<UAnimInstance>& GetFirstPersonAnimInstanceClass() const { return FirstPersonAnimInstanceClass; }
@@ -30,8 +31,11 @@ private:
 	virtual void UpdateWeaponPose(float DeltaSeconds) override;
 	virtual void PlayShot(ASanctumCharacter* Hero) override;
 	virtual void TickWeaponEffects(float DeltaSeconds) override;
+	void ResetReloadPose();
 	void UpdateReloadPose();
 	int32 ReloadMontageID = INDEX_NONE;
+	TWeakObjectPtr<class USkeletalMeshComponent> BoundFPMesh;
+	FDelegateHandle BoneTransformsFinalizedHandle;
 
 	UPROPERTY()
 	TObjectPtr<USceneComponent> FirstPersonPivot;

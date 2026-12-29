@@ -81,4 +81,7 @@ protected:
 	virtual int32 GetSynthesisVersion() const override { return 4; }
 	virtual bool WantsSpatialAttenuation() const override { return true; }
 	virtual void SynthesizeAll() override;
+
+private:
+	uint8 WeaponRoundRobin[static_cast<int32>(EWeaponAudioProfile::Count)] = {};
 };

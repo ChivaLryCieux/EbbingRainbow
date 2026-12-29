@@ -1,4 +1,5 @@
 #include "Orbital/OrbitalMeadowStreamer.h"
+#include "Core/ERAssetCatalog.h"
 #include "Orbital/OrbitalLocalISM.h"
 #include "Orbital/OrbitalHabitat.h"
 #include "Orbital/OrbitalOasisGameplay.h"
@@ -209,6 +210,11 @@ void UOrbitalMeadowStreamer::SampleSurfaceStatic(int32 Strip, double X, double Y
 
 void UOrbitalMeadowStreamer::SampleSurface(int32 Strip, double X, double Y, FVector& OutLocalPosCm, FVector& OutInwardNormal) const
 {
+	if (SurfaceVertsCm.IsEmpty())
+	{
+		SampleSurfaceStatic(Strip, X, Y, OutLocalPosCm, OutInwardNormal);
+		return;
+	}
 	const double HalfWidthM = RadiusM * SectorRad * 0.5;
 	const double UFull = (FMath::Clamp(X, -HalfLengthM, HalfLengthM - 1e-4) + HalfLengthM) / DX;
 	const double VFull = FMath::Clamp(Y, -HalfWidthM, HalfWidthM - 1e-4) / (DA * RadiusM) + double(NA) * 0.5;
@@ -356,8 +362,8 @@ void UOrbitalMeadowStreamer::BuildLayers()
 	OwnedComponents.Reset();
 	Layers.Reset();
 
-	UMaterialInterface* GroundCoverMat = Cast<UMaterialInterface>(FSoftObjectPath(GGroundCoverMatPath).TryLoad());
-	UMaterialInterface* FineGrassMat = Cast<UMaterialInterface>(FSoftObjectPath(GFineGrassMatPath).TryLoad());
+	UMaterialInterface* GroundCoverMat = UERAssetCatalog::Load<UMaterialInterface>(this, GGroundCoverMatPath);
+	UMaterialInterface* FineGrassMat = UERAssetCatalog::Load<UMaterialInterface>(this, GFineGrassMatPath);
 	bHasLocalWindMaterials = (GroundCoverMat != nullptr);
 
 	auto AddLayer = [&](const FString& Label, UStaticMesh* Mesh, UMaterialInterface* Mat, ELayerKind Kind,
@@ -390,7 +396,7 @@ void UOrbitalMeadowStreamer::BuildLayers()
 	};
 
 	// Single source of truth: read level 2's LGT_MWAM_Grass when available.
-	const ULandscapeGrassType* GrassType = Cast<ULandscapeGrassType>(FSoftObjectPath(GGrassTypePath).TryLoad());
+	const ULandscapeGrassType* GrassType = UERAssetCatalog::Load<ULandscapeGrassType>(this, GGrassTypePath);
 	if (GrassType && GrassType->GrassVarieties.Num() > 0)
 	{
 		for (int32 I = 0; I < GrassType->GrassVarieties.Num(); ++I)
@@ -426,7 +432,7 @@ void UOrbitalMeadowStreamer::BuildLayers()
 		for (int32 I = 0; I < int32(UE_ARRAY_COUNT(GFallbackVarieties)); ++I)
 		{
 			const FFallbackVariety& FV = GFallbackVarieties[I];
-			UStaticMesh* Mesh = Cast<UStaticMesh>(FSoftObjectPath(FV.AssetPath).TryLoad());
+			UStaticMesh* Mesh = UERAssetCatalog::Load<UStaticMesh>(this, FV.AssetPath);
 			if (!Mesh)
 			{
 				continue;
@@ -451,7 +457,7 @@ void UOrbitalMeadowStreamer::BuildLayers()
 	for (int32 I = 0; I < int32(UE_ARRAY_COUNT(GFineGrassVarieties)); ++I)
 	{
 		const FFallbackVariety& FV = GFineGrassVarieties[I];
-		UStaticMesh* Mesh = Cast<UStaticMesh>(FSoftObjectPath(FV.AssetPath).TryLoad());
+		UStaticMesh* Mesh = UERAssetCatalog::Load<UStaticMesh>(this, FV.AssetPath);
 		if (!Mesh)
 		{
 			continue;
@@ -479,7 +485,7 @@ void UOrbitalMeadowStreamer::BuildLayers()
 		{
 			continue;
 		}
-		UStaticMesh* Mesh = Cast<UStaticMesh>(FSoftObjectPath(FV.AssetPath).TryLoad());
+		UStaticMesh* Mesh = UERAssetCatalog::Load<UStaticMesh>(this, FV.AssetPath);
 		if (!Mesh)
 		{
 			continue;
@@ -503,7 +509,7 @@ void UOrbitalMeadowStreamer::BuildLayers()
 	for (int32 I = 0; I < int32(UE_ARRAY_COUNT(GFarVarieties)); ++I)
 	{
 		const FFallbackVariety& FV = GFarVarieties[I];
-		UStaticMesh* Mesh = Cast<UStaticMesh>(FSoftObjectPath(FV.AssetPath).TryLoad());
+		UStaticMesh* Mesh = UERAssetCatalog::Load<UStaticMesh>(this, FV.AssetPath);
 		if (!Mesh)
 		{
 			continue;
@@ -776,8 +782,11 @@ void UOrbitalMeadowStreamer::RemoveCell(FVarietyLayer& Layer, const FIntVector& 
 	FTileInstances Tile;
 	if (Layer.ActiveCells.RemoveAndCopyValue(CellKey, Tile) && !Tile.Ids.IsEmpty())
 	{
-		Layer.Component->RemoveInstancesById(Tile.Ids, false);
-		Layer.InstanceTotal -= Tile.Ids.Num();
+		if (IsValid(Layer.Component))
+		{
+			Layer.Component->RemoveInstancesById(Tile.Ids, false);
+		}
+		Layer.InstanceTotal = FMath::Max(0, Layer.InstanceTotal - Tile.Ids.Num());
 	}
 }
 
@@ -840,7 +849,7 @@ void UOrbitalMeadowStreamer::UpdateTier(
 		{
 			const double Altitude = RadiusM - FMath::Sqrt(CenterM.Y * CenterM.Y + CenterM.Z * CenterM.Z);
 			const double Inner = FMath::Sqrt(FMath::Max(0., FMath::Square(double(MinRadiusM)) - Altitude * Altitude));
-			const double Arc = 2. * RadiusM * FMath::Asin(MaxRadiusM / (2. * RadiusM));
+			const double Arc = 2. * RadiusM * FMath::Asin(FMath::Clamp(double(MaxRadiusM) / (2. * RadiusM), -1., 1.));
 			ComputeDesiredCells(LocalCm, TileSizeM, FMath::Max(0., Inner - Margin), Arc + Margin, State.DesiredCells);
 		}
 
@@ -862,14 +871,30 @@ void UOrbitalMeadowStreamer::UpdateTier(
 				if (MatchesTier(Layer.Kind)) ClearLayer(Layer);
 			}
 		}
-		else
+		else if (!ToRemove.IsEmpty())
 		{
 			for (const FIntVector& Key : ToRemove)
 			{
 				State.BuiltCells.Remove(Key);
-				for (FVarietyLayer& Layer : Layers)
+			}
+			// Batch all departing instance IDs per layer into one ISM RemoveInstancesById submission.
+			TArray<FPrimitiveInstanceId> LayerRemovals;
+			for (FVarietyLayer& Layer : Layers)
+			{
+				if (!MatchesTier(Layer.Kind)) continue;
+				LayerRemovals.Reset();
+				for (const FIntVector& Key : ToRemove)
 				{
-					if (MatchesTier(Layer.Kind)) RemoveCell(Layer, Key);
+					FTileInstances Tile;
+					if (Layer.ActiveCells.RemoveAndCopyValue(Key, Tile) && !Tile.Ids.IsEmpty())
+					{
+						LayerRemovals.Append(Tile.Ids);
+						Layer.InstanceTotal = FMath::Max(0, Layer.InstanceTotal - Tile.Ids.Num());
+					}
+				}
+				if (!LayerRemovals.IsEmpty() && IsValid(Layer.Component))
+				{
+					Layer.Component->RemoveInstancesById(LayerRemovals, false);
 				}
 			}
 		}
@@ -911,7 +936,7 @@ void UOrbitalMeadowStreamer::UpdateTier(
 	TArray<FTransform> Batch;
 	for (FVarietyLayer& Layer : Layers)
 	{
-		if (!MatchesTier(Layer.Kind)) continue;
+		if (!MatchesTier(Layer.Kind) || !IsValid(Layer.Component) || !Layer.Component->GetStaticMesh()) continue;
 		Batch.Reset();
 		TArray<int32, TInlineAllocator<32>> Counts;
 		const FBox MeshBox = Layer.Component->GetStaticMesh()->GetBounds().GetBox();

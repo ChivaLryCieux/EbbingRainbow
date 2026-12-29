@@ -102,6 +102,9 @@ private:
 	void DrawEndingOverlay(AERLayerGameModeBase* GM, float W, float H, float S, bool bWon);
 
 	TMap<TWeakObjectPtr<const AActor>, FEnemyBarVisCache> EnemyBarVisCache;
+	TArray<AActor*> ScratchCombatEnemies;
+	TArray<FVector2D> ScratchIconPts;
+	TArray<FName> ScratchUnlockedWeapons;
 	FName CachedDialogueNodeId = NAME_None;
 	FString CachedDialogueText;
 	float CachedDialogueWrapW = -1.f;

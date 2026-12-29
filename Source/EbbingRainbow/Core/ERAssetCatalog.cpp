@@ -16,6 +16,13 @@ UERAssetCatalog* UERAssetCatalog::Get(const UObject* WorldContextObject)
 	return World->GetGameInstance() ? World->GetGameInstance()->GetSubsystem<UERAssetCatalog>() : nullptr;
 }
 
+void UERAssetCatalog::Deinitialize()
+{
+	Cache.Reset();
+	FailedPaths.Reset();
+	Super::Deinitialize();
+}
+
 UObject* UERAssetCatalog::LoadAsset(const TCHAR* Path)
 {
 	if (!Path || !*Path)
@@ -39,16 +46,20 @@ UObject* UERAssetCatalog::LoadAsset(const FSoftObjectPath& Path)
 			return Obj;
 		}
 	}
+	if (FailedPaths.Contains(Path))
+	{
+		return nullptr;
+	}
 
 	UObject* Obj = Path.TryLoad();
 	if (Obj)
 	{
 		Cache.Add(Path, Obj);
 	}
-	else if (!Cache.Contains(Path))
+	else
 	{
-		// 只告警一次, 失败路径也记入缓存避免反复尝试
-		Cache.Add(Path, nullptr);
+		// 只告警一次, 失败路径记入 FailedPaths 避免反复 TryLoad
+		FailedPaths.Add(Path);
 		UE_LOG(LogEbbingRainbow, Warning, TEXT("[AssetCatalog] 加载失败: %s"), *Path.ToString());
 	}
 	return Obj;

@@ -944,12 +944,19 @@ void UERHallHUD::RebuildDebugActionList()
 		Btn->SetResonantHudStyle(true, true);
 		Btn->SetMinSize(220.0f, 0.0f);
 		Btn->SetUrgent(Entry.ActiveProvider ? Entry.ActiveProvider() : false);
-		Btn->SetNativeClick([this, I]()
+		TWeakObjectPtr<UERHallHUD> WeakSelf(this);
+		Btn->SetNativeClick([WeakSelf, I]()
 		{
-			if (DebugActions.IsValidIndex(I) && DebugActions[I].Action)
+			if (UERHallHUD* Self = WeakSelf.Get())
 			{
-				DebugActions[I].Action();
-				RefreshDebugActions();
+				if (Self->DebugActions.IsValidIndex(I) && Self->DebugActions[I].Action)
+				{
+					Self->DebugActions[I].Action();
+					if (WeakSelf.IsValid())
+					{
+						Self->RefreshDebugActions();
+					}
+				}
 			}
 		});
 		DebugActionListBox->AddChildToVerticalBox(Btn)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 6.0f));

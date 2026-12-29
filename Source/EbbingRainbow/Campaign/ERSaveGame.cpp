@@ -73,6 +73,10 @@ bool UERSaveSubsystem::SaveCharacterAndWorld(const FString& SlotPrefix, int32 Us
 		CharSave->UnlockedWeaponIds = WepSub->GetUnlockedWeaponIds();
 		CharSave->EquippedWeaponId = WepSub->GetEquippedWeaponId();
 	}
+	if (const UERDialogueSubsystem* DlgSub = UERDialogueSubsystem::Get(this))
+	{
+		WorldSave->TriggeredPassiveNpcIds = DlgSub->GetTriggeredPassiveNpcIds();
+	}
 	WorldSave->WorldStage = WorldStage;
 	WorldSave->DefeatedBossIds = DefeatedBossIds.Array();
 
@@ -96,31 +100,30 @@ bool UERSaveSubsystem::LoadCharacterAndWorld(const FString& SlotPrefix, int32 Us
 	if (UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
 	{
 		RunSub->BeginNewCampaign(WorldSave->WorldSeed);
-		RunSub->SetLegacyBuildCounters(CharSave->Power, CharSave->Haste, CharSave->Vitality);
-		RunSub->SetHealthAndMax(CharSave->Health, CharSave->MaxHealth);
-		for (const TPair<FName, int32>& Pair : CharSave->RelicStacks)
+		// 有 RelicStacks 时只按堆叠重放，禁止先 SetLegacyBuildCounters 再 ApplyRelicById（否则属性与遗物每次读档翻倍）
+		if (!CharSave->RelicStacks.IsEmpty())
 		{
-			for (int32 K = 0; K < Pair.Value; ++K)
+			for (const TPair<FName, int32>& Pair : CharSave->RelicStacks)
 			{
-				RunSub->ApplyRelicById(Pair.Key);
+				for (int32 K = 0; K < Pair.Value; ++K)
+				{
+					RunSub->ApplyRelicById(Pair.Key);
+				}
 			}
+		}
+		else if (CharSave->Power > 0 || CharSave->Haste > 0 || CharSave->Vitality > 0)
+		{
+			RunSub->SetLegacyBuildCounters(CharSave->Power, CharSave->Haste, CharSave->Vitality);
 		}
 		RunSub->SetHealthAndMax(CharSave->Health, CharSave->MaxHealth);
 	}
 	if (UERInventorySubsystem* InvSub = UERInventorySubsystem::Get(this))
 	{
-		InvSub->ClearInventory();
-		for (const FERInventorySlot& Slot : CharSave->InventorySlots)
-		{
-			if (!Slot.IsEmpty())
-			{
-				int32 Rem = 0;
-				InvSub->AddItem(Slot.ItemId, Slot.Count, Rem);
-			}
-		}
+		InvSub->RestoreSlots(CharSave->InventorySlots);
 	}
 	if (UERWeaponSubsystem* WepSub = UERWeaponSubsystem::Get(this))
 	{
+		WepSub->ResetForNewCampaign();
 		for (const FName& Id : CharSave->UnlockedWeaponIds)
 		{
 			WepSub->UnlockWeapon(Id);
@@ -129,6 +132,10 @@ bool UERSaveSubsystem::LoadCharacterAndWorld(const FString& SlotPrefix, int32 Us
 		{
 			WepSub->EquipWeapon(CharSave->EquippedWeaponId);
 		}
+	}
+	if (UERDialogueSubsystem* DlgSub = UERDialogueSubsystem::Get(this))
+	{
+		DlgSub->RestorePassiveTriggers(WorldSave->TriggeredPassiveNpcIds);
 	}
 	WorldStage = FMath::Max(0, WorldSave->WorldStage);
 	DefeatedBossIds.Reset();
@@ -155,6 +162,10 @@ void UERSaveSubsystem::ResetAllForNewCampaign(int32 NewSeed)
 	if (UERDialogueSubsystem* DlgSub = UERDialogueSubsystem::Get(this))
 	{
 		DlgSub->ResetPassiveTriggers();
+	}
+	if (UERWeaponSubsystem* WepSub = UERWeaponSubsystem::Get(this))
+	{
+		WepSub->ResetForNewCampaign();
 	}
 	WorldStage = 0;
 	DefeatedBossIds.Reset();

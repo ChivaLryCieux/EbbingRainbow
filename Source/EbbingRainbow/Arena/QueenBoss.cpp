@@ -71,7 +71,7 @@ AQueenBoss::AQueenBoss()
 
 	BodyBlocker = CreateDefaultSubobject<USphereComponent>(TEXT("BodyHit"));
 	BodyBlocker->InitSphereRadius(258.f);
-	BodyBlocker->SetupAttachment(Root);
+	BodyBlocker->SetupAttachment(BodyPivot);
 	BodyBlocker->SetRelativeLocation(FVector(0.f, 0.f, 315.f));
 	BodyBlocker->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	BodyBlocker->SetCollisionObjectType(ECC_WorldDynamic);
@@ -101,7 +101,7 @@ AQueenBoss::AQueenBoss()
 	CoreLight->SetIntensity(6.f);
 
 	SiloLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("SiloLight"));
-	SiloLight->SetupAttachment(Root);
+	SiloLight->SetupAttachment(BodyPivot);
 	SiloLight->SetMobility(EComponentMobility::Movable);
 	SiloLight->SetRelativeLocation(FVector(-250.f, 0.f, 540.f));
 	SiloLight->SetUseInverseSquaredFalloff(false);
@@ -227,6 +227,17 @@ void AQueenBoss::AssembleVisuals()
 
 	USceneComponent* HeadPivot = CreatePartPivot(TEXT("Head"), HeadPivotLocation);
 	AttachVisualPart(TEXT("Head"), HeadPivot, HeadPivotLocation, true);
+	if (HeadPivot)
+	{
+		if (WeakPoint)
+		{
+			WeakPoint->AttachToComponent(HeadPivot, FAttachmentTransformRules::KeepWorldTransform);
+		}
+		if (CoreLight)
+		{
+			CoreLight->AttachToComponent(HeadPivot, FAttachmentTransformRules::KeepWorldTransform);
+		}
+	}
 
 	USceneComponent* AbdomenPivot = CreatePartPivot(TEXT("Abdomen"), AbdomenPivotLocation);
 	AttachVisualPart(TEXT("Abdomen"), AbdomenPivot, AbdomenPivotLocation, true);
@@ -545,9 +556,13 @@ float AQueenBoss::TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent
 		return FinalDamage;
 	}
 	static const float Thresholds[2] = { 0.65f, 0.32f };
+	const int32 PrevPhase = Phase;
 	while (Phase < 3 && HP <= MaxHP * Thresholds[Phase - 1])
 	{
 		++Phase;
+	}
+	if (Phase > PrevPhase)
+	{
 		TriggerStagger();
 	}
 	return FinalDamage;
@@ -652,7 +667,7 @@ void AQueenBoss::Tick(float DeltaSeconds)
 			}
 			if (StompMarker)
 			{
-				StompMarker->Destroy();
+				StompMarker->DeactivateToPool();
 				StompMarker = nullptr;
 			}
 			StompLift = 0.f;
@@ -683,6 +698,11 @@ void AQueenBoss::Tick(float DeltaSeconds)
 		if (Player)
 		{
 			TickMissileLaunch(Player, Dt, Distance);
+		}
+		else
+		{
+			// 无有效目标时直接收尾，避免永久死锁在 MissileLaunch 状态
+			MissilesSpawned = SalvoCount;
 		}
 		if (MissilesSpawned >= SalvoCount && StateTime > NextMissileTime + 0.42f)
 		{

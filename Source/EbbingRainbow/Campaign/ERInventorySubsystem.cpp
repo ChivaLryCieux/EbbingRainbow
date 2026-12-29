@@ -213,14 +213,25 @@ int32 UERInventorySubsystem::HitTestSlot(float MouseX, float MouseY, float ViewW
 	{
 		return INDEX_NONE;
 	}
-	for (int32 I = 0; I < SlotCount; ++I)
+	const FInventoryMetrics M = ComputeMetrics(ViewW, ViewH);
+	const float Step = M.Cell + M.Gap;
+	if (Step <= KINDA_SMALL_NUMBER || MouseX < M.GridLeft || MouseY < M.GridTop)
 	{
-		if (GetSlotRect(I, ViewW, ViewH).Contains(MouseX, MouseY))
-		{
-			return I;
-		}
+		return INDEX_NONE;
 	}
-	return INDEX_NONE;
+	const int32 Col = FMath::FloorToInt((MouseX - M.GridLeft) / Step);
+	const int32 Row = FMath::FloorToInt((MouseY - M.GridTop) / Step);
+	if (Col < 0 || Col >= Columns || Row < 0 || Row >= Rows)
+	{
+		return INDEX_NONE;
+	}
+	const float LocalX = MouseX - (M.GridLeft + float(Col) * Step);
+	const float LocalY = MouseY - (M.GridTop + float(Row) * Step);
+	if (LocalX > M.Cell || LocalY > M.Cell)
+	{
+		return INDEX_NONE;
+	}
+	return Row * Columns + Col;
 }
 
 bool UERInventorySubsystem::IsInsidePanel(float MouseX, float MouseY, float ViewW, float ViewH)
@@ -425,26 +436,38 @@ void UERInventorySubsystem::ClearInventory()
 	OnInventoryChanged.Broadcast();
 }
 
+void UERInventorySubsystem::RestoreSlots(const TArray<FERInventorySlot>& SavedSlots)
+{
+	EnsureSlotArraySize();
+	for (FERInventorySlot& Slot : Slots)
+	{
+		Slot.Clear();
+	}
+	CursorStack.Clear();
+	CursorOriginSlot = INDEX_NONE;
+	CloseContextMenu();
+	PickupFeed.Reset();
+
+	const ER::Campaign::FERItemCatalog& Catalog = ER::Campaign::FERItemCatalog::Get();
+	const int32 CopyCount = FMath::Min(SlotCount, SavedSlots.Num());
+	for (int32 I = 0; I < CopyCount; ++I)
+	{
+		const FERInventorySlot& Src = SavedSlots[I];
+		if (!Src.IsEmpty() && Catalog.FindItem(Src.ItemId))
+		{
+			Slots[I].ItemId = Src.ItemId;
+			Slots[I].Count = FMath::Clamp(Src.Count, 1, GetMaxStackForItem(Src.ItemId));
+		}
+	}
+	OnInventoryChanged.Broadcast();
+}
+
 void UERInventorySubsystem::QuickSortInventory()
 {
 	EnsureSlotArraySize();
 	CloseContextMenu();
-	// 整理前先将光标手持物品并入背包，避免丢失或漏排序
-	if (!CursorStack.IsEmpty())
-	{
-		int32 Rem = 0;
-		AddItemInternal(CursorStack.ItemId, CursorStack.Count, Rem, false);
-		if (Rem <= 0)
-		{
-			CursorStack.Clear();
-			CursorOriginSlot = INDEX_NONE;
-		}
-		else
-		{
-			CursorStack.Count = Rem;
-		}
-	}
 
+	// 先合并 50 格已有未满堆叠，腾出空格后再并入 CursorStack，避免满格散堆导致光标物品残留
 	TMap<FName, int32> Totals;
 	for (const FERInventorySlot& Slot : Slots)
 	{
@@ -487,6 +510,61 @@ void UERInventorySubsystem::QuickSortInventory()
 			Slots[WriteIdx].Count = Take;
 			Left -= Take;
 			++WriteIdx;
+		}
+	}
+
+	// 将光标手持物品并入整理后空出的槽位；若成功并入且需保持整体顺序，则再紧凑重排一次
+	if (!CursorStack.IsEmpty())
+	{
+		int32 Rem = 0;
+		const int32 Added = AddItemInternal(CursorStack.ItemId, CursorStack.Count, Rem, false);
+		if (Rem <= 0)
+		{
+			CursorStack.Clear();
+			CursorOriginSlot = INDEX_NONE;
+		}
+		else
+		{
+			CursorStack.Count = Rem;
+		}
+		if (Added > 0)
+		{
+			Totals.Reset();
+			for (const FERInventorySlot& Slot : Slots)
+			{
+				if (!Slot.IsEmpty())
+				{
+					Totals.FindOrAdd(Slot.ItemId) += Slot.Count;
+				}
+			}
+			OrderedIds.Reset();
+			Totals.GetKeys(OrderedIds);
+			OrderedIds.Sort([&Catalog](const FName& A, const FName& B)
+			{
+				const FERItemRow* RowA = Catalog.FindItem(A);
+				const FERItemRow* RowB = Catalog.FindItem(B);
+				const int32 OrderA = RowA ? RowA->SortOrder : MAX_int32;
+				const int32 OrderB = RowB ? RowB->SortOrder : MAX_int32;
+				return (OrderA != OrderB) ? (OrderA < OrderB) : A.LexicalLess(B);
+			});
+			for (FERInventorySlot& Slot : Slots)
+			{
+				Slot.Clear();
+			}
+			WriteIdx = 0;
+			for (const FName& Id : OrderedIds)
+			{
+				int32 Left = Totals.FindRef(Id);
+				const int32 MaxStack = GetMaxStackForItem(Id);
+				while (Left > 0 && WriteIdx < SlotCount)
+				{
+					const int32 Take = FMath::Min(MaxStack, Left);
+					Slots[WriteIdx].ItemId = Id;
+					Slots[WriteIdx].Count = Take;
+					Left -= Take;
+					++WriteIdx;
+				}
+			}
 		}
 	}
 
@@ -823,20 +901,37 @@ FERInventoryRect UERInventorySubsystem::GetContextMenuOptionRect(int32 OptionInd
 
 int32 UERInventorySubsystem::HitTestContextMenu(float MouseX, float MouseY, float ViewW, float ViewH) const
 {
-	if (!IsContextMenuOpen())
+	if (!IsContextMenuOpen() || ViewW <= 0.f || ViewH <= 0.f)
+	{
+		return INDEX_NONE;
+	}
+	const FERInventoryRect Menu = GetContextMenuRect(ViewW, ViewH);
+	if (!Menu.Contains(MouseX, MouseY))
 	{
 		return INDEX_NONE;
 	}
 	TArray<EERInventoryMenuAction> Actions;
 	GetContextMenuActions(ContextMenuSlot, Actions);
-	for (int32 I = 0; I < Actions.Num(); ++I)
+	const float S = FMath::Min(ViewW / 1520.f, ViewH / 870.f);
+	const float Pad = 4.f * S;
+	const float OptH = 30.f * S;
+	const float Gap = 2.f * S;
+	if (MouseX < Menu.Left + Pad || MouseX > Menu.Left + Menu.Width - Pad)
 	{
-		if (GetContextMenuOptionRect(I, ViewW, ViewH).Contains(MouseX, MouseY))
-		{
-			return I;
-		}
+		return INDEX_NONE;
 	}
-	return INDEX_NONE;
+	const float RelY = MouseY - (Menu.Top + Pad);
+	const float Step = OptH + Gap;
+	if (RelY < 0.f || Step <= KINDA_SMALL_NUMBER)
+	{
+		return INDEX_NONE;
+	}
+	const int32 Idx = FMath::FloorToInt(RelY / Step);
+	if (!Actions.IsValidIndex(Idx))
+	{
+		return INDEX_NONE;
+	}
+	return (RelY - float(Idx) * Step <= OptH) ? Idx : INDEX_NONE;
 }
 
 bool UERInventorySubsystem::ExecuteContextMenuAction(int32 OptionIndex, AERLayerGameModeBase& GM, APlayerController* PC)
@@ -920,7 +1015,7 @@ void UERInventorySubsystem::OpenInventory(AERLayerGameModeBase& GM, APlayerContr
 	HoveredSlot = INDEX_NONE;
 	bSortHovered = false;
 	bCloseHovered = false;
-	GM.PauseMovement(true);
+	GM.PauseMovement(true, TEXT("Inventory"));
 	GM.SetInventoryInput(PC, true);
 	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
 	{
@@ -943,7 +1038,7 @@ void UERInventorySubsystem::CloseInventory(AERLayerGameModeBase& GM, APlayerCont
 	LastClosedFrame = GFrameCounter;
 	bHasClosedFrame = true;
 	GM.SetInventoryInput(PC, false);
-	GM.PauseMovement(false);
+	GM.PauseMovement(false, TEXT("Inventory"));
 }
 
 void UERInventorySubsystem::ToggleInventory(AERLayerGameModeBase& GM, APlayerController* PC)
@@ -961,6 +1056,8 @@ void UERInventorySubsystem::ToggleInventory(AERLayerGameModeBase& GM, APlayerCon
 void UERInventorySubsystem::ResetModalState()
 {
 	ReturnCursorStackToInventory(nullptr, nullptr);
+	CursorStack.Clear();
+	CursorOriginSlot = INDEX_NONE;
 	CloseContextMenu();
 	bInventoryOpen = false;
 	HoveredSlot = INDEX_NONE;

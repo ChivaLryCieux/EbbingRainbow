@@ -117,7 +117,7 @@ void AERLayerPlayerController::SetGameplayInputMode()
 
 void AERLayerPlayerController::SetLoadingInputMode(UUserWidget* ScreenWidget)
 {
-	SetMovementPaused(true);
+	SetMovementPaused(true, TEXT("Loading"));
 	bShowMouseCursor = true;
 	bEnableClickEvents = true;
 	bEnableMouseOverEvents = true;
@@ -159,11 +159,11 @@ void AERLayerPlayerController::SetModalInputMode(bool bActive)
 	}
 }
 
-void AERLayerPlayerController::SetMovementPaused(bool bPaused)
+void AERLayerPlayerController::SetMovementPaused(bool bPaused, FName Token, bool bStopMovement)
 {
 	if (UERModalInputSubsystem* ModalSub = UERModalInputSubsystem::Get(this))
 	{
-		ModalSub->SetInputLockToken(this, TEXT("LayerPause"), bPaused);
+		ModalSub->SetInputLockToken(this, Token, bPaused, bStopMovement);
 		return;
 	}
 	if (bPaused)
@@ -175,7 +175,7 @@ void AERLayerPlayerController::SetMovementPaused(bool bPaused)
 	}
 	SetIgnoreMoveInput(bPaused);
 	SetIgnoreLookInput(bPaused);
-	if (bPaused && GetCharacter() && GetCharacter()->GetCharacterMovement())
+	if (bPaused && bStopMovement && GetCharacter() && GetCharacter()->GetCharacterMovement())
 	{
 		GetCharacter()->GetCharacterMovement()->StopMovementImmediately();
 	}
@@ -279,6 +279,14 @@ bool AERLayerPlayerController::ProcessLayerInput(AERLayerGameModeBase& GM)
 
 	if (ActiveModal == EERModalKind::Reward)
 	{
+		if (WasInputKeyJustPressed(EKeys::Escape))
+		{
+			if (UERModalInputSubsystem* ModalSub = UERModalInputSubsystem::Get(this))
+			{
+				ModalSub->HandleEscape(GM, this);
+			}
+			return true;
+		}
 		int32 VW = 0, VH = 0;
 		float MX = 0.f, MY = 0.f;
 		GetViewportSize(VW, VH);

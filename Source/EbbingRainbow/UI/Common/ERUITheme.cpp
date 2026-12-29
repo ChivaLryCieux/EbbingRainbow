@@ -74,6 +74,7 @@ FSlateFontInfo UERUITheme::GetFontExplicit(int32 Size, bool bBold, int32 Trackin
 const UERUITheme* UERUITheme::Get()
 {
 	static TWeakObjectPtr<UERUITheme> Cached;
+	static FSoftObjectPath FailedPath;
 	if (const UERUITheme* T = Cached.Get())
 	{
 		return T;
@@ -83,10 +84,16 @@ const UERUITheme* UERUITheme::Get()
 	{
 		if (!Settings->Theme.IsNull())
 		{
-			if (UERUITheme* T = Settings->Theme.LoadSynchronous())
+			const FSoftObjectPath ThemePath = Settings->Theme.ToSoftObjectPath();
+			if (ThemePath != FailedPath)
 			{
-				Cached = T;
-				return T;
+				if (UERUITheme* T = Settings->Theme.LoadSynchronous())
+				{
+					Cached = T;
+					FailedPath.Reset();
+					return T;
+				}
+				FailedPath = ThemePath;
 			}
 		}
 	}

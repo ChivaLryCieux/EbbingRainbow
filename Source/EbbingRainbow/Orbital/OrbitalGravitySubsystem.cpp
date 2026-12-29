@@ -59,6 +59,11 @@ bool UOrbitalGravitySubsystem::SampleGravity(const FVector& WorldPoint, FOrbital
 		{
 			continue;
 		}
+		const double BoundR = double(Zone->GetBoundingSphereRadius(0.f));
+		if (FVector::DistSquared(WorldPoint, Zone->GetActorLocation()) > BoundR * BoundR)
+		{
+			continue;
+		}
 		FOrbitalGravitySample Candidate;
 		if (!Zone->SampleGravityAtPoint(WorldPoint, Candidate, 0.f))
 		{

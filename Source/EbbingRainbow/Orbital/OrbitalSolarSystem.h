@@ -229,7 +229,7 @@ struct FOrbitalBodyRuntime
 	FLinearColor AccentColor = FLinearColor::White;
 	FOrbitalKeplerOrbit Orbit;
 
-	TObjectPtr<AOrbitalOrbitPivot> Pivot = nullptr;
+	TWeakObjectPtr<AOrbitalOrbitPivot> Pivot;
 	TWeakObjectPtr<AActor> PrimaryActor;
 	TWeakObjectPtr<AOrbitalGravityZone> PrimaryZone;
 	TArray<TWeakObjectPtr<AOrbitalGravityZone>> Zones;

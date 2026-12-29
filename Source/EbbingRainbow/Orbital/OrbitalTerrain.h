@@ -10,7 +10,7 @@ struct FOrbitalTerrain
 	bool Load(const TCHAR* FileName, float InRelief, float InRiftRadius = 0.f);
 	float Offset(const FVector& Unit) const;
 	bool HasRift() const { return RiftRadius > 0.f; }
-	void Build(UOrbitalTerrainMesh& Mesh, float Radius, int32 Steps, bool bIce) const;
+	void Build(UOrbitalTerrainMesh& Mesh, float Radius, int32 Steps, bool bIce, bool bCreateCollision = true) const;
 
 private:
 	static constexpr int32 Width = 512, Height = 257;

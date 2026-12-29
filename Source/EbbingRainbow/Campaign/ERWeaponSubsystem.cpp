@@ -28,7 +28,11 @@ FName UERWeaponSubsystem::GetDefaultWeaponId()
 void UERWeaponSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	ResetForNewCampaign();
+}
 
+void UERWeaponSubsystem::ResetForNewCampaign()
+{
 	const ER::Campaign::FERWeaponCatalog& Catalog = ER::Campaign::FERWeaponCatalog::Get();
 	UnlockedWeaponIds.Reset();
 	for (int32 I = 0; I < Catalog.GetWeaponIds().Num(); ++I)
@@ -38,6 +42,7 @@ void UERWeaponSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 			UnlockedWeaponIds.Add(Catalog.GetWeaponIds()[I]);
 		}
 	}
+	const FName PrevEquipped = EquippedWeaponId;
 	EquippedWeaponId = NAME_None;
 	const FName DefaultId = GetDefaultWeaponId();
 	if (Catalog.FindWeapon(DefaultId) && UnlockedWeaponIds.Contains(DefaultId))
@@ -46,7 +51,8 @@ void UERWeaponSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	}
 	else
 	{
-		const TArray<FName> Unlocked = GetUnlockedWeaponIds();
+		TArray<FName> Unlocked;
+		GetUnlockedWeaponIds(Unlocked);
 		if (!Unlocked.IsEmpty())
 		{
 			EquippedWeaponId = Unlocked[0];
@@ -55,6 +61,11 @@ void UERWeaponSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		{
 			EquippedWeaponId = Catalog.GetWeaponIds()[0];
 		}
+	}
+	ResetStationState();
+	if (PrevEquipped != EquippedWeaponId)
+	{
+		OnEquippedWeaponChanged.Broadcast(EquippedWeaponId);
 	}
 }
 
@@ -114,15 +125,21 @@ const FERWeaponRow* UERWeaponSubsystem::GetEquippedWeaponRow() const
 TArray<FName> UERWeaponSubsystem::GetUnlockedWeaponIds() const
 {
 	TArray<FName> Result;
+	GetUnlockedWeaponIds(Result);
+	return Result;
+}
+
+void UERWeaponSubsystem::GetUnlockedWeaponIds(TArray<FName>& OutIds) const
+{
+	OutIds.Reset();
 	const ER::Campaign::FERWeaponCatalog& Catalog = ER::Campaign::FERWeaponCatalog::Get();
 	for (const FName& WeaponId : Catalog.GetWeaponIds())
 	{
 		if (UnlockedWeaponIds.Contains(WeaponId))
 		{
-			Result.Add(WeaponId);
+			OutIds.Add(WeaponId);
 		}
 	}
-	return Result;
 }
 
 int32 UERWeaponSubsystem::GetUnlockedWeaponCount() const
@@ -239,7 +256,7 @@ bool UERWeaponSubsystem::TryOpenWeaponStation(AERLayerGameModeBase& GM, APlayerC
 	}
 	bStationOpen = true;
 	HoveredWeaponSlot = INDEX_NONE;
-	GM.PauseMovement(true);
+	GM.PauseMovement(true, TEXT("WeaponStation"));
 	GM.SetWeaponStationInput(PC, true);
 	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
 	{
@@ -257,7 +274,7 @@ void UERWeaponSubsystem::CloseWeaponStation(AERLayerGameModeBase& GM, APlayerCon
 	bStationOpen = false;
 	HoveredWeaponSlot = INDEX_NONE;
 	GM.SetWeaponStationInput(PC, false);
-	GM.PauseMovement(false);
+	GM.PauseMovement(false, TEXT("WeaponStation"));
 }
 
 bool UERWeaponSubsystem::ApplyWeaponSelection(AERLayerGameModeBase& GM, APlayerController* PC, int32 SlotIndex)

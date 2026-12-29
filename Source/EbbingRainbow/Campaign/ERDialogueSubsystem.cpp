@@ -98,6 +98,19 @@ void UERDialogueSubsystem::ResetPassiveTriggers()
 	PassiveAnchors.Reset();
 }
 
+void UERDialogueSubsystem::RestorePassiveTriggers(const TArray<FName>& SavedIds)
+{
+	TriggeredPassiveNpcIds.Reset();
+	PassiveAnchors.Reset();
+	for (const FName& Id : SavedIds)
+	{
+		if (!Id.IsNone())
+		{
+			TriggeredPassiveNpcIds.Add(Id);
+		}
+	}
+}
+
 void UERDialogueSubsystem::ResetDialogueState()
 {
 	bDialogueOpen = false;
@@ -213,7 +226,7 @@ bool UERDialogueSubsystem::StartDialogue(
 	ActiveDialogueId = DialogueId;
 	ShowNode(*Entry);
 
-	GM.PauseMovement(true);
+	GM.PauseMovement(true, TEXT("Dialogue"));
 	GM.SetDialogueInput(PC, true);
 
 	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
@@ -286,7 +299,7 @@ void UERDialogueSubsystem::CloseDialogue(AERLayerGameModeBase& GM, APlayerContro
 	bHasClosedFrame = true;
 
 	GM.SetDialogueInput(PC, false);
-	GM.PauseMovement(false);
+	GM.PauseMovement(false, TEXT("Dialogue"));
 
 	UE_LOG(LogERWFC, Log, TEXT("[Dialogue] Close id='%s' npc='%s'"),
 		*EndedId.ToString(),

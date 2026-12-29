@@ -7,7 +7,7 @@
 #include "UObject/WeakObjectPtr.h"
 #include "Orbital/OrbitalHabitat.h"
 #include "Orbital/OrbitalSolarSystem.h"
-#include "Sanctum/Architecture/SanctumBuilder.h"
+#include "Sanctum/Architecture/SanctumRoomRegistry.h"
 #include "Sanctum/SanctumPlan.h"
 #include "OrbitalReliquary.generated.h"
 
@@ -151,6 +151,7 @@ struct FOrbitalReliquary
 	bool IsUsingPlacedPillars() const { return bUsingPlacedPillars; }
 
 private:
+	void ClearPillars();
 	void InitializePillars(AOrbitalOrbitPivot& Host, AOrbitalReliquaryActor* PlacedActor);
 	void SetOpen(bool bReady);
 	void SyncEntranceDoor();
@@ -178,6 +179,9 @@ private:
 	FExitPlan ExitPlan;
 	TArray<ER::Sanctum::FMonolithSpawn> MonolithSpawns;
 	TOptional<ER::Sanctum::FFloor> PendingLayout;
+	ER::Sanctum::FFloor CachedBuildPlan;
+	TUniquePtr<ER::Sanctum::FSanctumStructure> CachedStructure;
+	int32 CachedStructureSeed = INDEX_NONE;
 	TArray<TWeakObjectPtr<AActor>> Sections;
 	bool bLoading = false;
 	bool bOpen = false;

@@ -391,25 +391,32 @@ void USanctumLoadingScreen::TickLoading(float DeltaSeconds)
 
 void USanctumLoadingScreen::ApplyGrassBoost()
 {
-	if (bGrassBoosted || bTransit || !bWaitForGrass)
+	if (bTransit || !bWaitForGrass)
 	{
 		return;
 	}
-	if (UWorld* World = GetWorld())
+	if (!bGrassPrioritized)
 	{
-		if (ULandscapeSubsystem* LandscapeSys = World->GetSubsystem<ULandscapeSubsystem>())
+		if (UWorld* World = GetWorld())
 		{
-			LandscapeSys->PrioritizeGrassCreation(true);
-			bGrassPrioritized = true;
+			if (ULandscapeSubsystem* LandscapeSys = World->GetSubsystem<ULandscapeSubsystem>())
+			{
+				LandscapeSys->PrioritizeGrassCreation(true);
+				bGrassPrioritized = true;
+			}
 		}
 	}
-	CVarMaxCreate = IConsoleManager::Get().FindConsoleVariable(TEXT("grass.MaxCreatePerFrame"));
-	if (CVarMaxCreate)
+	if (!bGrassBoosted)
 	{
-		SavedMaxCreate = CVarMaxCreate->GetInt();
-		CVarMaxCreate->Set(4, ECVF_SetByCode);
+		CVarMaxCreate = IConsoleManager::Get().FindConsoleVariable(TEXT("grass.MaxCreatePerFrame"));
+		if (CVarMaxCreate)
+		{
+			const int32 CurrentVal = CVarMaxCreate->GetInt();
+			SavedMaxCreate = (CurrentVal > 0 && CurrentVal != 4) ? CurrentVal : 1;
+			CVarMaxCreate->Set(4, ECVF_SetByCode);
+		}
+		bGrassBoosted = true;
 	}
-	bGrassBoosted = true;
 }
 
 void USanctumLoadingScreen::RestoreGrassBoost()
@@ -567,28 +574,32 @@ void USanctumLoadingScreen::UpdateVisualPose(float DeltaSeconds, const FGeometry
 		ViewSize = FVector2D(1920.0f, 1080.0f);
 	}
 
-	const float TargetFrac = FMath::Clamp(0.5f * (1.0f - (ViewSize.X / 2.39f) / FMath::Max(1.0f, ViewSize.Y)), 0.135f, 0.22f);
-	const float BarH = ViewSize.Y * TargetFrac;
+	if (!LastAppliedViewSize.Equals(ViewSize, 0.5f))
+	{
+		LastAppliedViewSize = ViewSize;
+		const float TargetFrac = FMath::Clamp(0.5f * (1.0f - (ViewSize.X / 2.39f) / FMath::Max(1.0f, ViewSize.Y)), 0.135f, 0.22f);
+		const float BarH = ViewSize.Y * TargetFrac;
 
-	if (TopLetterboxBar)
-	{
-		if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(TopLetterboxBar->Slot))
+		if (TopLetterboxBar)
 		{
-			S->SetOffsets(FMargin(0.0f, 0.0f, 0.0f, BarH));
+			if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(TopLetterboxBar->Slot))
+			{
+				S->SetOffsets(FMargin(0.0f, 0.0f, 0.0f, BarH));
+			}
 		}
-	}
-	if (BottomLetterboxBar)
-	{
-		if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(BottomLetterboxBar->Slot))
+		if (BottomLetterboxBar)
 		{
-			S->SetOffsets(FMargin(0.0f, 0.0f, 0.0f, BarH));
+			if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(BottomLetterboxBar->Slot))
+			{
+				S->SetOffsets(FMargin(0.0f, 0.0f, 0.0f, BarH));
+			}
 		}
-	}
-	if (MuralScaleBox)
-	{
-		if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(MuralScaleBox->Slot))
+		if (MuralScaleBox)
 		{
-			S->SetOffsets(FMargin(0.0f, BarH, 0.0f, BarH));
+			if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(MuralScaleBox->Slot))
+			{
+				S->SetOffsets(FMargin(0.0f, BarH, 0.0f, BarH));
+			}
 		}
 	}
 
@@ -623,7 +634,12 @@ void USanctumLoadingScreen::UpdateVisualPose(float DeltaSeconds, const FGeometry
 				FLinearColor(0.95f, 0.95f, 0.92f, 0.42f + 0.35f * Pulse01),
 				AccentCol,
 				HoverAlpha);
-			EnterBorder->SetBrush(ERUI::HairlineBoxBrush(FrameTint));
+			if (!bEnterBorderBrushInit)
+			{
+				EnterBorder->SetBrush(ERUI::HairlineBoxBrush(FLinearColor::White));
+				bEnterBorderBrushInit = true;
+			}
+			EnterBorder->SetBrushColor(FrameTint);
 		}
 		if (EnterText)
 		{

@@ -85,18 +85,19 @@ void AArenaHUD::DrawQueenBar(const AQueenBoss* Queen, float W, float H, float S)
 	const bool bDead = Queen->IsBossDead();
 
 	// Film strip under the bar keeps the white typography legible over bright sky.
-	DrawRect(FLinearColor(ArenaInk.R, ArenaInk.G, ArenaInk.B, 0.66f), L - 16.f * S, T - 34.f * S, BarW + 32.f * S, 60.f * S);
+	// 统一走 DrawVisorRect 入队 VisorBatch，避免背景黑框推迟到帧末覆盖血条本体。
+	DrawVisorRect(FLinearColor(ArenaInk.R, ArenaInk.G, ArenaInk.B, 0.66f), L - 16.f * S, T - 34.f * S, BarW + 32.f * S, 60.f * S);
 	DrawShadowRect(L - 1.5f * S, T - 1.5f * S, BarW + 3.f * S, BarH + 3.f * S, S, FLinearColor(0.f, 0.f, 0.f, 0.92f), false);
-	DrawRect(FLinearColor(0.035f, 0.04f, 0.048f, 0.92f), L, T, BarW, BarH);
+	DrawVisorRect(FLinearColor(0.035f, 0.04f, 0.048f, 0.92f), L, T, BarW, BarH);
 
 	if (GhostBossRatio > Ratio + 0.001f)
 	{
-		DrawRect(FLinearColor(Accent.R, Accent.G, Accent.B, 0.32f), L + BarW * Ratio, T, BarW * (GhostBossRatio - Ratio), BarH);
+		DrawVisorRect(FLinearColor(Accent.R, Accent.G, Accent.B, 0.32f), L + BarW * Ratio, T, BarW * (GhostBossRatio - Ratio), BarH);
 	}
 	if (Ratio > 0.001f)
 	{
-		DrawRect(bDead ? FLinearColor(0.5f, 0.5f, 0.5f, 0.8f) : Accent, L, T, BarW * Ratio, BarH);
-		DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.42f), L, T, BarW * Ratio, 2.f * S);
+		DrawVisorRect(bDead ? FLinearColor(0.5f, 0.5f, 0.5f, 0.8f) : Accent, L, T, BarW * Ratio, BarH);
+		DrawVisorRect(FLinearColor(1.f, 1.f, 1.f, 0.42f), L, T, BarW * Ratio, 2.f * S);
 	}
 
 	// Phase gates at 65% and 32% mirror AQueenBoss::TakeDamage thresholds exactly.
@@ -104,7 +105,7 @@ void AArenaHUD::DrawQueenBar(const AQueenBoss* Queen, float W, float H, float S)
 	for (int32 I = 0; I < 2; ++I)
 	{
 		const float GX = L + BarW * Gates[I];
-		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.88f), GX - 1.5f * S, T - 3.f * S, 3.f * S, BarH + 6.f * S);
+		DrawVisorRect(FLinearColor(0.f, 0.f, 0.f, 0.88f), GX - 1.5f * S, T - 3.f * S, 3.f * S, BarH + 6.f * S);
 		DrawDiamond(GX, T + BarH + 10.f * S, 4.f * S, S, ArenaWhite, 1.3f * S, false, false);
 	}
 	DrawBoxOutline(L, T, BarW, BarH, S, FLinearColor(0.95f, 0.95f, 0.93f, 0.32f), 1.f * S, false);

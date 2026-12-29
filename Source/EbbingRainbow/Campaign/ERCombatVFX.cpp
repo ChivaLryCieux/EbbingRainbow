@@ -1,4 +1,5 @@
 #include "Campaign/ERCombatVFX.h"
+#include "Core/ERAssetCatalog.h"
 #include "Core/ERLog.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -7,14 +8,36 @@
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 
+bool UERCombatVFX::ShouldCreateSubsystem(UObject* Outer) const
+{
+	if (!Super::ShouldCreateSubsystem(Outer))
+	{
+		return false;
+	}
+	const UWorld* World = Cast<UWorld>(Outer);
+	return World && World->IsGameWorld() && World->GetNetMode() != NM_DedicatedServer;
+}
+
 void UERCombatVFX::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
-	if (!GetWorld()->IsGameWorld() || GetWorld()->GetNetMode() == NM_DedicatedServer) return;
-	Flash = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/EbbingRainbow/VFX/Combat/NS_WeaponFire.NS_WeaponFire"));
-	Ejecta = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/EbbingRainbow/VFX/Combat/NS_MuzzleEjecta.NS_MuzzleEjecta"));
-	Sparks = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/EbbingRainbow/VFX/Combat/NS_ImactSparksCharacter.NS_ImactSparksCharacter"));
-	if (!Flash || !Ejecta || !Sparks) UE_LOG(LogERWFC, Warning, TEXT("[CombatVFX] Missing Niagara systems"));
+	if (!GetWorld() || !GetWorld()->IsGameWorld() || GetWorld()->GetNetMode() == NM_DedicatedServer) return;
+	Flash = UERAssetCatalog::Load<UNiagaraSystem>(this, TEXT("/Game/EbbingRainbow/VFX/Combat/NS_WeaponFire.NS_WeaponFire"));
+	Ejecta = UERAssetCatalog::Load<UNiagaraSystem>(this, TEXT("/Game/EbbingRainbow/VFX/Combat/NS_MuzzleEjecta.NS_MuzzleEjecta"));
+	Sparks = UERAssetCatalog::Load<UNiagaraSystem>(this, TEXT("/Game/EbbingRainbow/VFX/Combat/NS_ImactSparksCharacter.NS_ImactSparksCharacter"));
+	ScratchImpactPositions.SetNum(1);
+	ScratchImpactPositions[0] = FVector::ZeroVector;
+	ScratchImpactNormals.SetNum(1);
+	if (!Flash || !Ejecta || !Sparks) UE_LOG(LogERBattle, Warning, TEXT("[CombatVFX] Missing Niagara systems"));
+}
+
+void UERCombatVFX::Deinitialize()
+{
+	Plumes.Reset();
+	Flash = nullptr;
+	Ejecta = nullptr;
+	Sparks = nullptr;
+	Super::Deinitialize();
 }
 
 TStatId UERCombatVFX::GetStatId() const
@@ -29,12 +52,13 @@ void UERCombatVFX::Tick(float DeltaTime)
 	for (auto It = Plumes.CreateIterator(); It; ++It)
 	{
 		UNiagaraComponent* FX = It.Key().Get();
-		if (!FX || FX->PoolingMethod == ENCPoolMethod::FreeInPool || FX->GetAsset() != Ejecta)
+		const FPlume& Plume = It.Value();
+		if (!FX || FX->PoolingMethod == ENCPoolMethod::FreeInPool || FX->GetAsset() != Ejecta
+			|| (Plume.bAttached && (!Plume.ExpectedParent.IsValid() || FX->GetAttachParent() != Plume.ExpectedParent.Get())))
 		{
 			It.RemoveCurrent();
 			continue;
 		}
-		const FPlume& Plume = It.Value();
 		// PostPhysics already sampled this frame's muzzle, just like the projectile.
 		if (Plume.LaunchFrame != GFrameCounter)
 			FX->SetRelativeLocation(FX->GetRelativeLocation() + Plume.Velocity * DeltaTime);
@@ -69,7 +93,7 @@ void UERCombatVFX::Muzzle(USceneComponent& Mount, const FVector& Tip, const FVec
 	const FVector Velocity = Parent ? Parent->GetComponentTransform().InverseTransformVector(InheritedVelocity)
 		: InheritedVelocity;
 	// Reacquiring a pooled component replaces the previous launch in the same slot.
-	Plumes.Add(Cloud, FPlume{Velocity, GFrameCounter});
+	Plumes.Add(Cloud, FPlume{Velocity, GFrameCounter, Parent, Parent != nullptr});
 	Fire(Cloud);
 }
 
@@ -82,7 +106,7 @@ void UERCombatVFX::Impact(const FVector& Point, const FVector& Normal, const FVe
 		HitsThisFrame = 0;
 	}
 	if (HitsThisFrame >= 12) return;
-	if (const APlayerController* PC = GetWorld()->GetFirstPlayerController())
+	if (const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
 	{
 		FVector Eye;
 		FRotator View;
@@ -93,9 +117,9 @@ void UERCombatVFX::Impact(const FVector& Point, const FVector& Normal, const FVe
 	USceneComponent* Parent = IsValid(Frame) ? Frame->GetRootComponent() : nullptr;
 	auto* FX = Parent
 		? UNiagaraFunctionLibrary::SpawnSystemAttached(Sparks, Parent, NAME_None, Point, FRotator::ZeroRotator,
-			EAttachLocation::KeepWorldPosition, true, false, ENCPoolMethod::AutoRelease)
+			FVector::OneVector, EAttachLocation::KeepWorldPosition, true, ENCPoolMethod::AutoRelease, false, false)
 		: UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Sparks, Point, FRotator::ZeroRotator,
-			FVector::OneVector, true, false, ENCPoolMethod::AutoRelease);
+			FVector::OneVector, true, false, ENCPoolMethod::AutoRelease, false);
 	if (!FX) return;
 	++HitsThisFrame;
 	// Both active emitters simulate locally. The component carries the double-precision
@@ -106,7 +130,17 @@ void UERCombatVFX::Impact(const FVector& Point, const FVector& Normal, const FVe
 	FX->SetVariableInt(TEXT("User.NumberOfHits"), 1);
 	FX->SetVariableInt(TEXT("User.StartOffset"), 0);
 	FX->SetVariablePosition(TEXT("User.MuzzlePosition"), -Dir * 150.);
-	UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayPosition(FX, TEXT("User.ImpactPositions"), { FVector::ZeroVector });
-	UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayVector(FX, TEXT("User.ImpactNormals"), TArray<FVector>{ N });
+	if (ScratchImpactPositions.Num() != 1)
+	{
+		ScratchImpactPositions.SetNum(1);
+		ScratchImpactPositions[0] = FVector::ZeroVector;
+	}
+	if (ScratchImpactNormals.Num() != 1)
+	{
+		ScratchImpactNormals.SetNum(1);
+	}
+	ScratchImpactNormals[0] = N;
+	UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayPosition(FX, TEXT("User.ImpactPositions"), ScratchImpactPositions);
+	UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayVector(FX, TEXT("User.ImpactNormals"), ScratchImpactNormals);
 	FX->Activate(true);
 }

@@ -4,7 +4,9 @@
 #include "Orbital/OrbitalGlacierAtmosphere.h"
 #include "Orbital/OrbitalGravityZone.h"
 #include "Orbital/OrbitalSceneBuilder.h"
+#include "Orbital/OrbitalTerrainMesh.h"
 #include "Components/PointLightComponent.h"
+#include "Core/ERAssetCatalog.h"
 #include "Core/ERLog.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/PostProcessVolume.h"
@@ -16,7 +18,7 @@
 
 namespace
 {
-	void BuildAnnulusMesh(UProceduralMeshComponent* Proc, float InnerRadius, float OuterRadius, double Half, int32 Segments, bool bCollision)
+	void BuildAnnulusMesh(UOrbitalTerrainMesh* Proc, float InnerRadius, float OuterRadius, double Half, int32 Segments, bool bCollision)
 	{
 		if (!Proc)
 		{
@@ -61,6 +63,10 @@ namespace
 			}
 		}
 
+		if (bCollision)
+		{
+			Proc->IdentifySurface(Verts, Tris);
+		}
 		Proc->bUseAsyncCooking = false;
 		Proc->bUseComplexAsSimpleCollision = true;
 		Proc->CreateMeshSection_LinearColor(0, Verts, Tris, Normals, UVs, {}, {}, bCollision, false);
@@ -187,14 +193,14 @@ UProceduralMeshComponent* CreateOrbitalDustRingMesh(
 	{
 		return nullptr;
 	}
-	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_GlacierRing.M_GlacierRing"));
+	UMaterialInterface* Base = UERAssetCatalog::Load<UMaterialInterface>(Owner, TEXT("/Game/Orbital/Materials/M_GlacierRing.M_GlacierRing"));
 	if (!Base)
 	{
 		UE_LOG(LogERWFC, Error, TEXT("[Orbital] Missing M_GlacierRing, retaining collision with default surface"));
 	}
 
 	const EObjectFlags Flags = bTransientPreview ? (RF_Transient | RF_DuplicateTransient | RF_TextExportTransient) : RF_NoFlags;
-	auto* Dust = NewObject<UProceduralMeshComponent>(Owner, NAME_None, Flags);
+	auto* Dust = NewObject<UOrbitalTerrainMesh>(Owner, NAME_None, Flags);
 #if WITH_EDITORONLY_DATA
 	if (bTransientPreview)
 	{
@@ -216,7 +222,7 @@ UProceduralMeshComponent* CreateOrbitalDustRingMesh(
 	const double UnitsPerMetre = OrbitalDustRing::UnitsPerMetre(SurfaceRadius);
 	Dust->SetCustomPrimitiveDataFloat(4, float(1. / UnitsPerMetre));
 	Dust->RegisterComponent();
-	if (bTransientPreview)
+	if (bTransientPreview && Owner->GetWorld())
 	{
 		TActorIterator<AOrbitalSunActor> Sun(Owner->GetWorld());
 		const FVector SunLocation = Sun ? Sun->GetActorLocation() : FVector::ZeroVector;

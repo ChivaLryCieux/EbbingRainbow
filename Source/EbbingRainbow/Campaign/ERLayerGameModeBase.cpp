@@ -119,7 +119,7 @@ void AERLayerGameModeBase::HandleRunPlayerDamaged(int32 DamageDelta)
 
 void AERLayerGameModeBase::HandleRunPlayerDied()
 {
-	PauseMovement(true);
+	PauseMovement(true, TEXT("Dead"));
 }
 
 void AERLayerGameModeBase::ConfigurePlayerCamera(APlayerController* PC)
@@ -204,7 +204,7 @@ void AERLayerGameModeBase::BeginLayerEntry(APlayerController* PC, bool bWaitForG
 			}
 			else
 			{
-				PauseMovement(true);
+				PauseMovement(true, TEXT("Loading"));
 				PC->bShowMouseCursor = true;
 				PC->bEnableClickEvents = true;
 				PC->bEnableMouseOverEvents = true;
@@ -219,7 +219,7 @@ void AERLayerGameModeBase::BeginLayerEntry(APlayerController* PC, bool bWaitForG
 	}
 
 	bEntered = true;
-	PauseMovement(false);
+	PauseMovement(false, TEXT("Loading"));
 	if (AERLayerPlayerController* LayerPC = Cast<AERLayerPlayerController>(PC))
 	{
 		LayerPC->SetGameplayInputMode();
@@ -242,7 +242,7 @@ void AERLayerGameModeBase::TickEntryScreen(APlayerController* PC, float DeltaSec
 	}
 	DeployScreen = nullptr;
 	bEntered = true;
-	PauseMovement(false);
+	PauseMovement(false, TEXT("Loading"));
 	if (PC)
 	{
 		if (AERLayerPlayerController* LayerPC = Cast<AERLayerPlayerController>(PC))
@@ -295,13 +295,13 @@ float AERLayerGameModeBase::GetNoticeAlpha() const
 	return FMath::Clamp(NoticeTime / 0.45f, 0.f, 1.f);
 }
 
-void AERLayerGameModeBase::PauseMovement(bool bPaused)
+void AERLayerGameModeBase::PauseMovement(bool bPaused, FName Token, bool bStopMovement)
 {
 	if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
 	{
 		if (AERLayerPlayerController* LayerPC = Cast<AERLayerPlayerController>(PC))
 		{
-			LayerPC->SetMovementPaused(bPaused);
+			LayerPC->SetMovementPaused(bPaused, Token, bStopMovement);
 			return;
 		}
 		if (bPaused)
@@ -313,7 +313,7 @@ void AERLayerGameModeBase::PauseMovement(bool bPaused)
 		}
 		PC->SetIgnoreMoveInput(bPaused);
 		PC->SetIgnoreLookInput(bPaused);
-		if (bPaused && PC->GetCharacter() && PC->GetCharacter()->GetCharacterMovement())
+		if (bPaused && bStopMovement && PC->GetCharacter() && PC->GetCharacter()->GetCharacterMovement())
 		{
 			PC->GetCharacter()->GetCharacterMovement()->StopMovementImmediately();
 		}

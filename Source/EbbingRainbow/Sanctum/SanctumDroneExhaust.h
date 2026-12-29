@@ -12,6 +12,8 @@ class USanctumDroneExhaust : public UProceduralMeshComponent
 
 public:
 	USanctumDroneExhaust(const FObjectInitializer& ObjectInitializer);
+	void InitializeSeed(int32 InSeed);
+	void ShiftWorldOrigin(const FVector& Delta);
 	void Strike(const FVector& Point, const FVector& Normal, bool bFatal);
 	void Advance(float Dt, const FVector& Vent, const FVector& Airspeed, float Severity);
 

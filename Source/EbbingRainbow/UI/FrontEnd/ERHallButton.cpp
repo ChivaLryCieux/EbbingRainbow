@@ -56,6 +56,10 @@ void UERHallButton::NativeConstruct()
 	PressSpring.SnapTo(0.0f);
 	SweepProgress = 1.0f;
 	bWasHovered = false;
+	bWasPressed = false;
+	bWasEnabled = true;
+	bVisualDirty = true;
+	bFontApplied = false;
 
 	SyncStaticProperties();
 	RefreshVisuals(0.0f, false);
@@ -201,6 +205,7 @@ void UERHallButton::SetAccentAndPrimary(FLinearColor InAccent, bool bInPrimary)
 {
 	AccentColor = InAccent;
 	bPrimary = bInPrimary;
+	bVisualDirty = true;
 	SyncStaticProperties();
 	RefreshVisuals(0.0f, IsDesignTime());
 }
@@ -209,6 +214,7 @@ void UERHallButton::TriggerEntrancePulse(float DelaySeconds)
 {
 	if (!Caption.IsEmpty()) { CaptionCipher.Start(Caption.ToString(), 0.36f, DelaySeconds); }
 	SweepProgress = 0.01f;
+	bVisualDirty = true;
 }
 
 void UERHallButton::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -225,6 +231,7 @@ void UERHallButton::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	if (SweepProgress < 1.0f)
 	{
 		SweepProgress = FMath::Min(1.0f, SweepProgress + InDeltaTime / 0.42f);
+		bVisualDirty = true;
 	}
 
 	RefreshVisuals(InDeltaTime, false);
@@ -241,25 +248,28 @@ void UERHallButton::RefreshVisuals(float DeltaTime, bool bDesignPreview)
 	const bool bHovered = bEnabled && !bDesignPreview && HitButton && HitButton->IsHovered();
 	const bool bPressed = bEnabled && !bDesignPreview && HitButton && HitButton->IsPressed();
 
+	const bool bStateChanged = (bEnabled != bWasEnabled) || (bHovered != bWasHovered) || (bPressed != bWasPressed);
 	if (bHovered && !bWasHovered)
 	{
 		SweepProgress = 0.01f;
 	}
+	bWasEnabled = bEnabled;
 	bWasHovered = bHovered;
+	bWasPressed = bPressed;
 
 	HoverSpring.SetTarget(bHovered ? 1.0f : 0.0f);
 	PressSpring.SetTarget(bPressed ? 1.0f : 0.0f);
 
+	// 弹簧静止且状态未变时直接早退，避免每帧触发 Slate 字体整形与布局失效
+	if (DeltaTime > 0.0f && !bStateChanged && !bVisualDirty && HoverSpring.IsSettled() && PressSpring.IsSettled())
+	{
+		return;
+	}
+	bVisualDirty = false;
+
 	const float HoverA = (DeltaTime > 0.0f) ? HoverSpring.Tick(DeltaTime) : (bHovered ? 1.0f : 0.0f);
 	const float PressA = (DeltaTime > 0.0f) ? PressSpring.Tick(DeltaTime) : 0.0f;
 	const float Hover01 = FMath::Clamp(HoverA, 0.0f, 1.0f);
-
-	// 确保持久化 WBP 的旧卡片/刻度不会复活
-	if (TechFrame)  { TechFrame->SetVisibility(ESlateVisibility::Collapsed); }
-	if (BodyBorder) { BodyBorder->SetVisibility(ESlateVisibility::Collapsed); }
-	if (IndexText)  { IndexText->SetVisibility(ESlateVisibility::Collapsed); }
-	if (CaptionText){ CaptionText->SetVisibility(ESlateVisibility::Collapsed); }
-	if (ArrowText)  { ArrowText->SetVisibility(ESlateVisibility::Collapsed); }
 
 	const FLinearColor TextCol = bEnabled
 		? FLinearColor(0.99f, 0.99f, 0.98f, FMath::Lerp(0.84f, 1.00f, Hover01))
@@ -269,7 +279,17 @@ void UERHallButton::RefreshVisuals(float DeltaTime, bool bDesignPreview)
 
 	if (LabelText)
 	{
-		ERUI::ApplyResonantText(LabelText, 21, true, 140, TextCol, ShadowOff, ShadowAlpha);
+		if (!bFontApplied)
+		{
+			ERUI::ApplyResonantText(LabelText, 21, true, 140, TextCol, ShadowOff, ShadowAlpha);
+			bFontApplied = true;
+		}
+		else
+		{
+			LabelText->SetColorAndOpacity(FSlateColor(TextCol));
+			LabelText->SetShadowOffset(ShadowOff);
+			LabelText->SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, ShadowAlpha));
+		}
 		LabelText->SetRenderTranslation(FVector2D(8.0f * HoverA, 0.0f));
 	}
 	if (HoverBarContainer)

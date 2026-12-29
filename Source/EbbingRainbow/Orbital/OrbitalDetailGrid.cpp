@@ -83,10 +83,14 @@ void UOrbitalDetailGrid::UpdateViewer(const FVector& LocalViewer, int32& Remaini
 	{
 		const FIntVector Key = Retiring.Last();
 		FCell& Cell = Cells.FindChecked(Key);
-		if (AActor* Actor = Cell.Residents.Pop(EAllowShrinking::No).Get())
+		const FResidentSlot Slot = Cell.Residents.Pop(EAllowShrinking::No);
+		if (AActor* Actor = Slot.Actor.Get())
 		{
 			Actor->Destroy();
-			--ResidentCount;
+		}
+		if (Slot.bCounted)
+		{
+			ResidentCount = FMath::Max(0, ResidentCount - 1);
 		}
 		--RemainingOps;
 		if (Cell.Residents.IsEmpty())
@@ -106,17 +110,19 @@ void UOrbitalDetailGrid::UpdateViewer(const FVector& LocalViewer, int32& Remaini
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		AActor* Actor = GetWorld()->SpawnActor<AActor>(Record.ActorClass,
 			Record.LocalTransform * GetOwner()->GetActorTransform(), Params);
+		bool bCounted = false;
 		if (IsValid(Actor) && Actor->AttachToActor(GetOwner(), FAttachmentTransformRules::KeepWorldTransform))
 		{
 			if (AOrbitalLocalLamp* Lamp = Cast<AOrbitalLocalLamp>(Actor)) Lamp->Light->SetLightColor(Record.Tint);
 			++ResidentCount;
+			bCounted = true;
 		}
 		else
 		{
 			if (IsValid(Actor)) Actor->Destroy();
 			Actor = nullptr;
 		}
-		Cell.Residents.Add(Actor);
+		Cell.Residents.Add(FResidentSlot{ Actor, bCounted });
 		Loaded.Add(Key);
 		--RemainingOps;
 		if (Cell.Residents.Num() == Cell.Indices.Num()) Pending.Pop(EAllowShrinking::No);
@@ -128,9 +134,9 @@ void UOrbitalDetailGrid::EndPlay(const EEndPlayReason::Type Reason)
 	bUpdating = true;
 	for (const FIntVector& Key : Loaded)
 	{
-		for (const auto& WeakActor : Cells.FindChecked(Key).Residents)
+		for (const FResidentSlot& Slot : Cells.FindChecked(Key).Residents)
 		{
-			if (AActor* Actor = WeakActor.Get()) Actor->Destroy();
+			if (AActor* Actor = Slot.Actor.Get()) Actor->Destroy();
 		}
 	}
 	Loaded.Reset();

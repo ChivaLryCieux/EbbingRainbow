@@ -2,7 +2,10 @@
 
 #include "CollisionQueryParams.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/ERAssetCatalog.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInterface.h"
 #include "NiagaraComponent.h"
 #include "NiagaraDataInterfaceArrayFunctionLibrary.h"
@@ -10,6 +13,46 @@
 #include "Orbital/OrbitalHabitat.h"
 #include "Orbital/OrbitalOasisGameplay.h"
 #include "Orbital/OrbitalReliquary.h"
+#include "Orbital/OrbitalZiplineSubsystem.h"
+
+namespace
+{
+	template <typename EdgeAdderFn>
+	void BuildGroupKruskalMST(TConstArrayView<FVector> GroupNodes, EdgeAdderFn&& AddEdge)
+	{
+		const int32 N = GroupNodes.Num();
+		if (N <= 1) return;
+		struct FCand { int32 A; int32 B; double DistSq; };
+		TArray<FCand, TInlineAllocator<16>> Cands;
+		for (int32 I = 0; I < N; ++I)
+		{
+			for (int32 J = I + 1; J < N; ++J)
+			{
+				Cands.Add({ I, J, FVector::DistSquared(GroupNodes[I], GroupNodes[J]) });
+			}
+		}
+		Cands.Sort([](const FCand& L, const FCand& R) { return L.DistSq < R.DistSq; });
+
+		TArray<int32, TInlineAllocator<8>> Root;
+		Root.SetNum(N);
+		for (int32 I = 0; I < N; ++I) Root[I] = I;
+		auto Find = [&Root](int32 X)
+		{
+			while (Root[X] != X) X = Root[X];
+			return X;
+		};
+		int32 Added = 0;
+		for (const FCand& E : Cands)
+		{
+			const int32 RA = Find(E.A);
+			const int32 RB = Find(E.B);
+			if (RA == RB) continue;
+			Root[RB] = RA;
+			AddEdge(E.A, E.B);
+			if (++Added == N - 1) break;
+		}
+	}
+}
 
 UOrbitalPillarLinks::UOrbitalPillarLinks(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -67,6 +110,13 @@ TArray<UOrbitalPillarLinks*> UOrbitalPillarLinks::CreateForHabitat(
 	Links->Build();
 	Links->RegisterComponent();
 	Links->CreateBeams(bPreview);
+	if (!bPreview)
+	{
+		if (UOrbitalZiplineSubsystem* ZipSub = UOrbitalZiplineSubsystem::Get(Links))
+		{
+			ZipSub->RegisterNetwork(Links);
+		}
+	}
 	Result.Add(Links);
 	return Result;
 }
@@ -87,6 +137,13 @@ UOrbitalPillarLinks* UOrbitalPillarLinks::CreateForMeridian(
 	Links->RegisterComponent();
 	Links->CreateBeams(bPreview);
 	Links->SetComponentTickEnabled(false);
+	if (!bPreview)
+	{
+		if (UOrbitalZiplineSubsystem* ZipSub = UOrbitalZiplineSubsystem::Get(Links))
+		{
+			ZipSub->RegisterNetwork(Links);
+		}
+	}
 	return Links;
 }
 
@@ -121,6 +178,13 @@ UOrbitalPillarLinks* UOrbitalPillarLinks::CreateForReliquary(
 	Links->RegisterComponent();
 	Links->BuildReliquary(Nodes);
 	Links->CreateBeams(bPreview);
+	if (!bPreview)
+	{
+		if (UOrbitalZiplineSubsystem* ZipSub = UOrbitalZiplineSubsystem::Get(Links))
+		{
+			ZipSub->RegisterNetwork(Links);
+		}
+	}
 	return Links;
 }
 
@@ -216,43 +280,11 @@ void UOrbitalPillarLinks::BuildReliquary(TConstArrayView<FReliquaryPillarLinkNod
 	};
 
 	// Intra-face pairwise links (3 Kruskal MST spans per face = 18 edges).
-	struct FEdgeCand
-	{
-		int32 A = 0;
-		int32 B = 0;
-		double DistSq = 0.0;
-	};
 	for (int32 Face = 0; Face < NumFaces; ++Face)
 	{
 		const int32 Base = Face * PillarsPerFace;
-		TArray<FEdgeCand> Cands;
-		Cands.Reserve(6);
-		for (int32 I = 0; I < PillarsPerFace; ++I)
-		{
-			for (int32 J = I + 1; J < PillarsPerFace; ++J)
-			{
-				Cands.Add({ I, J, FVector::DistSquared(BendNodes[Base + I], BendNodes[Base + J]) });
-			}
-		}
-		Cands.Sort([](const FEdgeCand& L, const FEdgeCand& R) { return L.DistSq < R.DistSq; });
-
-		int32 Root[PillarsPerFace];
-		for (int32 I = 0; I < PillarsPerFace; ++I) Root[I] = I;
-		auto Find = [&Root](int32 X)
-		{
-			while (Root[X] != X) X = Root[X];
-			return X;
-		};
-		int32 Added = 0;
-		for (const FEdgeCand& E : Cands)
-		{
-			const int32 RA = Find(E.A);
-			const int32 RB = Find(E.B);
-			if (RA == RB) continue;
-			Root[RB] = RA;
-			AddOverheadEdge(Base + E.A, Base + E.B);
-			if (++Added == PillarsPerFace - 1) break;
-		}
+		BuildGroupKruskalMST(MakeArrayView(&BendNodes[Base], PillarsPerFace),
+			[&](int32 A, int32 B) { AddOverheadEdge(Base + A, Base + B); });
 	}
 
 	// Cross-face endpoint loop connecting only the 4 non-front/back faces: +Z -> +Y -> -Z -> -Y -> +Z.
@@ -279,7 +311,7 @@ void UOrbitalPillarLinks::Build()
 	// Stagger the bends so near-parallel links can be read from the greenway floor.
 	constexpr double RiseCm[] = {4200., 5800., 4600., 5200.};
 	static_assert(UE_ARRAY_COUNT(RiseCm) == PillarsPerStrip);
-	const FTransform& Frame = GetAttachParent()->GetComponentTransform();
+	const FTransform& Frame = GetAttachParent() ? GetAttachParent()->GetComponentTransform() : GetComponentTransform();
 	FVector Bends[NumStrips][PillarsPerStrip];
 	TipNodes.SetNum(PillarCount);
 	BendNodes.Reset();
@@ -304,51 +336,22 @@ void UOrbitalPillarLinks::Build()
 		{
 			const int32 FlatIdx = Strip * PillarsPerStrip + Slot;
 			const UStaticMeshComponent* Tip = Tips[FlatIdx].Get();
+			if (!Tip) continue;
 			const FVector A = Frame.InverseTransformPosition(Tip->GetComponentLocation());
-			const FVector Lift = Tip->GetAttachParent()->GetComponentTransform().TransformVector(FVector(0, 0, RiseCm[Slot]));
-			Bends[Strip][Slot] = A + Frame.InverseTransformVector(Lift);
+			const FVector Lift = Tip->GetAttachParent()
+				? Tip->GetAttachParent()->GetComponentTransform().TransformVectorNoScale(FVector(0, 0, RiseCm[Slot]))
+				: FVector(0, 0, RiseCm[Slot]);
+			Bends[Strip][Slot] = A + Frame.InverseTransformVectorNoScale(Lift);
 			BendNodes[FlatIdx] = Bends[Strip][Slot];
 			TipNodes[FlatIdx] = A;
 		}
 	}
 
 	// Intra-strip nearest-neighbor links (3 MST spans per strip via Kruskal).
-	struct FEdge
-	{
-		int32 A = 0;
-		int32 B = 0;
-		double DistSq = 0.0;
-	};
 	for (int32 Strip = 0; Strip < NumStrips; ++Strip)
 	{
-		TArray<FEdge> CandEdges;
-		CandEdges.Reserve(6);
-		for (int32 I = 0; I < PillarsPerStrip; ++I)
-		{
-			for (int32 J = I + 1; J < PillarsPerStrip; ++J)
-			{
-				CandEdges.Add({ I, J, FVector::DistSquared(Bends[Strip][I], Bends[Strip][J]) });
-			}
-		}
-		CandEdges.Sort([](const FEdge& L, const FEdge& R) { return L.DistSq < R.DistSq; });
-
-		int32 Root[PillarsPerStrip];
-		for (int32 I = 0; I < PillarsPerStrip; ++I) Root[I] = I;
-		auto Find = [&Root](int32 X)
-		{
-			while (Root[X] != X) X = Root[X];
-			return X;
-		};
-		int32 Added = 0;
-		for (const FEdge& E : CandEdges)
-		{
-			const int32 RA = Find(E.A);
-			const int32 RB = Find(E.B);
-			if (RA == RB) continue;
-			Root[RB] = RA;
-			AddOverheadEdge(Strip, E.A, Strip, E.B);
-			if (++Added == PillarsPerStrip - 1) break;
-		}
+		BuildGroupKruskalMST(MakeArrayView(Bends[Strip], PillarsPerStrip),
+			[&](int32 A, int32 B) { AddOverheadEdge(Strip, A, Strip, B); });
 	}
 
 	// Cross-strip endpoint links: form closed triangles at the -X and +X ends of the cylinder.
@@ -372,7 +375,7 @@ void UOrbitalPillarLinks::Build()
 void UOrbitalPillarLinks::CreateBeams(bool bPreview)
 {
 	// Missing or disabled VFX must never disable the traversal graph.
-	auto* System = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Orbital/VFX/NS_Zipline.NS_Zipline"));
+	auto* System = UERAssetCatalog::Load<UNiagaraSystem>(this, TEXT("/Game/Orbital/VFX/NS_Zipline.NS_Zipline"));
 	if (!System) return;
 
 	auto* FX = NewObject<UNiagaraComponent>(GetOwner(), NAME_None,
@@ -449,6 +452,10 @@ void UOrbitalPillarLinks::UpdateBeams(bool bInitialize)
 
 void UOrbitalPillarLinks::OnComponentDestroyed(bool bDestroyingHierarchy)
 {
+	if (UOrbitalZiplineSubsystem* ZipSub = UOrbitalZiplineSubsystem::Get(this))
+	{
+		ZipSub->UnregisterNetwork(this);
+	}
 	if (UNiagaraComponent* FX = Beams.Get()) FX->DestroyComponent();
 	Super::OnComponentDestroyed(bDestroyingHierarchy);
 }
@@ -642,6 +649,23 @@ bool UOrbitalPillarLinks::FindAimedZipline(
 void UOrbitalPillarLinks::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, TickFunction);
+
+	// 距离显著性裁剪：玩家位于其他星体（>3.5 km）时跳过每帧柱顶微动采样与 Niagara GPU 数组重传
+	if (const UWorld* World = GetWorld(); World && World->IsGameWorld())
+	{
+		if (const APlayerController* PC = World->GetFirstPlayerController())
+		{
+			if (const APawn* Viewer = PC->GetPawn())
+			{
+				constexpr double CullDistSq = 350000.0 * 350000.0;
+				if (FVector::DistSquared(Viewer->GetActorLocation(), GetComponentLocation()) > CullDistSq)
+				{
+					return;
+				}
+			}
+		}
+	}
+
 	for (int32 I = 0; I < Tips.Num(); ++I)
 	{
 		const UStaticMeshComponent* Tip = Tips[I].Get();

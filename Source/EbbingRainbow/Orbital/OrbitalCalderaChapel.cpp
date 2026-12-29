@@ -489,10 +489,23 @@ void AOrbitalCalderaChapel::OnConstruction(const FTransform& Transform)
 void AOrbitalCalderaChapel::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (!SolarLight.IsValid())
+	if (NightLightStrength <= 0.f)
 	{
-		TActorIterator<AOrbitalSolarPointLight> It(GetWorld());
-		if (It) SolarLight = *It;
+		if (USpotLightComponent* Beam = NightLight.Get(); Beam && Beam->IsVisible())
+		{
+			Beam->SetIntensity(0.f);
+			Beam->SetVisibility(false);
+		}
+		return;
+	}
+	if (!SolarLight.IsValid() && !bSearchedSolarLight)
+	{
+		bSearchedSolarLight = true;
+		if (UWorld* World = GetWorld())
+		{
+			TActorIterator<AOrbitalSolarPointLight> It(World);
+			if (It) SolarLight = *It;
+		}
 	}
 	UpdateNightLight();
 }

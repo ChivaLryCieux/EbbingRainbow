@@ -220,6 +220,10 @@ bool ASanctumCharacter::GetWeaponHUDState(bool& bOutReloading, float& OutReloadP
 FVector ASanctumCharacter::GetWeaponTargetLocation() const
 {
 	const UCameraComponent* Cam = GetFirstPersonCameraComponent();
+	if (!Cam)
+	{
+		return GetActorLocation() + GetActorForwardVector() * MaxAimDistance;
+	}
 	const FVector Start = Cam->GetComponentLocation();
 	const FVector End = Start + (Cam->GetForwardVector() * MaxAimDistance);
 

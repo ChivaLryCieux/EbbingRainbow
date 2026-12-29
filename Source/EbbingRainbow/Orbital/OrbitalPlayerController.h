@@ -20,7 +20,7 @@ public:
 	virtual void UpdateRotation(float DeltaTime) override;
 
 	/** Cosmos 标题/暂停前端输入：显示光标、允许点击 UI，同时保留 Esc 键的 GameAndUI 路由。 */
-	void SetFrontEndInputMode();
+	void SetFrontEndInputMode(bool bStopMovement = true);
 
 private:
 	void OnEscapePressed();

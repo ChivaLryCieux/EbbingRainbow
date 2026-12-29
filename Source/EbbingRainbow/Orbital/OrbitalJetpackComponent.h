@@ -5,6 +5,7 @@
 #include "OrbitalJetpackComponent.generated.h"
 
 class AOrbitalCharacter;
+class AOrbitalGlacierAtmosphere;
 class AOrbitalStageActor;
 class APlayerController;
 class UOrbitalMovementComponent;
@@ -58,6 +59,8 @@ private:
 	float AirborneHoldTime = 0.f;
 	float SunHeatAlpha = 0.f;
 	float SunScorchCooldown = 0.f;
+	TWeakObjectPtr<const AOrbitalGlacierAtmosphere> CachedGlacierAtmo;
+	int32 CachedGlacierBodyIndex = INDEX_NONE;
 
 #if !UE_BUILD_SHIPPING
 	bool bSmokeOverride = false;

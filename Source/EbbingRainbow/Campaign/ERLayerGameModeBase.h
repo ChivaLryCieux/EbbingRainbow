@@ -84,7 +84,7 @@ public:
 	void NotifyHitFeedback();
 	void NotifyPlayerHurt();
 	void ShowNotice(const FString& Text, float Duration = 3.8f);
-	void PauseMovement(bool bPaused);
+	void PauseMovement(bool bPaused, FName Token = TEXT("LayerPause"), bool bStopMovement = true);
 	void SetRewardInput(APlayerController* PC, bool bActive);
 	void SetWeaponStationInput(APlayerController* PC, bool bActive);
 	void SetInventoryInput(APlayerController* PC, bool bActive);

@@ -13,7 +13,7 @@ namespace
 	struct FCachedWaveforms
 	{
 		int32 Version = 0;
-		TArray<TArray<int16>> Waveforms;
+		TSharedPtr<const TArray<TArray<int16>>> Waveforms;
 	};
 
 	/** 进程级 PCM 波形缓存：避免每次切图/PIE 重载在主线程重复合成数十万采样点。 */
@@ -163,15 +163,19 @@ void UERProceduralAudioSubsystemBase::OnWorldBeginPlay(UWorld& InWorld)
 	const int32 Version = GetSynthesisVersion();
 	TMap<FName, FCachedWaveforms>& Cache = GetSharedWaveformCache();
 	if (const FCachedWaveforms* Cached = Cache.Find(ClassKey);
-		Cached && Cached->Version == Version && Cached->Waveforms.Num() == Count)
+		Cached && Cached->Version == Version && Cached->Waveforms.IsValid() && Cached->Waveforms->Num() == Count)
 	{
-		Waveforms = Cached->Waveforms;
+		ActiveWaveforms = Cached->Waveforms;
 	}
 	else
 	{
+		Waveforms.Reset();
 		Waveforms.SetNum(Count);
 		SynthesizeAll();
-		Cache.Add(ClassKey, FCachedWaveforms{ Version, Waveforms });
+		TSharedPtr<const TArray<TArray<int16>>> Shared = MakeShared<TArray<TArray<int16>>>(MoveTemp(Waveforms));
+		Waveforms.Empty();
+		ActiveWaveforms = Shared;
+		Cache.Add(ClassKey, FCachedWaveforms{ Version, Shared });
 	}
 }
 
@@ -182,7 +186,10 @@ void UERProceduralAudioSubsystemBase::ForceResynthesize()
 	Waveforms.Reset();
 	Waveforms.SetNum(Count);
 	SynthesizeAll();
-	GetSharedWaveformCache().Add(GetClass()->GetFName(), FCachedWaveforms{ GetSynthesisVersion(), Waveforms });
+	TSharedPtr<const TArray<TArray<int16>>> Shared = MakeShared<TArray<TArray<int16>>>(MoveTemp(Waveforms));
+	Waveforms.Empty();
+	ActiveWaveforms = Shared;
+	GetSharedWaveformCache().Add(GetClass()->GetFName(), FCachedWaveforms{ GetSynthesisVersion(), Shared });
 }
 
 void UERProceduralAudioSubsystemBase::Deinitialize()
@@ -201,6 +208,7 @@ void UERProceduralAudioSubsystemBase::Deinitialize()
 	ActiveVoices.Reset();
 	FreeWavePool.Reset();
 	OwnedWaves.Reset();
+	ActiveWaveforms.Reset();
 	Waveforms.Reset();
 	LastPlayTime.Reset();
 	SpatialAttenuation = nullptr;
@@ -209,14 +217,21 @@ void UERProceduralAudioSubsystemBase::Deinitialize()
 	Super::Deinitialize();
 }
 
-void UERProceduralAudioSubsystemBase::ReclaimFinishedVoices()
+void UERProceduralAudioSubsystemBase::ReclaimFinishedVoices(double NowSec)
 {
+	// 给予新启动语音 80ms 宽限期，避免音频线程刚入队尚未切换 IsPlaying() 时被提前 ResetAudio 引发数据竞争
+	constexpr double MinReclaimAgeSec = 0.08;
 	for (int32 I = ActiveVoices.Num() - 1; I >= 0; --I)
 	{
-		UAudioComponent* Comp = ActiveVoices[I].Comp.Get();
+		const FActiveVoice& Voice = ActiveVoices[I];
+		if ((NowSec - Voice.StartTime) < MinReclaimAgeSec)
+		{
+			continue;
+		}
+		UAudioComponent* Comp = Voice.Comp.Get();
 		if (!IsValid(Comp) || !Comp->IsPlaying())
 		{
-			if (USoundWaveProcedural* Wave = ActiveVoices[I].Wave.Get(); IsValid(Wave) && !Wave->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
+			if (USoundWaveProcedural* Wave = Voice.Wave.Get(); IsValid(Wave) && !Wave->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
 			{
 				Wave->ResetAudio();
 				if (OwnedWaves.Contains(Wave))
@@ -281,14 +296,14 @@ void UERProceduralAudioSubsystemBase::PlayInternal(
 		return;
 	}
 
-	if (!Waveforms.IsValidIndex(Index) || Waveforms[Index].IsEmpty())
+	if (!ActiveWaveforms.IsValid() || !ActiveWaveforms->IsValidIndex(Index) || (*ActiveWaveforms)[Index].IsEmpty())
 	{
 		return;
 	}
 
+	const double Now = World->GetTimeSeconds();
 	if (LastPlayTime.IsValidIndex(Index))
 	{
-		const double Now = World->GetTimeSeconds();
 		if (Now - LastPlayTime[Index] < MinIntervalSec)
 		{
 			return;
@@ -296,7 +311,7 @@ void UERProceduralAudioSubsystemBase::PlayInternal(
 		LastPlayTime[Index] = Now;
 	}
 
-	ReclaimFinishedVoices();
+	ReclaimFinishedVoices(Now);
 
 	USoundWaveProcedural* Wave = AcquirePooledWave();
 	if (!Wave)
@@ -304,7 +319,7 @@ void UERProceduralAudioSubsystemBase::PlayInternal(
 		return;
 	}
 
-	const TArray<int16>& PCM = Waveforms[Index];
+	const TArray<int16>& PCM = (*ActiveWaveforms)[Index];
 	Wave->Duration = float(PCM.Num()) / float(SampleRate);
 	Wave->QueueAudio(reinterpret_cast<const uint8*>(PCM.GetData()), PCM.Num() * sizeof(int16));
 
@@ -345,7 +360,7 @@ void UERProceduralAudioSubsystemBase::PlayInternal(
 
 	if (Comp)
 	{
-		ActiveVoices.Add({ Comp, Wave });
+		ActiveVoices.Add({ Comp, Wave, Now });
 	}
 	else if (OwnedWaves.Contains(Wave))
 	{

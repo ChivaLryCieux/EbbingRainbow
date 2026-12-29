@@ -3,7 +3,9 @@
 #include "Campaign/ERProjectilePoolSubsystem.h"
 #include "Audio/ERCombatAudio.h"
 #include "Sanctum/SanctumCatalog.h"
+#include "Sanctum/SanctumDroneExhaust.h"
 #include "Sanctum/SanctumEncounter.h"
+#include "Core/ERAssetCatalog.h"
 #include "Core/ERCollisionChannels.h"
 #include "Animation/AnimSequence.h"
 #include "Components/PointLightComponent.h"
@@ -27,8 +29,6 @@ namespace
 	constexpr TCHAR GConceptMeshPath[] = TEXT("/Game/Fab/Drone_Concept/drone_concept_500_followers_celebration/SkeletalMeshes/Object_12.Object_12");
 	constexpr TCHAR GConceptAnimPath[] = TEXT("/Game/Fab/Drone_Concept/drone_concept_500_followers_celebration/SkeletalMeshes/drone_concept_500_followers_celebration_Anim.drone_concept_500_followers_celebration_Anim");
 	constexpr TCHAR GSciFiMeshPath[] = TEXT("/Game/Fab/Sci_Fi_Drone/sci_fi_drone/StaticMeshes/sci_fi_drone.sci_fi_drone");
-	constexpr TCHAR GGlowMatPath[] = TEXT("/Game/Voxel/Materials/M_Voxel_Glow.M_Voxel_Glow");
-	constexpr TCHAR GSphereMeshPath[] = TEXT("/Engine/BasicShapes/Sphere.Sphere");
 }
 
 ASanctumDrone::ASanctumDrone()
@@ -70,6 +70,8 @@ ASanctumDrone::ASanctumDrone()
 	GlowLight->SetLightFalloffExponent(2.f);
 	GlowLight->SetIntensity(3.2f);
 	GlowLight->SetAttenuationRadius(520.f);
+	GlowLight->MaxDrawDistance = 8500.f;
+	GlowLight->MaxDistanceFadeRange = 1500.f;
 }
 
 void ASanctumDrone::InitDrone(
@@ -105,7 +107,7 @@ void ASanctumDrone::InitDrone(
 	if (Kind == EDroneKind::Concept)
 	{
 		BodySphere->SetSphereRadius(112.f);
-		if (USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, GConceptMeshPath))
+		if (USkeletalMesh* Mesh = UERAssetCatalog::Load<USkeletalMesh>(this, GConceptMeshPath))
 		{
 			ConceptMesh->SetSkeletalMesh(Mesh);
 			const FBoxSphereBounds B = Mesh->GetBounds();
@@ -113,7 +115,7 @@ void ASanctumDrone::InitDrone(
 			ConceptMesh->SetRelativeScale3D(FVector(Scale));
 			ConceptMesh->SetRelativeLocation(-B.Origin * Scale);
 			ConceptMesh->SetVisibility(true);
-			if (UAnimSequence* Anim = LoadObject<UAnimSequence>(nullptr, GConceptAnimPath))
+			if (UAnimSequence* Anim = UERAssetCatalog::Load<UAnimSequence>(this, GConceptAnimPath))
 			{
 				ConceptMesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
 				ConceptMesh->PlayAnimation(Anim, true);
@@ -126,7 +128,7 @@ void ASanctumDrone::InitDrone(
 	else
 	{
 		BodySphere->SetSphereRadius(142.f);
-		if (UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, GSciFiMeshPath))
+		if (UStaticMesh* Mesh = UERAssetCatalog::Load<UStaticMesh>(this, GSciFiMeshPath))
 		{
 			SciFiMesh->SetStaticMesh(Mesh);
 			const FBox B = Mesh->GetBoundingBox();
@@ -150,7 +152,7 @@ void ASanctumDrone::InitDrone(
 	{
 		RoomShotDamage = Row ? float(FMath::Max(1, Row->BaseDamage)) : (Kind == EDroneKind::Concept ? 4.f : 11.f);
 		RoomCadence = Row ? FMath::Max(.5f, Row->CadenceSeconds) : (Kind == EDroneKind::Concept ? 2.3f : 3.f);
-		ExhaustMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Sanctum/Art/M_DroneExhaust.M_DroneExhaust"));
+		ExhaustMaterial = UERAssetCatalog::Load<UMaterialInterface>(this, TEXT("/Game/Sanctum/Art/M_DroneExhaust.M_DroneExhaust"));
 		BodySphere->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 		BodySphere->SetMassOverrideInKg(NAME_None, Kind == EDroneKind::Concept ? 32.f : 62.f);
 		BodySphere->SetLinearDamping(.24f);
@@ -382,7 +384,15 @@ void ASanctumDrone::SetRoomAwake(bool bAwake)
 		if (!bAwake) Destroy();
 		return;
 	}
-	if (!bAwake) SetFlightActive(false);
+	if (!bAwake)
+	{
+		SetFlightActive(false);
+		bJustWokenFromSleep = false;
+	}
+	else
+	{
+		bJustWokenFromSleep = true;
+	}
 	SetActorEnableCollision(bAwake);
 	SetActorHiddenInGame(!bAwake);
 	SetActorTickEnabled(bAwake);
@@ -483,7 +493,7 @@ void ASanctumDrone::SpawnOrb(const FVector& Dir, float Speed, float ProjRadius, 
 		return;
 	}
 	const FVector SpawnPos = Round == ESanctumRound::Tracer ? GetGunOrigin()
-		: Round == ESanctumRound::Pulse ? ChargingBall->GetComponentLocation()
+		: (Round == ESanctumRound::Pulse && ChargingBall) ? ChargingBall->GetComponentLocation()
 		: GetActorLocation() + Dir * (GetBodyRadius() + 26.f);
 	ASanctumProjectile* Orb = nullptr;
 	if (UERProjectilePoolSubsystem* Pool = UERProjectilePoolSubsystem::Get(World))
@@ -628,11 +638,23 @@ void ASanctumDrone::Tick(float Dt)
 		const FVector CurrHostLoc = Host->GetActorLocation();
 		const FVector HostDelta = CurrHostLoc - LastHostLocation;
 		LastHostLocation = CurrHostLoc;
-		HostLinearVelocity = (Dt > KINDA_SMALL_NUMBER) ? (HostDelta / Dt) : FVector::ZeroVector;
+		if (bJustWokenFromSleep)
+		{
+			bJustWokenFromSleep = false;
+			HostLinearVelocity = FVector::ZeroVector;
+		}
+		else
+		{
+			HostLinearVelocity = (Dt > KINDA_SMALL_NUMBER) ? (HostDelta / Dt) : FVector::ZeroVector;
+		}
 		if (!HostDelta.IsNearlyZero())
 		{
 			RoomCenter += HostDelta;
 			RoamTarget += HostDelta;
+			if (Exhaust)
+			{
+				Exhaust->ShiftWorldOrigin(HostDelta);
+			}
 			if (bRoomFlight)
 			{
 				LastSighting += HostDelta;
@@ -653,6 +675,8 @@ void ASanctumDrone::Tick(float Dt)
 		}
 	}
 
+	auto* GM = World->GetAuthGameMode<AERLayerGameModeBase>();
+
 	// 血条生命周期：受击后保持若干秒再淡出
 	if (HealthBarTimer > 0.f)
 	{
@@ -666,6 +690,10 @@ void ASanctumDrone::Tick(float Dt)
 
 	if (bDead)
 	{
+		if (GM && !GM->IsCombatActive())
+		{
+			return;
+		}
 		DeathTimer -= Dt;
 		// Give Chaos a step to integrate the killing impulse before separating the parts.
 		if (bBreakupPending && DeathTimer < 7.46f) BreakApart();
@@ -735,7 +763,6 @@ void ASanctumDrone::Tick(float Dt)
 		return;
 	}
 
-	auto* GM = World->GetAuthGameMode<AERLayerGameModeBase>();
 	auto* SanctumGM = Cast<ASanctumEncounter>(GetOwner());
 
 	AvoidCooldown = FMath::Max(0.f, AvoidCooldown - Dt);
@@ -831,7 +858,7 @@ void ASanctumDrone::Tick(float Dt)
 	}
 	else if (PlayerPawn && !GM->IsAutomatedSmoke())
 	{
-		const FVector PlayerAim = PlayerPawn->GetActorLocation() + FVector(0.f, 0.f, 48.f);
+		const FVector PlayerAim = PlayerPawn->GetActorLocation() + PlayerPawn->GetActorUpVector() * 48.f;
 		ToPlayer = PlayerAim - Pos;
 		PlayerDist = ToPlayer.Size();
 		const bool bInView = !bRoomFlight || (bEngaged && LostSightTimer < .5f) || PlayerDist < 1000.f ||

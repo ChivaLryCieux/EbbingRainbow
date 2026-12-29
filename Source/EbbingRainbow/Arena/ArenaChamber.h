@@ -22,6 +22,7 @@ class EBBINGRAINBOW_API AArenaChamber : public AActor
 
 public:
 	AArenaChamber();
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	void BuildArena();
 	int32 GetBuiltPartCount() const { return BuiltPartCount; }
@@ -31,7 +32,7 @@ public:
 private:
 	void BuildGeometry();
 	void BuildLighting();
-	UMaterialInterface* LoadArenaMaterial(FName MaterialName) const;
+	UMaterialInterface* LoadArenaMaterial(FName MaterialName);
 	UStaticMesh* GetShapeMesh(ArenaLayout::EShape Shape);
 
 	UPROPERTY()
@@ -42,6 +43,9 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<AActor>> EnvironmentActors;
+
+	UPROPERTY(Transient)
+	TMap<FName, TObjectPtr<UMaterialInterface>> CachedMaterials;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMesh> CubeMesh;

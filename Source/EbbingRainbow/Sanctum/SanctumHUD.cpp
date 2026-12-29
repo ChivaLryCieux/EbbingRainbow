@@ -89,7 +89,7 @@ void ASanctumHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 		{
 			const bool bAlive = G->Integrity[K] > 0;
 			const float DX = StartDotX + K * DotSpacing;
-			if (bAlive)
+			if (bAlive && G->Cores.IsValidIndex(K) && G->Cores[K])
 			{
 				DrawDiamond(DX, 44.f * S, 6.5f * S, S, SanctumGold, 1.5f * S, true);
 				const FVector P = Project(G->Cores[K]->GetComponentLocation() + FVector(0, 0, 215));
@@ -107,7 +107,7 @@ void ASanctumHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 			}
 		}
 
-		if (G->RingTime < 0.f)
+		if (G->RingTime < 0.f && PlayerOwner && PlayerOwner->GetPawn())
 		{
 			const FVector Here = PlayerOwner->GetPawn()->GetActorLocation();
 			if (FVector::Dist2D(G->ToLocal(Here), G->Impact) <= 375.f + 17.f * Run.Pressure)

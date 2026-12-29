@@ -453,7 +453,9 @@ void AOrbitalSpiderBoss::UpdateMovement(float DeltaSeconds, const FVector& Playe
 	const double Speed = (State == EOrbitalSpiderState::Waking) ? 4600. : ((Phase >= 2) ? 2800. : 2000.);
 
 	FVector Goal = LocalPos;
-	if (bPlayerInTrench)
+	// Only bridge directly across the trench when already standing on a side face;
+	// if on a cap face (±Z), fall through to edge-wrap onto the side face first.
+	if (bPlayerInTrench && FMath::Abs(FaceNormal.Z) < 0.5)
 	{
 		// Bridge cleanly across the equatorial trench mouth facing the player inside the bay.
 		if (FMath::Abs(TargetFace.X) > .5)
@@ -489,9 +491,8 @@ void AOrbitalSpiderBoss::UpdateMovement(float DeltaSeconds, const FVector& Playe
 			NextFace = FMath::Abs(FaceNormal.Z) > .5 ? FVector(-1., 0., 0.) : FVector(0., 0., 1.);
 		}
 		Goal = ClampToFaceSurface(LocalPos + NextFace * 90000., FaceNormal, BodyHeightCm);
-		if (FVector::Dist2D(FVector(LocalPos | FVector::ForwardVector, LocalPos | FVector::RightVector, 0.),
-				FVector(Goal | FVector::ForwardVector, Goal | FVector::RightVector, 0.)) < 1800. ||
-			(FVector::DotProduct(LocalPos, NextFace) >= GEdgeWrapDist))
+		const double PlanarEdgeDist = FVector::VectorPlaneProject(Goal - LocalPos, FaceNormal).Size();
+		if (PlanarEdgeDist < 1800. || (FVector::DotProduct(LocalPos, NextFace) >= GEdgeWrapDist))
 		{
 			FaceNormal = NextFace;
 			LocalPos = ClampToFaceSurface(LocalPos, FaceNormal, BodyHeightCm);
@@ -731,6 +732,7 @@ void AOrbitalSpiderBoss::Tick(float DeltaSeconds)
 
 	UpdateMovement(DeltaSeconds, PlayerLocal);
 	UpdateLegs(DeltaSeconds, false);
+	const FVector PlayerAim = PlayerWorld + Player->GetActorUpVector() * 45.;
 	bool bHasLOS = false;
 	// 仅在攻击冷却接近结束时执行 650m 视线射线，避免冷却期每帧空跑长距离射线。
 	if (State == EOrbitalSpiderState::Active && AttackCooldown <= DeltaSeconds + 0.1f)
@@ -740,10 +742,13 @@ void AOrbitalSpiderBoss::Tick(float DeltaSeconds)
 		{
 			FCollisionQueryParams LOSParams(SCENE_QUERY_STAT(SpiderLOS), false, this);
 			LOSParams.AddIgnoredActor(Player);
-			bHasLOS = !GetWorld()->LineTraceTestByChannel(OpticPos, PlayerWorld + FVector(0., 0., 45.), ECC_Visibility, LOSParams);
+			if (UWorld* World = GetWorld())
+			{
+				bHasLOS = !World->LineTraceTestByChannel(OpticPos, PlayerAim, ECC_Visibility, LOSParams);
+			}
 		}
 	}
-	UpdateAttacks(DeltaSeconds, PlayerWorld + FVector(0., 0., 45.), bHasLOS);
+	UpdateAttacks(DeltaSeconds, PlayerAim, bHasLOS);
 	UpdateEmissives(DeltaSeconds);
 }
 
@@ -854,9 +859,11 @@ bool AOrbitalSpiderBoss::TryHitInRestFrame(
 		{
 			return false;
 		}
+		if (auto* VFX = World->GetSubsystem<UERCombatVFX>())
+		{
+			VFX->Impact(BestPt, RelStart - End, End - RelStart, GetAttachParentActor());
+		}
 	}
-	if (auto* VFX = GetWorld()->GetSubsystem<UERCombatVFX>())
-		VFX->Impact(BestPt, RelStart - End, End - RelStart, GetAttachParentActor());
 	ApplyDamageInternal(Damage, bCrit, BestPt);
 	return true;
 }

@@ -85,6 +85,7 @@ protected:
 		float ModDepth = 0.25f);
 
 	bool bAudioReady = false;
+	/** 仅在 SynthesizeAll() 首次合成时写入；播放期统一从进程级共享只读缓冲 ActiveWaveforms 读取，零切图深拷贝。 */
 	TArray<TArray<int16>> Waveforms;
 
 private:
@@ -93,12 +94,14 @@ private:
 		TWeakObjectPtr<UAudioComponent> Comp;
 		// ActiveVoices is non-UPROPERTY; use a weak pointer so overflow waves freed by GC never dangle.
 		TWeakObjectPtr<USoundWaveProcedural> Wave;
+		double StartTime = 0.0;
 	};
 
 	void PlayInternal(int32 Index, bool bSpatial, const FVector& Location, float Volume, float Pitch, float MinIntervalSec);
-	void ReclaimFinishedVoices();
+	void ReclaimFinishedVoices(double NowSec);
 	USoundWaveProcedural* AcquirePooledWave();
 
+	TSharedPtr<const TArray<TArray<int16>>> ActiveWaveforms;
 	TArray<double> LastPlayTime;
 	TArray<FActiveVoice> ActiveVoices;
 
@@ -106,7 +109,7 @@ private:
 	TArray<TObjectPtr<USoundWaveProcedural>> FreeWavePool;
 
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<USoundWaveProcedural>> OwnedWaves;
+	TSet<TObjectPtr<USoundWaveProcedural>> OwnedWaves;
 
 	UPROPERTY(Transient)
 	TObjectPtr<USoundAttenuation> SpatialAttenuation = nullptr;

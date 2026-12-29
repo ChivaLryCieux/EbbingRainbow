@@ -471,7 +471,9 @@ namespace OasisSatellite
 		// The editor preview has no physics scene for the transient cabin.
 		FVector Receiver(FVector Start, FVector Direction) const
 		{
-			double Distance = (End-FMath::Sign(Direction.X)*Start.X)/FMath::Abs(Direction.X);
+			double Distance = (FMath::Abs(Direction.X) > 1.e-4)
+				? ((End - FMath::Sign(Direction.X) * Start.X) / FMath::Abs(Direction.X))
+				: 1.e6;
 			for (int32 I=0; I<8; ++I)
 			{
 				const FVector N = Radial(I*2.*HalfAngle);
@@ -704,9 +706,14 @@ namespace OasisSatellite
 			auto* Metal = Material(TEXT("/Game/Orbital/Materials/M_OrbitalInlay.M_OrbitalInlay"));
 			auto* Paint = Material(TEXT("/Game/Orbital/Materials/M_OrbitalAshlar.M_OrbitalAshlar"));
 			auto* Glow = Material(TEXT("/Game/Orbital/Materials/M_OrbitalGlow.M_OrbitalGlow"));
-			auto Finish = [&](UMaterialInterface* Base, FLinearColor Color, float Roughness)
+			UObject* MatOuter = (Parent && Parent->GetOwner())
+				? static_cast<UObject*>(Parent->GetOwner())
+				: static_cast<UObject*>(GetTransientPackage());
+			auto Finish = [&](UMaterialInterface* Base, FLinearColor Color, float Roughness) -> UMaterialInterface*
 			{
-				auto* MID = UMaterialInstanceDynamic::Create(Base,GetTransientPackage());
+				if (!Base) return nullptr;
+				auto* MID = UMaterialInstanceDynamic::Create(Base, MatOuter);
+				if (!MID) return Base;
 				if (Base==Glow)
 				{
 					MID->SetVectorParameterValue(TEXT("ColorA"),Color);
@@ -751,6 +758,7 @@ namespace OasisSatellite
 			Bounce->SetAttenuationRadius(470.f);
 			Bounce->SetSourceRadius(18.f);
 			Bounce->SetCastShadows(false);
+			Bounce->SetMaxDrawDistance(6500.f);
 			Bounce->RegisterComponent();
 
 			for (double D : {-690.,770.})
@@ -764,6 +772,7 @@ namespace OasisSatellite
 				Lamp->SetSourceRadius(36.f);
 				Lamp->SetAttenuationRadius(1380.f);
 				Lamp->SetCastShadows(false);
+				Lamp->SetMaxDrawDistance(6500.f);
 				Lamp->RegisterComponent();
 			}
 			return Bead;
@@ -838,11 +847,22 @@ void FOrbitalSatellite::Publish(double Dt)
 {
 	using namespace OasisSatellite;
 	auto* Field = Frame.PrimaryZone.Get();
-	if (!Field || !IsValid(Frame.Pivot)) return;
+	if (!Field || !Frame.Pivot.IsValid()) return;
 	Field->SetCabinDown(LocalDown);
 	Frame.Pivot->SetActorLocationAndRotation(Frame.CurrTransform.GetLocation(),Frame.CurrTransform.GetRotation());
 	auto* Bead = Ball.Get();
 	if (!Bead) return;
+	if (const UWorld* World = Frame.Pivot->GetWorld())
+	{
+		if (const APlayerController* PC = World->GetFirstPlayerController())
+		{
+			if (const APawn* Viewer = PC->GetPawn();
+				Viewer && FVector::DistSquared(Viewer->GetActorLocation(), Frame.CurrTransform.GetLocation()) > FMath::Square(150000.0))
+			{
+				return;
+			}
+		}
+	}
 
 	// Tangential component of gravity on a rolling solid sphere (I = 2mr²/5).
 	// Integrate in the groove's frame, independent of the star-relative orbital speed.
@@ -862,7 +882,7 @@ void FOrbitalSatellite::Publish(double Dt)
 void FOrbitalSatellite::Shutdown()
 {
 	if (auto* Field = Frame.PrimaryZone.Get()) Field->Destroy();
-	if (IsValid(Frame.Pivot)) Frame.Pivot->Destroy();
+	if (Frame.Pivot.IsValid()) Frame.Pivot->Destroy();
 	Frame = FOrbitalBodyRuntime();
 	Ball.Reset();
 }

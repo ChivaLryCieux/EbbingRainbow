@@ -44,11 +44,11 @@ float FOrbitalTerrain::Offset(const FVector& Unit) const
 	return Relief * (2.f * FMath::Lerp(A, B, float(Y-J)) - 1.f);
 }
 
-void FOrbitalTerrain::Build(UOrbitalTerrainMesh& Mesh, float Radius, int32 Steps, bool bIce) const
+void FOrbitalTerrain::Build(UOrbitalTerrainMesh& Mesh, float Radius, int32 Steps, bool bIce, bool bCreateCollision) const
 {
 	if (HasRift())
 	{
-		OrbitalCalderaRift::BuildIntactSurface(*this, Mesh, Radius, Steps);
+		OrbitalCalderaRift::BuildIntactSurface(*this, Mesh, Radius, Steps, bCreateCollision);
 		return;
 	}
 	// Integer cube coordinates weld all twelve edges and eight corners before displacement.
@@ -122,8 +122,11 @@ void FOrbitalTerrain::Build(UOrbitalTerrainMesh& Mesh, float Radius, int32 Steps
 		const float CosSlope = Normals[I] | Positions[I].GetSafeNormal();
 		Masks[I].G = FMath::Clamp(5.f * (1.f - CosSlope), 0.f, 1.f);
 	}
-	Mesh.IdentifySurface(Positions, Triangles);
+	if (bCreateCollision)
+	{
+		Mesh.IdentifySurface(Positions, Triangles);
+	}
 	Mesh.bUseAsyncCooking = false;
 	Mesh.bUseComplexAsSimpleCollision = true;
-	Mesh.CreateMeshSection_LinearColor(0, Positions, Triangles, Normals, {}, Masks, {}, true, false);
+	Mesh.CreateMeshSection_LinearColor(0, Positions, Triangles, Normals, {}, Masks, {}, bCreateCollision, false);
 }

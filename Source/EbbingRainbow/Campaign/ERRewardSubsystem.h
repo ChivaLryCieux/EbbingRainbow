@@ -62,5 +62,6 @@ private:
 
 	TArray<int32> ActiveRewardOptions = {1, 2, 3};
 	int32 HoveredReward = INDEX_NONE;
+	int32 RewardRollCounter = 0;
 	bool bRewardOpen = false;
 };

@@ -94,7 +94,7 @@ FString ASanctumGameMode::GetPostRewardNotice() const
 
 void ASanctumGameMode::OnLayerRetryRequested(bool bNewSeed)
 {
-	if (!Stage->Floor.Rooms.IsEmpty())
+	if (Stage && !Stage->Floor.Rooms.IsEmpty())
 	{
 		MountTransitScreen();
 	}
@@ -103,12 +103,12 @@ void ASanctumGameMode::OnLayerRetryRequested(bool bNewSeed)
 
 void ASanctumGameMode::OnRewardModalOpened()
 {
-	Stage->OnRewardModalOpened();
+	if (Stage) Stage->OnRewardModalOpened();
 }
 
 void ASanctumGameMode::OnRelicChosen(int32 OptionIndex)
 {
-	Stage->OnRelicChosen(OptionIndex);
+	if (Stage) Stage->OnRelicChosen(OptionIndex);
 }
 
 void ASanctumGameMode::TickAmbient(float DeltaSeconds)
@@ -134,7 +134,7 @@ void ASanctumGameMode::DestroyAllDrones()
 	{
 		for (const TObjectPtr<ASanctumDrone>& DronePtr : Stage->GetRoomDrones())
 		{
-			if (ASanctumDrone* Drone = DronePtr.Get())
+			if (ASanctumDrone* Drone = DronePtr.Get(); IsValid(Drone))
 			{
 				Drone->Destroy();
 			}
@@ -155,7 +155,7 @@ bool ASanctumGameMode::HasEngagedDrone() const
 	const auto& List = Stage ? Stage->GetRoomDrones() : Drones;
 	for (const TObjectPtr<ASanctumDrone>& DronePtr : List)
 	{
-		if (const ASanctumDrone* Drone = DronePtr.Get())
+		if (const ASanctumDrone* Drone = DronePtr.Get(); IsValid(Drone))
 		{
 			if (!Drone->IsDead() && Drone->IsEngaged())
 			{

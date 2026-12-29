@@ -73,8 +73,8 @@ public:
 
 	AOrbitalSunActor* GetSunActor() const { return SunActor.Get(); }
 	AOrbitalGravityZone* GetSunGravityZone() const { return SunGravityZone.Get(); }
-	const USpotLightComponent* GetCanopySun() const { return CanopySun; }
-	const UDirectionalLightComponent* GetLocalSolarSun() const { return LocalSolarSun; }
+	const USpotLightComponent* GetCanopySun() const;
+	const UDirectionalLightComponent* GetLocalSolarSun() const;
 	void SyncLocalSolarLight();
 	UOrbitalCalderaFractureComponent* GetCalderaFracture() const { return CalderaFracture.Get(); }
 	UOrbitalCalderaShiftComponent* GetCalderaShifter() const { return CalderaShifter.Get(); }
@@ -124,6 +124,8 @@ public:
 	int32 GetShatteredCount() const;
 	int32 GetTotalTargetCount() const { return Targets.Num(); }
 
+	void RegisterRootedMaterial(UMaterialInterface* Mat) { if (Mat) RootedMaterials.AddUnique(Mat); }
+
 private:
 	friend class FOrbitalBuilder;
 
@@ -142,6 +144,10 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<AOrbitalMonolithCube>> MonolithCubes;
 
+	/** GC 强引用池：确保由栈临时构造器创建的运行时 MID（如 Reliquary Mats.Mint）在整局内不被回收。 */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInterface>> RootedMaterials;
+
 	TArray<FOrbitalBodyRuntime> Bodies;
 	FOrbitalSatellite Satellite;
 	FOrbitalReliquary Reliquary;
@@ -152,21 +158,8 @@ private:
 	TWeakObjectPtr<UOrbitalCalderaShiftComponent> CalderaShifter;
 	TWeakObjectPtr<AOrbitalGlacierAtmosphere> GlacierAtmosphere;
 	TWeakObjectPtr<UOrbitalPillarLinks> MeridianZiplines;
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInstanceDynamic> OasisWindows;
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInstanceDynamic> CanopyWindows;
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInstanceDynamic> LocalSolarWindows;
-	UPROPERTY(Transient)
-	TObjectPtr<USpotLightComponent> CanopySun;
-	UPROPERTY(Transient)
-	TObjectPtr<UDirectionalLightComponent> LocalSolarSun;
-	UPROPERTY(Transient)
-	TObjectPtr<UOrbitalSolarSyncComponent> SolarSyncComp;
-	void InitOasisSunlight();
-	void UpdateOasisSunlight();
 	void StreamDetails();
+	void DestroySpawnedStageActors();
 	int32 FirstStreamBody = 0;
 	double SolarSimTime = 0.0;
 	bool bOrbitsPaused = false;

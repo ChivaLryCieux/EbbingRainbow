@@ -282,7 +282,7 @@ namespace ER::OrbitalSmoke
 	bool CheckReliquaryMaterials(const AOrbitalStageActor& Stage)
 	{
 		const FOrbitalBodyRuntime* Body = Stage.FindBodyByKind(EOrbitalBodyKind::Reliquary);
-		if (!Body || !Body->Pivot) return false;
+		if (!Body || !Body->Pivot.IsValid()) return false;
 		// These originals sample absolute world position (or a world-space wind
 		// function). Any of them left on the reliquary would slide during orbit.
 		static const TSet<FName> WorldProjected = {
@@ -679,12 +679,12 @@ namespace ER::OrbitalSmoke
 	static bool CheckCalderaChapel(const FOrbitalBodyRuntime& Body, bool bShattered)
 	{
 		using namespace OrbitalCalderaRift;
-		if (!Body.Pivot) return false;
+		if (!Body.Pivot.IsValid()) return false;
 		TActorIterator<AOrbitalCalderaChapel> It(Body.Pivot->GetWorld());
 		if (!It) return false;
 		auto* Building = *It;
 		auto* Support = Cast<UOrbitalTerrainMesh>(Building->GetRootComponent()->GetAttachParent());
-		if (!Support || Support->GetOwner() != Body.Pivot
+		if (!Support || Support->GetOwner() != Body.Pivot.Get()
 			|| !Support->ComponentHasTag(bShattered ? Shell0Tag : IntactTag)
 			|| !Building->GetActorTransform().Equals(Building->GetRestPose() * Support->GetComponentTransform(),.01)) return false;
 		TInlineComponentArray<UOrbitalTerrainMesh*> Meshes(Building);
@@ -752,7 +752,7 @@ namespace ER::OrbitalSmoke
 	{
 		using namespace OrbitalCalderaRift;
 		if (!CheckCalderaSpin(Body) || !CheckCalderaChapel(Body, false)) return false;
-		if (!Fracture || !Body.Pivot || !Body.PrimaryZone.IsValid())
+		if (!Fracture || !Body.Pivot.IsValid() || !Body.PrimaryZone.IsValid())
 		{
 			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Missing Caldera fracture component"));
 			return false;
@@ -857,7 +857,7 @@ namespace ER::OrbitalSmoke
 	bool CheckCalderaFourLayerShattered(UWorld* World, const FOrbitalBodyRuntime& Body, const UOrbitalCalderaFractureComponent* Fracture)
 	{
 		using namespace OrbitalCalderaRift;
-		if (!Fracture || !Body.Pivot || !Body.PrimaryZone.IsValid())
+		if (!Fracture || !Body.Pivot.IsValid() || !Body.PrimaryZone.IsValid())
 		{
 			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Missing Caldera fracture component"));
 			return false;
@@ -1069,7 +1069,7 @@ namespace ER::OrbitalSmoke
 		using namespace OrbitalCalderaRift;
 		const FTransform T = Body.Pivot->GetActorTransform();
 		const double Unit = Body.PrimaryZone->GetSurfaceRadius() / ReferenceRadius;
-		TInlineComponentArray<UProceduralMeshComponent*> Meshes(Body.Pivot);
+		TInlineComponentArray<UProceduralMeshComponent*> Meshes(Body.Pivot.Get());
 		UProceduralMeshComponent* Layers[UE_ARRAY_COUNT(ShelfRadii)] = {};
 		for (auto* Mesh : Meshes)
 		{
@@ -1247,7 +1247,7 @@ namespace ER::OrbitalSmoke
 	bool CheckCalderaShift(UWorld* World, const FOrbitalBodyRuntime& Body, const UOrbitalCalderaShiftComponent* Shifter)
 	{
 		using namespace OrbitalCalderaRift;
-		if (!Shifter || !Body.Pivot || !Body.PrimaryZone.IsValid())
+		if (!Shifter || !Body.Pivot.IsValid() || !Body.PrimaryZone.IsValid())
 		{
 			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Missing Caldera shifter component"));
 			return false;
@@ -1412,7 +1412,7 @@ namespace ER::OrbitalSmoke
 	bool CheckGlacierSite(UWorld* World, const FOrbitalBodyRuntime& Body, const AOrbitalGlacierAtmosphere* Atmo)
 	{
 		using namespace OrbitalGlacierSite;
-		if (!Atmo || !Atmo->HasLocalEffect() || !Body.Pivot || !Body.PrimaryZone.IsValid())
+		if (!Atmo || !Atmo->HasLocalEffect() || !Body.Pivot.IsValid() || !Body.PrimaryZone.IsValid())
 		{
 			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Glacier atmosphere missing or unbound"));
 			return false;

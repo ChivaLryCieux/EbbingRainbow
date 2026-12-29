@@ -227,7 +227,7 @@ void ASanctumProjectileWeapon::FireShot()
 		const FERComputedStats& Stats = RunSub->GetStats();
 		FireRateMult = Stats.FireRateMult;
 		// A relic's flat damage bonus applies once to the whole shot.
-		PerPelletDamage += (Stats.WeaponDamage - 24.f) / float(GetPelletCount());
+		PerPelletDamage += (Stats.WeaponDamage - FERComputedStats::BaseWeaponDamage) / float(GetPelletCount());
 	}
 	if (!LaunchPellets(*Hero, FMath::Max(0.f, PerPelletDamage))) return;
 

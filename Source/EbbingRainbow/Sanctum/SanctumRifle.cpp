@@ -88,13 +88,30 @@ ASanctumRifle::ASanctumRifle()
 	}
 }
 
+void ASanctumRifle::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	ResetReloadPose();
+	if (USkeletalMeshComponent* FPMesh = BoundFPMesh.Get(); FPMesh && BoneTransformsFinalizedHandle.IsValid())
+	{
+		FPMesh->UnregisterOnBoneTransformsFinalizedDelegate(BoneTransformsFinalizedHandle);
+	}
+	BoneTransformsFinalizedHandle.Reset();
+	BoundFPMesh.Reset();
+	Super::EndPlay(EndPlayReason);
+}
+
 void ASanctumRifle::AttachWeapon(ASanctumCharacter* InOwner)
 {
 	const FAttachmentTransformRules AttachRule(EAttachmentRule::SnapToTarget, false);
 	if (USkeletalMeshComponent* FPMesh = InOwner->GetFirstPersonMesh())
 	{
 		FirstPersonPivot->AttachToComponent(FPMesh, AttachRule, FName("HandGrip_R"));
-		FPMesh->RegisterOnBoneTransformsFinalizedDelegate(
+		if (USkeletalMeshComponent* OldFP = BoundFPMesh.Get(); OldFP && BoneTransformsFinalizedHandle.IsValid())
+		{
+			OldFP->UnregisterOnBoneTransformsFinalizedDelegate(BoneTransformsFinalizedHandle);
+		}
+		BoundFPMesh = FPMesh;
+		BoneTransformsFinalizedHandle = FPMesh->RegisterOnBoneTransformsFinalizedDelegate(
 			FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(this, &ASanctumRifle::UpdateReloadPose));
 		if (FirstPersonAnimInstanceClass)
 		{
@@ -124,7 +141,7 @@ void ASanctumRifle::ApplyWeaponVisuals(FName WeaponId, const FERWeaponRow& Row)
 	MuzzleFlashLight->SetIntensity(0.f);
 	KickOffset = 0.f;
 	KickPitch = 0.f;
-	ReloadMontageID = INDEX_NONE;
+	ResetReloadPose();
 
 	BaseRelLoc = Row.GetVisualLocation();
 	BaseRelRot = Row.GetVisualRotation();
@@ -189,8 +206,7 @@ void ASanctumRifle::ApplyWeaponVisuals(FName WeaponId, const FERWeaponRow& Row)
 			continue;
 		}
 
-		UStaticMeshComponent* FPComp = NewObject<UStaticMeshComponent>(this,
-			*FString::Printf(TEXT("WeaponPartFP_%d"), Idx));
+		UStaticMeshComponent* FPComp = NewObject<UStaticMeshComponent>(this, NAME_None);
 		FPComp->SetupAttachment(RifleFirstPersonMesh);
 		FPComp->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 		FPComp->SetCanEverAffectNavigation(false);
@@ -201,8 +217,7 @@ void ASanctumRifle::ApplyWeaponVisuals(FName WeaponId, const FERWeaponRow& Row)
 		FPComp->RegisterComponent();
 		ExtraFPParts.Add(FPComp);
 
-		UStaticMeshComponent* TPComp = NewObject<UStaticMeshComponent>(this,
-			*FString::Printf(TEXT("WeaponPartTP_%d"), Idx));
+		UStaticMeshComponent* TPComp = NewObject<UStaticMeshComponent>(this, NAME_None);
 		TPComp->SetupAttachment(RifleThirdPersonMesh);
 		TPComp->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 		TPComp->SetCanEverAffectNavigation(false);
@@ -250,6 +265,32 @@ void ASanctumRifle::PlayReload(float Duration)
 			}
 		}
 	}
+}
+
+void ASanctumRifle::ResetReloadPose()
+{
+	if (ReloadMontageID == INDEX_NONE)
+	{
+		return;
+	}
+	if (OwnerCharacter.IsValid())
+	{
+		if (USkeletalMeshComponent* Arms = OwnerCharacter->GetFirstPersonMesh())
+		{
+			if (UAnimInstance* Anim = Arms->GetAnimInstance())
+			{
+				if (FAnimMontageInstance* Instance = Anim->GetMontageInstanceForID(ReloadMontageID))
+				{
+					Instance->Stop(FAlphaBlendArgs(0.08f));
+				}
+			}
+			const auto* BaseTemplate = Cast<USceneComponent>(Arms->GetArchetype());
+			const FTransform BaseFP = BaseTemplate ? BaseTemplate->GetRelativeTransform()
+				: FTransform(FRotator(0.f, -90.f, 0.f), FVector(-4.5f, 2.5f, -163.2f));
+			Arms->SetRelativeLocationAndRotation(BaseFP.GetLocation(), BaseFP.GetRotation());
+		}
+	}
+	ReloadMontageID = INDEX_NONE;
 }
 
 void ASanctumRifle::UpdateReloadPose()

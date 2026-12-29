@@ -3,6 +3,7 @@
 #include "Components/PointLightComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/ERAssetCatalog.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -10,6 +11,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Orbital/OrbitalEditableActors.h"
 #include "Orbital/OrbitalGameMode.h"
+#include "UObject/ConstructorHelpers.h"
 
 AOrbitalTargetCore::AOrbitalTargetCore()
 {
@@ -23,8 +25,10 @@ AOrbitalTargetCore::AOrbitalTargetCore()
 	HitSphere->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 	HitSphere->SetCanEverAffectNavigation(false);
 
-	UStaticMesh* SphereMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-	UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	UStaticMesh* SphereMesh = SphereFinder.Succeeded() ? SphereFinder.Object : nullptr;
+	UStaticMesh* CubeMesh = CubeFinder.Succeeded() ? CubeFinder.Object : nullptr;
 
 	CoreMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CoreMesh"));
 	CoreMesh->SetupAttachment(RootComponent);
@@ -57,6 +61,7 @@ AOrbitalTargetCore::AOrbitalTargetCore()
 	GlowLight->SetAttenuationRadius(680.f);
 	GlowLight->SetSourceRadius(18.f);
 	GlowLight->SetCastShadows(false);
+	GlowLight->SetMaxDrawDistance(80000.f);
 }
 
 void AOrbitalTargetCore::InitTarget(const FLinearColor& InColor, int32 InIndex)
@@ -65,7 +70,7 @@ void AOrbitalTargetCore::InitTarget(const FLinearColor& InColor, int32 InIndex)
 	TargetIndex = InIndex;
 	SpinPhase = float(InIndex) * 1.15f;
 
-	if (UMaterialInterface* GlowBase = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalGlow.M_OrbitalGlow")))
+	if (UMaterialInterface* GlowBase = UERAssetCatalog::Load<UMaterialInterface>(this, TEXT("/Game/Orbital/Materials/M_OrbitalGlow.M_OrbitalGlow")))
 	{
 		CoreMID = UMaterialInstanceDynamic::Create(GlowBase, this);
 		CoreMID->SetVectorParameterValue(TEXT("ColorA"), BaseColor);
@@ -74,7 +79,7 @@ void AOrbitalTargetCore::InitTarget(const FLinearColor& InColor, int32 InIndex)
 		CoreMID->SetScalarParameterValue(TEXT("FlowSpeed"), 0.5f);
 		CoreMesh->SetMaterial(0, CoreMID);
 	}
-	if (UMaterialInterface* DarkMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Orbital/Materials/M_OrbitalPrecast.M_OrbitalPrecast")))
+	if (UMaterialInterface* DarkMat = UERAssetCatalog::Load<UMaterialInterface>(this, TEXT("/Game/Orbital/Materials/M_OrbitalPrecast.M_OrbitalPrecast")))
 	{
 		UMaterialInstanceDynamic* FrameMID = UMaterialInstanceDynamic::Create(DarkMat, this);
 		FrameMID->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.08f, 0.09f, 0.12f));
@@ -105,12 +110,12 @@ void AOrbitalTargetCore::Tick(float DeltaSeconds)
 		}
 	}
 
-	// 远距目标核心跳过逐帧纯装饰旋转（> 8 km 肉眼不可辨别旋转姿态）
+	// 远距目标核心跳过逐帧纯装饰旋转（> 2.5 km 肉眼不可辨别旋转姿态）
 	if (const UWorld* World = GetWorld())
 	{
 		const APlayerController* PC = World->GetFirstPlayerController();
 		const APawn* Viewer = PC ? PC->GetPawn() : nullptr;
-		if (Viewer && FVector::DistSquared(Viewer->GetActorLocation(), GetActorLocation()) > FMath::Square(800000.0))
+		if (Viewer && FVector::DistSquared(Viewer->GetActorLocation(), GetActorLocation()) > FMath::Square(250000.0))
 		{
 			return;
 		}

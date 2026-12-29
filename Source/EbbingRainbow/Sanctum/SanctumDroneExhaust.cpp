@@ -10,6 +10,24 @@ USanctumDroneExhaust::USanctumDroneExhaust(const FObjectInitializer& ObjectIniti
 	SetCanEverAffectNavigation(false);
 	SetCastShadow(false);
 	bUseAsOccluder = false;
+	EffectsRandom.Initialize(static_cast<int32>(GetTypeHash(this) ^ 0x5EED1234u));
+}
+
+void USanctumDroneExhaust::InitializeSeed(int32 InSeed)
+{
+	EffectsRandom.Initialize(InSeed);
+}
+
+void USanctumDroneExhaust::ShiftWorldOrigin(const FVector& Delta)
+{
+	if (Delta.IsNearlyZero())
+	{
+		return;
+	}
+	for (FParticle& P : Particles)
+	{
+		P.Position += Delta;
+	}
 }
 
 void USanctumDroneExhaust::Emit(const FVector& Point, const FVector& Drift, bool bSpark)
@@ -86,7 +104,8 @@ void USanctumDroneExhaust::Advance(float Dt, const FVector& Vent, const FVector&
 
 void USanctumDroneExhaust::DrawBatch()
 {
-	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	UWorld* World = GetWorld();
+	APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
 	if (!PC) return;
 	FVector Eye;
 	FRotator View;

@@ -124,6 +124,8 @@ namespace
 			KeyLight->SetLightColor(FLinearColor(1.0f, 0.72f, 0.16f));
 			KeyLight->SetIntensity(4.5f);
 			KeyLight->SetAttenuationRadius(680.f);
+			KeyLight->MaxDrawDistance = 9000.f;
+			KeyLight->MaxDistanceFadeRange = 1600.f;
 			KeyLight->RegisterComponent();
 
 			OutTrialKeys[I] = KeyMesh;

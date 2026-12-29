@@ -332,7 +332,7 @@ void AOrbitalPlanetActor::OnConstruction(const FTransform& Transform)
 
 		FOrbitalTerrain Terrain;
 		Terrain.Load(*HeightFile, Relief, bIceWorld ? 0.f : SurfaceRadius);
-		Terrain.Build(*PreviewTerrain, SurfaceRadius, Steps, bIceWorld);
+		Terrain.Build(*PreviewTerrain, SurfaceRadius, Steps, bIceWorld, /*bCreateCollision=*/false);
 		PreviewTerrain->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
 		if (bIceWorld)

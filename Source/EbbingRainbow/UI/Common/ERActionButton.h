@@ -190,6 +190,10 @@ private:
 	bool bUrgent = false;
 	bool bEnabledState = true;
 	bool bWasHovered = false;
+	bool bWasPressed = false;
+	bool bStyleDirty = true;
+	bool bResonantFontApplied = false;
+	int32 AppliedResonantFontSize = -1;
 	bool bBuilt = false;
 	bool bDelegatesBound = false;
 	float UrgentPhase = 0.0f;

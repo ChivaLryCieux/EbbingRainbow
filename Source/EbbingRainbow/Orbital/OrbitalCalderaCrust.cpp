@@ -474,7 +474,7 @@ FTransform ComputeShell0PlateTransform(const FShell0PlateAnim& Data, float Radiu
 	return FTransform(Rot, T, FVector::OneVector);
 }
 
-void BuildIntactSurface(const FOrbitalTerrain& Terrain, UOrbitalTerrainMesh& Mesh, float RadiusCm, int32 Steps)
+void BuildIntactSurface(const FOrbitalTerrain& Terrain, UOrbitalTerrainMesh& Mesh, float RadiusCm, int32 Steps, bool bCreateCollision)
 {
 	const double Unit = double(RadiusCm) / ReferenceRadius;
 	const double CosCut = FMath::Cos(VentCutRadiusM / ReferenceRadius);
@@ -715,7 +715,7 @@ void BuildIntactSurface(const FOrbitalTerrain& Terrain, UOrbitalTerrainMesh& Mes
 		Out.FaceOriented(PrevRing[I], PrevRing[J], FloorCentre, VentDir);
 	}
 
-	Out.Commit(Mesh, Unit, true);
+	Out.Commit(Mesh, Unit, bCreateCollision);
 	if (auto* Surface = CreateRegolithMID(&Mesh, RadiusCm)) Mesh.SetMaterial(0, Surface);
 }
 

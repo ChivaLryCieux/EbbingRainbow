@@ -2,6 +2,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/ERAssetCatalog.h"
 #include "Engine/StaticMesh.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 
@@ -13,7 +14,7 @@ void ASanctumDrone::LoadWreckMeshes()
 	{
 		const FString Name = FString::Printf(TEXT("SM_%s_%d"), Model, I);
 		const FString Path = FString::Printf(TEXT("/Game/Sanctum/Art/Wrecks/%s.%s"), *Name, *Name);
-		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Path);
+		UStaticMesh* Mesh = UERAssetCatalog::Load<UStaticMesh>(this, *Path);
 		if (!Mesh)
 		{
 			WreckMeshes.Reset();

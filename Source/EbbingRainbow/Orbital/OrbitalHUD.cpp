@@ -70,7 +70,7 @@ namespace
 	}
 
 	/** 面罩四角与两侧柔和暗角（三次缓出曲线，彻底消除生硬的线性竖带接缝）。 */
-	void DrawSoftVisorVignette(UCanvas* Canvas, float W, float H, float S)
+	void DrawSoftVisorVignette(UCanvas* Canvas, float W, float H, float S, TArray<FCanvasUVTri>& Tris)
 	{
 		if (!Canvas)
 		{
@@ -80,8 +80,7 @@ namespace
 		const float SideW = FMath::Min(W * 0.15f, 210.f * S);
 		const float MaxAlpha = 0.20f;
 
-		TArray<FCanvasUVTri> Tris;
-		Tris.Reserve(Stops * 4);
+		Tris.Reset(Stops * 4);
 
 		auto AddVignetteSide = [&](bool bRight)
 		{
@@ -162,124 +161,115 @@ namespace
 		const float B = ValueNoise(NX * 2.03f + 2.7f, NY * 2.03f - 1.9f);
 		return 0.64f * A + 0.36f * B;
 	}
+}
 
-	/**
-	 * 程序化生成隐形女力场式清透玻璃弧形色散贴图（512x256，sRGB 编码避免暗场色带断层）。
-	 * 设计要点：
-	 *  - 局部月牙弧形玻璃折射，两端与四周平滑归零，无矩形接缝与颗粒脏点。
-	 *  - 高明度通透三原色（淡珊瑚红 / 明亮浅金黄 / 清透冰天蓝）+ 珠光玻璃高光脊 + 极细次级力场光丝；
-	 *    将淡黄严格集中在高亮度核心，外缘仅保留淡蓝与淡粉柔雾，杜绝暗场下发灰/发绿/发脏。
-	 */
-	UTexture2D* GetVisorIridescenceTexture()
+UTexture2D* AOrbitalHUD::GetOrCreateVisorIridescenceTexture()
+{
+	if (IsValid(VisorIridescenceTex))
 	{
-		static TWeakObjectPtr<UTexture2D> CachedTex;
-		if (CachedTex.IsValid())
-		{
-			return CachedTex.Get();
-		}
-		constexpr int32 Width = 512;
-		constexpr int32 Height = 256;
-		UTexture2D* Tex = UTexture2D::CreateTransient(Width, Height, PF_B8G8R8A8);
-		if (!Tex || !Tex->GetPlatformData() || Tex->GetPlatformData()->Mips.Num() == 0)
-		{
-			return nullptr;
-		}
-		Tex->Filter = TF_Bilinear;
-		Tex->AddressX = TA_Clamp;
-		Tex->AddressY = TA_Clamp;
-		Tex->SRGB = true;
-#if WITH_EDITORONLY_DATA
-		Tex->MipGenSettings = TMGS_NoMipmaps;
-#endif
-		FTexture2DMipMap& Mip = Tex->GetPlatformData()->Mips[0];
-		FColor* Pixels = static_cast<FColor*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
-		for (int32 Y = 0; Y < Height; ++Y)
-		{
-			const float V = (float(Y) + 0.5f) / float(Height) * 2.f - 1.f;
-			const float VBorder = 1.f - SmoothRange(0.58f, 0.98f, FMath::Abs(V));
-			for (int32 X = 0; X < Width; ++X)
-			{
-				const float U = (float(X) + 0.5f) / float(Width) * 2.f - 1.f;
-				const float Taper = 1.f - SmoothRange(0.04f, 0.94f, FMath::Abs(U - 0.05f));
-				const float UEnv = FMath::Pow(Taper, 1.50f);
-				const float BaseEnv = UEnv * VBorder;
-				if (BaseEnv <= 1e-4f)
-				{
-					Pixels[Y * Width + X] = FColor(0, 0, 0, 255);
-					continue;
-				}
-
-				// 沿头盔玻璃曲率自然内弯的月牙弧脊 + 极柔和低频力场涟漪（无高频杂点）
-				const float Arch = V + 0.56f * U * U - 0.24f;
-				const float W1 = Fbm2(U * 1.45f + 1.3f, V * 1.45f - 0.8f) - 0.5f;
-				const float W2 = Fbm2(U * 2.60f - 3.1f + W1 * 0.9f, V * 2.60f + 1.7f) - 0.5f;
-				const float D = Arch + W1 * 0.105f + W2 * 0.038f;
-				const float WidthScale = 0.48f + 0.52f * Taper;
-
-				auto Gauss = [](float Val, float Sigma) -> float
-				{
-					const float K = Val / FMath::Max(1e-4f, Sigma);
-					return FMath::Exp(-(K * K));
-				};
-
-				// 1. 清透珠光玻璃高光脊（略带暖香槟光感，保住核心明亮度）
-				const float Spine = Gauss(D + 0.015f * WidthScale - 0.02f * W2, 0.044f * WidthScale);
-
-				// 2. 内侧极细次级力场折射光丝（隐形女力场式双层玻璃感）
-				const float DFil = D + 0.145f * WidthScale + 0.032f * FMath::Sin(U * 3.6f + W1 * 3.0f);
-				const float Filament = Gauss(DFil, 0.036f * WidthScale) * (0.52f * SmoothRange(0.12f, 0.72f, Taper));
-
-				// 3. 干净的高明度红-黄-蓝三色棱镜色散（外淡珊瑚红 / 中亮浅黄 / 内清透冰蓝）
-				const float Disp = (0.115f + 0.032f * W1) * WidthScale;
-				const float UShift = 0.24f * FMath::Sin(U * 2.1f + 0.45f + W1 * 1.7f);
-				const float BandRed  = Gauss(D - Disp * 1.32f, 0.132f * WidthScale) * (1.02f + 0.24f * UShift);
-				const float BandYel  = Gauss(D - Disp * 0.18f, 0.115f * WidthScale) * (1.06f + 0.16f * FMath::Cos(U * 1.9f - 0.3f));
-				const float BandBlue = Gauss(D + Disp * 1.18f, 0.155f * WidthScale) * (1.08f - 0.24f * UShift);
-
-				// 4. 通透冰蓝与淡粉外围空气感薄纱（衰减到暗场时不产生浑浊橄榄绿/暗灰）
-				const float VeilBlue = Gauss(D + 0.09f, 0.28f * WidthScale) * 0.24f;
-				const float VeilRose = Gauss(D - 0.11f, 0.23f * WidthScale) * 0.17f;
-
-				const float Shimmer = 0.80f + 0.20f * (0.5f + 0.5f * FMath::Sin(U * 4.2f + D * 7.5f + W1 * 3.8f));
-				const float Env = BaseEnv * Shimmer;
-
-				float R = (1.00f * BandRed * 0.64f
-					+ 1.00f * BandYel * 0.64f
-					+ 0.30f * BandBlue * 0.66f
-					+ 1.00f * Spine * 0.56f
-					+ 0.72f * Filament * 0.45f
-					+ 0.38f * VeilBlue
-					+ 1.00f * VeilRose) * Env;
-				float G = (0.34f * BandRed * 0.64f
-					+ 0.90f * BandYel * 0.64f
-					+ 0.76f * BandBlue * 0.66f
-					+ 0.97f * Spine * 0.56f
-					+ 0.88f * Filament * 0.45f
-					+ 0.78f * VeilBlue
-					+ 0.46f * VeilRose) * Env;
-				float B = (0.48f * BandRed * 0.64f
-					+ 0.26f * BandYel * 0.64f
-					+ 1.00f * BandBlue * 0.66f
-					+ 0.86f * Spine * 0.56f
-					+ 1.00f * Filament * 0.45f
-					+ 1.00f * VeilBlue
-					+ 0.64f * VeilRose) * Env;
-
-				// 柔和光学肩部压缩，保持明亮清透且不过曝断层
-				R = 1.f - FMath::Exp(-R * 1.15f);
-				G = 1.f - FMath::Exp(-G * 1.15f);
-				B = 1.f - FMath::Exp(-B * 1.15f);
-
-				const FLinearColor Col(R, G, B, 1.f);
-				Pixels[Y * Width + X] = Col.ToFColor(true);
-			}
-		}
-		Mip.BulkData.Unlock();
-		Tex->UpdateResource();
-		Tex->AddToRoot();
-		CachedTex = Tex;
-		return Tex;
+		return VisorIridescenceTex.Get();
 	}
+	constexpr int32 Width = 512;
+	constexpr int32 Height = 256;
+	UTexture2D* Tex = UTexture2D::CreateTransient(Width, Height, PF_B8G8R8A8);
+	if (!Tex || !Tex->GetPlatformData() || Tex->GetPlatformData()->Mips.Num() == 0)
+	{
+		return nullptr;
+	}
+	Tex->Filter = TF_Bilinear;
+	Tex->AddressX = TA_Clamp;
+	Tex->AddressY = TA_Clamp;
+	Tex->SRGB = true;
+#if WITH_EDITORONLY_DATA
+	Tex->MipGenSettings = TMGS_NoMipmaps;
+#endif
+	FTexture2DMipMap& Mip = Tex->GetPlatformData()->Mips[0];
+	FColor* Pixels = static_cast<FColor*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
+	for (int32 Y = 0; Y < Height; ++Y)
+	{
+		const float V = (float(Y) + 0.5f) / float(Height) * 2.f - 1.f;
+		const float VBorder = 1.f - SmoothRange(0.58f, 0.98f, FMath::Abs(V));
+		for (int32 X = 0; X < Width; ++X)
+		{
+			const float U = (float(X) + 0.5f) / float(Width) * 2.f - 1.f;
+			const float Taper = 1.f - SmoothRange(0.04f, 0.94f, FMath::Abs(U - 0.05f));
+			const float UEnv = FMath::Pow(Taper, 1.50f);
+			const float BaseEnv = UEnv * VBorder;
+			if (BaseEnv <= 1e-4f)
+			{
+				Pixels[Y * Width + X] = FColor(0, 0, 0, 255);
+				continue;
+			}
+
+			// 沿头盔玻璃曲率自然内弯的月牙弧脊 + 极柔和低频力场涟漪（无高频杂点）
+			const float Arch = V + 0.56f * U * U - 0.24f;
+			const float W1 = Fbm2(U * 1.45f + 1.3f, V * 1.45f - 0.8f) - 0.5f;
+			const float W2 = Fbm2(U * 2.60f - 3.1f + W1 * 0.9f, V * 2.60f + 1.7f) - 0.5f;
+			const float D = Arch + W1 * 0.105f + W2 * 0.038f;
+			const float WidthScale = 0.48f + 0.52f * Taper;
+
+			auto Gauss = [](float Val, float Sigma) -> float
+			{
+				const float K = Val / FMath::Max(1e-4f, Sigma);
+				return FMath::Exp(-(K * K));
+			};
+
+			// 1. 清透珠光玻璃高光脊（略带暖香槟光感，保住核心明亮度）
+			const float Spine = Gauss(D + 0.015f * WidthScale - 0.02f * W2, 0.044f * WidthScale);
+
+			// 2. 内侧极细次级力场折射光丝（隐形女力场式双层玻璃感）
+			const float DFil = D + 0.145f * WidthScale + 0.032f * FMath::Sin(U * 3.6f + W1 * 3.0f);
+			const float Filament = Gauss(DFil, 0.036f * WidthScale) * (0.52f * SmoothRange(0.12f, 0.72f, Taper));
+
+			// 3. 干净的高明度红-黄-蓝三色棱镜色散（外淡珊瑚红 / 中亮浅黄 / 内清透冰蓝）
+			const float Disp = (0.115f + 0.032f * W1) * WidthScale;
+			const float UShift = 0.24f * FMath::Sin(U * 2.1f + 0.45f + W1 * 1.7f);
+			const float BandRed  = Gauss(D - Disp * 1.32f, 0.132f * WidthScale) * (1.02f + 0.24f * UShift);
+			const float BandYel  = Gauss(D - Disp * 0.18f, 0.115f * WidthScale) * (1.06f + 0.16f * FMath::Cos(U * 1.9f - 0.3f));
+			const float BandBlue = Gauss(D + Disp * 1.18f, 0.155f * WidthScale) * (1.08f - 0.24f * UShift);
+
+			// 4. 通透冰蓝与淡粉外围空气感薄纱（衰减到暗场时不产生浑浊橄榄绿/暗灰）
+			const float VeilBlue = Gauss(D + 0.09f, 0.28f * WidthScale) * 0.24f;
+			const float VeilRose = Gauss(D - 0.11f, 0.23f * WidthScale) * 0.17f;
+
+			const float Shimmer = 0.80f + 0.20f * (0.5f + 0.5f * FMath::Sin(U * 4.2f + D * 7.5f + W1 * 3.8f));
+			const float Env = BaseEnv * Shimmer;
+
+			float R = (1.00f * BandRed * 0.64f
+				+ 1.00f * BandYel * 0.64f
+				+ 0.30f * BandBlue * 0.66f
+				+ 1.00f * Spine * 0.56f
+				+ 0.72f * Filament * 0.45f
+				+ 0.38f * VeilBlue
+				+ 1.00f * VeilRose) * Env;
+			float G = (0.34f * BandRed * 0.64f
+				+ 0.90f * BandYel * 0.64f
+				+ 0.76f * BandBlue * 0.66f
+				+ 0.97f * Spine * 0.56f
+				+ 0.88f * Filament * 0.45f
+				+ 0.78f * VeilBlue
+				+ 0.46f * VeilRose) * Env;
+			float B = (0.48f * BandRed * 0.64f
+				+ 0.26f * BandYel * 0.64f
+				+ 1.00f * BandBlue * 0.66f
+				+ 0.86f * Spine * 0.56f
+				+ 1.00f * Filament * 0.45f
+				+ 1.00f * VeilBlue
+				+ 0.64f * VeilRose) * Env;
+
+			// 柔和光学肩部压缩，保持明亮清透且不过曝断层
+			R = 1.f - FMath::Exp(-R * 1.15f);
+			G = 1.f - FMath::Exp(-G * 1.15f);
+			B = 1.f - FMath::Exp(-B * 1.15f);
+
+			const FLinearColor Col(R, G, B, 1.f);
+			Pixels[Y * Width + X] = Col.ToFColor(true);
+		}
+	}
+	Mip.BulkData.Unlock();
+	Tex->UpdateResource();
+	VisorIridescenceTex = Tex;
+	return Tex;
 }
 
 bool AOrbitalHUD::ShouldDrawLayerHUD(const AERLayerGameModeBase* GM) const
@@ -321,14 +311,17 @@ void AOrbitalHUD::EnsureOrbitSamplesCached(const AOrbitalStageActor* Stage, cons
 		return;
 	}
 	const TArray<FOrbitalBodyRuntime>& Bodies = Stage->GetBodies();
+	const double FirstSemiMajor = Bodies.IsEmpty() ? -1.0 : Bodies[0].Orbit.SemiMajorAxis;
 	if (CachedOrbitStage.Get() == Stage
 		&& CachedOrbitPaths.Num() == Bodies.Num()
-		&& CachedOrbitSunLoc.Equals(SunLoc, 1.0))
+		&& CachedOrbitSunLoc.Equals(SunLoc, 1.0)
+		&& FMath::IsNearlyEqual(CachedFirstSemiMajorAxis, FirstSemiMajor, 1.0))
 	{
 		return;
 	}
 	CachedOrbitStage = Stage;
 	CachedOrbitSunLoc = SunLoc;
+	CachedFirstSemiMajorAxis = FirstSemiMajor;
 	CachedOrbitPaths.SetNum(Bodies.Num());
 	for (int32 I = 0; I < Bodies.Num(); ++I)
 	{
@@ -347,12 +340,11 @@ void AOrbitalHUD::DrawCrosshair(AERLayerGameModeBase* GM, float CX, float CY, fl
 	{
 		for (float Side : {-1.f, 1.f})
 		{
-			const TArray<FVector2D> Wing = {
-				FVector2D(CX + Side * 6.f * U, CY + 4.f * U),
-				FVector2D(CX + Side * 16.f * U, CY - 3.f * U),
-				FVector2D(CX + Side * 34.f * U, CY - 3.f * U)
-			};
-			VP.Polyline(Wing, OrbWhite, 1.5f * U, false, true);
+			ScratchPolyPts.Reset(3);
+			ScratchPolyPts.Emplace(CX + Side * 6.f * U, CY + 4.f * U);
+			ScratchPolyPts.Emplace(CX + Side * 16.f * U, CY - 3.f * U);
+			ScratchPolyPts.Emplace(CX + Side * 34.f * U, CY - 3.f * U);
+			VP.Polyline(ScratchPolyPts, OrbWhite, 1.5f * U, false, true);
 		}
 		VP.Diamond(FVector2D(CX, CY), 2.f * U, OrbWhite, U, true, true);
 		return;
@@ -420,12 +412,11 @@ void AOrbitalHUD::DrawSolarOrrery(
 			{
 				const float PX = X + SX * HalfSize;
 				const float PY = Y + SY * HalfSize;
-				const TArray<FVector2D> Corner = {
-					FVector2D(PX - SX * ArmLen, PY),
-					FVector2D(PX, PY),
-					FVector2D(PX, PY - SY * ArmLen)
-				};
-				VP.Polyline(Corner, OrbWhite, Thick, false, true);
+				ScratchPolyPts.Reset(3);
+				ScratchPolyPts.Emplace(PX - SX * ArmLen, PY);
+				ScratchPolyPts.Emplace(PX, PY);
+				ScratchPolyPts.Emplace(PX, PY - SY * ArmLen);
+				VP.Polyline(ScratchPolyPts, OrbWhite, Thick, false, true);
 			}
 		}
 	};
@@ -446,19 +437,18 @@ void AOrbitalHUD::DrawSolarOrrery(
 
 	// 1. 高清连续闭合轨道曲线：复用建图期缓存的静态开普勒采样点（零每帧三角函数/四元数开销）。
 	EnsureOrbitSamplesCached(Stage, SunLoc);
-	TArray<FVector2D> OrbitLoop;
 	const float PathAlpha = bFullMap ? 0.56f : 0.44f;
 	const FLinearColor PathCol(OrbWhite.R, OrbWhite.G, OrbWhite.B, PathAlpha);
 	const float PathThick = bFullMap ? 1.4f * S : 1.0f * S;
 	for (int32 I = 0; I < Bodies.Num(); ++I)
 	{
 		const TArray<FVector>& PathPts = bFullMap ? CachedOrbitPaths[I].FullPoints : CachedOrbitPaths[I].MiniPoints;
-		OrbitLoop.Reset(PathPts.Num());
+		ScratchOrbitLoop.Reset(PathPts.Num());
 		for (const FVector& WP : PathPts)
 		{
-			OrbitLoop.Add(WorldToMap(WP));
+			ScratchOrbitLoop.Add(WorldToMap(WP));
 		}
-		VP.Polyline(OrbitLoop, PathCol, PathThick, true, true);
+		VP.Polyline(ScratchOrbitLoop, PathCol, PathThick, true, true);
 	}
 
 	// 2. Central Sun
@@ -505,8 +495,12 @@ void AOrbitalHUD::DrawSolarOrrery(
 			const FVector2D P2 = Pos + Dir * HalfL - Perp * HalfW;
 			const FVector2D P3 = Pos + Dir * HalfL + Perp * HalfW;
 			const FVector2D P4 = Pos - Dir * HalfL + Perp * HalfW;
-			const TArray<FVector2D> BarrelLoop = { P1, P2, P3, P4 };
-			VP.Polyline(BarrelLoop, OrbWhite, 1.5f * S, true, true);
+			ScratchPolyPts.Reset(4);
+			ScratchPolyPts.Add(P1);
+			ScratchPolyPts.Add(P2);
+			ScratchPolyPts.Add(P3);
+			ScratchPolyPts.Add(P4);
+			VP.Polyline(ScratchPolyPts, OrbWhite, 1.5f * S, true, true);
 		}
 		else
 		{
@@ -560,7 +554,7 @@ void AOrbitalHUD::DrawSolarOrrery(
 	DrawFilledTriangleVisor(VP, Tip, LeftW, RightW, OrbGold);
 }
 
-void AOrbitalHUD::DrawVisorIridescence(const AOrbitalStageActor* Stage, const AOrbitalCharacter* Hero, float W, float H, float S)
+void AOrbitalHUD::DrawVisorIridescence(const AOrbitalStageActor* Stage, const FOrbitalBodyRuntime* OasisBody, const AOrbitalCharacter* Hero, float W, float H, float S)
 {
 	UWorld* World = GetWorld();
 	if (!Canvas || !World || !PlayerOwner)
@@ -576,7 +570,7 @@ void AOrbitalHUD::DrawVisorIridescence(const AOrbitalStageActor* Stage, const AO
 #else
 	constexpr float UserScale = 1.0f;
 #endif
-	UTexture2D* FilmTex = GetVisorIridescenceTexture();
+	UTexture2D* FilmTex = GetOrCreateVisorIridescenceTexture();
 	if (!FilmTex || !FilmTex->GetResource())
 	{
 		return;
@@ -596,17 +590,14 @@ void AOrbitalHUD::DrawVisorIridescence(const AOrbitalStageActor* Stage, const AO
 	const AOrbitalHabitat* Oasis = nullptr;
 	bool bInsideOasis = false;
 	FVector CamOasisMeters = FVector::ZeroVector;
-	if (Stage)
+	if (OasisBody)
 	{
-		if (const FOrbitalBodyRuntime* OasisBody = Stage->FindBodyByKind(EOrbitalBodyKind::BarrelStation))
+		Oasis = Cast<AOrbitalHabitat>(OasisBody->PrimaryActor.Get());
+		if (Oasis)
 		{
-			Oasis = Cast<AOrbitalHabitat>(OasisBody->PrimaryActor.Get());
-			if (Oasis)
-			{
-				CamOasisMeters = Oasis->GetActorTransform().InverseTransformPosition(CamLoc) * 0.01;
-				bInsideOasis = (FMath::Abs(CamOasisMeters.X) < 1090.0)
-					&& ((CamOasisMeters.Y * CamOasisMeters.Y + CamOasisMeters.Z * CamOasisMeters.Z) < (460.0 * 460.0));
-			}
+			CamOasisMeters = Oasis->GetActorTransform().InverseTransformPosition(CamLoc) * 0.01;
+			bInsideOasis = (FMath::Abs(CamOasisMeters.X) < 1090.0)
+				&& ((CamOasisMeters.Y * CamOasisMeters.Y + CamOasisMeters.Z * CamOasisMeters.Z) < (460.0 * 460.0));
 		}
 	}
 
@@ -857,8 +848,7 @@ void AOrbitalHUD::DrawVisorIridescence(const AOrbitalStageActor* Stage, const AO
 	constexpr int32 GridV = 10;
 	const bool bWarp = Visor.IsActive();
 
-	TArray<FCanvasUVTri> Tris;
-	Tris.Reserve(GridU * GridV * 2);
+	ScratchIridescenceTris.Reset(GridU * GridV * 2);
 
 	auto SampleVert = [&](float U01, float V01, FVector2D& OutPos, FLinearColor& OutCol)
 	{
@@ -921,25 +911,25 @@ void AOrbitalHUD::DrawVisorIridescence(const AOrbitalStageActor* Stage, const AO
 			T1.V0_Pos = GridPos[I00]; T1.V0_UV = FVector2D(U0, V0); T1.V0_Color = GridCol[I00];
 			T1.V1_Pos = GridPos[I11]; T1.V1_UV = FVector2D(U1, V1); T1.V1_Color = GridCol[I11];
 			T1.V2_Pos = GridPos[I01]; T1.V2_UV = FVector2D(U0, V1); T1.V2_Color = GridCol[I01];
-			Tris.Add(T0);
-			Tris.Add(T1);
+			ScratchIridescenceTris.Add(T0);
+			ScratchIridescenceTris.Add(T1);
 		}
 	}
 
 	FlushVisorBatch();
-	FCanvasTriangleItem Item(Tris, FilmTex->GetResource());
+	FCanvasTriangleItem Item(ScratchIridescenceTris, FilmTex->GetResource());
 	Item.BlendMode = SE_BLEND_Additive;
 	Canvas->DrawItem(Item);
 }
 
-void AOrbitalHUD::DrawVisorFrame(const AOrbitalStageActor* Stage, const AOrbitalCharacter* Hero, float W, float H, float S)
+void AOrbitalHUD::DrawVisorFrame(const AOrbitalStageActor* Stage, const FOrbitalBodyRuntime* OasisBody, const AOrbitalCharacter* Hero, float W, float H, float S)
 {
 	FlushVisorBatch();
 	// 柔和三次缓出面罩边缘暗角（无生硬竖带接缝，不走曲面映射）
-	DrawSoftVisorVignette(Canvas, W, H, S);
+	DrawSoftVisorVignette(Canvas, W, H, S, ScratchVignetteTris);
 
 	// 受光照驱动的薄膜彩虹干涉（隐形女力场式极克制透明色散，不遮挡中央视野）
-	DrawVisorIridescence(Stage, Hero, W, H, S);
+	DrawVisorIridescence(Stage, OasisBody, Hero, W, H, S);
 
 	// 极克制的曲面侧缘微光发丝（中段完全透明，仅在四个弯曲角处隐约勾勒出头盔面罩玻璃弧面）
 	FERVisorPainter VP = MakeVisorPainter();
@@ -949,17 +939,21 @@ void AOrbitalHUD::DrawVisorFrame(const AOrbitalStageActor* Stage, const AOrbital
 	const float RimY0 = 88.f * S;
 	const float RimY1 = H - 88.f * S;
 	const float MidY = H * 0.5f;
+	ScratchFrameCols.Reset(5);
+	ScratchFrameCols.Add(EdgeZero);
+	ScratchFrameCols.Add(EdgeHint);
+	ScratchFrameCols.Add(EdgeZero);
+	ScratchFrameCols.Add(EdgeHint);
+	ScratchFrameCols.Add(EdgeZero);
 	for (float SideX : { RimX, W - RimX })
 	{
-		const TArray<FVector2D> Pts = {
-			FVector2D(SideX, RimY0),
-			FVector2D(SideX, FMath::Lerp(RimY0, MidY, 0.55f)),
-			FVector2D(SideX, MidY),
-			FVector2D(SideX, FMath::Lerp(MidY, RimY1, 0.45f)),
-			FVector2D(SideX, RimY1)
-		};
-		const TArray<FLinearColor> Cols = { EdgeZero, EdgeHint, EdgeZero, EdgeHint, EdgeZero };
-		VP.PolylineGradient(Pts, Cols, 1.0f * S, false, false);
+		ScratchFramePts.Reset(5);
+		ScratchFramePts.Emplace(SideX, RimY0);
+		ScratchFramePts.Emplace(SideX, FMath::Lerp(RimY0, MidY, 0.55f));
+		ScratchFramePts.Emplace(SideX, MidY);
+		ScratchFramePts.Emplace(SideX, FMath::Lerp(MidY, RimY1, 0.45f));
+		ScratchFramePts.Emplace(SideX, RimY1);
+		VP.PolylineGradient(ScratchFramePts, ScratchFrameCols, 1.0f * S, false, false);
 	}
 }
 
@@ -972,7 +966,11 @@ void AOrbitalHUD::UpdateAngularVelocity(const AOrbitalCharacter* Hero, float Del
 	}
 	const FQuat Q = Hero->GetViewQuat();
 	const double Now = World->GetTimeSeconds();
-	if (bHasPrevView && Now > PrevViewTime)
+	if (!bHasPrevView)
+	{
+		SmoothedAngVel = FVector::ZeroVector;
+	}
+	else if (Now > PrevViewTime)
 	{
 		FQuat Delta = (Q * PrevViewQuat.Inverse()).GetNormalized();
 		FVector Axis = FVector::ForwardVector;
@@ -986,10 +984,6 @@ void AOrbitalHUD::UpdateAngularVelocity(const AOrbitalCharacter* Hero, float Del
 		const FVector WorldRate = Axis * (FMath::RadiansToDegrees(Angle) / float(Dt));
 		const FVector LocalRate = Q.UnrotateVector(WorldRate);
 		SmoothedAngVel = FMath::VInterpTo(SmoothedAngVel, LocalRate, FMath::Max(DeltaSeconds, 0.f), 10.f);
-	}
-	else
-	{
-		SmoothedAngVel = FVector::ZeroVector;
 	}
 	PrevViewQuat = Q;
 	PrevViewTime = Now;
@@ -1241,9 +1235,10 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 	const float CY = H * 0.5f;
 	const bool bZeroG = Hero->IsInZeroG();
 	const AOrbitalStageActor* Stage = OrbGM->GetStageActor();
+	const FOrbitalBodyRuntime* OasisBody = Stage ? Stage->FindBodyByKind(EOrbitalBodyKind::BarrelStation) : nullptr;
 
 	// 0. 面罩边框（柔和边缘暗角 + 受光照薄膜彩虹 + 侧缘微光）
-	DrawVisorFrame(Stage, Hero, W, H, S);
+	DrawVisorFrame(Stage, OasisBody, Hero, W, H, S);
 
 	// 6DOF 遥测数据：相对锁定目标（深空）或当前参考系的速度
 	const FVector RawVel = Hero->GetVelocity();
@@ -1301,8 +1296,10 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 		}
 
 		// Minimalist [F] keycap + diamond spider emblem when beside the Reliquary entrance wake cube.
+		bool bDrewCenterInteractF = false;
 		if (Stage && !Hero->IsPiloting() && Stage->CanWakeReliquaryBoss())
 		{
+			bDrewCenterInteractF = true;
 			const float Y = CY + 60.f * S;
 			DrawDiamond(CX, Y - 6.f * S, 8.f * S, S, FLinearColor(1.f, .52f, .10f), 1.6f * S, false);
 			for (float Side : {-1.f, 1.f})
@@ -1318,8 +1315,7 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 		}
 
 		// Minimalist [F] keycap + diamond pillar emblem when beside an interactable Oasis Energy Pillar.
-		bool bDrewCenterInteractF = false;
-		if (Stage && !Hero->IsPiloting())
+		if (Stage && !Hero->IsPiloting() && !bDrewCenterInteractF)
 		{
 			if (const AOrbitalEnergyPillar* Pillar = Stage->GetOasisTrial().FindInteractablePillar(*Hero))
 			{
@@ -1350,9 +1346,9 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 				const float BarY = 48.f * S;
 				const FLinearColor HoldCol = FMath::Lerp(FLinearColor(0.90f, 0.96f, 1.0f), FLinearColor(1.0f, 0.80f, 0.24f), HoldRatio);
 				const FLinearColor HpCol = (HpRatio < 0.35f) ? FLinearColor(1.f, 0.28f, 0.16f) : OrbWhite;
-				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.58f), BarX - 2.f * S, BarY - 2.f * S, BarW + 4.f * S, BarH + 12.f * S);
-				DrawRect(HoldCol, BarX, BarY, BarW * HoldRatio, BarH);
-				DrawRect(HpCol, BarX, BarY + BarH + 3.f * S, BarW * HpRatio, 3.f * S);
+				DrawVisorRect(FLinearColor(0.f, 0.f, 0.f, 0.58f), BarX - 2.f * S, BarY - 2.f * S, BarW + 4.f * S, BarH + 12.f * S);
+				DrawVisorRect(HoldCol, BarX, BarY, BarW * HoldRatio, BarH);
+				DrawVisorRect(HpCol, BarX, BarY + BarH + 3.f * S, BarW * HpRatio, 3.f * S);
 				DrawBoxOutline(BarX - 2.f * S, BarY - 2.f * S, BarW + 4.f * S, BarH + 12.f * S, S, OrbWhite, 1.1f * S);
 				const float RemainSec = FMath::Max(0.f, OrbitalOasisLayout::PillarHoldDuration - DefPillar->GetHoldElapsed());
 				DrawResonantText(FString::Printf(TEXT("%.1f"), RemainSec), CX, BarY - 20.f * S, 13.f, S, HoldCol, true);
@@ -1374,8 +1370,8 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 				const FLinearColor BarCol = (bLocked && Ratio <= 0.505f)
 					? FLinearColor(0.88f, 0.95f, 1.0f)
 					: FLinearColor(1.0f, 0.72f, 0.22f);
-				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.58f), BarX - 2.f * S, BarY - 2.f * S, BarW + 4.f * S, BarH + 4.f * S);
-				DrawRect(BarCol, BarX, BarY, BarW * Ratio, BarH);
+				DrawVisorRect(FLinearColor(0.f, 0.f, 0.f, 0.58f), BarX - 2.f * S, BarY - 2.f * S, BarW + 4.f * S, BarH + 4.f * S);
+				DrawVisorRect(BarCol, BarX, BarY, BarW * Ratio, BarH);
 				DrawBoxOutline(BarX - 2.f * S, BarY - 2.f * S, BarW + 4.f * S, BarH + 4.f * S, S, OrbWhite, 1.2f * S);
 				// 50% shield lock threshold notch
 				DrawShadowLine(CX, BarY - 3.f * S, CX, BarY + BarH + 3.f * S, S, OrbWhite, 1.6f * S);
@@ -1399,9 +1395,8 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 		}
 
 		// World-space beacons for inactive/corrupted Oasis pillars while inside the cylinder.
-		if (Stage && Stage->GetOasisTrial().GetPhase() != EOasisTrialPhase::Complete)
+		if (Stage && OasisBody && Stage->GetOasisTrial().GetPhase() != EOasisTrialPhase::Complete)
 		{
-			if (const FOrbitalBodyRuntime* OasisBody = Stage->FindBodyByKind(EOrbitalBodyKind::BarrelStation))
 			{
 				const FVector LocalHero = OasisBody->CurrTransform.InverseTransformPosition(Hero->GetActorLocation());
 				const double RadialM = FMath::Sqrt(LocalHero.Y * LocalHero.Y + LocalHero.Z * LocalHero.Z) * 0.01;
@@ -1409,8 +1404,9 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 					&& RadialM <= UOrbitalMeadowStreamer::ViewerInsideRadiusMeters)
 				{
 					const float Pulse = 0.55f + 0.45f * FMath::Sin(World->GetTimeSeconds() * 6.5f);
-					for (const TObjectPtr<AOrbitalEnergyPillar>& Pillar : Stage->GetOasisTrial().GetPillars())
+					for (const TWeakObjectPtr<AOrbitalEnergyPillar>& WeakPillar : Stage->GetOasisTrial().GetPillars())
 					{
+						const AOrbitalEnergyPillar* Pillar = WeakPillar.Get();
 						if (!IsValid(Pillar)) continue;
 						const EOasisPillarState PState = Pillar->GetPillarState();
 						if (PState == EOasisPillarState::Active) continue;
@@ -1443,8 +1439,8 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 				const FLinearColor BarCol = (Boss->GetPhase() >= 2)
 					? FLinearColor(1.f, .24f, .16f)
 					: FLinearColor(1.f, .56f, .14f);
-				DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.58f), BarX - 2.f * S, BarY - 2.f * S, BarW + 4.f * S, BarH + 4.f * S);
-				DrawRect(BarCol, BarX, BarY, BarW * Ratio, BarH);
+				DrawVisorRect(FLinearColor(0.f, 0.f, 0.f, 0.58f), BarX - 2.f * S, BarY - 2.f * S, BarW + 4.f * S, BarH + 4.f * S);
+				DrawVisorRect(BarCol, BarX, BarY, BarW * Ratio, BarH);
 				DrawBoxOutline(BarX - 2.f * S, BarY - 2.f * S, BarW + 4.f * S, BarH + 4.f * S, S, OrbWhite, 1.2f * S);
 				DrawDiamond(CX, BarY - 12.f * S, 5.5f * S, S, BarCol, 1.4f * S, true);
 
@@ -1732,9 +1728,8 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 
 		// Compact Oasis pillar counter right beneath the radar when inside Oasis (pure icon + X/12).
 		const FOrbitalOasisTrial& Trial = Stage->GetOasisTrial();
-		if (Trial.GetTotalPillarCount() > 0 && Trial.GetPhase() != EOasisTrialPhase::Complete)
+		if (OasisBody && Trial.GetTotalPillarCount() > 0 && Trial.GetPhase() != EOasisTrialPhase::Complete)
 		{
-			if (const FOrbitalBodyRuntime* OasisBody = Stage->FindBodyByKind(EOrbitalBodyKind::BarrelStation))
 			{
 				const FVector LocalHero = OasisBody->CurrTransform.InverseTransformPosition(Hero->GetActorLocation());
 				const double RadialM = FMath::Sqrt(LocalHero.Y * LocalHero.Y + LocalHero.Z * LocalHero.Z) * 0.01;
@@ -1811,12 +1806,11 @@ void AOrbitalHUD::DrawLayerPlayingHUD(AERLayerGameModeBase* GM, float W, float H
 		else
 		{
 			VP.Line(FVector2D(GGlyphX, TeleY - 5.5f * U), FVector2D(GGlyphX, TeleY + 5.5f * U), GCol, 1.3f * U, true);
-			const TArray<FVector2D> Arrow = {
-				FVector2D(GGlyphX - 4.0f * U, TeleY + 1.5f * U),
-				FVector2D(GGlyphX, TeleY + 5.5f * U),
-				FVector2D(GGlyphX + 4.0f * U, TeleY + 1.5f * U)
-			};
-			VP.Polyline(Arrow, GCol, 1.3f * U, false, true);
+			ScratchPolyPts.Reset(3);
+			ScratchPolyPts.Emplace(GGlyphX - 4.0f * U, TeleY + 1.5f * U);
+			ScratchPolyPts.Emplace(GGlyphX, TeleY + 5.5f * U);
+			ScratchPolyPts.Emplace(GGlyphX + 4.0f * U, TeleY + 1.5f * U);
+			VP.Polyline(ScratchPolyPts, GCol, 1.3f * U, false, true);
 		}
 
 		// 极细竖向分隔符
@@ -1844,7 +1838,7 @@ void AOrbitalHUD::DrawLayerMapOverlay(AERLayerGameModeBase* GM, float W, float H
 	if (!Stage || !Hero) return;
 
 	FVisorBypassScope Scope(this);
-	DrawRect(FLinearColor(OrbInk.R, OrbInk.G, OrbInk.B, 0.84f), 0.f, 0.f, W, H);
+	DrawVisorRect(FLinearColor(OrbInk.R, OrbInk.G, OrbInk.B, 0.84f), 0.f, 0.f, W, H);
 	const float MapR = FMath::Min(W, H) * 0.36f;
 	DrawSolarOrrery(Stage, Hero, W * 0.5f, H * 0.48f, MapR, S, true);
 

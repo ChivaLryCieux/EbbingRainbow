@@ -176,8 +176,9 @@ namespace
 		};
 		const FTransform& LinksT = Links.GetComponentTransform();
 		TArray<FTipEntry> Buckets[NumStrips];
-		for (const auto& Pillar : Trial.GetPillars())
+		for (const auto& WeakPillar : Trial.GetPillars())
 		{
+			const AOrbitalEnergyPillar* Pillar = WeakPillar.Get();
 			if (!IsValid(Pillar)) return false;
 			const int32 S = Pillar->GetStripIndex();
 			const UStaticMeshComponent* Tip = Pillar->GetEmitterTetra();
@@ -345,7 +346,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		if (SmokePhaseTime < .5f) return;
 		const auto* Sat = StageActor ? StageActor->FindBodyByKind(EOrbitalBodyKind::Satellite) : nullptr;
 		const auto* Oasis = StageActor ? StageActor->FindBodyByKind(EOrbitalBodyKind::BarrelStation) : nullptr;
-		if (!Sat || !Oasis || !Sat->Pivot || !Sat->PrimaryZone.IsValid()) return Fail(TEXT("Satellite missing"));
+		if (!Sat || !Oasis || !Sat->Pivot.IsValid() || !Sat->PrimaryZone.IsValid()) return Fail(TEXT("Satellite missing"));
 		const FTransform T = Sat->CurrTransform;
 		const FVector G = (T.GetLocation()-Oasis->CurrTransform.GetLocation()).GetSafeNormal();
 		auto* Field = Sat->PrimaryZone.Get();
@@ -406,7 +407,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 					return Fail(TEXT("Satellite indicator hidden at entrance"));
 			}
 			int32 Shafts = 0, LightMeshes = 0;
-			TInlineComponentArray<USpotLightComponent*> Lamps(Sat->Pivot);
+			TInlineComponentArray<USpotLightComponent*> Lamps(Sat->Pivot.Get());
 			for (const auto* Lamp : Lamps)
 			{
 				if (!Lamp->ComponentHasTag(TEXT("SatelliteShaft")) || !Lamp->CastShadows) continue;
@@ -418,7 +419,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 					return Fail(TEXT("Satellite daylight misses concrete"));
 				++Shafts;
 			}
-			TInlineComponentArray<UProceduralMeshComponent*> LightSurfaces(Sat->Pivot);
+			TInlineComponentArray<UProceduralMeshComponent*> LightSurfaces(Sat->Pivot.Get());
 			for (auto* Part : LightSurfaces)
 			{
 				if (!Part->ComponentHasTag(TEXT("SatelliteRays")) && !Part->ComponentHasTag(TEXT("SatelliteSunPatches"))) continue;
@@ -535,8 +536,9 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				return;
 			}
 			int32 PerStrip[3] = {0, 0, 0};
-			for (const auto& P : Trial.GetPillars())
+			for (const auto& WeakP : Trial.GetPillars())
 			{
+				const AOrbitalEnergyPillar* P = WeakP.Get();
 				if (!IsValid(P) || P->GetPillarState() != EOasisPillarState::Inactive)
 				{
 					Fail(TEXT("Expected all 12 pillars Inactive initially"));
@@ -702,7 +704,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis drop rate sanity PASS (%d/500 = %.1f%%)"), Drops, float(Drops) / 5.f);
 
 			// 4. Test Pillar 0 activation defense fail -> retry -> 15s wave spawn & complete
-			AOrbitalEnergyPillar* P0 = Trial.GetPillars()[0];
+			AOrbitalEnergyPillar* P0 = Trial.GetPillars()[0].Get();
 			Hero->SetActorLocation(P0->GetActorLocation() + P0->GetActorForwardVector() * 320.f + P0->GetActorUpVector() * 140.f,
 				false, nullptr, ETeleportType::TeleportPhysics);
 			Move->StopMovementImmediately();
@@ -747,7 +749,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		if (SmokePhase == 1)
 		{
 			// Let Pillar 0 hold progress advance briefly, then test full completion -> Boss awakening
-			AOrbitalEnergyPillar* P0 = Trial.GetPillars()[0];
+			AOrbitalEnergyPillar* P0 = Trial.GetPillars()[0].Get();
 			if (FParse::Param(FCommandLine::Get(), TEXT("RenderVFX")))
 			{
 				// Let the capsule settle after the teleport before sampling a stationary burst.
@@ -809,9 +811,10 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 			}
 			int32 DeactPerStrip[3] = {0, 0, 0};
 			int32 TotalDeact = 0;
-			for (const auto& P : Trial.GetPillars())
+			for (const auto& WeakP : Trial.GetPillars())
 			{
-				if (P->GetPillarState() == EOasisPillarState::BossDeactivated)
+				const AOrbitalEnergyPillar* P = WeakP.Get();
+				if (IsValid(P) && P->GetPillarState() == EOasisPillarState::BossDeactivated)
 				{
 					DeactPerStrip[FMath::Clamp(P->GetStripIndex(), 0, 2)]++;
 					++TotalDeact;
@@ -858,9 +861,10 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				return;
 			}
 			// Reactivate all 6 Boss-deactivated pillars instantaneously (ZERO wait!)
-			for (const auto& P : Trial.GetPillars())
+			for (const auto& WeakP : Trial.GetPillars())
 			{
-				if (P->GetPillarState() == EOasisPillarState::BossDeactivated)
+				const AOrbitalEnergyPillar* P = WeakP.Get();
+				if (IsValid(P) && P->GetPillarState() == EOasisPillarState::BossDeactivated)
 				{
 					Hero->SetActorLocation(P->GetActorLocation() + P->GetActorForwardVector() * 250.f + P->GetActorUpVector() * 120.f,
 						false, nullptr, ETeleportType::TeleportPhysics);
@@ -3733,7 +3737,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				return FVector::DotProduct(TrussOut, ToSun) <= -0.9999;
 			};
 			if (!FacesStar(MeridianBody->CurrTransform)
-				|| (MeridianBody->Pivot && !FacesStar(MeridianBody->Pivot->GetActorTransform()))
+				|| (MeridianBody->Pivot.IsValid() && !FacesStar(MeridianBody->Pivot->GetActorTransform()))
 				|| !FacesStar(MeridianBody->Orbit.EvaluateTransform(137.0, SunLoc))
 				|| !FacesStar(MeridianBody->Orbit.EvaluateTransform(2222.0, SunLoc)))
 			{
@@ -3829,7 +3833,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		}
 		if (const FOrbitalBodyRuntime* GlacierBody = StageActor->GetBody(2))
 		{
-			if (!GlacierBody->Pivot || !GlacierBody->PrimaryZone.IsValid())
+			if (!GlacierBody->Pivot.IsValid() || !GlacierBody->PrimaryZone.IsValid())
 			{
 				Fail(TEXT("Missing Glacier pivot or gravity zone"));
 				return;
@@ -3840,7 +3844,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				return;
 			}
 			int32 ValidGlacierMeshes = 0;
-			TInlineComponentArray<UProceduralMeshComponent*> Meshes(GlacierBody->Pivot);
+			TInlineComponentArray<UProceduralMeshComponent*> Meshes(GlacierBody->Pivot.Get());
 			for (UProceduralMeshComponent* Mesh : Meshes)
 			{
 				// CheckGlacierSite already checks the collidable annulus separately from the spherical terrain.

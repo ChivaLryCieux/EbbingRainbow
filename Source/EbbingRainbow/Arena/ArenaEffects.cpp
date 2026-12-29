@@ -243,6 +243,10 @@ void AArenaShockRing::InitShock(float InStartRadius, float InEndRadius, float In
 
 void AArenaShockRing::DeactivateToPool()
 {
+	if (!bShockActive)
+	{
+		return;
+	}
 	bShockActive = false;
 	SetActorHiddenInGame(true);
 	SetActorTickEnabled(false);
@@ -356,6 +360,11 @@ void AArenaMissile::Launch(const FVector& InStart, const FVector& InGroundTarget
 		FlameLight->SetIntensity(14.f);
 	}
 
+	if (Marker)
+	{
+		Marker->DeactivateToPool();
+		Marker = nullptr;
+	}
 	if (UArenaEffectsPoolSubsystem* Pool = UArenaEffectsPoolSubsystem::Get(this))
 	{
 		if (AArenaMarkerRing* NewMarker = Pool->AcquireMarkerRing(TargetLoc))
@@ -378,6 +387,10 @@ void AArenaMissile::Launch(const FVector& InStart, const FVector& InGroundTarget
 
 void AArenaMissile::DeactivateToPool()
 {
+	if (!bDangerous && bExploded && IsHidden())
+	{
+		return;
+	}
 	bDangerous = false;
 	bExploded = true;
 	if (Marker)
@@ -507,17 +520,37 @@ bool UArenaEffectsPoolSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 
 void UArenaEffectsPoolSubsystem::Deinitialize()
 {
+	TSet<AActor*> Destroyed;
 	for (const TObjectPtr<AArenaMarkerRing>& Ptr : AllMarkers)
 	{
-		if (IsValid(Ptr)) Ptr->Destroy();
+		if (IsValid(Ptr))
+		{
+			Destroyed.Add(Ptr.Get());
+			Ptr->Destroy();
+		}
 	}
 	for (const TObjectPtr<AArenaShockRing>& Ptr : AllShocks)
 	{
-		if (IsValid(Ptr)) Ptr->Destroy();
+		if (IsValid(Ptr))
+		{
+			Destroyed.Add(Ptr.Get());
+			Ptr->Destroy();
+		}
 	}
 	for (const TObjectPtr<AArenaMissile>& Ptr : AllMissiles)
 	{
-		if (IsValid(Ptr)) Ptr->Destroy();
+		if (IsValid(Ptr))
+		{
+			Destroyed.Add(Ptr.Get());
+			Ptr->Destroy();
+		}
+	}
+	for (const TWeakObjectPtr<AArenaMissile>& Ptr : ActiveMissiles)
+	{
+		if (AArenaMissile* Missile = Ptr.Get(); IsValid(Missile) && !Destroyed.Contains(Missile))
+		{
+			Missile->Destroy();
+		}
 	}
 	AllMarkers.Reset();
 	FreeMarkers.Reset();
@@ -599,9 +632,16 @@ AArenaMarkerRing* UArenaEffectsPoolSubsystem::AcquireMarkerRing(const FVector& L
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AArenaMarkerRing* Spawned = World->SpawnActor<AArenaMarkerRing>(Location, FRotator::ZeroRotator, Params);
-	if (Spawned && AllMarkers.Num() < MaxPooledMarkers)
+	if (Spawned)
 	{
-		AllMarkers.Add(Spawned);
+		if (AllMarkers.Num() >= MaxPooledMarkers)
+		{
+			AllMarkers.RemoveAllSwap([](const TObjectPtr<AArenaMarkerRing>& Ptr) { return !IsValid(Ptr); });
+		}
+		if (AllMarkers.Num() < MaxPooledMarkers)
+		{
+			AllMarkers.Add(Spawned);
+		}
 	}
 	return Spawned;
 }
@@ -635,9 +675,16 @@ AArenaShockRing* UArenaEffectsPoolSubsystem::AcquireShockRing(const FVector& Loc
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	AArenaShockRing* Spawned = World->SpawnActor<AArenaShockRing>(Location, FRotator::ZeroRotator, Params);
-	if (Spawned && AllShocks.Num() < MaxPooledShocks)
+	if (Spawned)
 	{
-		AllShocks.Add(Spawned);
+		if (AllShocks.Num() >= MaxPooledShocks)
+		{
+			AllShocks.RemoveAllSwap([](const TObjectPtr<AArenaShockRing>& Ptr) { return !IsValid(Ptr); });
+		}
+		if (AllShocks.Num() < MaxPooledShocks)
+		{
+			AllShocks.Add(Spawned);
+		}
 	}
 	return Spawned;
 }
@@ -674,6 +721,10 @@ AArenaMissile* UArenaEffectsPoolSubsystem::AcquireMissile(const FVector& Locatio
 	AArenaMissile* Spawned = World->SpawnActor<AArenaMissile>(Location, FRotator::ZeroRotator, Params);
 	if (Spawned)
 	{
+		if (AllMissiles.Num() >= MaxPooledMissiles)
+		{
+			AllMissiles.RemoveAllSwap([](const TObjectPtr<AArenaMissile>& Ptr) { return !IsValid(Ptr); });
+		}
 		if (AllMissiles.Num() < MaxPooledMissiles)
 		{
 			AllMissiles.Add(Spawned);

@@ -1,4 +1,5 @@
 #include "Orbital/OrbitalHabitat.h"
+#include "Core/ERAssetCatalog.h"
 #include "Orbital/OrbitalSatellite.h"
 #include "Orbital/OrbitalMeadowStreamer.h"
 #include "Orbital/OrbitalOasisGameplay.h"
@@ -483,6 +484,11 @@ void AOrbitalHabitat::UpdateInteriorLightSignificance()
 
 void AOrbitalHabitat::EnsureMovableHierarchy()
 {
+	if (bMovableHierarchyApplied)
+	{
+		return;
+	}
+	bMovableHierarchyApplied = true;
 	if (UStaticMeshComponent* Hull = GetStaticMeshComponent())
 	{
 		Hull->SetMobility(EComponentMobility::Movable);
@@ -494,14 +500,14 @@ void AOrbitalHabitat::EnsureMovableHierarchy()
 	// The stock foliage materials drive wind from absolute world position, which re-samples the wind field every
 	// frame while the station orbits (~57 m/s) and makes leaves/grass jitter. The orbital variants sample the same
 	// wind in component-local space so the sway travels with the hull.
-	UMaterialInterface* OrbitalLeaves = Cast<UMaterialInterface>(
-		FSoftObjectPath(TEXT("/Game/Orbital/Foliage/MI_OrbitalTreeLeaves.MI_OrbitalTreeLeaves")).TryLoad());
-	UMaterialInterface* OrbitalBushLeaves = Cast<UMaterialInterface>(
-		FSoftObjectPath(TEXT("/Game/Orbital/Foliage/MI_OrbitalBushLeaves.MI_OrbitalBushLeaves")).TryLoad());
-	UMaterialInterface* OrbitalGrass = Cast<UMaterialInterface>(
-		FSoftObjectPath(TEXT("/Game/Orbital/Foliage/MI_OrbitalGrass.MI_OrbitalGrass")).TryLoad());
-	UMaterialInterface* OrbitalGroundCover = Cast<UMaterialInterface>(
-		FSoftObjectPath(TEXT("/Game/Orbital/Foliage/MI_OrbitalGroundCover.MI_OrbitalGroundCover")).TryLoad());
+	UMaterialInterface* OrbitalLeaves = UERAssetCatalog::Load<UMaterialInterface>(
+		this, TEXT("/Game/Orbital/Foliage/MI_OrbitalTreeLeaves.MI_OrbitalTreeLeaves"));
+	UMaterialInterface* OrbitalBushLeaves = UERAssetCatalog::Load<UMaterialInterface>(
+		this, TEXT("/Game/Orbital/Foliage/MI_OrbitalBushLeaves.MI_OrbitalBushLeaves"));
+	UMaterialInterface* OrbitalGrass = UERAssetCatalog::Load<UMaterialInterface>(
+		this, TEXT("/Game/Orbital/Foliage/MI_OrbitalGrass.MI_OrbitalGrass"));
+	UMaterialInterface* OrbitalGroundCover = UERAssetCatalog::Load<UMaterialInterface>(
+		this, TEXT("/Game/Orbital/Foliage/MI_OrbitalGroundCover.MI_OrbitalGroundCover"));
 
 	// Orbit-safe Megaplant copies (LocalPosition noise + station-local instance pivot + gentle local-UV canopy wind).
 	TMap<FName, UMaterialInterface*> OrbitalMegaMaterials;
@@ -525,7 +531,7 @@ void AOrbitalHabitat::EnsureMovableHierarchy()
 		OrbitalName.RemoveFromStart(TEXT("MI_"));
 		OrbitalName = TEXT("MI_Orbital_") + OrbitalName;
 		const FString AssetPath = FString::Printf(TEXT("/Game/Orbital/Foliage/Megaplant/%s.%s"), *OrbitalName, *OrbitalName);
-		if (UMaterialInterface* Loaded = Cast<UMaterialInterface>(FSoftObjectPath(AssetPath).TryLoad()))
+		if (UMaterialInterface* Loaded = UERAssetCatalog::Load<UMaterialInterface>(this, *AssetPath))
 		{
 			OrbitalMegaMaterials.Add(FName(OrigName), Loaded);
 		}
@@ -711,6 +717,7 @@ void AOrbitalHabitat::GrowWoodland()
 			Skinned->DestroyComponent();
 		}
 	}
+	bMovableHierarchyApplied = false;
 	Woodland->GenerateLocal(true);
 }
 #endif

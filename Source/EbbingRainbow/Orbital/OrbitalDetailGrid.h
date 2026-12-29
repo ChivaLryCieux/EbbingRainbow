@@ -60,10 +60,16 @@ public:
 	int32 GetResidentCount() const { return ResidentCount; }
 
 private:
+	struct FResidentSlot
+	{
+		TWeakObjectPtr<AActor> Actor;
+		bool bCounted = false;
+	};
+
 	struct FCell
 	{
 		TArray<int32> Indices;
-		TArray<TWeakObjectPtr<AActor>> Residents;
+		TArray<FResidentSlot> Residents;
 	};
 
 	UPROPERTY(Transient)

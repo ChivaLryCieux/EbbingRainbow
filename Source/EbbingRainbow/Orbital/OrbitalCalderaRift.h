@@ -130,7 +130,7 @@ namespace OrbitalCalderaRift
 
 	FTransform ComputeShell0PlateTransform(const FShell0PlateAnim& Data, float RadiusCm, float Alpha);
 
-	void BuildIntactSurface(const FOrbitalTerrain& Terrain, UOrbitalTerrainMesh& Mesh, float RadiusCm, int32 Steps);
+	void BuildIntactSurface(const FOrbitalTerrain& Terrain, UOrbitalTerrainMesh& Mesh, float RadiusCm, int32 Steps, bool bCreateCollision = true);
 	void BuildIntactVentDetails(USceneComponent& Parent, const FOrbitalTerrain& Terrain, float RadiusCm, bool bPreview,
 		UMaterialInstanceDynamic** OutVentGlowMID = nullptr);
 	void BuildShell0Plates(const FOrbitalTerrain& Terrain, USceneComponent& Parent, float RadiusCm, int32 Steps,

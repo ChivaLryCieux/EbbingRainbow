@@ -302,8 +302,18 @@ void ASanctumEncounter::UpdateTrial(APlayerController* PC, float Dt)
 	if (Current != Active)
 	{
 		for (auto& Mark : Warning) Mark->SetVisibility(false);
+		CorePendingShots.Reset();
+		for (FCoreCombatState& CoreState : CoreStates)
+		{
+			CoreState.bTelegraphing = false;
+			CoreState.TelegraphTimer = 0.f;
+		}
 		RingTime = BaseCadence;
 		Focus = INDEX_NONE;
+		return;
+	}
+	if (!PC || !PC->GetPawn())
+	{
 		return;
 	}
 	Clock += Dt;
@@ -593,6 +603,10 @@ bool ASanctumEncounter::HandleLayerInteract(APlayerController* PC)
 
 void ASanctumEncounter::TickLayer(APlayerController* PC, float Dt)
 {
+	if (!PC || !PC->GetPawn())
+	{
+		return;
+	}
 	Current = Floor.Locate(ToLocal(PC->GetPawn()->GetActorLocation()));
 	if (Current >= 0)
 	{

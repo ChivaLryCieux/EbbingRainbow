@@ -707,7 +707,7 @@ void AOrbitalOasisHall::BuildShell()
 			Box(Amber, Start+Run*(I*.1)+FVector(0., S*350., 0.)+Slope.GetUpVector()*36., {70., 12., 4.}, false, Slope);
 	}
 
-	const bool bPreview = GetWorld() && !GetWorld()->IsGameWorld();
+	const bool bPreview = !GetWorld() || !GetWorld()->IsGameWorld();
 	auto* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	const TCHAR* Paths[Count] = {
 		TEXT("/Game/Orbital/Materials/MI_HallPrecast.MI_HallPrecast"),

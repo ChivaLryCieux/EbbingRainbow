@@ -1,5 +1,6 @@
 #include "Campaign/ERRewardSubsystem.h"
 #include "Audio/ERCombatAudio.h"
+#include "Campaign/ERInteractionSubsystem.h"
 #include "Campaign/ERLayerGameModeBase.h"
 #include "Campaign/ERProjectilePoolSubsystem.h"
 #include "Campaign/ERRelicCatalog.h"
@@ -29,6 +30,7 @@ bool UERRewardSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 void UERRewardSubsystem::Deinitialize()
 {
 	DestroyAllRelicDrops();
+	RewardRollCounter = 0;
 	Super::Deinitialize();
 }
 
@@ -80,6 +82,10 @@ ASanctumRelicDrop* UERRewardSubsystem::SpawnRelicDrop(AERLayerGameModeBase& GM, 
 	{
 		Drop->InitDrop(Location);
 		RelicDrops.Add(Drop);
+		if (UERInteractionSubsystem* InterSub = UERInteractionSubsystem::Get(this))
+		{
+			InterSub->InvalidateCache();
+		}
 		return Drop;
 	}
 	return nullptr;
@@ -175,6 +181,10 @@ bool UERRewardSubsystem::TryOpenRelicDrop(AERLayerGameModeBase& GM, APlayerContr
 		return !IsValid(Ptr.Get()) || Ptr.Get() == Drop;
 	});
 	Drop->Destroy();
+	if (UERInteractionSubsystem* InterSub = UERInteractionSubsystem::Get(this))
+	{
+		InterSub->InvalidateCache();
+	}
 
 	OpenRewardModal(GM, PC);
 	return true;
@@ -190,7 +200,9 @@ void UERRewardSubsystem::OpenRewardModal(AERLayerGameModeBase& GM, APlayerContro
 	ActiveRewardOptions = {1, 2, 3};
 	if (const UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
 	{
-		FRandomStream RollRng(GM.GetLayerSeed() ^ int32(FPlatformTime::Cycles() & 0x7fffffff));
+		// 使用独立确定性掉落随机流（遵守 AGENTS.md §3.4，不再依赖系统时钟周期）
+		const int32 RollSeed = HashCombine(GM.GetLayerSeed(), 0x52455744 ^ (++RewardRollCounter * 0x9E3779B9));
+		FRandomStream RollRng(RollSeed);
 		TArray<int32> Rolled = RunSub->RollRelicOptionIndices(3, GM.GetLayerRewardTag(), RollRng);
 		if (Rolled.Num() >= 3)
 		{
@@ -201,7 +213,7 @@ void UERRewardSubsystem::OpenRewardModal(AERLayerGameModeBase& GM, APlayerContro
 	bRewardOpen = true;
 	HoveredReward = INDEX_NONE;
 	GM.OnRewardModalOpenedInternal();
-	GM.PauseMovement(true);
+	GM.PauseMovement(true, TEXT("Reward"));
 	GM.SetRewardInput(PC, true);
 	if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
 	{
@@ -235,7 +247,7 @@ bool UERRewardSubsystem::ApplyRewardSelection(AERLayerGameModeBase& GM, APlayerC
 		Audio->PlaySFX2D(ESanctumSFX::RelicPickup, 0.88f);
 	}
 	GM.SetRewardInput(PC, false);
-	GM.PauseMovement(false);
+	GM.PauseMovement(false, TEXT("Reward"));
 	const FString PostNotice = GM.GetPostRewardNoticeInternal();
 	if (!PostNotice.IsEmpty())
 	{

@@ -9,7 +9,7 @@ UERLightFilaments::UERLightFilaments(const FObjectInitializer& Init) : Super(Ini
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = true;
 	PrimaryComponentTick.TickGroup = TG_PostPhysics;
-	bTickInEditor = true;
+	bTickInEditor = false;
 	SetMobility(EComponentMobility::Movable);
 	SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 	SetGenerateOverlapEvents(false);
@@ -22,7 +22,7 @@ UERLightFilaments::UERLightFilaments(const FObjectInitializer& Init) : Super(Ini
 
 UERLightFilaments* UERLightFilaments::Make(USceneComponent* Parent, ESource Source)
 {
-	if (!Parent || !Parent->GetWorld() || !FApp::CanEverRender()) return nullptr;
+	if (!Parent || !Parent->GetOwner() || !Parent->GetWorld() || !FApp::CanEverRender()) return nullptr;
 	auto* Part = NewObject<UERLightFilaments>(Parent->GetOwner(), NAME_None,
 		RF_Transient | RF_DuplicateTransient | RF_TextExportTransient);
 	Part->Kind = Source;
@@ -38,6 +38,7 @@ UERLightFilaments* UERLightFilaments::Make(USceneComponent* Parent, ESource Sour
 
 UERLightFilaments* UERLightFilaments::Solar(USceneComponent* Parent, double Radius)
 {
+	if (!Parent) return nullptr;
 	// Construction, BeginPlay and the orbital bootstrap may all request the same corona.
 	for (USceneComponent* Child : Parent->GetAttachChildren())
 	{
@@ -106,7 +107,8 @@ void UERLightFilaments::TickComponent(float Dt, ELevelTick TickType, FActorCompo
 		if (!bShow) return;
 	}
 	// Resume at the current phase after culling, without integrating missed frames.
-	if (Kind != ESource::Burst && GetWorld()->IsGameWorld() && !WasRecentlyRendered(.3f)) return;
+	UWorld* World = GetWorld();
+	if (Kind != ESource::Burst && World && World->IsGameWorld() && !WasRecentlyRendered(.3f)) return;
 	Refresh();
 }
 
@@ -256,8 +258,10 @@ void UERLightFilaments::BuildSun()
 
 void UERLightFilaments::Refresh()
 {
-	Points.Reset();
-	Light.Reset();
+	const int32 ExpectedVerts = (Kind == ESource::Sun) ? 7392
+		: (Kind == ESource::Glass ? Windows.Num() * 324 : (Kind == ESource::Burst ? 636 : 432));
+	Points.Reset(ExpectedVerts);
+	Light.Reset(ExpectedVerts);
 	switch (Kind)
 	{
 	case ESource::Sun: BuildSun(); break;

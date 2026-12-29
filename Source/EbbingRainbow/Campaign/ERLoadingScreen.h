@@ -76,6 +76,8 @@ private:
 	int32 SavedMaxCreate = 0;
 	IConsoleVariable* CVarMaxCreate = nullptr;
 	FERFloatSpring HoverSpring = FERFloatSpring::Tactile(0.0f);
+	FVector2D LastAppliedViewSize = FVector2D::ZeroVector;
+	bool bEnterBorderBrushInit = false;
 	FString SelectedMuralPath;
 
 	UPROPERTY(Transient) TObjectPtr<UCanvasPanel> RootCanvas;

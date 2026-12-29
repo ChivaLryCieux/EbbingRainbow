@@ -4,6 +4,7 @@
 #include "Components/PointLightComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/ERAssetCatalog.h"
 #include "Core/ERCollisionChannels.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
@@ -40,12 +41,12 @@ void ASanctumDrone::InitRoomWeapons()
 	};
 	if (Kind == EDroneKind::SciFi)
 	{
-		ChargingBall = MakeEffect(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")),
-			LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Sanctum/Art/M_DronePulse.M_DronePulse")));
+		ChargingBall = MakeEffect(UERAssetCatalog::Load<UStaticMesh>(this, TEXT("/Engine/BasicShapes/Sphere.Sphere")),
+			UERAssetCatalog::Load<UMaterialInterface>(this, TEXT("/Game/Sanctum/Art/M_DronePulse.M_DronePulse")));
 	}
 	else if (auto* Pool = UERProjectilePoolSubsystem::Get(this))
 	{
-		auto* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+		auto* Cylinder = UERAssetCatalog::Load<UStaticMesh>(this, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 		auto* Red = Pool->GetSharedGlowMaterial(FLinearColor(1.f, .002f, .003f), 12.f);
 		for (int32 I = 0; I < 5; ++I) AimBeams.Add(MakeEffect(Cylinder, Red));
 	}
@@ -129,9 +130,16 @@ bool ASanctumDrone::TickPulseCharge(float Dt)
 		TelegraphTimer -= Dt;
 	}
 	const float Alpha = FMath::SmoothStep(0.f, FormTime, FormTime + HoldTime - TelegraphTimer);
-	ChargingBall->SetWorldScale3D(FVector(FMath::Lerp(.045f, .86f, Alpha)));
-	GlowLight->SetLightColor(FLinearColor(.62f, .84f, 1.f));
-	GlowLight->SetIntensity(BaseLightIntensity * (1.5f + 6.f * Alpha));
+	if (ChargingBall) ChargingBall->SetWorldScale3D(FVector(FMath::Lerp(.045f, .86f, Alpha)));
+	if (HitFlashTimer <= 0.f && GlowLight)
+	{
+		if (CachedGlowMode != 3)
+		{
+			GlowLight->SetLightColor(FLinearColor(.62f, .84f, 1.f));
+			CachedGlowMode = 3;
+		}
+		GlowLight->SetIntensity(BaseLightIntensity * (1.5f + 6.f * Alpha));
+	}
 	if (TelegraphTimer > 0.f) return false;
 
 	const FVector Muzzle = ChargingBall->GetComponentLocation();

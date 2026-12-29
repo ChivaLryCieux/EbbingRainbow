@@ -4,6 +4,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SpotLightComponent.h"
+#include "Core/ERAssetCatalog.h"
 #include "Core/ERLog.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/ExponentialHeightFog.h"
@@ -38,7 +39,7 @@ namespace
 		return nullptr;
 	}
 
-	void ReplaceWorldProjectionMaterials(UStaticMeshComponent* Component)
+	void ReplaceWorldProjectionMaterials(const UObject* WorldContext, UStaticMeshComponent* Component)
 	{
 		if (!Component) return;
 		const int32 Slots = Component->GetNumMaterials();
@@ -46,7 +47,7 @@ namespace
 		{
 			const TCHAR* Path = OrbitalReplacementFor(Component->GetMaterial(Slot));
 			if (!Path) continue;
-			if (UMaterialInterface* Replacement = LoadObject<UMaterialInterface>(nullptr, Path))
+			if (UMaterialInterface* Replacement = UERAssetCatalog::Load<UMaterialInterface>(WorldContext, Path))
 			{
 				Component->SetMaterial(Slot, Replacement);
 			}
@@ -62,44 +63,58 @@ FSanctumBuilder::FSanctumBuilder(AActor* InOwner, TSubclassOf<UInstancedStaticMe
 	bool bInOrbitalMaterials)
 	: Owner(InOwner), MovingBatch(InMovingBatch), bOrbitalMaterials(bInOrbitalMaterials)
 {
-	auto* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
-	auto* Concrete = LoadObject<UMaterialInterface>(nullptr, bOrbitalMaterials
+	auto LoadMesh = [this](const TCHAR* Path) { return UERAssetCatalog::Load<UStaticMesh>(Owner, Path); };
+	auto LoadMat = [this](const TCHAR* Path) { return UERAssetCatalog::Load<UMaterialInterface>(Owner, Path); };
+
+	auto* Cube = LoadMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	auto* Concrete = LoadMat(bOrbitalMaterials
 		? TEXT("/Game/Orbital/Materials/M_OrbitalPrecast.M_OrbitalPrecast")
 		: TEXT("/Game/WFC/Temple/M_TemplePrecast.M_TemplePrecast"));
-	auto* Inlay = LoadObject<UMaterialInterface>(nullptr, bOrbitalMaterials
+	auto* Inlay = LoadMat(bOrbitalMaterials
 		? TEXT("/Game/Orbital/Materials/M_OrbitalInlay.M_OrbitalInlay")
 		: TEXT("/Game/WFC/Temple/M_TempleInlay.M_TempleInlay"));
-	auto* Ashlar = LoadObject<UMaterialInterface>(nullptr, bOrbitalMaterials
+	auto* Ashlar = LoadMat(bOrbitalMaterials
 		? TEXT("/Game/Orbital/Materials/M_OrbitalAshlar.M_OrbitalAshlar")
 		: TEXT("/Game/Sanctum/Art/M_SanctumAshlar.M_SanctumAshlar"));
-	auto* Corona = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Sanctum/Art/M_SanctumCorona.M_SanctumCorona"));
-	auto* Glow = LoadObject<UMaterialInterface>(nullptr, bOrbitalMaterials
+	auto* Corona = LoadMat(TEXT("/Game/Sanctum/Art/M_SanctumCorona.M_SanctumCorona"));
+	auto* Glow = LoadMat(bOrbitalMaterials
 		? TEXT("/Game/Orbital/Materials/M_OrbitalGlow.M_OrbitalGlow")
 		: TEXT("/Game/Voxel/Materials/M_Voxel_Glow.M_Voxel_Glow"));
 	for (int32 I = 0; I < Oculus; ++I) Mesh[I] = Cube;
 
-	auto* WaterMaterial = UMaterialInstanceDynamic::Create(Inlay, Owner);
-	WaterMaterial->SetVectorParameterValue(TEXT("Tint"), FLinearColor(.023f, .096f, .113f));
-	WaterMaterial->SetScalarParameterValue(TEXT("Metal"), .15f);
-	WaterMaterial->SetScalarParameterValue(TEXT("Roughness"), .19f);
-	WaterMaterial->SetScalarParameterValue(TEXT("Ripple"), .08f);
-	Mat[Water] = WaterMaterial;
+	if (Inlay)
+	{
+		if (auto* WaterMaterial = UMaterialInstanceDynamic::Create(Inlay, Owner))
+		{
+			WaterMaterial->SetVectorParameterValue(TEXT("Tint"), FLinearColor(.023f, .096f, .113f));
+			WaterMaterial->SetScalarParameterValue(TEXT("Metal"), .15f);
+			WaterMaterial->SetScalarParameterValue(TEXT("Roughness"), .19f);
+			WaterMaterial->SetScalarParameterValue(TEXT("Ripple"), .08f);
+			Mat[Water] = WaterMaterial;
+		}
+	}
 
 	for (int32 I : {Slab, Stone, Metal})
 	{
-		auto* M = UMaterialInstanceDynamic::Create(I == Metal ? Inlay : Concrete, Owner);
-		M->SetVectorParameterValue(TEXT("Tint"), I == Metal ? FLinearColor(.56f, .37f, .16f) :
-			I == Slab ? FLinearColor(.53f, .555f, .565f) : FLinearColor(.73f, .735f, .705f));
-		Mat[I] = M;
+		UMaterialInterface* Base = (I == Metal) ? Inlay : Concrete;
+		if (auto* M = Base ? UMaterialInstanceDynamic::Create(Base, Owner) : nullptr)
+		{
+			M->SetVectorParameterValue(TEXT("Tint"), I == Metal ? FLinearColor(.56f, .37f, .16f) :
+				I == Slab ? FLinearColor(.53f, .555f, .565f) : FLinearColor(.73f, .735f, .705f));
+			Mat[I] = M;
+		}
 	}
 	Mat[Porcelain] = Mat[Stone]; // Non-blocking white relief.
 
 	auto StoneFinish = [&](EFinish Id, FLinearColor Tone, float Roughness)
 	{
-		auto* M = UMaterialInstanceDynamic::Create(Ashlar ? Ashlar : Concrete, Owner);
-		M->SetVectorParameterValue(TEXT("Tint"), Tone);
-		M->SetScalarParameterValue(TEXT("Roughness"), Roughness);
-		Mat[Id] = M;
+		UMaterialInterface* Base = Ashlar ? Ashlar : Concrete;
+		if (auto* M = Base ? UMaterialInstanceDynamic::Create(Base, Owner) : nullptr)
+		{
+			M->SetVectorParameterValue(TEXT("Tint"), Tone);
+			M->SetScalarParameterValue(TEXT("Roughness"), Roughness);
+			Mat[Id] = M;
+		}
 	};
 	StoneFinish(Onyx, {.026f, .031f, .043f}, .35f);
 	StoneFinish(Ink, {.012f, .016f, .024f}, .44f);
@@ -108,17 +123,19 @@ FSanctumBuilder::FSanctumBuilder(AActor* InOwner, TSubclassOf<UInstancedStaticMe
 	Mat[StairCore] = Mat[Porcelain];
 	Mat[WallPanel] = Mat[Stone];
 
-	Mesh[Halo] = Mesh[Sun] = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
-	Mesh[Nucleus] = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Sanctum/Art/frac_03/StaticMeshes/frac_03.frac_03"));
+	Mesh[Halo] = Mesh[Sun] = LoadMesh(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	Mesh[Nucleus] = LoadMesh(TEXT("/Game/Sanctum/Art/frac_03/StaticMeshes/frac_03.frac_03"));
 	Mat[Nucleus] = Mat[Metal];
 
 	if (Corona && Ashlar)
 	{
 		for (int32 I : {Halo, Sun})
 		{
-			auto* M = UMaterialInstanceDynamic::Create(Corona, Owner);
-			M->SetVectorParameterValue(TEXT("Radiance"), I == Halo ? FLinearColor(.86f, 1.13f, 1.21f) : FLinearColor(2.f, 1.18f, .42f));
-			Mat[I] = M;
+			if (auto* M = UMaterialInstanceDynamic::Create(Corona, Owner))
+			{
+				M->SetVectorParameterValue(TEXT("Radiance"), I == Halo ? FLinearColor(.86f, 1.13f, 1.21f) : FLinearColor(2.f, 1.18f, .42f));
+				Mat[I] = M;
+			}
 		}
 	}
 	else
@@ -126,24 +143,29 @@ FSanctumBuilder::FSanctumBuilder(AActor* InOwner, TSubclassOf<UInstancedStaticMe
 		UE_LOG(LogERWFC, Error, TEXT("[Sanctum] Missing Sanctum art materials"));
 	}
 
-	for (int32 I : {Lamp, Amber, Ice})
+	if (Glow)
 	{
-		auto* M = UMaterialInstanceDynamic::Create(Glow, Owner);
-		const FLinearColor Hue = I == Lamp ? FLinearColor(1, .94f, .81f) : I == Amber ? FLinearColor(1, .24f, .045f) : Cool;
-		for (const TCHAR* Param : {TEXT("ColorA"), TEXT("ColorB")}) M->SetVectorParameterValue(Param, Hue);
-		M->SetScalarParameterValue(TEXT("EmissiveStrength"), I == Amber ? 5.f : 3.f);
-		M->SetScalarParameterValue(TEXT("FlowSpeed"), 0);
-		Mat[I] = M;
+		for (int32 I : {Lamp, Amber, Ice})
+		{
+			if (auto* M = UMaterialInstanceDynamic::Create(Glow, Owner))
+			{
+				const FLinearColor Hue = I == Lamp ? FLinearColor(1, .94f, .81f) : I == Amber ? FLinearColor(1, .24f, .045f) : Cool;
+				for (const TCHAR* Param : {TEXT("ColorA"), TEXT("ColorB")}) M->SetVectorParameterValue(Param, Hue);
+				M->SetScalarParameterValue(TEXT("EmissiveStrength"), I == Amber ? 5.f : 3.f);
+				M->SetScalarParameterValue(TEXT("FlowSpeed"), 0);
+				Mat[I] = M;
+			}
+		}
 	}
 
 	const TCHAR* Names[] = {TEXT("Oculus"), TEXT("Arcade"), TEXT("Belfry"), nullptr, TEXT("SilverTree"),
 		TEXT("Vault"), TEXT("Lantern"), TEXT("Votive"), TEXT("Clepsydra")};
 	static_assert(UE_ARRAY_COUNT(Names) == Flowers - Oculus);
 	for (int32 I = 0; I < int32(UE_ARRAY_COUNT(Names)); ++I)
-		if (Names[I]) Mesh[Oculus + I] = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/WFC/Temple/SM_Temple%s.SM_Temple%s"), Names[I], Names[I]));
-	Mesh[Rib] = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Sanctum/Art/SM_SanctumArch/StaticMeshes/SM_SanctumArch.SM_SanctumArch"));
+		if (Names[I]) Mesh[Oculus + I] = LoadMesh(*FString::Printf(TEXT("/Game/WFC/Temple/SM_Temple%s.SM_Temple%s"), Names[I], Names[I]));
+	Mesh[Rib] = LoadMesh(TEXT("/Game/Sanctum/Art/SM_SanctumArch/StaticMeshes/SM_SanctumArch.SM_SanctumArch"));
 
-	Mesh[Flowers] = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Foliage/Foliage/Flower/SM_Flower_02.SM_Flower_02"));
+	Mesh[Flowers] = LoadMesh(TEXT("/Game/Foliage/Foliage/Flower/SM_Flower_02.SM_Flower_02"));
 
 	const TCHAR* Details[] = {TEXT("Grip"), TEXT("Wire"), TEXT("Shoe"), TEXT("HelixL"), TEXT("HelixR"),
 		TEXT("Spindle"), TEXT("Tread"), TEXT("Sector"), TEXT("SectorL"), TEXT("Tetra"), TEXT("Calyx")};
@@ -151,13 +173,13 @@ FSanctumBuilder::FSanctumBuilder(AActor* InOwner, TSubclassOf<UInstancedStaticMe
 	for (int32 I = Grip; I < Count; ++I)
 	{
 		const FString Name = FString(TEXT("SM_Sanctum")) + Details[I - Grip];
-		Mesh[I] = LoadObject<UStaticMesh>(nullptr, *FString::Printf(
+		Mesh[I] = LoadMesh(*FString::Printf(
 			TEXT("/Game/Sanctum/Art/%s/StaticMeshes/%s.%s"), *Name, *Name, *Name));
 	}
 
 	for (int32 I = 0; I < FirTreeCount; ++I)
 	{
-		FirMeshes[I] = LoadObject<UStaticMesh>(nullptr, *FString::Printf(
+		FirMeshes[I] = LoadMesh(*FString::Printf(
 			TEXT("/Game/Foliage/Tree/SM_Fir_Tree_%02d.SM_Fir_Tree_%02d"), I + 1, I + 1));
 	}
 }
@@ -290,7 +312,7 @@ void FSanctumBuilder::Flush()
 			C->SetMaterialByName(TEXT("Aurum"), Mat[Metal]);
 			C->SetMaterialByName(TEXT("Basalt"), Mat[Ink]);
 		}
-		if (bOrbitalMaterials) ReplaceWorldProjectionMaterials(C);
+		if (bOrbitalMaterials) ReplaceWorldProjectionMaterials(Owner, C);
 		const bool bNav = I == Slab || I == Onyx || I == Collider || I == Paving;
 		const bool bSolid = bNav || I == Stone || I == Guard;
 		C->SetCollisionProfileName(bSolid ? UCollisionProfile::BlockAll_ProfileName : UCollisionProfile::NoCollision_ProfileName);
@@ -299,6 +321,9 @@ void FSanctumBuilder::Flush()
 		{
 			C->ComponentTags.Add(I == WallPanel ? TEXT("SanctumWallPanel") : TEXT("SanctumCeilingPanel"));
 			C->SetCullDistances(0, 12500);
+			C->SetAffectDistanceFieldLighting(false);
+			C->SetAffectDynamicIndirectLighting(false);
+			C->SetVisibleInRayTracing(false);
 		}
 		if (I == Collider || I == Guard)
 		{
@@ -321,7 +346,7 @@ void FSanctumBuilder::Flush()
 			auto* C = NewBatch();
 			C->SetStaticMesh(Mesh[Slab]);
 			C->SetMaterial(0, Batch.Key);
-			if (bOrbitalMaterials) ReplaceWorldProjectionMaterials(C);
+			if (bOrbitalMaterials) ReplaceWorldProjectionMaterials(Owner, C);
 			C->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 			C->SetCanEverAffectNavigation(false);
 			C->ComponentTags.Add(bChip ? TEXT("SanctumChip") :
@@ -340,7 +365,7 @@ void FSanctumBuilder::Flush()
 		if (FirParts[I].IsEmpty() || !FirMeshes[I]) continue;
 		auto* C = NewBatch();
 		C->SetStaticMesh(FirMeshes[I]);
-		if (bOrbitalMaterials) ReplaceWorldProjectionMaterials(C);
+		if (bOrbitalMaterials) ReplaceWorldProjectionMaterials(Owner, C);
 		C->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 		C->SetCanEverAffectNavigation(false);
 		C->AddInstances(FirParts[I], false, false, false);
@@ -355,7 +380,7 @@ UStaticMeshComponent* FSanctumBuilder::Movable(EFinish M)
 	C->SetMobility(EComponentMobility::Movable);
 	C->SetStaticMesh(Mesh[M]);
 	C->SetMaterial(0, Mat[M]);
-	if (bOrbitalMaterials) ReplaceWorldProjectionMaterials(C);
+	if (bOrbitalMaterials) ReplaceWorldProjectionMaterials(Owner, C);
 	C->SetCollisionProfileName(M == Onyx ? UCollisionProfile::BlockAll_ProfileName : UCollisionProfile::NoCollision_ProfileName);
 	C->SetCanEverAffectNavigation(false);
 	C->SetCastShadow(false);

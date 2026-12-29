@@ -73,7 +73,8 @@ void UERSacredMusicSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 
 	CurrentScene = DetectScene(InWorld);
 	const bool bNoSoundFlag = FParse::Param(FCommandLine::Get(), TEXT("nosound"));
-	bAudioAvailable = !bNoSoundFlag && InWorld.GetAudioDevice().IsValid();
+	const bool bNullRhiFlag = FParse::Param(FCommandLine::Get(), TEXT("nullrhi"));
+	bAudioAvailable = !bNoSoundFlag && !bNullRhiFlag && InWorld.GetAudioDevice().IsValid();
 
 	if (bAudioAvailable)
 	{
@@ -175,6 +176,15 @@ void UERSacredMusicSubsystem::Deinitialize()
 	StopAndDestroyComponent(WindComp);
 	StopAndDestroyComponent(ThreatComp);
 	StopAndDestroyComponent(ExtractComp);
+	for (const TWeakObjectPtr<UAudioComponent>& AccentPtr : OrbitalAccents)
+	{
+		if (UAudioComponent* Accent = AccentPtr.Get(); IsValid(Accent))
+		{
+			Accent->Stop();
+			Accent->DestroyComponent();
+		}
+	}
+	OrbitalAccents.Reset();
 
 	if (GActiveSacredMusicSubsystem.Get() == this)
 	{
@@ -600,7 +610,7 @@ void UERSacredMusicSubsystem::PlayOneShot2D(USoundWave* Asset, float Volume)
 
 void UERSacredMusicSubsystem::SetMasterMusicVolume(float InVolume)
 {
-	CVarERMusicVolume->Set(FMath::Clamp(InVolume, 0.0f, 1.5f), ECVF_SetByCode);
+	CVarERMusicVolume->Set(FMath::Clamp(InVolume, 0.0f, 1.5f), ECVF_SetByConsole);
 }
 
 float UERSacredMusicSubsystem::GetMasterMusicVolume() const
@@ -610,7 +620,7 @@ float UERSacredMusicSubsystem::GetMasterMusicVolume() const
 
 void UERSacredMusicSubsystem::SetMuted(bool bInMuted)
 {
-	CVarERMusicMute->Set(bInMuted ? 1 : 0, ECVF_SetByCode);
+	CVarERMusicMute->Set(bInMuted ? 1 : 0, ECVF_SetByConsole);
 }
 
 bool UERSacredMusicSubsystem::IsMuted() const

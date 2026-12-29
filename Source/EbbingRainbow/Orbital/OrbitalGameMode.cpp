@@ -8,6 +8,8 @@
 #include "Orbital/OrbitalCharacter.h"
 #include "Orbital/OrbitalCalderaFracture.h"
 #include "Orbital/OrbitalCalderaRift.h"
+#include "Orbital/OrbitalEditableActors.h"
+#include "Orbital/OrbitalFrontEndSubsystem.h"
 #include "Orbital/OrbitalGlacierSite.h"
 #include "Orbital/OrbitalGravitySubsystem.h"
 #include "Orbital/OrbitalGravityZone.h"
@@ -165,9 +167,13 @@ void AOrbitalGameMode::StartPlay()
 	{
 		BeginLayerEntry(PC, false);
 	}
+	else if (UOrbitalFrontEndSubsystem* FrontSub = UOrbitalFrontEndSubsystem::Get(this))
+	{
+		FrontSub->ShowFrontEnd(*this, PC, false);
+	}
 	else
 	{
-		ShowFrontEnd(PC, false);
+		BeginLayerEntry(PC, false);
 	}
 }
 
@@ -228,282 +234,30 @@ void AOrbitalGameMode::SpawnGuideRobotNPC(AOrbitalOasisHall* Hall)
 	UE_LOG(LogERWFC, Log, TEXT("[Orbital] Spawned guide robot NPC '%s' in Oasis Hall"), *NPC->GetEffectiveNpcId().ToString());
 }
 
-void AOrbitalGameMode::ShowFrontEnd(APlayerController* PC, bool bFromPause)
+bool AOrbitalGameMode::IsFrontEndOpen() const
 {
-	if (!PC)
-	{
-		return;
-	}
-	if (!FrontEndScreen)
-	{
-		TSubclassOf<UUserWidget> WidgetClass = UERHallHUD::StaticClass();
-		if (const UERUISettings* UISettings = UERUISettings::Get())
-		{
-			if (!UISettings->HallHUDWidgetClass.IsNull())
-			{
-				if (UClass* Loaded = UISettings->HallHUDWidgetClass.LoadSynchronous())
-				{
-					WidgetClass = Loaded;
-				}
-			}
-		}
-		FrontEndScreen = CreateWidget<UERHallHUD>(PC, WidgetClass);
-		if (!FrontEndScreen)
-		{
-			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Failed to create Hall front-end widget; entering gameplay directly"));
-			bEntered = true;
-			PauseMovement(false);
-			if (AERLayerPlayerController* LayerPC = Cast<AERLayerPlayerController>(PC))
-			{
-				LayerPC->SetGameplayInputMode();
-			}
-			return;
-		}
-		FrontEndScreen->SetLayerFrontEndMode(true);
-		FrontEndScreen->OnEnterRequested.AddUObject(this, &AOrbitalGameMode::EnterOrbitalFromFrontEnd);
-#if !UE_BUILD_SHIPPING
-		{
-			TArray<UERHallHUD::FERFrontEndDebugAction> DebugActions;
-
-			// 1. Toggle God Mode (invincibility and unlimited suit fuel)
-			{
-				UERHallHUD::FERFrontEndDebugAction Act;
-				Act.Id = TEXT("ToggleGodMode");
-				Act.LabelProvider = [this]() -> FText
-				{
-					const UERRunSubsystem* RunSub = UERRunSubsystem::Get(this);
-					return (RunSub && RunSub->IsGodMode()) ? INVTEXT("关闭无敌与无限体力") : INVTEXT("开启无敌与无限体力");
-				};
-				Act.ActiveProvider = [this]() -> bool
-				{
-					const UERRunSubsystem* RunSub = UERRunSubsystem::Get(this);
-					return RunSub && RunSub->IsGodMode();
-				};
-				Act.Action = [this]()
-				{
-					if (UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
-					{
-						const bool bNext = !RunSub->IsGodMode();
-						RunSub->SetGodMode(bNext);
-						if (bNext)
-						{
-							// The pause menu stops the normal jetpack update.
-							if (auto* Hero = Cast<AOrbitalCharacter>(UGameplayStatics::GetPlayerPawn(this, 0)))
-							{
-								if (auto* Jet = Hero->GetJetpackComponent()) Jet->ResetFuel();
-							}
-						}
-						UE_LOG(LogERWFC, Log, TEXT("[Orbital] Debug GodMode -> %s"), bNext ? TEXT("ON") : TEXT("OFF"));
-					}
-				};
-				DebugActions.Add(MoveTemp(Act));
-			}
-
-			// 2. Summon Oasis Orrery Boss
-			{
-				UERHallHUD::FERFrontEndDebugAction Act;
-				Act.Id = TEXT("SummonOasisBoss");
-				Act.LabelProvider = []() { return INVTEXT("召唤生态筒 Boss"); };
-				Act.ActiveProvider = [this]() -> bool
-				{
-					const AOrbitalOasisBoss* Boss = StageActor ? StageActor->GetOasisTrial().GetBoss() : nullptr;
-					return IsValid(Boss) && Boss->IsEnemyEngaged();
-				};
-				Act.Action = [this]()
-				{
-					if (StageActor)
-					{
-						StageActor->GetOasisTrialMutable().ForceSummonBoss(this);
-						EnterOrbitalFromFrontEnd();
-					}
-				};
-				DebugActions.Add(MoveTemp(Act));
-			}
-
-			// 3. Complete Oasis Trial (activate all 12 pillars, defeat Boss, open door, stop spawning)
-			{
-				UERHallHUD::FERFrontEndDebugAction Act;
-				Act.Id = TEXT("CompleteOasisTrial");
-				Act.LabelProvider = [this]() -> FText
-				{
-					return (StageActor && StageActor->GetOasisTrial().IsComplete())
-						? INVTEXT("生态筒已通过")
-						: INVTEXT("直接通过生态筒");
-				};
-				Act.ActiveProvider = [this]() -> bool
-				{
-					return StageActor && StageActor->GetOasisTrial().IsComplete();
-				};
-				Act.Action = [this]()
-				{
-					if (StageActor)
-					{
-						StageActor->GetOasisTrialMutable().ForceCompleteTrial(this);
-						EnterOrbitalFromFrontEnd();
-					}
-				};
-				DebugActions.Add(MoveTemp(Act));
-			}
-
-			// 4. Repair Skiff immediately
-			{
-				UERHallHUD::FERFrontEndDebugAction Act;
-				Act.Id = TEXT("RepairSkiff");
-				Act.LabelProvider = [this]() -> FText
-				{
-					return (Skiff && Skiff->IsRepaired()) ? INVTEXT("飞船已修复") : INVTEXT("直接修复飞船");
-				};
-				Act.ActiveProvider = [this]() -> bool
-				{
-					return Skiff && Skiff->IsRepaired();
-				};
-				Act.Action = [this]()
-				{
-					if (Skiff)
-					{
-						Skiff->SetRepaired(true);
-						if (USanctumAudioSubsystem* Audio = USanctumAudioSubsystem::Get(this))
-						{
-							Audio->PlaySFX2D(ESanctumSFX::DoorUnlock, 0.95f, 1.08f);
-						}
-						UE_LOG(LogERWFC, Log, TEXT("[Orbital] Debug RepairSkiff -> repaired"));
-						EnterOrbitalFromFrontEnd();
-					}
-				};
-				DebugActions.Add(MoveTemp(Act));
-			}
-
-			// 5. Toggle Caldera borehole detonation / intact reset
-			{
-				UERHallHUD::FERFrontEndDebugAction Act;
-				Act.Id = TEXT("ToggleCalderaShatter");
-				Act.LabelProvider = [this]() -> FText
-				{
-					const UOrbitalCalderaFractureComponent* Frac = StageActor ? StageActor->GetCalderaFracture() : nullptr;
-					return (Frac && Frac->GetState() != ECalderaFractureState::Intact)
-						? INVTEXT("复原赤砾星")
-						: INVTEXT("引爆赤砾星");
-				};
-				Act.ActiveProvider = [this]() -> bool
-				{
-					const UOrbitalCalderaFractureComponent* Frac = StageActor ? StageActor->GetCalderaFracture() : nullptr;
-					return Frac && Frac->GetState() == ECalderaFractureState::Shattered;
-				};
-				Act.Action = [this]()
-				{
-					if (UOrbitalCalderaFractureComponent* Frac = StageActor ? StageActor->GetCalderaFracture() : nullptr)
-					{
-						if (Frac->GetState() == ECalderaFractureState::Intact)
-						{
-							Frac->TriggerDetonation(nullptr, false);
-						}
-						else
-						{
-							Frac->ResetToIntact();
-						}
-						EnterOrbitalFromFrontEnd();
-					}
-				};
-				DebugActions.Add(MoveTemp(Act));
-			}
-
-			FrontEndScreen->SetDebugActions(MoveTemp(DebugActions));
-		}
-#endif
-		FrontEndScreen->AddToViewport(50);
-	}
-
-	bFrontEndOpen = true;
-	bFrontEndPaused = bFromPause;
-	bEntered = false;
-	FrontEndScreen->SetVisibility(ESlateVisibility::Visible);
-	FrontEndScreen->ShowTitleMenu();
-#if !UE_BUILD_SHIPPING
-	FrontEndScreen->SetDebugPanelVisible(bFromPause);
-#endif
-	if (AOrbitalPlayerController* OrbPC = Cast<AOrbitalPlayerController>(PC))
-	{
-		OrbPC->UnregisterCombatInputs();
-		// SetFrontEndInputMode 内部只调用一次 SetMovementPaused(true)：
-		// SetIgnoreMoveInput / SetIgnoreLookInput 是计数，重复调用会令进入后仍被忽略。
-		OrbPC->SetFrontEndInputMode();
-	}
-	else if (AERLayerPlayerController* LayerPC = Cast<AERLayerPlayerController>(PC))
-	{
-		LayerPC->UnregisterCombatInputs();
-		LayerPC->SetLoadingInputMode(FrontEndScreen);
-	}
-	else
-	{
-		PauseMovement(true);
-	}
-	// 开局标题不暂停世界，让生态筒流送与轨道在背景里继续预热；Esc 暂停菜单才真正冻结合成时间。
-	if (bFromPause)
-	{
-		UGameplayStatics::SetGamePaused(this, true);
-	}
+	const UOrbitalFrontEndSubsystem* FrontSub = UOrbitalFrontEndSubsystem::Get(this);
+	return FrontSub && FrontSub->IsFrontEndOpen();
 }
 
-void AOrbitalGameMode::EnterOrbitalFromFrontEnd()
+bool AOrbitalGameMode::IsFrontEndPaused() const
 {
-	if (!bFrontEndOpen)
-	{
-		return;
-	}
-	bFrontEndOpen = false;
-	bFrontEndPaused = false;
-	if (UGameplayStatics::IsGamePaused(this))
-	{
-		UGameplayStatics::SetGamePaused(this, false);
-	}
-	if (FrontEndScreen)
-	{
-		FrontEndScreen->SetVisibility(ESlateVisibility::Collapsed);
-	}
-	bEntered = true;
-	PauseMovement(false);
-	if (APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
-	{
-		if (AERLayerPlayerController* LayerPC = Cast<AERLayerPlayerController>(PC))
-		{
-			// 彻底清掉前端期间可能残留的 ignore 计数，确保 WASD 与视角立即生效。
-			LayerPC->ResetIgnoreMoveInput();
-			LayerPC->ResetIgnoreLookInput();
-			LayerPC->RegisterCombatInputs();
-			LayerPC->SetGameplayInputMode();
-		}
-	}
+	const UOrbitalFrontEndSubsystem* FrontSub = UOrbitalFrontEndSubsystem::Get(this);
+	return FrontSub && FrontSub->IsFrontEndPaused();
+}
+
+UERHallHUD* AOrbitalGameMode::GetFrontEndScreen() const
+{
+	const UOrbitalFrontEndSubsystem* FrontSub = UOrbitalFrontEndSubsystem::Get(this);
+	return FrontSub ? FrontSub->GetFrontEndScreen() : nullptr;
 }
 
 void AOrbitalGameMode::HandleEscapeRequest(AOrbitalPlayerController* PC)
 {
-	if (bFrontEndOpen)
+	if (UOrbitalFrontEndSubsystem* FrontSub = UOrbitalFrontEndSubsystem::Get(this))
 	{
-		if (FrontEndScreen && FrontEndScreen->IsSettingsPanelOpen())
-		{
-			// Esc 先关闭设置界面，再关闭暂停前端。
-			FrontEndScreen->CloseSettingsPanel();
-			return;
-		}
-		if (bFrontEndPaused)
-		{
-			// 暂停界面再按 Esc = 继续游戏。
-			EnterOrbitalFromFrontEnd();
-		}
-		return;
+		FrontSub->HandleEscapeRequest(*this, PC);
 	}
-	if (UERModalInputSubsystem* ModalSub = UERModalInputSubsystem::Get(this))
-	{
-		if (ModalSub->HandleEscape(*this, PC) || ModalSub->WasEscapeConsumedThisFrame(this))
-		{
-			return;
-		}
-	}
-	if (!bEntered || bLayerWon || IsPlayerDead() || IsRewardOpen() || IsWeaponStationOpen() || IsInventoryOpen() || IsDialogueOpen())
-	{
-		return;
-	}
-	ShowFrontEnd(PC, true);
 }
 
 void AOrbitalGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -513,19 +267,9 @@ void AOrbitalGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		GuideNPC->Destroy();
 		GuideNPC = nullptr;
 	}
-	if (FrontEndScreen)
+	if (UOrbitalFrontEndSubsystem* FrontSub = UOrbitalFrontEndSubsystem::Get(this))
 	{
-		FrontEndScreen->RemoveFromParent();
-		FrontEndScreen = nullptr;
-	}
-	bFrontEndOpen = false;
-	if (bFrontEndPaused)
-	{
-		bFrontEndPaused = false;
-		if (UWorld* World = GetWorld(); World && World->IsPaused())
-		{
-			UGameplayStatics::SetGamePaused(this, false);
-		}
+		FrontSub->Cleanup();
 	}
 	Super::EndPlay(EndPlayReason);
 }
@@ -539,45 +283,25 @@ void AOrbitalGameMode::SpawnOrbitalDrones(int32 Seed)
 	}
 	const int32 Pressure = UERRunSubsystem::Get(this) ? UERRunSubsystem::Get(this)->GetPressure() : 0;
 
-	struct FOrbitalDroneSpec
+	// 按天体类型/标签动态解析，禁止硬编码 BodyIndex 0/1/2/3（遵守 Docs/Architecture.md）
+	const FOrbitalBodyRuntime* CalderaBody = nullptr;
+	const FOrbitalBodyRuntime* GlacierBody = nullptr;
+	for (const FOrbitalBodyRuntime& Body : StageActor->GetBodies())
 	{
-		int32 BodyIndex;
-		FVector LocalOffset;
-		float RoomHalf;
-		EDroneKind Kind;
-	};
-	const FOrbitalDroneSpec Specs[] = {
-		{ 0, FVector(0.f, 0.f, 30500.f), 2200.f, EDroneKind::Concept },         // Orbit 1: Caldera
-		{ 1, FVector(-34000.f, 0.f, 0.f), 2600.f, EDroneKind::SciFi },          // Orbit 2: Oasis interior void
-		{ 2, FVector(26000.f, 0.f, 6500.f), 2400.f, EDroneKind::Concept },      // Orbit 3: keep the full patrol below the low-tide shell
-		{ 3, FVector(-142000.f, 0.f, 7500.f), 2800.f, EDroneKind::SciFi }       // Orbit 4: Meridian docking approach
-	};
-	for (int32 I = 0; I < int32(UE_ARRAY_COUNT(Specs)); ++I)
-	{
-		const FOrbitalBodyRuntime* Body = StageActor->GetBody(Specs[I].BodyIndex);
-		AActor* Host = Body ? Body->Pivot.Get() : nullptr;
-		const FVector WorldPos = Host
-			? Host->GetActorTransform().TransformPosition(Specs[I].LocalOffset)
-			: Specs[I].LocalOffset;
-
-		FActorSpawnParameters Params;
-		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		if (ASanctumDrone* Drone = World->SpawnActor<ASanctumDrone>(WorldPos, FRotator::ZeroRotator, Params))
+		if (Body.BodyKind == EOrbitalBodyKind::Planet)
 		{
-			Drone->InitDrone(Specs[I].Kind, WorldPos, Specs[I].RoomHalf, Specs[I].RoomHalf, INDEX_NONE, Seed ^ (0x5011 + I * 97), Pressure);
-			Drone->SetZeroGMode(true);
-			if (Host)
+			if (const AOrbitalPlanetActor* Planet = Cast<AOrbitalPlanetActor>(Body.PrimaryActor.Get()))
 			{
-				Drone->SetOrbitHost(Host);
+				if (Planet->bIceWorld) GlacierBody = &Body;
+				else if (!CalderaBody) CalderaBody = &Body;
 			}
-			Drone->AddTickPrerequisiteActor(StageActor.Get());
-			Drones.Add(Drone);
 		}
 	}
+	const FOrbitalBodyRuntime* OasisBody = StageActor->FindBodyByKind(EOrbitalBodyKind::BarrelStation);
+	const FOrbitalBodyRuntime* MeridianBody = StageActor->FindBodyByKind(EOrbitalBodyKind::WheelStation);
 
-	auto SpawnSiteDrone = [&](int32 BodyIndex, const FVector& PlanetLocalCm, float RoomHalf, EDroneKind Kind, int32 Salt)
+	auto SpawnBodyDrone = [&](const FOrbitalBodyRuntime* Body, const FVector& PlanetLocalCm, float RoomHalf, EDroneKind Kind, int32 Salt)
 	{
-		const FOrbitalBodyRuntime* Body = StageActor->GetBody(BodyIndex);
 		AActor* Host = Body ? Body->Pivot.Get() : nullptr;
 		if (!Host) return;
 		const FVector WorldPos = Host->GetActorTransform().TransformPosition(PlanetLocalCm);
@@ -593,24 +317,29 @@ void AOrbitalGameMode::SpawnOrbitalDrones(int32 Seed)
 		}
 	};
 
+	SpawnBodyDrone(CalderaBody, FVector(0.f, 0.f, 30500.f), 2200.f, EDroneKind::Concept, 0x5011 + 0 * 97);
+	SpawnBodyDrone(OasisBody, FVector(-34000.f, 0.f, 0.f), 2600.f, EDroneKind::SciFi, 0x5011 + 1 * 97);
+	SpawnBodyDrone(GlacierBody, FVector(26000.f, 0.f, 6500.f), 2400.f, EDroneKind::Concept, 0x5011 + 2 * 97);
+	SpawnBodyDrone(MeridianBody, FVector(-142000.f, 0.f, 7500.f), 2800.f, EDroneKind::SciFi, 0x5011 + 3 * 97);
+
 	// Caldera patrol drones orbiting above the intact borehole (outside terrain in both states).
-	if (const FOrbitalBodyRuntime* Caldera = StageActor->GetBody(0); Caldera && Caldera->PrimaryZone.IsValid())
+	if (CalderaBody && CalderaBody->PrimaryZone.IsValid())
 	{
-		const double Radius = Caldera->PrimaryZone->GetSurfaceRadius();
+		const double Radius = CalderaBody->PrimaryZone->GetSurfaceRadius();
 		FVector TangentA, TangentB;
 		OrbitalCalderaRift::VentDir.FindBestAxisVectors(TangentA, TangentB);
-		SpawnSiteDrone(0, OrbitalCalderaRift::VentDir * (Radius + 4800.0) + TangentA * 3200.0, 1800.f, EDroneKind::Concept, 0x51A1);
-		SpawnSiteDrone(0, OrbitalCalderaRift::VentDir * (Radius + 4800.0) - TangentA * 3200.0, 1800.f, EDroneKind::SciFi, 0x51A2);
+		SpawnBodyDrone(CalderaBody, OrbitalCalderaRift::VentDir * (Radius + 4800.0) + TangentA * 3200.0, 1800.f, EDroneKind::Concept, 0x51A1);
+		SpawnBodyDrone(CalderaBody, OrbitalCalderaRift::VentDir * (Radius + 4800.0) - TangentA * 3200.0, 1800.f, EDroneKind::SciFi, 0x51A2);
 	}
 
 	// Glacier B3 patrol drones inside the sunken city plaza and ice plain ruin.
-	if (const FOrbitalBodyRuntime* Glacier = StageActor->GetBody(2); Glacier && Glacier->PrimaryZone.IsValid())
+	if (GlacierBody && GlacierBody->PrimaryZone.IsValid())
 	{
-		const float SurfaceR = Glacier->PrimaryZone->GetSurfaceRadius();
-		const float GroundR = Glacier->PrimaryZone->GetSurfaceRadiusAt(OrbitalGlacierSite::SiteNormal);
+		const float SurfaceR = GlacierBody->PrimaryZone->GetSurfaceRadius();
+		const float GroundR = GlacierBody->PrimaryZone->GetSurfaceRadiusAt(OrbitalGlacierSite::SiteNormal);
 		const FTransform Site = OrbitalGlacierSite::Frame(GroundR, SurfaceR);
-		SpawnSiteDrone(2, Site.TransformPosition({20., 16., 18.}), 1500.f, EDroneKind::Concept, 0x52B1);
-		SpawnSiteDrone(2, Site.TransformPosition({26., -32., 12.}), 1400.f, EDroneKind::SciFi, 0x52B2);
+		SpawnBodyDrone(GlacierBody, Site.TransformPosition({20., 16., 18.}), 1500.f, EDroneKind::Concept, 0x52B1);
+		SpawnBodyDrone(GlacierBody, Site.TransformPosition({26., -32., 12.}), 1400.f, EDroneKind::SciFi, 0x52B2);
 	}
 }
 
@@ -632,8 +361,9 @@ void AOrbitalGameMode::TickAmbient(float Dt)
 	if (!Interior && Box.IsReady())
 	{
 		const auto* Body = StageActor->FindBodyByKind(EOrbitalBodyKind::Reliquary);
-		if (!Body || !Body->Pivot) return;
-		Interior = GetWorld()->SpawnActor<ASanctumEncounter>();
+		UWorld* World = GetWorld();
+		if (!Body || !Body->Pivot.IsValid() || !World) return;
+		Interior = World->SpawnActor<ASanctumEncounter>();
 		if (!Interior) return;
 		Interior->AttachToActor(Body->Pivot.Get(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 		Interior->SetActorRelativeLocation(FOrbitalReliquary::Arrival());
@@ -817,9 +547,14 @@ void AOrbitalGameMode::TickLayer(APlayerController* PC, float Dt)
 		OasisStickDrones.Remove(Drone);
 		Drones.RemoveAtSwap(I);
 	}
-
-	if (bKilledAny && (DroneKills == 2 || DroneKills == 4))
+	for (auto It = OasisStickDrones.CreateIterator(); It; ++It)
 	{
+		if (!It->IsValid()) It.RemoveCurrent();
+	}
+
+	if (bKilledAny && DroneKills >= NextDroneRelicKillThreshold)
+	{
+		NextDroneRelicKillThreshold = (NextDroneRelicKillThreshold < 4) ? 4 : MAX_int32;
 		if (UERRunSubsystem* RunSub = UERRunSubsystem::Get(this))
 		{
 			RunSub->AddPressure(1);
@@ -902,7 +637,7 @@ void AOrbitalGameMode::DestroyAllDrones()
 {
 	for (const TObjectPtr<ASanctumDrone>& DronePtr : Drones)
 	{
-		if (ASanctumDrone* Drone = DronePtr.Get())
+		if (ASanctumDrone* Drone = DronePtr.Get(); IsValid(Drone))
 		{
 			Drone->Destroy();
 		}
@@ -915,7 +650,7 @@ bool AOrbitalGameMode::HasEngagedDrone() const
 {
 	for (const TObjectPtr<ASanctumDrone>& DronePtr : Drones)
 	{
-		if (const ASanctumDrone* Drone = DronePtr.Get())
+		if (const ASanctumDrone* Drone = DronePtr.Get(); IsValid(Drone))
 		{
 			if (!Drone->IsDead() && Drone->IsEngaged())
 			{
@@ -998,7 +733,7 @@ AActor* AOrbitalGameMode::ResolveImpactVFXFrame(const FHitResult& Hit, FVector& 
 		const int32 Index = StageActor->FindReferenceBody(Hit.ImpactPoint, INDEX_NONE, bCoRotate);
 		Body = StageActor->GetBody(Index);
 	}
-	if (!Body || !Body->Pivot) return nullptr;
+	if (!Body || !Body->Pivot.IsValid()) return nullptr;
 	InOutVelocity -= Body->GetVelocityAtPoint(Hit.ImpactPoint, true);
 	return Body->Pivot.Get();
 }

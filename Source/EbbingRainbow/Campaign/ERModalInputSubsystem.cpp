@@ -28,6 +28,7 @@ bool UERModalInputSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 void UERModalInputSubsystem::Deinitialize()
 {
 	ActiveLockTokens.Reset();
+	bLockAppliedToPC = false;
 	LastEscapeConsumedFrame = MAX_uint64;
 	Super::Deinitialize();
 }
@@ -136,13 +137,12 @@ bool UERModalInputSubsystem::WasEscapeConsumedThisFrame(const UObject* WorldCont
 	return false;
 }
 
-void UERModalInputSubsystem::SetInputLockToken(APlayerController* PC, FName Token, bool bLocked)
+void UERModalInputSubsystem::SetInputLockToken(APlayerController* PC, FName Token, bool bLocked, bool bStopMovement)
 {
 	if (Token.IsNone())
 	{
 		return;
 	}
-	const bool bWasLocked = !ActiveLockTokens.IsEmpty();
 	if (bLocked)
 	{
 		ActiveLockTokens.Add(Token);
@@ -151,13 +151,13 @@ void UERModalInputSubsystem::SetInputLockToken(APlayerController* PC, FName Toke
 	{
 		ActiveLockTokens.Remove(Token);
 	}
-	const bool bIsLockedNow = !ActiveLockTokens.IsEmpty();
+	const bool bShouldBeLocked = !ActiveLockTokens.IsEmpty();
 
 	if (!PC)
 	{
 		return;
 	}
-	if (bIsLockedNow && !bWasLocked)
+	if (bShouldBeLocked && !bLockAppliedToPC)
 	{
 		if (AERFirstPersonCharacter* Hero = Cast<AERFirstPersonCharacter>(PC->GetPawn()))
 		{
@@ -165,24 +165,30 @@ void UERModalInputSubsystem::SetInputLockToken(APlayerController* PC, FName Toke
 		}
 		PC->SetIgnoreMoveInput(true);
 		PC->SetIgnoreLookInput(true);
-		if (ACharacter* Char = PC->GetCharacter())
+		if (bStopMovement)
 		{
-			if (UCharacterMovementComponent* Move = Char->GetCharacterMovement())
+			if (ACharacter* Char = PC->GetCharacter())
 			{
-				Move->StopMovementImmediately();
+				if (UCharacterMovementComponent* Move = Char->GetCharacterMovement())
+				{
+					Move->StopMovementImmediately();
+				}
 			}
 		}
+		bLockAppliedToPC = true;
 	}
-	else if (!bIsLockedNow && bWasLocked)
+	else if (!bShouldBeLocked && bLockAppliedToPC)
 	{
 		PC->ResetIgnoreMoveInput();
 		PC->ResetIgnoreLookInput();
+		bLockAppliedToPC = false;
 	}
 }
 
 void UERModalInputSubsystem::ClearAllInputLocks(APlayerController* PC)
 {
 	ActiveLockTokens.Reset();
+	bLockAppliedToPC = false;
 	if (PC)
 	{
 		PC->ResetIgnoreMoveInput();

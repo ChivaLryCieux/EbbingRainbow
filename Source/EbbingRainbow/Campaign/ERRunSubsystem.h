@@ -9,8 +9,10 @@ struct EBBINGRAINBOW_API FERComputedStats
 {
 	GENERATED_BODY()
 
+	static constexpr float BaseWeaponDamage = 24.f;
+
 	UPROPERTY(BlueprintReadOnly, Category = "Campaign")
-	float WeaponDamage = 24.f;
+	float WeaponDamage = BaseWeaponDamage;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Campaign")
 	float FireRateMult = 1.f;

@@ -11,8 +11,10 @@
 #include "Components/SceneComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/ERAssetCatalog.h"
 #include "Core/ERCollisionChannels.h"
 #include "Core/ERLog.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/StaticMesh.h"
@@ -283,9 +285,9 @@ namespace OrbitalOasisLayout
 	FOasisMaterials LoadMaterials(UObject* Outer)
 	{
 		FOasisMaterials Mats;
-		auto LoadMat = [](const TCHAR* Path) -> UMaterialInterface*
+		auto LoadMat = [Outer](const TCHAR* Path) -> UMaterialInterface*
 		{
-			return LoadObject<UMaterialInterface>(nullptr, Path);
+			return UERAssetCatalog::Load<UMaterialInterface>(Outer, Path);
 		};
 		UMaterialInterface* Precast = LoadMat(TEXT("/Game/Orbital/Materials/M_OrbitalPrecast.M_OrbitalPrecast"));
 		UMaterialInterface* Ashlar = LoadMat(TEXT("/Game/Orbital/Materials/M_OrbitalAshlar.M_OrbitalAshlar"));
@@ -295,22 +297,28 @@ namespace OrbitalOasisLayout
 		UObject* OwnerObj = Outer ? Outer : GetTransientPackage();
 		if (Precast)
 		{
-			auto* MID = UMaterialInstanceDynamic::Create(Precast, OwnerObj);
-			MID->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.73f, 0.735f, 0.705f));
-			Mats.Ivory = MID;
+			if (auto* MID = UMaterialInstanceDynamic::Create(Precast, OwnerObj))
+			{
+				MID->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.73f, 0.735f, 0.705f));
+				Mats.Ivory = MID;
+			}
 		}
 		if (Ashlar)
 		{
-			auto* MID = UMaterialInstanceDynamic::Create(Ashlar, OwnerObj);
-			MID->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.039f, 0.047f, 0.067f));
-			MID->SetScalarParameterValue(TEXT("Roughness"), 0.34f);
-			Mats.Basalt = MID;
+			if (auto* MID = UMaterialInstanceDynamic::Create(Ashlar, OwnerObj))
+			{
+				MID->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.039f, 0.047f, 0.067f));
+				MID->SetScalarParameterValue(TEXT("Roughness"), 0.34f);
+				Mats.Basalt = MID;
+			}
 		}
 		if (Inlay)
 		{
-			auto* MID = UMaterialInstanceDynamic::Create(Inlay, OwnerObj);
-			MID->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.56f, 0.37f, 0.16f));
-			Mats.Gold = MID;
+			if (auto* MID = UMaterialInstanceDynamic::Create(Inlay, OwnerObj))
+			{
+				MID->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.56f, 0.37f, 0.16f));
+				Mats.Gold = MID;
+			}
 		}
 		return Mats;
 	}
@@ -438,7 +446,7 @@ namespace OrbitalOasisLayout
 		TArray<UStaticMeshComponent*>& OutGlowMeshes,
 		UMaterialInstanceDynamic* GlowMID)
 	{
-		UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		UStaticMesh* Cube = UERAssetCatalog::Load<UStaticMesh>(Owner, TEXT("/Engine/BasicShapes/Cube.Cube"));
 		if (!Owner || !Parent || !Cube) return;
 		UMaterialInterface* GlowMat = GlowMID ? static_cast<UMaterialInterface*>(GlowMID) : Mats.GlowBase;
 
@@ -528,11 +536,25 @@ namespace OrbitalOasisLayout
 		UMaterialInstanceDynamic* GlowMID,
 		TArray<USceneComponent*>* OutAllComponents)
 	{
-		UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
-		UStaticMesh* Tetra = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Sanctum/Art/SM_SanctumTetra/StaticMeshes/SM_SanctumTetra.SM_SanctumTetra"));
-		UStaticMesh* Cylinder = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+		UStaticMesh* Cube = UERAssetCatalog::Load<UStaticMesh>(Owner, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		UStaticMesh* Tetra = UERAssetCatalog::Load<UStaticMesh>(Owner, TEXT("/Game/Sanctum/Art/SM_SanctumTetra/StaticMeshes/SM_SanctumTetra.SM_SanctumTetra"));
+		UStaticMesh* Cylinder = UERAssetCatalog::Load<UStaticMesh>(Owner, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 		if (!Owner || !Parent || !Cube) return;
 		UMaterialInterface* GlowMat = GlowMID ? static_cast<UMaterialInterface*>(GlowMID) : Mats.GlowBase;
+
+		// Batch the ~82 static non-animated Cube parts per pillar into 4 UOrbitalLocalISM batches
+		// (cuts ~3,000 movable components across 36 Oasis+Reliquary pillars down to 144 ISM batches).
+		enum EPillarBucket : uint8 { BucketIvory = 0, BucketBasalt, BucketGold, BucketGlow, BucketCount };
+		TArray<FTransform> CubeBuckets[BucketCount];
+		CubeBuckets[BucketIvory].Reserve(48);
+		CubeBuckets[BucketBasalt].Reserve(24);
+		CubeBuckets[BucketGold].Reserve(16);
+		CubeBuckets[BucketGlow].Reserve(8);
+
+		auto AddCube = [&](EPillarBucket Bucket, const FVector& Pos, const FVector& Scale, const FQuat& Rot)
+		{
+			CubeBuckets[Bucket].Emplace(Rot, Pos, Scale);
+		};
 
 		auto SpawnPart = [&](UStaticMesh* Mesh, UMaterialInterface* Mat, const FVector& Pos, const FVector& Scale, const FQuat& Rot, bool bShadow) -> UStaticMeshComponent*
 		{
@@ -548,12 +570,12 @@ namespace OrbitalOasisLayout
 		FRandomStream LocalRng(0x91A0 + PillarIndex * 131);
 
 		// Stepped Basalt plinth (buried 250 cm below nominal surface so slopes never leave a gap).
-		SpawnPart(Cube, Mats.Basalt, {0., 0., -20.}, {5.4, 5.4, 4.6}, FQuat::Identity, true);
-		SpawnPart(Cube, Mats.Ivory, {0., 0., 230.}, {4.1, 4.1, 1.0}, FQuat::Identity, true);
-		SpawnPart(Cube, Mats.Gold, {0., 0., 286.}, {4.28, 4.28, 0.14}, FQuat::Identity, true);
+		AddCube(BucketBasalt, {0., 0., -20.}, {5.4, 5.4, 4.6}, FQuat::Identity);
+		AddCube(BucketIvory,  {0., 0., 230.}, {4.1, 4.1, 1.0}, FQuat::Identity);
+		AddCube(BucketGold,   {0., 0., 286.}, {4.28, 4.28, 0.14}, FQuat::Identity);
 
 		// Core square column (17 m tall above plinth).
-		SpawnPart(Cube, Mats.Ivory, {0., 0., 990.}, {2.6, 2.6, 14.2}, FQuat::Identity, true);
+		AddCube(BucketIvory,  {0., 0., 990.}, {2.6, 2.6, 14.2}, FQuat::Identity);
 
 		// Fractal recursive stepped relief buttresses & ribs on all 4 sides.
 		for (int32 Side = 0; Side < 4; ++Side)
@@ -563,11 +585,7 @@ namespace OrbitalOasisLayout
 			const FVector Tan = SideRot.RotateVector(FVector::RightVector);
 
 			// Vertical recessed emissive energy spine
-			if (auto* Strip = SpawnPart(Cube, GlowMat,
-				Dir * 134.0 + FVector(0., 0., 990.), FVector(0.12, 0.24, 13.6), SideRot, false))
-			{
-				OutGlowMeshes.Add(Strip);
-			}
+			AddCube(BucketGlow, Dir * 134.0 + FVector(0., 0., 990.), FVector(0.12, 0.24, 13.6), SideRot);
 
 			// Stepped fractal square blocks descending outward on each face
 			double TierZ = 330.0;
@@ -577,42 +595,81 @@ namespace OrbitalOasisLayout
 				const double H = LocalRng.FRandRange(1.6f, 2.4f);
 				const double D = LocalRng.FRandRange(0.24f, 0.56f);
 				const double OffsetY = LocalRng.FRandRange(-0.22f, 0.22f) * 100.0;
-				SpawnPart(Cube, (Tier % 2 == 0) ? Mats.Basalt : Mats.Ivory,
+				AddCube((Tier % 2 == 0) ? BucketBasalt : BucketIvory,
 					Dir * (130.0 + D * 50.0) + Tan * OffsetY + FVector(0., 0., TierZ + H * 50.0),
-					FVector(D, TierW, H), SideRot, true);
+					FVector(D, TierW, H), SideRot);
 
 				// Secondary fine fractal sub-rib flanking the glowing spine
 				for (double S : { -1.0, 1.0 })
 				{
 					const double SubH = H * LocalRng.FRandRange(0.55f, 0.90f);
 					const double SubD = D * 0.55;
-					SpawnPart(Cube, Mats.Ivory,
+					AddCube(BucketIvory,
 						Dir * (132.0 + SubD * 50.0) + Tan * (S * 92.0) + FVector(0., 0., TierZ + SubH * 50.0 + 40.0),
-						FVector(SubD, 0.44, SubH), SideRot, true);
+						FVector(SubD, 0.44, SubH), SideRot);
 				}
 
 				if (Tier == 1 || Tier == 3)
 				{
-					SpawnPart(Cube, Mats.Gold,
+					AddCube(BucketGold,
 						Dir * 158.0 + FVector(0., 0., TierZ + H * 100.0),
-						FVector(0.32, TierW * 1.06, 0.10), SideRot, true);
+						FVector(0.32, TierW * 1.06, 0.10), SideRot);
 				}
 				TierZ += H * 100.0 + 35.0;
 				TierW *= 0.86;
 			}
 
 			// Upper cantilevered crown bracket framing the floating tetrahedron
-			SpawnPart(Cube, Mats.Basalt,
-				Dir * 145.0 + FVector(0., 0., 1735.), FVector(0.85, 1.55, 0.80), SideRot, true);
-			SpawnPart(Cube, Mats.Gold,
-				Dir * 172.0 + FVector(0., 0., 1805.), FVector(0.28, 1.10, 1.15), SideRot, true);
+			AddCube(BucketBasalt, Dir * 145.0 + FVector(0., 0., 1735.), FVector(0.85, 1.55, 0.80), SideRot);
+			AddCube(BucketGold,   Dir * 172.0 + FVector(0., 0., 1805.), FVector(0.28, 1.10, 1.15), SideRot);
 		}
 
 		// Upper emitter collar ring
-		SpawnPart(Cube, Mats.Basalt, {0., 0., 1715.}, {3.15, 3.15, 0.55}, FQuat::Identity, true);
-		if (auto* Halo = SpawnPart(Cube, GlowMat, {0., 0., 1756.}, {2.75, 2.75, 0.14}, FQuat::Identity, false))
+		AddCube(BucketBasalt, {0., 0., 1715.}, {3.15, 3.15, 0.55}, FQuat::Identity);
+		AddCube(BucketGlow,   {0., 0., 1756.}, {2.75, 2.75, 0.14}, FQuat::Identity);
+
+		UMaterialInterface* BucketMats[BucketCount] = { Mats.Ivory, Mats.Basalt, Mats.Gold, GlowMat };
+		const EObjectFlags Flags = bEditorPreview
+			? (RF_Transient | RF_DuplicateTransient | RF_TextExportTransient)
+			: RF_NoFlags;
+		for (int32 B = 0; B < BucketCount; ++B)
 		{
-			OutGlowMeshes.Add(Halo);
+			if (CubeBuckets[B].IsEmpty()) continue;
+			auto* Batch = NewObject<UOrbitalLocalISM>(Owner, NAME_None, Flags);
+			Batch->SetupAttachment(Parent);
+			Batch->SetMobility(EComponentMobility::Movable);
+			Batch->SetStaticMesh(Cube);
+			if (BucketMats[B])
+			{
+				Batch->SetMaterial(0, BucketMats[B]);
+			}
+			Batch->SetCanEverAffectNavigation(false);
+			Batch->SetGenerateOverlapEvents(false);
+			Batch->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+			Batch->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			const bool bShadow = (B != BucketGlow);
+			Batch->SetCastShadow(bShadow);
+			if (!bShadow)
+			{
+				Batch->SetAffectDistanceFieldLighting(false);
+				Batch->SetVisibleInRayTracing(false);
+			}
+#if WITH_EDITORONLY_DATA
+			if (bEditorPreview)
+			{
+				Batch->bIsEditorOnly = true;
+			}
+#endif
+			Batch->AddInstances(CubeBuckets[B], false, false, false);
+			Batch->RegisterComponent();
+			if (OutAllComponents)
+			{
+				OutAllComponents->Add(Batch);
+			}
+			if (B == BucketGlow)
+			{
+				OutGlowMeshes.Add(Batch);
+			}
 		}
 
 		// World-space defense progress ring at base (hidden unless activating)
@@ -664,9 +721,9 @@ namespace OrbitalOasisLayout
 		TArray<UStaticMeshComponent*>& OutGlowMeshes,
 		UMaterialInstanceDynamic* GlowMID)
 	{
-		UStaticMesh* Tetra = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Sanctum/Art/SM_SanctumTetra/StaticMeshes/SM_SanctumTetra.SM_SanctumTetra"));
-		UStaticMesh* Fractal = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Sanctum/Art/frac_03/StaticMeshes/frac_03.frac_03"));
-		UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+		UStaticMesh* Tetra = UERAssetCatalog::Load<UStaticMesh>(Owner, TEXT("/Game/Sanctum/Art/SM_SanctumTetra/StaticMeshes/SM_SanctumTetra.SM_SanctumTetra"));
+		UStaticMesh* Fractal = UERAssetCatalog::Load<UStaticMesh>(Owner, TEXT("/Game/Sanctum/Art/frac_03/StaticMeshes/frac_03.frac_03"));
+		UStaticMesh* Sphere = UERAssetCatalog::Load<UStaticMesh>(Owner, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 		UMaterialInterface* GlowMat = GlowMID ? static_cast<UMaterialInterface*>(GlowMID) : Mats.GlowBase;
 
 		const FQuat Spin = GetOrreryCoreSpin();
@@ -717,7 +774,7 @@ namespace OrbitalOasisLayout
 		UMaterialInstanceDynamic* GlowMID,
 		TArray<TObjectPtr<USceneComponent>>& OutComponents)
 	{
-		UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		UStaticMesh* Cube = UERAssetCatalog::Load<UStaticMesh>(Owner, TEXT("/Engine/BasicShapes/Cube.Cube"));
 		if (!Owner || !Parent || !Cube) return;
 
 		enum EFinish { Basalt, Gold, Ivory, Amber, Count };
@@ -929,9 +986,10 @@ AOrbitalEnergyPillar::AOrbitalEnergyPillar()
 	HitColumn->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 	HitColumn->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
 	HitColumn->SetCollisionResponseToChannel(ER_TRACE_BATTLELOS, ECR_Block);
-	if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (CubeFinder.Succeeded())
 	{
-		HitColumn->SetStaticMesh(Cube);
+		HitColumn->SetStaticMesh(CubeFinder.Object);
 	}
 
 	BeaconLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("BeaconLight"));
@@ -1081,7 +1139,10 @@ void AOrbitalEnergyPillar::PostEditMove(bool bFinished)
 {
 	Super::PostEditMove(bFinished);
 	AlignToCylinderTangent(bFinished);
-	NotifyHabitatPreviewChanged();
+	if (bFinished)
+	{
+		NotifyHabitatPreviewChanged();
+	}
 }
 
 void AOrbitalEnergyPillar::EnsureEditorPreview()
@@ -1152,7 +1213,7 @@ void AOrbitalEnergyPillar::InitializePillar(
 	for (UStaticMeshComponent* G : RawGlows) GlowMeshes.Add(G);
 	for (USceneComponent* Part : AllParts) VisualComponents.Add(Part);
 
-	if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+	if (UStaticMesh* Cube = UERAssetCatalog::Load<UStaticMesh>(this, TEXT("/Engine/BasicShapes/Cube.Cube")))
 	{
 		LaserBeam = OrbitalOasisLayout::SpawnOasisMeshPart(
 			this, PillarRoot, Cube, BeamMID ? static_cast<UMaterialInterface*>(BeamMID) : Mats.GlowBase,
@@ -1201,7 +1262,7 @@ void AOrbitalEnergyPillar::InitializePlacedPillar(
 	for (UStaticMeshComponent* G : RawGlows) GlowMeshes.Add(G);
 	for (USceneComponent* Part : AllParts) VisualComponents.Add(Part);
 
-	if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+	if (UStaticMesh* Cube = UERAssetCatalog::Load<UStaticMesh>(this, TEXT("/Engine/BasicShapes/Cube.Cube")))
 	{
 		LaserBeam = OrbitalOasisLayout::SpawnOasisMeshPart(
 			this, PillarRoot, Cube, BeamMID ? static_cast<UMaterialInterface*>(BeamMID) : Mats.GlowBase,
@@ -1654,7 +1715,7 @@ void AOrbitalOasisBoss::InitializeBoss(AOrbitalOrbitPivot& HostPivot, const FVec
 	}
 	for (UStaticMeshComponent* G : RawGlows) GlowMeshes.Add(G);
 
-	if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+	if (UStaticMesh* Cube = UERAssetCatalog::Load<UStaticMesh>(this, TEXT("/Engine/BasicShapes/Cube.Cube")))
 	{
 		LaserBeam = OrbitalOasisLayout::SpawnOasisMeshPart(
 			this, AssemblyRoot, Cube, BeamMID ? static_cast<UMaterialInterface*>(BeamMID) : Mats.GlowBase,
@@ -1791,9 +1852,11 @@ bool AOrbitalOasisBoss::TryHitInRestFrame(
 {
 	if (State != EOasisBossState::Awakening && State != EOasisBossState::Active) return false;
 	UWorld* World = GetWorld();
-	if (!World || CurrPivotT.Equals(PrevPivotT, 1e-4f)) return false;
+	if (!World) return false;
 
-	const FVector RelStart = CurrPivotT.TransformPosition(PrevPivotT.InverseTransformPosition(Start));
+	const FVector RelStart = CurrPivotT.Equals(PrevPivotT, 1e-4f)
+		? Start
+		: CurrPivotT.TransformPosition(PrevPivotT.InverseTransformPosition(Start));
 	float BestFrac = MaxFraction + 1e-4f;
 	bool bHitCore = false;
 	FVector HitPoint = End;
@@ -1809,7 +1872,7 @@ bool AOrbitalOasisBoss::TryHitInRestFrame(
 			if (ProjectileActor) Params.AddIgnoredActor(ProjectileActor);
 			FHitResult Hit;
 			const FVector TraceEnd = FMath::Lerp(RelStart, End, Frac);
-			if (World->LineTraceSingleByChannel(Hit, RelStart, TraceEnd, ECC_Visibility, Params) && Hit.GetActor() != this)
+			if (World->LineTraceSingleByChannel(Hit, RelStart, TraceEnd, ER_TRACE_BATTLELOS, Params) && Hit.GetActor() != this)
 			{
 				return;
 			}
@@ -1922,12 +1985,27 @@ void AOrbitalOasisBoss::Tick(float DeltaSeconds)
 		break;
 	}
 
-	CurrentLiftCm = FMath::FInterpConstantTo(CurrentLiftCm, TargetLift, DeltaSeconds, float(OrbitalOasisLayout::BossLiftCm) / 2.2f);
+	const bool bIdleState = (State == EOasisBossState::Dormant || State == EOasisBossState::Defeated);
+	if (bIdleState && FMath::IsNearlyEqual(CurrentLiftCm, TargetLift, 0.1f) && HitFlashTimer <= 0.f && ShieldFlashTimer <= 0.f)
+	{
+		const UWorld* World = GetWorld();
+		const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+		const APawn* Viewer = PC ? PC->GetPawn() : nullptr;
+		if (Viewer && FVector::DistSquared(Viewer->GetActorLocation(), GetActorLocation()) > FMath::Square(350000.0))
+		{
+			return;
+		}
+	}
+
+	const float NextLift = FMath::FInterpConstantTo(CurrentLiftCm, TargetLift, DeltaSeconds, float(OrbitalOasisLayout::BossLiftCm) / 2.2f);
+	if (!FMath::IsNearlyEqual(NextLift, CurrentLiftCm, 1e-3f))
+	{
+		CurrentLiftCm = NextLift;
+		// Strict vertical lift inward along cylinder normal — ZERO lateral displacement!
+		SetActorRelativeLocation(GetCurrentLocalLocation());
+	}
 	CurrentSpinSpeed = FMath::FInterpTo(CurrentSpinSpeed, TargetSpin, DeltaSeconds, 2.2f);
 	SpinAngleDeg = FMath::Fmod(SpinAngleDeg + CurrentSpinSpeed * DeltaSeconds, 360.f);
-
-	// Strict vertical lift inward along cylinder normal — ZERO lateral displacement!
-	SetActorRelativeLocation(GetCurrentLocalLocation());
 	if (SpinRoot)
 	{
 		SpinRoot->SetRelativeRotation(FRotator(SpinAngleDeg * 0.42f, SpinAngleDeg, SpinAngleDeg * 0.19f));
@@ -2094,6 +2172,18 @@ void AOrbitalOasisBoss::UpdateEmissives(float DeltaSeconds)
 		Strength = 13.5f;
 	}
 
+	if (State == CachedEmissiveState
+		&& ColA.Equals(CachedEmissiveColA, 1e-3f)
+		&& FMath::IsNearlyEqual(Strength, CachedEmissiveStrength, 1e-3f)
+		&& FMath::IsNearlyEqual(LightCd, CachedLightCd, 1e-3f))
+	{
+		return;
+	}
+	CachedEmissiveState = State;
+	CachedEmissiveColA = ColA;
+	CachedEmissiveStrength = Strength;
+	CachedLightCd = LightCd;
+
 	SetGlowParams(GlowMID, ColA, ColB, Strength, State == EOasisBossState::Active ? 0.65f : 0.12f);
 	if (CoreLight)
 	{
@@ -2112,8 +2202,29 @@ void FOrbitalOasisTrial::Reset()
 		if (Links.IsValid()) Links->DestroyComponent();
 	}
 	PillarLinks.Reset();
-	Door = nullptr;
-	Boss = nullptr;
+	if (AOrbitalOasisDoor* OldDoor = Door.Get())
+	{
+		OldDoor->Destroy();
+	}
+	Door.Reset();
+	if (AOrbitalOasisBoss* OldBoss = Boss.Get())
+	{
+		OldBoss->OnDefeated.Unbind();
+		OldBoss->Destroy();
+	}
+	Boss.Reset();
+	for (const TWeakObjectPtr<AOrbitalEnergyPillar>& WeakP : Pillars)
+	{
+		if (AOrbitalEnergyPillar* P = WeakP.Get())
+		{
+			P->OnActivated.Unbind();
+			P->OnDefenseFailed.Unbind();
+			if (!bUsingPlacedPillars)
+			{
+				P->Destroy();
+			}
+		}
+	}
 	Pillars.Reset();
 	ActivePillarSites.Reset();
 	ActiveDefensePillar.Reset();
@@ -2138,23 +2249,24 @@ void FOrbitalOasisTrial::Initialize(AOrbitalStageActor& Stage, AOrbitalOrbitPivo
 	Pivot = &Host;
 	BaseSeed = Seed;
 	GameplayRng.Initialize(Seed ^ 0x0A515EED);
-	const FVector HullScale = Habitat ? Habitat->GetActorScale3D().GetAbs() : FVector::OneVector;
+	const FVector HullScale = Habitat ? Habitat->GetActorScale3D().GetAbs().ComponentMax(FVector(0.001)) : FVector::OneVector;
 	const FOasisMaterials Mats = OrbitalOasisLayout::LoadMaterials(&Stage);
 
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
-	Door = World->SpawnActor<AOrbitalOasisDoor>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
-	if (Door)
+	if (AOrbitalOasisDoor* SpawnedDoor = World->SpawnActor<AOrbitalOasisDoor>(FVector::ZeroVector, FRotator::ZeroRotator, Params))
 	{
-		Door->InitializeDoor(Host, HullScale, Mats);
+		SpawnedDoor->InitializeDoor(Host, HullScale, Mats);
+		Door = SpawnedDoor;
 	}
 
-	Boss = World->SpawnActor<AOrbitalOasisBoss>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
-	if (Boss)
+	if (AOrbitalOasisBoss* SpawnedBoss = World->SpawnActor<AOrbitalOasisBoss>(FVector::ZeroVector, FRotator::ZeroRotator, Params))
 	{
-		Boss->InitializeBoss(Host, HullScale, Mats);
-		Boss->OnDefeated.BindLambda([this]() { NotifyBossDefeated(); });
+		SpawnedBoss->InitializeBoss(Host, HullScale, Mats);
+		SpawnedBoss->AddTickPrerequisiteActor(&Stage);
+		SpawnedBoss->OnDefeated.BindLambda([this]() { NotifyBossDefeated(); });
+		Boss = SpawnedBoss;
 	}
 
 	TArray<AOrbitalEnergyPillar*> PlacedPillars;
@@ -2193,6 +2305,7 @@ void FOrbitalOasisTrial::Initialize(AOrbitalStageActor& Stage, AOrbitalOrbitPivo
 			OrbitalOasisLayout::ProjectLocalPosToStripMeters(LocalPosCm, ProjStrip, XM, YM);
 			ActivePillarSites.Add({ Pillar->GetStripIndex(), XM, YM });
 			Pillar->InitializePlacedPillar(Host, I, Mats);
+			Pillar->AddTickPrerequisiteActor(&Stage);
 			Pillar->OnActivated.BindLambda([this](AOrbitalEnergyPillar* P) { NotifyPillarActivated(P); });
 			Pillar->OnDefenseFailed.BindLambda([this](AOrbitalEnergyPillar* P) { NotifyPillarDefenseFailed(P); });
 			Pillars.Add(Pillar);
@@ -2214,6 +2327,7 @@ void FOrbitalOasisTrial::Initialize(AOrbitalStageActor& Stage, AOrbitalOrbitPivo
 			if (Pillar)
 			{
 				Pillar->InitializePillar(Host, I, S.Strip, I % OrbitalOasisLayout::PillarsPerStrip, LocalPose, Mats);
+				Pillar->AddTickPrerequisiteActor(&Stage);
 				Pillar->OnActivated.BindLambda([this](AOrbitalEnergyPillar* P) { NotifyPillarActivated(P); });
 				Pillar->OnDefenseFailed.BindLambda([this](AOrbitalEnergyPillar* P) { NotifyPillarDefenseFailed(P); });
 				Pillars.Add(Pillar);
@@ -2238,9 +2352,9 @@ void FOrbitalOasisTrial::ClearTreesAroundPillars(AOrbitalHabitat& Habitat) const
 {
 	const double ClearRadSq = FMath::Square(1000.0); // 10 m around each pillar foot
 	TArray<FVector> PillarWorldLocs;
-	for (const TObjectPtr<AOrbitalEnergyPillar>& P : Pillars)
+	for (const TWeakObjectPtr<AOrbitalEnergyPillar>& WeakP : Pillars)
 	{
-		if (IsValid(P)) PillarWorldLocs.Add(P->GetActorLocation());
+		if (const AOrbitalEnergyPillar* P = WeakP.Get(); IsValid(P)) PillarWorldLocs.Add(P->GetActorLocation());
 	}
 	if (PillarWorldLocs.IsEmpty()) return;
 
@@ -2296,14 +2410,15 @@ AOrbitalEnergyPillar* FOrbitalOasisTrial::FindInteractablePillar(const AOrbitalC
 	AOrbitalEnergyPillar* Best = nullptr;
 	double BestDistSq = TNumericLimits<double>::Max();
 	const FVector HeroLoc = Hero.GetActorLocation();
-	for (const TObjectPtr<AOrbitalEnergyPillar>& P : Pillars)
+	for (const TWeakObjectPtr<AOrbitalEnergyPillar>& WeakP : Pillars)
 	{
+		AOrbitalEnergyPillar* P = WeakP.Get();
 		if (!IsValid(P) || !P->CanInteract(Hero)) continue;
 		const double DSq = FVector::DistSquared(HeroLoc, P->GetActorLocation());
 		if (DSq < BestDistSq)
 		{
 			BestDistSq = DSq;
-			Best = P.Get();
+			Best = P;
 		}
 	}
 	return Best;
@@ -2429,7 +2544,7 @@ void FOrbitalOasisTrial::Tick(float DeltaSeconds, AOrbitalGameMode& GM, AOrbital
 			}
 		}
 	}
-	else if (Phase == EOasisTrialPhase::Boss && Boss)
+	else if (Phase == EOasisTrialPhase::Boss && Boss.IsValid())
 	{
 		Boss->SetShieldPillarCount(GetBossDeactivatedPillarCount());
 	}
@@ -2450,7 +2565,7 @@ void FOrbitalOasisTrial::NotifyPillarActivated(AOrbitalEnergyPillar* Pillar)
 			TriggerBossPhase(CachedGM.Get());
 		}
 	}
-	else if (Phase == EOasisTrialPhase::Boss && Boss)
+	else if (Phase == EOasisTrialPhase::Boss && Boss.IsValid())
 	{
 		Boss->SetShieldPillarCount(GetBossDeactivatedPillarCount());
 	}
@@ -2476,11 +2591,11 @@ void FOrbitalOasisTrial::TriggerBossPhase(AOrbitalGameMode* GM)
 	for (int32 Strip = 0; Strip < OrbitalOasisLayout::NumStrips; ++Strip)
 	{
 		TArray<AOrbitalEnergyPillar*> StripPillars;
-		for (const TObjectPtr<AOrbitalEnergyPillar>& P : Pillars)
+		for (const TWeakObjectPtr<AOrbitalEnergyPillar>& WeakP : Pillars)
 		{
-			if (IsValid(P) && P->GetStripIndex() == Strip)
+			if (AOrbitalEnergyPillar* P = WeakP.Get(); IsValid(P) && P->GetStripIndex() == Strip)
 			{
-				StripPillars.Add(P.Get());
+				StripPillars.Add(P);
 			}
 		}
 		for (int32 I = StripPillars.Num() - 1; I > 0; --I)
@@ -2494,10 +2609,10 @@ void FOrbitalOasisTrial::TriggerBossPhase(AOrbitalGameMode* GM)
 		}
 	}
 
-	if (Boss)
+	if (AOrbitalOasisBoss* ActiveBoss = Boss.Get())
 	{
-		Boss->SetShieldPillarCount(GetBossDeactivatedPillarCount());
-		Boss->ActivateBoss();
+		ActiveBoss->SetShieldPillarCount(GetBossDeactivatedPillarCount());
+		ActiveBoss->ActivateBoss();
 	}
 	UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis Boss phase started (shield pillars=%d)"), GetBossDeactivatedPillarCount());
 }
@@ -2510,21 +2625,21 @@ void FOrbitalOasisTrial::ForceSummonBoss(AOrbitalGameMode* GM)
 		ReleaseDefenseDroneTargets(Def);
 		ActiveDefensePillar.Reset();
 	}
-	if (Phase == EOasisTrialPhase::Boss && Boss && Boss->IsEnemyEngaged())
+	if (Phase == EOasisTrialPhase::Boss && Boss.IsValid() && Boss->IsEnemyEngaged())
 	{
 		return;
 	}
-	if (Door)
+	if (AOrbitalOasisDoor* ActiveDoor = Door.Get())
 	{
-		Door->SetDoorOpen(false, true);
+		ActiveDoor->SetDoorOpen(false, true);
 	}
-	if (Boss)
+	if (AOrbitalOasisBoss* ActiveBoss = Boss.Get())
 	{
-		Boss->ForceResetToDormant();
+		ActiveBoss->ForceResetToDormant();
 	}
-	for (const TObjectPtr<AOrbitalEnergyPillar>& P : Pillars)
+	for (const TWeakObjectPtr<AOrbitalEnergyPillar>& WeakP : Pillars)
 	{
-		if (IsValid(P))
+		if (AOrbitalEnergyPillar* P = WeakP.Get(); IsValid(P))
 		{
 			P->ForceActiveImmediate();
 		}
@@ -2542,21 +2657,21 @@ void FOrbitalOasisTrial::ForceCompleteTrial(AOrbitalGameMode* GM)
 		ReleaseDefenseDroneTargets(Def);
 		ActiveDefensePillar.Reset();
 	}
-	for (const TObjectPtr<AOrbitalEnergyPillar>& P : Pillars)
+	for (const TWeakObjectPtr<AOrbitalEnergyPillar>& WeakP : Pillars)
 	{
-		if (IsValid(P))
+		if (AOrbitalEnergyPillar* P = WeakP.Get(); IsValid(P))
 		{
-			ReleaseDefenseDroneTargets(P.Get());
+			ReleaseDefenseDroneTargets(P);
 			P->ForceActiveImmediate();
 		}
 	}
-	if (Boss)
+	if (AOrbitalOasisBoss* ActiveBoss = Boss.Get())
 	{
-		Boss->ForceDefeat();
+		ActiveBoss->ForceDefeat();
 	}
-	if (Door)
+	if (AOrbitalOasisDoor* ActiveDoor = Door.Get())
 	{
-		Door->SetDoorOpen(true, false);
+		ActiveDoor->SetDoorOpen(true, false);
 	}
 	UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis trial cleared (debug): all 12 pillars active, boss defeated, door opening, spawning stopped"));
 }
@@ -2567,17 +2682,17 @@ void FOrbitalOasisTrial::NotifyBossDefeated()
 	Phase = EOasisTrialPhase::Complete;
 	ActiveDefensePillar.Reset();
 
-	for (const TObjectPtr<AOrbitalEnergyPillar>& P : Pillars)
+	for (const TWeakObjectPtr<AOrbitalEnergyPillar>& WeakP : Pillars)
 	{
-		if (IsValid(P))
+		if (AOrbitalEnergyPillar* P = WeakP.Get(); IsValid(P))
 		{
 			P->ClearBossStateToActive();
-			ReleaseDefenseDroneTargets(P.Get());
+			ReleaseDefenseDroneTargets(P);
 		}
 	}
-	if (Door)
+	if (AOrbitalOasisDoor* ActiveDoor = Door.Get())
 	{
-		Door->SetDoorOpen(true, false);
+		ActiveDoor->SetDoorOpen(true, false);
 	}
 	UE_LOG(LogERWFC, Log, TEXT("[Orbital] Oasis complete: door opening, drone spawning halted"));
 }
@@ -2598,9 +2713,9 @@ void FOrbitalOasisTrial::HandleOasisDroneKilled(const FVector& WorldLocation, AO
 int32 FOrbitalOasisTrial::GetActivatedPillarCount() const
 {
 	int32 Count = 0;
-	for (const TObjectPtr<AOrbitalEnergyPillar>& P : Pillars)
+	for (const TWeakObjectPtr<AOrbitalEnergyPillar>& WeakP : Pillars)
 	{
-		if (IsValid(P) && P->GetPillarState() == EOasisPillarState::Active)
+		if (const AOrbitalEnergyPillar* P = WeakP.Get(); IsValid(P) && P->GetPillarState() == EOasisPillarState::Active)
 		{
 			++Count;
 		}
@@ -2611,9 +2726,9 @@ int32 FOrbitalOasisTrial::GetActivatedPillarCount() const
 int32 FOrbitalOasisTrial::GetBossDeactivatedPillarCount() const
 {
 	int32 Count = 0;
-	for (const TObjectPtr<AOrbitalEnergyPillar>& P : Pillars)
+	for (const TWeakObjectPtr<AOrbitalEnergyPillar>& WeakP : Pillars)
 	{
-		if (IsValid(P) && P->GetPillarState() == EOasisPillarState::BossDeactivated)
+		if (const AOrbitalEnergyPillar* P = WeakP.Get(); IsValid(P) && P->GetPillarState() == EOasisPillarState::BossDeactivated)
 		{
 			++Count;
 		}
@@ -2623,7 +2738,7 @@ int32 FOrbitalOasisTrial::GetBossDeactivatedPillarCount() const
 
 bool FOrbitalOasisTrial::IsDoorOpen() const
 {
-	return Door && Door->IsDoorOpen();
+	return Door.IsValid() && Door->IsDoorOpen();
 }
 
 void FOrbitalOasisTrial::ReleaseDefenseDroneTargets(AOrbitalEnergyPillar* Pillar)

@@ -65,6 +65,8 @@ public:
 	void ResetPassiveTriggers();
 	bool HasPassiveTriggered(FName NpcId) const;
 	void MarkPassiveTriggered(FName NpcId);
+	TArray<FName> GetTriggeredPassiveNpcIds() const { return TriggeredPassiveNpcIds.Array(); }
+	void RestorePassiveTriggers(const TArray<FName>& SavedIds);
 
 	// ---- 状态查询 ----
 	bool IsDialogueOpen() const { return bDialogueOpen; }

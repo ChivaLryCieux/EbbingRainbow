@@ -113,11 +113,17 @@ void UOrbitalSkiffTrail::UpdateDebris(float Dt)
 	const FTransform Basis = Frame.IsValid() ? Frame->GetActorTransform() : FTransform::Identity;
 	const FVector Center = Basis.TransformPosition(Origin);
 	SetWorldLocationAndRotation(Center, Basis.GetRotation());
-	FVector Eye = Center + GetOwner()->GetActorUpVector() * 220. - GetOwner()->GetActorForwardVector() * 750.;
-	if (const APlayerController* PC = GetWorld()->GetFirstPlayerController())
+	const AActor* Owner = GetOwner();
+	FVector Eye = Owner
+		? (Center + Owner->GetActorUpVector() * 220. - Owner->GetActorForwardVector() * 750.)
+		: (Center + FVector(-750., 0., 220.));
+	if (const UWorld* World = GetWorld())
 	{
-		FRotator View;
-		PC->GetPlayerViewPoint(Eye, View);
+		if (const APlayerController* PC = World->GetFirstPlayerController())
+		{
+			FRotator View;
+			PC->GetPlayerViewPoint(Eye, View);
+		}
 	}
 	const FVector LocalEye = Basis.InverseTransformVectorNoScale(Eye - Center);
 	Vertices.Reset(Capacity * 4);
