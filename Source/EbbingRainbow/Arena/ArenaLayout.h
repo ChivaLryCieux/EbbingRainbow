@@ -23,6 +23,7 @@ namespace ArenaLayout
 	};
 
 	EBBINGRAINBOW_API TArray<FPart> BuildParts();
+	void BuildPrismGallery(USceneComponent* Parent, TArray<TObjectPtr<UActorComponent>>& Components);
 
 	inline constexpr float ArenaHalfX = 3800.f;
 	inline constexpr float ArenaHalfY = 3400.f;

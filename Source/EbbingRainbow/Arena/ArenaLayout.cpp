@@ -1,7 +1,69 @@
 #include "Arena/ArenaLayout.h"
+#include "Components/PointLightComponent.h"
+#include "Engine/World.h"
+#include "Environment/ERPrismVFX.h"
+#include "NiagaraComponent.h"
 
 namespace ArenaLayout
 {
+	static FVector GalleryCenter(int32 Slot)
+	{
+		return FVector(-3530., (2 - Slot) * 420., 158.);
+	}
+
+	void BuildPrismGallery(USceneComponent* Parent, TArray<TObjectPtr<UActorComponent>>& Components)
+	{
+		auto Display = [&](EERPrism Effect, float Width, const TArray<FERPrismSprite>& Sprites)
+		{
+			if (auto* FX = UERPrismVFX::AttachPrism(Parent, Effect, Sprites, Width))
+			{
+				FX->SetCullDistance(2600.f);
+#if WITH_EDITOR
+				// Give paused editor viewports a populated frame even without real-time ticking.
+				if (!Parent->GetWorld()->IsGameWorld()) FX->AdvanceSimulation(3, 1.f / 60.f);
+#endif
+				Components.Add(FX);
+			}
+		};
+		Display(EERPrism::Pyre, 212.f, {{GalleryCenter(0) + FVector(0,0,20)}});
+		Display(EERPrism::Aurum, 168.f, {{GalleryCenter(1), FVector(0,0,270)}});
+		Display(EERPrism::Aureole, 336.f, {{GalleryCenter(2), FVector(0,0,336)}});
+		Display(EERPrism::Helix, 260.f, {{GalleryCenter(3), FVector(0,0,260)}});
+		const FVector Tip = GalleryCenter(4) + FVector(0,-140,54);
+		Display(EERPrism::Lance, 82.f, {{GalleryCenter(4), FVector(0,-280,108)}});
+
+		// One burst for the whole row. Keep the varied lengths: they also seed the drift phase.
+		FRandomStream Stream(8346);
+		TArray<FERPrismSprite> Sparks;
+		for (int32 I = 0; I < 38; ++I)
+		{
+			const FVector Center = I < 24 ? GalleryCenter(2) : Tip;
+			const FVector Offset = Stream.VRand() * Stream.FRandRange(24.f, I < 24 ? 119.f : 57.f);
+			Sparks.Add({Center + Offset, Offset.GetSafeNormal() * Stream.FRandRange(6.f, 21.f)});
+		}
+		Display(EERPrism::Cinders, 7.f, Sparks);
+
+		// Local spill only in the gallery. A beam volley in gameplay never spawns lights.
+		for (const int32 Slot : {0, 4})
+		{
+			auto* Light = NewObject<UPointLightComponent>(Parent->GetOwner(), NAME_None,
+				RF_Transient | RF_DuplicateTransient | RF_TextExportTransient);
+#if WITH_EDITORONLY_DATA
+			Light->bIsEditorOnly = !Parent->GetWorld()->IsGameWorld();
+			Light->bVisualizeComponent = false;
+#endif
+			Light->SetMobility(EComponentMobility::Movable);
+			Light->SetupAttachment(Parent);
+			Light->SetRelativeLocation(Slot == 0 ? GalleryCenter(0) - FVector(0,0,22) : Tip);
+			Light->SetCastShadows(false);
+			Light->SetLightColor(Slot == 0 ? FLinearColor(1,.052f,.15f) : FLinearColor(.39f,.07f,1));
+			Light->SetAttenuationRadius(305.f);
+			Light->SetIntensity(3200.f);
+			Light->RegisterComponent();
+			Components.Add(Light);
+		}
+	}
+
 	TArray<FPart> BuildParts()
 	{
 		TArray<FPart> P;
@@ -142,6 +204,64 @@ namespace ArenaLayout
 		Add("FloorWarm", FVector(-2350.f, 1150.f, 0.70f), FVector(460.f, 460.f, 1.4f), false, EShape::Cylinder);
 		Add("BrassDim", FVector(-2350.f, 1150.f, 0.35f), FVector(492.f, 492.f, 0.7f), false, EShape::Cylinder);
 
+		// Recessed backplates and fine vertical inlays give the refraction a readable background.
+		for (int32 I = 0; I < 5; ++I)
+		{
+			const FVector C = GalleryCenter(I);
+			if (I == 0)
+			{
+				// A fluted arc makes the displaced background visible even at oblique angles.
+				for (int32 J = -9; J <= 9; ++J)
+				{
+					const FRotator R(0, J * 6., 0);
+					const FVector Face = C + R.RotateVector(FVector(-238,0,40));
+					Add("PyreBasalt", Face, FVector(22,26,394), false, EShape::Cube, R);
+					const double H = 296. + 38. * FMath::Cos(J * 1.4);
+					Add(J % 3 ? "PyreVein" : "BrassDim", Face + R.RotateVector(FVector(11,0,0)),
+						FVector(2,J % 3 ? 1.2 : 2.,H), false, EShape::Cube, R);
+				}
+				Add("PyreBasalt", C - FVector(0,0,154), FVector(295,295,6), false, EShape::Cylinder);
+				Add("BrassDim", C - FVector(0,0,150), FVector(262,262,3), false, EShape::Cylinder);
+				Add("PyreBasalt", C - FVector(0,0,147), FVector(255,255,4), false, EShape::Cylinder);
+				Add("PyreVein", C - FVector(0,0,144), FVector(173,173,2), false, EShape::Cylinder);
+				Add("PyreBasalt", C - FVector(0,0,143), FVector(168,168,2), false, EShape::Cylinder);
+				continue;
+			}
+			if (I == 1)
+			{
+				// The straight spindle behind the field gives the lens something to displace.
+				for (int32 J = -11; J <= 11; ++J)
+				{
+					const FRotator R(0, J * 4.6, 0);
+					const FVector Face = C + R.RotateVector(FVector(-241,0,42));
+					Add("PyreBasalt", Face, FVector(20,19.9,398), false, EShape::Cube, R);
+					const double Step = FMath::Abs(J) % 4;
+					Add("PyreBasalt", Face + R.RotateVector(FVector(12 + Step,0,0)),
+						FVector(7 + 2*Step,17,387), false, EShape::Cube, R);
+					if (J % 3 == 0 || FMath::Abs(J) == 1)
+						Add("BrassDim", Face + R.RotateVector(FVector(17 + 2*Step,0,0)),
+							FVector(2,.87,342 - 21*Step), false, EShape::Cube, R);
+				}
+				Add("PyreBasalt", C - FVector(0,0,152), FVector(258,258,10), false, EShape::Cylinder);
+				Add("BrassDim", C - FVector(0,0,146), FVector(212,212,3), false, EShape::Cylinder);
+				Add("PyreBasalt", C - FVector(0,0,143), FVector(206,206,5), false, EShape::Cylinder);
+				Add("BrassDim", C + FVector(-29,0,0), FVector(2,2,286), false, EShape::Cylinder);
+				for (const double Sign : {-1.,1.})
+				{
+					Add("BrassDim", C + FVector(-29,0,Sign*140), FVector(10,10,9), false, EShape::Cylinder);
+					Add("CoverTrim", C + FVector(-29,0,Sign*146), FVector(9,9,9), false, EShape::Cube, FRotator(0,0,45));
+				}
+				continue;
+			}
+			Add("WallPanel", C + FVector(-203,0,16), FVector(24,378,346));
+			for (int32 J = -5; J <= 5; ++J)
+			{
+				Add(J % 3 == 0 ? "TrimWhite" : "BrassDim", C + FVector(-189,30*J,17), FVector(5,3,286));
+			}
+			Add("BrassDim", C - FVector(0,0,155), FVector(254,254,5), false, EShape::Cylinder);
+			Add("CoverBase", C - FVector(0,0,151), FVector(240,240,5), false, EShape::Cylinder);
+			Add("FloorLine", C - FVector(0,0,148), FVector(167,167,2), false, EShape::Cylinder);
+		}
 		return P;
 	}
 }

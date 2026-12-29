@@ -87,6 +87,7 @@ void AArenaChamber::BuildArena()
 	bBuilt = true;
 	BuildGeometry();
 	BuildLighting();
+	ArenaLayout::BuildPrismGallery(SceneRoot, BuiltComponents);
 }
 
 void AArenaChamber::BuildGeometry()

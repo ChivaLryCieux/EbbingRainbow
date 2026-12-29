@@ -106,6 +106,7 @@ void AArenaPreviewRig::BuildEditorPreview()
 		}
 	}
 
+	ArenaLayout::BuildPrismGallery(PreviewRoot, PreviewComponents);
 	// Static rest-pose Queen, rotated to face the player spawn exactly like the runtime boss.
 	static const TCHAR* PartNames[] = {
 		TEXT("Body"), TEXT("Carapace"), TEXT("Head"), TEXT("Abdomen"), TEXT("HatchL"), TEXT("HatchR"),
@@ -140,6 +141,7 @@ void AArenaPreviewRig::BuildEditorPreview()
 		Sun->SetupAttachment(PreviewRoot);
 		Sun->SetRelativeRotation(FRotator(-38.f, 32.f, 0.f));
 		Sun->SetIntensity(4.2f);
+		Sun->SetForwardShadingPriority(1);
 		Sun->SetLightColor(FLinearColor(1.f, 0.84f, 0.68f));
 		Sun->SetCastShadows(true);
 		Sun->RegisterComponent();

@@ -14,6 +14,13 @@
 #include "Engine/DamageEvents.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Environment/ERPrismVFX.h"
+#include "NiagaraComponent.h"
+#include "NiagaraDataInterfaceArrayFunctionLibrary.h"
+#include "NiagaraDataSetAccessor.h"
+#include "NiagaraEmitterInstance.h"
+#include "NiagaraSystem.h"
+#include "NiagaraSystemInstanceController.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
@@ -41,6 +48,134 @@ namespace
 	bool CheckMaterial(const TCHAR* Path)
 	{
 		return LoadObject<UMaterialInterface>(nullptr, Path) != nullptr;
+	}
+
+	bool CheckPrismGallery(AArenaChamber* Chamber, bool bRender, int32 ProbeCount = 0)
+	{
+		TMap<FName, float> Widths = {
+			{TEXT("NS_Pyre"),212.f}, {TEXT("NS_Aurum"),168.f}, {TEXT("NS_Aureole"),336.f},
+			{TEXT("NS_Helix"),260.f}, {TEXT("NS_Lance"),82.f}, {TEXT("NS_Cinders"),7.f}
+		};
+		TInlineComponentArray<UNiagaraComponent*> Systems(Chamber);
+		for (UNiagaraComponent* FX : Systems)
+		{
+			if (!FX->ComponentHasTag(TEXT("ERPrism"))) continue;
+			if (!FX->GetAsset() || !FX->HasAllFlags(RF_Transient | RF_DuplicateTransient | RF_TextExportTransient)
+				|| FX->GetCollisionEnabled() != ECollisionEnabled::NoCollision) return false;
+			const FName Name = FX->GetAsset()->GetFName();
+			float ExpectedWidth;
+			if (!Widths.RemoveAndCopyValue(Name, ExpectedWidth)) return false;
+			const bool bProbe = ProbeCount > 0 && Name == TEXT("NS_Lance");
+			if (bProbe) ExpectedWidth = 25.f;
+			const int32 Count = bProbe ? ProbeCount : (Name == TEXT("NS_Cinders") ? 38 : 1);
+			const bool bPyre = Name == TEXT("NS_Pyre");
+			const bool bAurum = Name == TEXT("NS_Aurum");
+			const int32 Particles = bPyre ? 512 : (bAurum ? 128 : Count);
+			using FArrays = UNiagaraDataInterfaceArrayFunctionLibrary;
+			const auto Centers = FArrays::GetNiagaraArrayPosition(FX, TEXT("User.Centers"));
+			const auto Axes = FArrays::GetNiagaraArrayVector(FX, TEXT("User.Axes"));
+			if (bProbe)
+				UE_LOG(LogERWFC, Log, TEXT("[Arena] Volley active=%d centers=%d axes=%d expected=%d"),
+					FX->IsActive(), Centers.Num(), Axes.Num(), Count);
+			if (Centers.Num() != Count || Axes.Num() != Count) return false;
+			if (!bRender) continue;
+			if (FX->GetAsset()->SupportsLargeWorldCoordinates()) return false;
+			if (ProbeCount && !bProbe) continue;
+			auto Controller = FX->GetSystemInstanceController();
+			if (!Controller || !Controller->IsValid()) return false;
+			Controller->WaitForConcurrentTickAndFinalize();
+			if (!Controller->IsValid()) return false;
+			const auto& Emitters = Controller->GetSystemInstance_Unsafe()->GetEmitters();
+			if (bProbe && Emitters.Num() == 1)
+				UE_LOG(LogERWFC, Log, TEXT("[Arena] Volley live=%d spawned=%d"),
+					Emitters[0]->GetNumParticles(), Emitters[0]->GetTotalSpawnedParticles());
+			if (Emitters.Num() != 1 || !Emitters[0]->IsLocalSpace() || Emitters[0]->GetNumParticles() != Particles
+				|| Emitters[0]->GetTotalSpawnedParticles() != Particles) return false;
+			const auto& Data = Emitters[0]->GetParticleData();
+			const auto Sizes = FNiagaraDataSetAccessor<FVector2f>::CreateReader(Data, TEXT("SpriteSize"));
+			const auto Positions = FNiagaraDataSetAccessor<FNiagaraPosition>::CreateReader(Data, TEXT("Position"));
+			const auto Colors = FNiagaraDataSetAccessor<FLinearColor>::CreateReader(Data, TEXT("Color"));
+			if (!Sizes.IsValid() || !Positions.IsValid() || !Colors.IsValid()) return false;
+			UE_LOG(LogERWFC, Log, TEXT("[Arena] %s count=%d size=%s color=%s"), *Name.ToString(),
+				Particles, *Sizes.Get(0).ToString(), *Colors.Get(0).ToString());
+			if (bAurum)
+			{
+				const auto Tags = FNiagaraDataSetAccessor<int32>::CreateReader(Data, TEXT("VisibilityTag"));
+				if (!Tags.IsValid()) return false;
+				int32 Lenses = 0;
+				FBox Spread(ForceInit);
+				for (int32 I = 0; I < Particles; ++I)
+				{
+					const FVector Offset = FVector(Positions.Get(I)) - Centers[0];
+					const FVector2f Size = Sizes.Get(I);
+					if (Offset.ContainsNaN() || Size.ContainsNaN() || Size.X <= 0 || Size.Y <= 0) return false;
+					if (Tags.Get(I) == 0)
+					{
+						++Lenses;
+						if (!Offset.IsNearlyZero(.05) || !Size.Equals(FVector2f(ExpectedWidth,270.f),.05f)) return false;
+					}
+					else
+					{
+						if (Tags.Get(I) != 1 || Offset.Size2D() > .31 * ExpectedWidth || FMath::Abs(Offset.Z) > 114.) return false;
+						Spread += Offset;
+					}
+				}
+				if (Lenses != 1 || Spread.GetSize().GetMin() < 40. || Spread.GetSize().Z < 210.) return false;
+				UE_LOG(LogERWFC, Log, TEXT("[Arena] Aurum PASS lens=1 dust=127 spread=%s"), *Spread.GetSize().ToString());
+				continue;
+			}
+			if (bPyre)
+			{
+				const auto Tags = FNiagaraDataSetAccessor<int32>::CreateReader(Data, TEXT("VisibilityTag"));
+				if (!Tags.IsValid()) return false;
+				int32 Layers[4] = {};
+				FBox Spread(ForceInit);
+				for (int32 I = 0; I < Particles; ++I)
+				{
+					const int32 Tag = Tags.Get(I);
+					const FVector Offset = FVector(Positions.Get(I)) - Centers[0];
+					const FVector2f Size = Sizes.Get(I);
+					if (Tag < 0 || Tag > 3 || Offset.ContainsNaN() || Size.ContainsNaN() ||
+						Size.X <= 0 || Size.Y <= 0 || !FMath::IsWithinInclusive(Colors.Get(I).A, 0.f, 1.f)) return false;
+					++Layers[Tag];
+					if (Tag < 2)
+					{
+						const float Span = ExpectedWidth * (Tag == 0 ? 1.12f : 2.3f);
+						if (!Offset.IsNearlyZero(.05) || !Size.Equals(FVector2f(Span, Span), .05f)) return false;
+					}
+					else
+					{
+						if (!FMath::IsWithin(Offset.Size(), .3 * ExpectedWidth, 1.2 * ExpectedWidth)) return false;
+						Spread += Offset;
+					}
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Arena] Pyre layers=%d/%d/%d/%d spread=%s"),
+					Layers[0], Layers[1], Layers[2], Layers[3], *Spread.GetSize().ToString());
+				if (Layers[0] != 1 || Layers[1] != 1 || Layers[2] != 60 || Layers[3] != 450
+					|| Spread.GetSize().GetMin() < ExpectedWidth) return false;
+				continue;
+			}
+			for (int32 I = 0; I < Count; ++I)
+			{
+				const FLinearColor ExpectedColor = bProbe ? FLinearColor(.5f,1.f,2.f) : FLinearColor::White;
+				if (!FVector(Positions.Get(I)).Equals(Centers[I], .05)
+					|| !Sizes.Get(I).Equals(FVector2f(ExpectedWidth, Axes[I].Size()), .05f)
+					|| !FMath::IsNearlyEqual(Colors.Get(I).R, ExpectedColor.R)
+					|| !FMath::IsNearlyEqual(Colors.Get(I).G, ExpectedColor.G)
+					|| !FMath::IsNearlyEqual(Colors.Get(I).B, ExpectedColor.B)) return false;
+			}
+		}
+		return Widths.IsEmpty();
+	}
+
+	UNiagaraComponent* FindGalleryLance(AArenaChamber* Chamber)
+	{
+		TInlineComponentArray<UNiagaraComponent*> Systems(Chamber);
+		for (auto* FX : Systems)
+		{
+			if (FX->GetAsset() && FX->GetAsset()->GetFName() == TEXT("NS_Lance")) return FX;
+		}
+		return nullptr;
 	}
 }
 
@@ -226,9 +361,61 @@ void UArenaSmokeSubsystem::Tick(float DeltaTime)
 			return;
 		}
 		BootChamberParts = Chamber->GetBuiltPartCount();
+		const bool bRender = FParse::Param(FCommandLine::Get(), TEXT("RenderVFX"));
+		if (bRender)
+		{
+			PC->SetControlRotation(FRotator(0,180,0));
+			TInlineComponentArray<UNiagaraComponent*> Systems(Chamber);
+			for (auto* FX : Systems)
+			{
+				if (FX->GetAsset() && !FX->GetAsset()->IsReadyToRun()) return;
+			}
+			if (Now - StepStart < .5) return;
+		}
+		if (!CheckPrismGallery(Chamber, bRender))
+		{
+			Fail(TEXT("Prism gallery assets, buffers or particle attributes"));
+			return;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Arena] Prism PASS systems=6 sources=43 sprites=681 rendered=%d"), bRender);
 		UE_LOG(LogERWFC, Log, TEXT("[Arena] Smoke boot PASS chamberParts=%d components=%d envActors=%d queenParts=%d weapons=%d"),
 			BootChamberParts, Chamber->GetRuntimeComponentCount(), Chamber->GetEnvironmentActorCount(),
 			Queen->GetAssembledPartCount(), WeaponSub->GetUnlockedWeaponCount());
+		Go(bRender ? 8 : 1, Now);
+		break;
+	}
+
+	// Exercise a moving salvo far from the origin, then restore the display before the combat test.
+	case 8:
+	case 9:
+	case 10:
+	{
+		auto* Lance = FindGalleryLance(Chamber);
+		if (!Lance || Now - StepStart > 4.) return Fail(TEXT("Prism volley timeout"));
+		if (!bFlagA)
+		{
+			Lance->SetRelativeLocation(FVector(8000000.,0,0));
+			TArray<FERPrismSprite> Salvo;
+			for (int32 I = 0; I < (Step == 10 ? 1 : 12); ++I)
+			{
+				Salvo.Add({FVector(Step*40., I*30., 110.), FVector(20., 190.+I, 50.)});
+			}
+			if (!UERPrismVFX::UpdatePrism(Lance, Salvo, 25.f, FLinearColor(.25f,.5f,1.f), 2.f))
+				return Fail(TEXT("Prism update"));
+			bFlagA = true;
+		}
+		if (Now - StepStart < .15) return;
+		if (!CheckPrismGallery(Chamber, true, Step == 10 ? 1 : 12))
+			return Fail(TEXT("Prism batch resize or movement"));
+		if (Step < 10)
+		{
+			Go(Step + 1, Now);
+			return;
+		}
+		Lance->SetRelativeLocation(FVector::ZeroVector);
+		UERPrismVFX::UpdatePrism(Lance, {{FVector(-3530,-840,158), FVector(0,-280,108)}}, 82.f);
+		PC->SetControlRotation(FRotator::ZeroRotator);
+		UE_LOG(LogERWFC, Log, TEXT("[Arena] Prism volley PASS 1->12->12->1 at 80 km"));
 		Go(1, Now);
 		break;
 	}

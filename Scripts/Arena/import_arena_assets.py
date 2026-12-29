@@ -238,4 +238,5 @@ def main():
     ue.log(f"[ArenaImport] ALL PASS meshes={imported} tris={total_tris} materials={len(arena_mats)}+{len(queen_mats)}")
 
 
-main()
+if __name__ == "__main__":
+    main()

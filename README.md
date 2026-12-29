@@ -63,7 +63,7 @@ powershell -ExecutionPolicy Bypass -File Scripts/Common/setup_machine.ps1 -Apply
 | 轨道关 `Lvl_Cosmos` | [轨道运行架构](Docs/Orbital/Orbital_Runtime.md) · [轨道重构方案](Docs/Orbital/Orbital_Redesign.md) · [赤砾星与冰川星](Docs/Orbital/Orbital_Planets.md) · [Oasis 支线提案](Docs/Orbital/Oasis_Gameplay.md) |
 | 圣匣与试玩 | [试玩与键位指南](Docs/Sanctum/Sanctum_Gameplay.md) · [圣殿空间设计](Docs/Sanctum/Temple_Interior.md) · [圣殿数据总表](Docs/Sanctum/Sanctum_Catalog.md) · [美术登记](Docs/Sanctum/Sanctum_Art.md) |
 | 武器、道具与 Boss | [星系武器开发指南](Docs/Systems/Weapon_Pipeline.md) · [道具与背包](Docs/Systems/Item_Catalog.md) · [Arena 与女王 Boss](Docs/Systems/Arena_Boss.md) |
-| 视听、特效与 HUD | [凹面面罩 HUD](Docs/AudioVisual/Visor_HUD.md) · [战斗与环境特效](Docs/AudioVisual/Combat_VFX.md) · [音效底座](Docs/AudioVisual/Audio_ProceduralSFX.md) · [神性配乐](Docs/AudioVisual/Audio_SacredMusic.md) · [厚涂风格](Docs/AudioVisual/Painterly_Style.md) |
+| 视听、特效与 HUD | [凹面面罩 HUD](Docs/AudioVisual/Visor_HUD.md) · [VFX 特效图鉴与制作指南](Docs/AudioVisual/VFX.md) · [战斗与环境特效](Docs/AudioVisual/Combat_VFX.md) · [音效底座](Docs/AudioVisual/Audio_ProceduralSFX.md) · [神性配乐](Docs/AudioVisual/Audio_SacredMusic.md) · [厚涂风格](Docs/AudioVisual/Painterly_Style.md) |
 | 历史原型归档 | [归档索引](Docs/Deprecated/README.md) |
 
 ## 版权与合规
