@@ -1,7 +1,7 @@
 #include "Campaign/Tests/ERSmokeDriverSubsystem.h"
 
 #if !UE_BUILD_SHIPPING
-#include "Campaign/ERProjectilePoolSubsystem.h"
+#include "Campaign/Combat/ERProjectilePoolSubsystem.h"
 #include "Components/BoxComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -12,11 +12,11 @@
 #include "Materials/MaterialInterface.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
-#include "Sanctum/SanctumCharacter.h"
-#include "Sanctum/SanctumDroneExhaust.h"
-#include "Sanctum/SanctumEnemy.h"
-#include "Sanctum/SanctumGameMode.h"
-#include "Sanctum/SanctumEncounter.h"
+#include "Sanctum/Combat/SanctumCharacter.h"
+#include "Sanctum/Combat/SanctumDroneExhaust.h"
+#include "Sanctum/Combat/SanctumEnemy.h"
+#include "Sanctum/Mode/SanctumGameMode.h"
+#include "Sanctum/Encounter/SanctumEncounter.h"
 #include "TimerManager.h"
 
 void UERSmokeDriverSubsystem::TickDroneSmoke(int32 Frame)

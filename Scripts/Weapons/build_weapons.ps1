@@ -5,7 +5,7 @@
 .DESCRIPTION
   Reads Art/Weapons/Recipes/*.json + Art/Weapons/weapon_palette.json, writes
   Saved/Weapons/<WeaponId>/{SM_*.fbx, anchors.json, report.json} and
-  Art/Weapons/Sources/<WeaponId>.blend. See Docs/Design_WeaponPipeline.md.
+  Art/Weapons/Sources/<WeaponId>.blend. See Docs/Systems/Weapon_Pipeline.md.
 
   Blender resolution order: -Blender param, $env:BLENDER_EXE, PATH,
   Windows uninstall registry, Steam libraryfolders (Blender Steam app).

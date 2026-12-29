@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Campaign/ERCombatInterfaces.h"
+#include "Campaign/Combat/ERCombatInterfaces.h"
 #include "GameFramework/Actor.h"
 #include "QueenBoss.generated.h"
 

@@ -1,12 +1,12 @@
 #include "Campaign/Tests/ERSmokeDriverSubsystem.h"
 
 #if !UE_BUILD_SHIPPING
-#include "Campaign/ERProjectile.h"
-#include "Campaign/ERCombatVFX.h"
-#include "Campaign/ERProjectilePoolSubsystem.h"
-#include "Campaign/ERWeaponCatalog.h"
-#include "Campaign/ERWeaponStation.h"
-#include "Campaign/ERWeaponSubsystem.h"
+#include "Campaign/Combat/ERProjectile.h"
+#include "Campaign/Combat/ERCombatVFX.h"
+#include "Campaign/Combat/ERProjectilePoolSubsystem.h"
+#include "Campaign/Catalogs/ERWeaponCatalog.h"
+#include "Campaign/Combat/ERWeaponStation.h"
+#include "Campaign/Combat/ERWeaponSubsystem.h"
 #include "Core/ERLog.h"
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -21,9 +21,9 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "InputKeyEventArgs.h"
-#include "Sanctum/SanctumCharacter.h"
-#include "Sanctum/SanctumGameMode.h"
-#include "Sanctum/SanctumRifle.h"
+#include "Sanctum/Combat/SanctumCharacter.h"
+#include "Sanctum/Mode/SanctumGameMode.h"
+#include "Sanctum/Combat/SanctumRifle.h"
 #include "TimerManager.h"
 
 namespace

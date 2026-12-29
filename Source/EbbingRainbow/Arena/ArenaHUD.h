@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Campaign/ERLayerHUD.h"
+#include "Campaign/Host/ERLayerHUD.h"
 #include "ArenaHUD.generated.h"
 
 class AArenaGameMode;

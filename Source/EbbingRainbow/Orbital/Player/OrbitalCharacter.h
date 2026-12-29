@@ -1,0 +1,150 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Orbital/Framework/OrbitalGravityZone.h"
+#include "Sanctum/Combat/SanctumCharacter.h"
+#include "OrbitalCharacter.generated.h"
+
+class AOrbitalStageActor;
+class AOrbitalSkiff;
+class AOrbitalSeismicBomb;
+class UOrbitalJetpackComponent;
+class UOrbitalMovementComponent;
+class UOrbitalPlayerMovementComponent;
+class UOrbitalReferenceFrameComponent;
+class UOrbitalTargetingComponent;
+class UOrbitalZiplineRiderComponent;
+struct FOrbitalFrameStepOptions;
+struct FOrbitalZiplineHit;
+
+/**
+ * First-person shooter character for Lvl_Cosmos.
+ * Coordinates UOrbitalReferenceFrameComponent, UOrbitalJetpackComponent,
+ * UOrbitalTargetingComponent, and UOrbitalZiplineRiderComponent while handling input forwarding and Skiff seating.
+ */
+UCLASS()
+class EBBINGRAINBOW_API AOrbitalCharacter : public ASanctumCharacter
+{
+	GENERATED_BODY()
+
+public:
+	AOrbitalCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+	virtual void AddWeaponRecoil(float Recoil) override;
+	virtual FVector GetProjectileInertialVelocity() const override;
+	virtual AActor* GetMuzzleVFXFrame() const override;
+
+	void BindStageActor(AOrbitalStageActor* InStage);
+	void ApplyLookDelta(float YawDeg, float PitchDeg, float RollDeg);
+	void SetSpawnHome(const FVector& InLocation, const FQuat& InRotation);
+	void SetSpawnHost(AActor* InHost, const FVector& InLocalLocation, const FQuat& InLocalRotation);
+	void RecallToStartBay();
+	bool TogglePilot(AOrbitalSkiff& Skiff);
+	bool IsPiloting() const { return PilotedSkiff.IsValid(); }
+	AOrbitalSkiff* GetPilotedSkiff() const;
+	bool BoardZipline(const FOrbitalZiplineHit& Hit);
+	void DismountZipline(bool bApplyExitMomentum = true);
+	bool IsRidingZipline() const;
+	bool IsZiplineLatching() const;
+	int32 GetZiplineEdgeIndex() const;
+	int32 GetZiplineTravelSign() const;
+	float GetZiplineReboardCooldown() const;
+	bool IsInRadialArrivalGlide() const;
+	void ToggleInertialDampeners();
+	void ToggleTargetLock();
+	void SetLockedTargetIndex(int32 InTargetIndex);
+	AOrbitalSeismicBomb* ThrowSeismicBomb(bool bBypassInputLock = false);
+	void RefreshOrbitalFrameAfterTeleport();
+	void PreMovementOrbitalStep(float DeltaSeconds);
+
+	bool IsInZeroG() const;
+	const FQuat& GetViewQuat() const;
+	const FQuat& GetBodyQuat() const;
+	const FVector& GetActiveGravityDir() const;
+	float GetActiveGravityScale() const;
+	float GetActiveSurfaceAltitude() const;
+	EOrbitalGravityShape GetActiveGravityShape() const;
+	AOrbitalGravityZone* GetActiveZone() const;
+	float GetJetpackFuel() const;
+	const FVector& GetLocalThrustAxes() const;
+	bool IsThrusterActive() const;
+	bool IsBoostActive() const;
+	bool IsRetroBrakeActive() const;
+	bool AreDampenersEnabled() const;
+
+	int32 GetReferenceBodyIndex() const;
+	bool IsReferenceCoRotating() const;
+	uint32 GetGravityCaptureSerial() const;
+	int32 GetLastCapturedBodyKey() const;
+	const FString& GetLastCapturedBodyLabel() const;
+	int32 GetLockedTargetIndex() const;
+	float GetSunHeatAlpha() const;
+	FVector GetLockedTargetWorldLocation() const;
+	FVector GetLockedTargetVelocity() const;
+	FLinearColor GetLockedTargetAccent() const;
+	FString GetLockedTargetLabel() const;
+	float GetDisplaySpeedCmPerSec() const;
+
+	UOrbitalMovementComponent* GetOrbitalMovement() const;
+	UOrbitalPlayerMovementComponent* GetPlayerMovement() const;
+	UOrbitalReferenceFrameComponent* GetReferenceFrameComponent() const { return ReferenceFrame.Get(); }
+	UOrbitalJetpackComponent* GetJetpackComponent() const { return Jetpack.Get(); }
+	UOrbitalTargetingComponent* GetTargetingComponent() const { return Targeting.Get(); }
+	UOrbitalZiplineRiderComponent* GetZiplineRiderComponent() const { return ZiplineRider.Get(); }
+	AOrbitalStageActor* GetStageActor() const { return StageActor.Get(); }
+
+#if !UE_BUILD_SHIPPING
+	void SetSmokeControlOverride(bool bEnable, const FVector& InLocalThrust, bool bInBoost, bool bInBrake, float InRollInput);
+	void SetSmokeViewDirection(const FVector& WorldDir);
+	void SetSmokeJumpHeld(bool bHeld);
+#endif
+
+protected:
+	virtual bool CanFireWeapon() const override;
+	virtual void DoAim(float Yaw, float Pitch) override;
+	virtual void DoMove(float Right, float Forward) override;
+	virtual void DoJumpStart() override;
+	virtual void DoJumpEnd() override;
+	virtual void UpdateMovementFeedback(float DeltaSeconds) override;
+
+private:
+	void OnThrowBombPressed();
+	void LeaveSeat(AOrbitalSkiff* Skiff);
+	void EnsureStageBinding();
+	void BindReferenceFrameHooks();
+	FOrbitalFrameStepOptions BuildFrameStepOptions() const;
+	void UpdateSkiffZeroGSettling(float DeltaSeconds);
+	void SyncCameraAndBodyTransform(bool bTeleport = false);
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UOrbitalReferenceFrameComponent> ReferenceFrame;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UOrbitalJetpackComponent> Jetpack;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UOrbitalTargetingComponent> Targeting;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UOrbitalZiplineRiderComponent> ZiplineRider;
+
+	TWeakObjectPtr<AOrbitalSkiff> PilotedSkiff;
+	bool bSeatVisualsApplied = false;
+	bool bSuitDampeners = false;
+	FVector StandingCameraOffset = FVector::ZeroVector;
+	TWeakObjectPtr<AOrbitalStageActor> StageActor;
+
+	float PendingMoveForward = 0.f;
+	float PendingMoveRight = 0.f;
+	float BombCooldown = 0.f;
+	bool bJumpHeld = false;
+	/** GFrameCounter of the last PreMovementOrbitalStep so the co-rotating carry runs exactly once per frame. */
+	uint64 LastOrbitalStepFrame = TNumericLimits<uint64>::Max();
+
+	TWeakObjectPtr<AActor> SpawnHostActor;
+	FVector SpawnHomeLocation = FVector(-550.f, 0.f, 112.f);
+	FQuat SpawnHomeRotation = FQuat::Identity;
+};

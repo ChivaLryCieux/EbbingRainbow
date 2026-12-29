@@ -1,6 +1,6 @@
 #include "Arena/ArenaEffects.h"
 #include "Audio/ERCombatAudio.h"
-#include "Campaign/ERLayerGameModeBase.h"
+#include "Campaign/Host/ERLayerGameModeBase.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/ERAssetCatalog.h"

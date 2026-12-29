@@ -6,11 +6,11 @@
 #include "Arena/ArenaTestDrone.h"
 #include "Arena/QueenBoss.h"
 #include "Audio/ERCombatAudio.h"
-#include "Campaign/ERLayerPlayerController.h"
-#include "Campaign/ERRunSubsystem.h"
-#include "Campaign/ERWeaponCatalog.h"
-#include "Campaign/ERWeaponStation.h"
-#include "Campaign/ERWeaponSubsystem.h"
+#include "Campaign/Host/ERLayerPlayerController.h"
+#include "Campaign/Progression/ERRunSubsystem.h"
+#include "Campaign/Catalogs/ERWeaponCatalog.h"
+#include "Campaign/Combat/ERWeaponStation.h"
+#include "Campaign/Combat/ERWeaponSubsystem.h"
 #include "Core/ERLog.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
@@ -18,7 +18,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
-#include "Sanctum/SanctumCharacter.h"
+#include "Sanctum/Combat/SanctumCharacter.h"
 
 AArenaGameMode::AArenaGameMode()
 {

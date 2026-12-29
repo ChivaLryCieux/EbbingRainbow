@@ -2,19 +2,19 @@
 
 #if !UE_BUILD_SHIPPING
 #include "Orbital/Tests/OrbitalShadowBench.h"
-#include "Campaign/ERCombatVFX.h"
+#include "Campaign/Combat/ERCombatVFX.h"
 #include "NiagaraComponent.h"
 #include "NiagaraDataInterfaceArrayFunctionLibrary.h"
 #include "NiagaraDataSetAccessor.h"
 #include "NiagaraEmitterInstance.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemInstanceController.h"
-#include "Campaign/ERHealthComponent.h"
-#include "Campaign/ERInventorySubsystem.h"
-#include "Campaign/ERItemPickup.h"
-#include "Campaign/ERProjectilePoolSubsystem.h"
-#include "Sanctum/SanctumEncounter.h"
-#include "Campaign/ERRunSubsystem.h"
+#include "Campaign/Combat/ERHealthComponent.h"
+#include "Campaign/Progression/ERInventorySubsystem.h"
+#include "Campaign/World/ERItemPickup.h"
+#include "Campaign/Combat/ERProjectilePoolSubsystem.h"
+#include "Sanctum/Encounter/SanctumEncounter.h"
+#include "Campaign/Progression/ERRunSubsystem.h"
 #include "Camera/CameraComponent.h"
 #include "Core/ERLog.h"
 #include "Engine/World.h"
@@ -32,7 +32,7 @@
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PostProcessComponent.h"
-#include "Orbital/OrbitalOasisAtmosphere.h"
+#include "Orbital/Oasis/OrbitalOasisAtmosphere.h"
 #include "Components/LocalFogVolumeComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
@@ -42,38 +42,38 @@
 #include "ProceduralMeshComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/KismetSystemLibrary.h"
-#include "Orbital/OrbitalCharacter.h"
-#include "Orbital/OrbitalCalderaFracture.h"
-#include "Orbital/OrbitalCalderaRift.h"
-#include "Orbital/OrbitalCalderaShifter.h"
-#include "Orbital/OrbitalSeismicBomb.h"
-#include "Orbital/OrbitalDetailGrid.h"
-#include "Orbital/OrbitalDustRing.h"
-#include "Orbital/OrbitalGlacierAtmosphere.h"
-#include "Orbital/OrbitalGlacierSite.h"
+#include "Orbital/Player/OrbitalCharacter.h"
+#include "Orbital/Caldera/OrbitalCalderaFracture.h"
+#include "Orbital/Caldera/OrbitalCalderaRift.h"
+#include "Orbital/Caldera/OrbitalCalderaShifter.h"
+#include "Orbital/Player/OrbitalSeismicBomb.h"
+#include "Orbital/Framework/OrbitalDetailGrid.h"
+#include "Orbital/Glacier/OrbitalDustRing.h"
+#include "Orbital/Glacier/OrbitalGlacierAtmosphere.h"
+#include "Orbital/Glacier/OrbitalGlacierSite.h"
 #include "Misc/CommandLine.h"
-#include "Orbital/OrbitalGameMode.h"
-#include "Orbital/OrbitalGravitySubsystem.h"
-#include "Orbital/OrbitalGravityZone.h"
-#include "Orbital/OrbitalHabitat.h"
-#include "Orbital/OrbitalJetpackComponent.h"
-#include "Orbital/OrbitalMonolithCube.h"
-#include "Orbital/OrbitalOasisHall.h"
-#include "Orbital/OrbitalOasisGameplay.h"
-#include "Orbital/OrbitalPillarLinks.h"
+#include "Orbital/Mode/OrbitalGameMode.h"
+#include "Orbital/Framework/OrbitalGravitySubsystem.h"
+#include "Orbital/Framework/OrbitalGravityZone.h"
+#include "Orbital/Oasis/OrbitalHabitat.h"
+#include "Orbital/Player/OrbitalJetpackComponent.h"
+#include "Orbital/Structures/OrbitalMonolithCube.h"
+#include "Orbital/Oasis/OrbitalOasisHall.h"
+#include "Orbital/Oasis/OrbitalOasisGameplay.h"
+#include "Orbital/Structures/OrbitalPillarLinks.h"
 #include "Kismet/GameplayStatics.h"
-#include "Orbital/OrbitalMeadowStreamer.h"
-#include "Orbital/OrbitalMovementComponent.h"
-#include "Orbital/OrbitalPlayerController.h"
-#include "Orbital/OrbitalReferenceFrameComponent.h"
-#include "Orbital/OrbitalSceneBuilder.h"
-#include "Orbital/OrbitalSkiff.h"
-#include "Orbital/OrbitalSkiffTrail.h"
-#include "Orbital/OrbitalSolarSystem.h"
-#include "Orbital/OrbitalTerrainMesh.h"
-#include "Sanctum/SanctumEnemy.h"
-#include "Campaign/ERRelicDrop.h"
-#include "Sanctum/SanctumRifle.h"
+#include "Orbital/Oasis/OrbitalMeadowStreamer.h"
+#include "Orbital/Player/OrbitalPlayerMovementComponent.h"
+#include "Orbital/Player/OrbitalPlayerController.h"
+#include "Orbital/Framework/OrbitalReferenceFrameComponent.h"
+#include "Orbital/World/OrbitalSceneBuilder.h"
+#include "Orbital/Player/OrbitalSkiff.h"
+#include "Orbital/Player/OrbitalSkiffTrail.h"
+#include "Orbital/World/OrbitalSolarSystem.h"
+#include "Orbital/World/OrbitalTerrainMesh.h"
+#include "Sanctum/Combat/SanctumEnemy.h"
+#include "Campaign/Progression/ERRelicDrop.h"
+#include "Sanctum/Combat/SanctumRifle.h"
 #include "UI/FrontEnd/ERHallHUD.h"
 
 #include "Orbital/Tests/OrbitalSmokeInternal.h"
@@ -309,7 +309,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 	AOrbitalGameMode* GM = World ? World->GetAuthGameMode<AOrbitalGameMode>() : nullptr;
 	APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
 	AOrbitalCharacter* Hero = PC ? Cast<AOrbitalCharacter>(PC->GetPawn()) : nullptr;
-	UOrbitalMovementComponent* Move = Hero ? Hero->GetOrbitalMovement() : nullptr;
+	UOrbitalPlayerMovementComponent* Move = Hero ? Hero->GetPlayerMovement() : nullptr;
 	AOrbitalStageActor* StageActor = GM ? GM->GetStageActor() : nullptr;
 	if (FParse::Param(FCommandLine::Get(), TEXT("SolarShadowBench")))
 	{
@@ -1788,15 +1788,15 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 					}
 					const uint32 BeforeSun = RefFrame->GetGravityCaptureSerial();
 					// Same Sun zone again without leaving must not trigger.
-					RefFrame->UpdateGravityZone(*Hero, *Move, MakeSample(SunZone, true), false);
+					RefFrame->UpdateGravityZone(*Hero, StageActor, *Move, MakeSample(SunZone, true), false);
 					if (RefFrame->GetGravityCaptureSerial() != BeforeSun)
 					{
 						Fail(TEXT("Sun zone re-triggered capture title without exiting"));
 						return;
 					}
 					// Reset to deep space (bInitialSnap=true), then fly into Sun (bInitialSnap=false).
-					RefFrame->UpdateGravityZone(*Hero, *Move, MakeSample(nullptr, true), true);
-					RefFrame->UpdateGravityZone(*Hero, *Move, MakeSample(SunZone, true), false);
+					RefFrame->UpdateGravityZone(*Hero, StageActor, *Move, MakeSample(nullptr, true), true);
+					RefFrame->UpdateGravityZone(*Hero, StageActor, *Move, MakeSample(SunZone, true), false);
 					if (RefFrame->GetGravityCaptureSerial() != BeforeSun + 1
 						|| RefFrame->GetLastCapturedBodyKey() != UOrbitalReferenceFrameComponent::SunCaptureKey
 						|| RefFrame->GetLastCapturedBodyLabel() != TEXT("阑宿五"))
@@ -1812,9 +1812,9 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 					const uint32 BeforeReliq = RefFrame->GetGravityCaptureSerial();
 					AOrbitalGravityZone* FirstZone = Reliq->Zones[0].Get();
 					AOrbitalGravityZone* SecondZone = Reliq->Zones[Reliq->Zones.Num() - 1].Get();
-					RefFrame->UpdateGravityZone(*Hero, *Move, MakeSample(FirstZone, false), false);
+					RefFrame->UpdateGravityZone(*Hero, StageActor, *Move, MakeSample(FirstZone, false), false);
 					const uint32 AfterFirst = RefFrame->GetGravityCaptureSerial();
-					RefFrame->UpdateGravityZone(*Hero, *Move, MakeSample(SecondZone, false), false);
+					RefFrame->UpdateGravityZone(*Hero, StageActor, *Move, MakeSample(SecondZone, false), false);
 					if (AfterFirst != BeforeReliq + 1 || RefFrame->GetGravityCaptureSerial() != AfterFirst
 						|| RefFrame->GetLastCapturedBodyLabel() != TEXT("圣匣"))
 					{
@@ -1826,9 +1826,9 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				if (const FOrbitalBodyRuntime* Meridian = StageActor->FindBodyByKind(EOrbitalBodyKind::WheelStation); Meridian && Meridian->Zones.Num() >= 2)
 				{
 					const uint32 BeforeMer = RefFrame->GetGravityCaptureSerial();
-					RefFrame->UpdateGravityZone(*Hero, *Move, MakeSample(Meridian->Zones[0].Get(), false), false);
+					RefFrame->UpdateGravityZone(*Hero, StageActor, *Move, MakeSample(Meridian->Zones[0].Get(), false), false);
 					const uint32 AfterOuter = RefFrame->GetGravityCaptureSerial();
-					RefFrame->UpdateGravityZone(*Hero, *Move, MakeSample(Meridian->Zones[1].Get(), false), false);
+					RefFrame->UpdateGravityZone(*Hero, StageActor, *Move, MakeSample(Meridian->Zones[1].Get(), false), false);
 					if (AfterOuter != BeforeMer + 1 || RefFrame->GetGravityCaptureSerial() != AfterOuter
 						|| RefFrame->GetLastCapturedBodyLabel() != TEXT("子午环站"))
 					{

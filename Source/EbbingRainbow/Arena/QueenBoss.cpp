@@ -3,7 +3,7 @@
 #include "Arena/ArenaGameMode.h"
 #include "Arena/ArenaLayout.h"
 #include "Audio/ERCombatAudio.h"
-#include "Campaign/ERLayerGameModeBase.h"
+#include "Campaign/Host/ERLayerGameModeBase.h"
 #include "Core/ERLog.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SphereComponent.h"

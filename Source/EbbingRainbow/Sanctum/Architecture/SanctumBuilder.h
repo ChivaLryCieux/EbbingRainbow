@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Sanctum/SanctumPlan.h"
+#include "Sanctum/Architecture/SanctumPlan.h"
 
 class AActor;
 class UMaterialInterface;

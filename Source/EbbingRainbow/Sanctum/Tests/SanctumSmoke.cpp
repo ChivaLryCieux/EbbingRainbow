@@ -1,9 +1,9 @@
 #include "Campaign/Tests/ERSmokeDriverSubsystem.h"
-#include "Sanctum/SanctumGameMode.h"
-#include "Sanctum/SanctumEncounter.h"
-#include "Sanctum/SanctumCatalog.h"
-#include "Sanctum/SanctumCharacter.h"
-#include "Campaign/ERRelicDrop.h"
+#include "Sanctum/Mode/SanctumGameMode.h"
+#include "Sanctum/Encounter/SanctumEncounter.h"
+#include "Sanctum/Encounter/SanctumCatalog.h"
+#include "Sanctum/Combat/SanctumCharacter.h"
+#include "Campaign/Progression/ERRelicDrop.h"
 
 #if !UE_BUILD_SHIPPING
 #include "Animation/AnimInstance.h"

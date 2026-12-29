@@ -7,9 +7,9 @@
 #include "Arena/ArenaLayout.h"
 #include "Arena/ArenaTestDrone.h"
 #include "Arena/QueenBoss.h"
-#include "Campaign/ERRunSubsystem.h"
-#include "Campaign/ERWeaponCatalog.h"
-#include "Campaign/ERWeaponSubsystem.h"
+#include "Campaign/Progression/ERRunSubsystem.h"
+#include "Campaign/Catalogs/ERWeaponCatalog.h"
+#include "Campaign/Combat/ERWeaponSubsystem.h"
 #include "Core/ERLog.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/StaticMesh.h"
@@ -21,8 +21,8 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
-#include "Sanctum/SanctumCharacter.h"
-#include "Sanctum/SanctumRifle.h"
+#include "Sanctum/Combat/SanctumCharacter.h"
+#include "Sanctum/Combat/SanctumRifle.h"
 
 namespace
 {

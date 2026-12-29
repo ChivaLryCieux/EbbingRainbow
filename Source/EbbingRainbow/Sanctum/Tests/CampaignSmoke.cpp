@@ -1,8 +1,8 @@
 #include "Campaign/Tests/ERSmokeDriverSubsystem.h"
-#include "Sanctum/NatureGameMode.h"
+#include "Sanctum/Mode/NatureGameMode.h"
 
 #if !UE_BUILD_SHIPPING
-#include "Campaign/ERRunSubsystem.h"
+#include "Campaign/Progression/ERRunSubsystem.h"
 #include "Camera/CameraComponent.h"
 #include "Components/LightComponent.h"
 #include "Core/ERLog.h"
@@ -10,12 +10,12 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "InputKeyEventArgs.h"
 #include "Kismet/GameplayStatics.h"
-#include "Orbital/OrbitalGameMode.h"
-#include "Orbital/OrbitalSceneBuilder.h"
-#include "Sanctum/SanctumCharacter.h"
-#include "Sanctum/SanctumEnemy.h"
-#include "Campaign/ERRelicDrop.h"
-#include "Sanctum/SanctumRifle.h"
+#include "Orbital/Mode/OrbitalGameMode.h"
+#include "Orbital/World/OrbitalSceneBuilder.h"
+#include "Sanctum/Combat/SanctumCharacter.h"
+#include "Sanctum/Combat/SanctumEnemy.h"
+#include "Campaign/Progression/ERRelicDrop.h"
+#include "Sanctum/Combat/SanctumRifle.h"
 #include "TimerManager.h"
 
 namespace

@@ -1,17 +1,17 @@
 #include "Campaign/Tests/ERSmokeDriverSubsystem.h"
 
 #if !UE_BUILD_SHIPPING
-#include "Campaign/ERInventorySubsystem.h"
-#include "Campaign/ERItemCatalog.h"
-#include "Campaign/ERItemPickup.h"
-#include "Campaign/ERRunSubsystem.h"
+#include "Campaign/Progression/ERInventorySubsystem.h"
+#include "Campaign/Catalogs/ERItemCatalog.h"
+#include "Campaign/World/ERItemPickup.h"
+#include "Campaign/Progression/ERRunSubsystem.h"
 #include "Core/ERLog.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "InputKeyEventArgs.h"
-#include "Sanctum/SanctumGameMode.h"
+#include "Sanctum/Mode/SanctumGameMode.h"
 #include "TimerManager.h"
 
 namespace

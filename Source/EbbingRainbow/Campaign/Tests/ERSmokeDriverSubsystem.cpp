@@ -3,11 +3,11 @@
 #include "Engine/World.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
-#include "Orbital/OrbitalGameMode.h"
-#include "Orbital/OrbitalOasisHall.h"
+#include "Orbital/Mode/OrbitalGameMode.h"
+#include "Orbital/Oasis/OrbitalOasisHall.h"
 #include "EngineUtils.h"
-#include "Sanctum/NatureGameMode.h"
-#include "Sanctum/SanctumGameMode.h"
+#include "Sanctum/Mode/NatureGameMode.h"
+#include "Sanctum/Mode/SanctumGameMode.h"
 #include "TimerManager.h"
 
 bool UERSmokeDriverSubsystem::ShouldCreateSubsystem(UObject* Outer) const

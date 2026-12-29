@@ -1,60 +1,82 @@
 # 《虹不我与》文档中心
 
-本目录只存放**当前太空 FPS + RPG 主线**的设计、实现与运维资料。项目早期尝试过多种玩法原型，历史文档归档在 [Deprecated/](Deprecated/README.md)，均不属于当前主线待办。
+本目录仅存放**当前太空 FPS + RPG 主线**的工程、设计与视听文档。历史原型资料均已归档至 [`Deprecated/`](Deprecated/README.md)，不属于当前主线待办。
 
-## 从这里开始
+```text
+Docs/
+├── README.md            # 本页（总索引）
+├── Engineering/         # 工程架构、构建自动化与 UE 5.9 编码规范
+├── Design/              # 世界观设定、美学总纲与中长期演进方向
+├── Orbital/             # 核心太空关卡 Lvl_Cosmos 运行架构、地形生态与行星方案
+├── Sanctum/             # 圣匣与箱庭试玩、空间设计、数据总表与素材登记
+├── Systems/             # 跨关玩法系统：星系武器、背包道具与 Arena Boss 试验场
+├── AudioVisual/         # 凹面面罩 HUD、Niagara VFX、厚涂风格与程序化音景/配乐
+└── Deprecated/          # 历史原型归档（非当前主线）
+```
 
-| 文档 | 用途 |
-| :--- | :--- |
-| [项目 README](../README.md) | 项目定位、快速试玩、当前开发重点与工程速览 |
-| [未来开发方向](Design_FutureDirection.md) | 参考《泰拉瑞亚》的随机化太空开放世界演进蓝图（模块化建造、永久成长、NPC、地表与 Skiff 太空 Boss 及路线图） |
-| [设定集](设定集.md) | 核心主旨、母恒星「阑宿五（Languen V）」及后续世界观设定 |
-| [曲线粗野主义](Design_CurvilinearBrutalism.md) | 全游戏建筑外立面规范、参数化设计、标准样本 Oasis Hall 的调形方法与验收 |
-| [AGENTS.md](../AGENTS.md) | Agent 必须遵守的路径、构建、验证和模块边界 |
-| [开发与自动化](Development.md) | 多机环境、依赖、完整构建、无头烟测、UE 5.9 诊断和 MCP / SteerAgents |
-| [编码规范](Coding_Guidelines.md) | UE 5.9 API、C++、Slate / UMG、动画和资产脚本避坑 |
-| [架构与源码地图](Architecture.md) | 六个公共子系统、完整 Source 布局与扩展约定 |
-| [星系武器开发指南](Design_WeaponPipeline.md) | 参考《遗迹2》的原创枪械制作规划、单枪开发模板、首批样枪与验收清单 |
-| [战斗与环境特效](Combat_VFX.md) | Niagara 枪口与命中、[滑索光束调参](Orbital_Runtime.md#滑索光束调参)、圣匣流光、Oasis 天窗浮尘、日珥和离屏测试 |
-
-## 圣匣、场景测试关卡与圣殿内容
+## 工程与规范（`Engineering/`）
 
 | 文档 | 范围 |
 | :--- | :--- |
-| [圣匣试玩与场景测试关卡指南](Gameplay_Sanctum.md) | 入口、完整键位、圣匣规则、`Lvl_Woodland` / `Lvl_Sanctum` 场景测试关卡、无人机行为与验证 |
-| [Arena 试验场与女王 Boss](Arena_Boss.md) | 独立试验场 `Lvl_Arena`：武器 / 无人机 / Boss 测试、女王模型管线、三阶段与踩踏 / 对空导弹 / 激光机制、烟测节点 |
-| [圣匣封闭箱庭设计](Design_TempleInterior.md) | Blackshard 空间目标、分形粗野主义、箱庭尺度、生成算法与验收 |
-| [圣殿数据总表](Sanctum_Catalog.md) | 10 类房型、藏品、敌人 CSV 真相源与改表工作流 |
-| [道具目录与背包系统](Item_Catalog.md) | 50 格背包、999 堆叠、自动吸附拾取物、右键菜单与铀电池（生命上限 +20 至 400） |
-| [圣殿美术与素材登记](Sanctum_Art.md) | 素材来源、构件生成、取景与资产复核 |
-| [交互式平面推演](TempleInteriorStudy.html) | 早期楼层连通与局部 WFC 概念工具；种子不与 UE 一一对应 |
+| [架构与源码地图](Engineering/Architecture.md) | 六大顶层架构支柱、单向依赖边界、完整 `Source/` 布局与扩展约定 |
+| [开发与自动化](Engineering/Development.md) | 克隆与依赖、路径规范、Live Coding / 收尾全量构建、无头烟测、UE 5.9 AgentMode 与 MCP / SteerAgents |
+| [UE 5.9 编码规范](Engineering/Coding_Guidelines.md) | UE 5.9 API、PIE WorldContext、打包烹饪、Slate/UMG、关卡预览组件、公转材质与资产脚本避坑 |
 
-## 轨道关专题
+*(根目录入口：[README.md](../README.md) · [AGENTS.md](../AGENTS.md))*
+
+## 世界观、美学与规划（`Design/`）
 
 | 文档 | 范围 |
 | :--- | :--- |
-| [轨道运行与内容接入](Orbital_Runtime.md) | 持久化光照、轨道与参考系、局部内容流送、扩容验证和已知待办 |
-| [轨道重构与美术方案](Orbital_Redesign.md) | 球面高度图、任意法向建筑、Oasis 四层生态管线、局部风场与性能数据 |
-| [Oasis 支线提案 · 归航林](Design_OasisGameplay.md) | 筒内、外壁与伴飞卫星的解谜、战斗、收集和栽培构想，尚未实装 |
-| [赤砾星与冰川星开发方案](Design_OrbitalPlanets.md) | 赤砾星破碎地壳、星核栈道、三层支路与回程光井，后续地层错位、冰晶云海与大气潮汐规划 |
+| [设定集](Design/World_Lore.md) | 核心主旨、母恒星「阑宿五（Languen V）」视觉物理基线与现行天体索引 |
+| [曲线粗野主义](Design/Curvilinear_Brutalism.md) | 全游戏建筑外立面规范、参数化设计与标准样本 Oasis Hall 调形验收 |
+| [未来开发方向](Design/Future_Direction.md) | 参考《泰拉瑞亚》的随机化太空开放世界演进蓝图（模块化建造、永久成长、NPC、地表与 Skiff 太空 Boss） |
 
-## 视听与渲染
+## 轨道关专题（`Orbital/`）
 
 | 文档 | 范围 |
 | :--- | :--- |
-| [程序化 DSP 音效底座](Audio_ProceduralSFX.md) | 零采样实时 DSP 合成引擎（RBJ 滤波/软饱和/混凝土混响）、6 类武器开火、**商业采样 + MetaSounds 混合演进方案与素材清单** |
-| [程序化神性配乐](Audio_SacredMusic.md) | 原创 DSP 合成、D Dorian 音轨、动态混音与调试命令 |
-| [Painterly 厚涂手绘风格](PainterlyStyle.md) | 屏幕空间后处理、参数、材质生成与量化验证 |
-| [凹面面罩式 HUD 与彩虹干涉](Visor_HUD.md) | C² 凹面投影、雷达正透视、解析抗锯齿与 2× 曲面文字、薄膜干涉特效与高清 HUD 工作流 |
+| [轨道运行与内容接入](Orbital/Orbital_Runtime.md) | 双精度公转与参考系、持久化光照、月蚀教堂、Oasis 大厅/滑索/卫星、子午环站、第五轨道圣匣与局部流送 |
+| [轨道重构与美术方案](Orbital/Orbital_Redesign.md) | 球面高度图、任意法向建筑、Oasis 四层生态管线、局部风场与重建验证命令 |
+| [赤砾星与冰川星开发方案](Orbital/Orbital_Planets.md) | 赤砾星破碎地壳/星核/地层错位、冰川星穿云/大气潮汐/沉城/双面星环与四项未实装奇观构想 |
+| [Oasis 支线提案 · 归航林](Orbital/Oasis_Gameplay.md) | 筒内、外壁与伴飞卫星的解谜、战斗、收集与栽培构想（尚未实装） |
+
+## 圣匣与箱庭（`Sanctum/`）
+
+| 文档 | 范围 |
+| :--- | :--- |
+| [试玩与键位指南](Sanctum/Sanctum_Gameplay.md) | 核心关与场景测试关入口、跨层完整键位、圣匣与轨道关试玩流程、无人机行为与空间生成 |
+| [圣匣封闭箱庭设计](Sanctum/Temple_Interior.md) | Blackshard 空间目标、分形粗野主义、箱庭尺度、双路规划与局部 WFC 算法 |
+| [圣殿数据总表](Sanctum/Sanctum_Catalog.md) | 10 类房型、藏品、敌人 CSV 真相源与策划改表热重载工作流 |
+| [圣殿美术与素材登记](Sanctum/Sanctum_Art.md) | Blackshard 素材来源、曲面构件生成、取景与资产复核 |
+| [交互式平面推演](Sanctum/TempleInteriorStudy.html) | 早期楼层连通与局部 WFC 概念推演工具（种子不与 UE 一一对应） |
+
+## 武器、道具与试验场（`Systems/`）
+
+| 文档 | 范围 |
+| :--- | :--- |
+| [星系武器开发指南](Systems/Weapon_Pipeline.md) | 参考《遗迹2》的原创枪械制作规划、参数化建模导入、`ASanctumProjectileWeapon` 接入与验收清单 |
+| [道具目录与背包系统](Systems/Item_Catalog.md) | 50 格背包、999 堆叠、自动吸附拾取物、右键菜单与铀电池 |
+| [Arena 试验场与女王 Boss](Systems/Arena_Boss.md) | 独立试验场 `Lvl_Arena`、武器与无人机测试、蛛形机械「女王」模型与三阶段机制 |
+
+## 视听、特效与界面（`AudioVisual/`）
+
+| 文档 | 范围 |
+| :--- | :--- |
+| [凹面面罩式 HUD 与彩虹干涉](AudioVisual/Visor_HUD.md) | C² 凹面投影、雷达正透视、帧合批抗锯齿与 2× 曲面文字、薄膜彩虹干涉与高清 HUD 工作流 |
+| [战斗与环境特效](AudioVisual/Combat_VFX.md) | Niagara 枪口与命中火花、公转随动、滑索光束接口、圣匣流光、Oasis 浮尘、日珥与离屏渲染测试 |
+| [程序化 DSP 音效底座](AudioVisual/Audio_ProceduralSFX.md) | 零采样实时 DSP 引擎（RBJ 滤波/软饱和/混凝土混响）、6 类武器声学映射与 MetaSounds 混合演进方案 |
+| [程序化神性配乐与主题曲](AudioVisual/Audio_SacredMusic.md) | 主题曲《第五轨道的回信》、D Dorian 10 条圣殿配乐层、情景混音与重渲染命令 |
+| [Painterly 厚涂手绘风格](AudioVisual/Painterly_Style.md) | 屏幕空间厚涂后处理、参数表、材质生成与量化验证 |
 
 ## 历史归档与待实装参考
 
-- **[归档索引](Deprecated/README.md)**：历史原型归档说明与待实装参考入口。
-- `Source/EbbingRainbow/Legacy/` 已通过 `SkipSourceDirectories` 退出编译与 UHT，目前仅保留两项等待后续实装的参考模块：**Relic 遗物围棋卡牌解谜**（`Legacy/RelicDeck/`、`Legacy/UI/RelicDeck/`）与**风声音效**（`Legacy/WindAudio/`）；活跃模块禁止直接 `#include "Legacy/..."`。
+- **[归档索引](Deprecated/README.md)**：早期原型文档归档与待实装参考说明。
+- `Source/EbbingRainbow/Legacy/` 已退出编译与 UHT，仅保留 **Relic 遗物围棋卡牌解谜** 与 **风声音效** 源码备份；活跃模块严禁直接 `#include "Legacy/..."`。
 
 ## 文档维护约定
 
-1. README 和 AGENTS 只保留入口、高频命令与必须立即知道的约束；子系统细节放入对应专题页，避免多处复制数值和实现状态。
-2. 当前实现以代码、资产和源表为准；文档中的历史实测数字注明场景，不把 NullRHI 结果写成实机帧率。
-3. 停止迭代的设计与操作文档移入 `Deprecated/`，不删除史料，也不与现行待办混排。
-4. 移动文档后同步修正相对链接；命令统一从工程根执行，并使用公共路径模块，不写死本机目录。
+1. `README.md` 与 `AGENTS.md` 只保留全局定位、高频入口与必须立即生效的红线；子系统细节统一落入对应专题文档，避免多处重复维护数值与状态。
+2. 新建文档归入对应的主题子目录并采用英文 `Title_Case.md` 命名，同时更新本索引。
+3. 实现以代码、资产与 CSV 源表为准；性能实测须注明场景，不把 NullRHI 结果写成实机帧率。
+4. 停止迭代的设计移入 `Deprecated/`；移动文档后须同步修正相对链接并校验无死链。

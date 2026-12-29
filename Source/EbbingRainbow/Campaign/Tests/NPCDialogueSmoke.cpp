@@ -1,19 +1,19 @@
 #include "Campaign/Tests/ERSmokeDriverSubsystem.h"
 
 #if !UE_BUILD_SHIPPING
-#include "Campaign/ERDialogueCatalog.h"
-#include "Campaign/ERDialogueSubsystem.h"
-#include "Campaign/ERLayerPlayerController.h"
-#include "Campaign/ERNPCActor.h"
+#include "Campaign/Catalogs/ERDialogueCatalog.h"
+#include "Campaign/World/ERDialogueSubsystem.h"
+#include "Campaign/Host/ERLayerPlayerController.h"
+#include "Campaign/World/ERNPCActor.h"
 #include "Core/ERLog.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Kismet/KismetSystemLibrary.h"
-#include "Orbital/OrbitalCharacter.h"
-#include "Orbital/OrbitalGameMode.h"
-#include "Orbital/OrbitalOasisHall.h"
+#include "Orbital/Player/OrbitalCharacter.h"
+#include "Orbital/Mode/OrbitalGameMode.h"
+#include "Orbital/Oasis/OrbitalOasisHall.h"
 
 namespace
 {

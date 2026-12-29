@@ -90,7 +90,7 @@ return lerp(grassR,.94,path);
 """
 
 # Grass & flowers are now streamed at full level-2 LGT_MWAM_Grass density around the camera at runtime by
-# UOrbitalMeadowStreamer (Source/EbbingRainbow/Orbital/OrbitalMeadowStreamer.cpp), eliminating ~476k static-baked
+# UOrbitalMeadowStreamer (Source/EbbingRainbow/Orbital/Oasis/OrbitalMeadowStreamer.cpp), eliminating ~476k static-baked
 # instances from PCG_Oasis.uasset / Lvl_Cosmos.umap while jumping local grass & flower density ~20x.
 #
 # PCG_Oasis owns the persistent macro vegetation across the 2.49M m2 cylinder:
