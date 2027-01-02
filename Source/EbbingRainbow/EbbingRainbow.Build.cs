@@ -27,10 +27,23 @@ public class EbbingRainbow : ModuleRules
 			// 出击部署接驳屏: 轮询 Landscape 草皮实例数判定植被构筑完成度
 			"Landscape",
 			"Foliage",
-			"PhysicsCore"
+			"PhysicsCore",
+			// 曲线粗野主义巨构参数化生成底座 (Environment/Architecture/)
+			"GeometryCore",
+			"GeometryFramework",
+			"GeometryScriptingCore"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new[] { "PCG", "Niagara" });
+
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(new[]
+			{
+				"GeometryScriptingEditor",
+				"UnrealEd"
+			});
+		}
 
 		// 单一包含根: 所有 #include 用模块相对路径 ("Sanctum/SanctumGameMode.h"),
 		// 不再维护目录白名单, 避免同名头文件歧义

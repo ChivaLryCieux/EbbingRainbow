@@ -34,7 +34,8 @@
 3. **UI/UX 铁律**：**除非当前任务就是在改 UI 或用户明确要求，禁止自作主张往 HUD 里加东西。** 实时 HUD 禁止长句说明、教学框与播报，统一用几何图元、键帽、刻度、进度条、色彩与世界空间标记表达。
 4. **关卡预览约束**：往关卡新增视觉或结构内容时，须提供仅编辑器可见的瞬态预览组件（与运行时共用几何与材质，不弄脏 `.umap`）；仅当用户明确要求做成可手动摆放的 Actor 时才持久化进关卡。
 5. **公转材质铁律**：`Lvl_Cosmos` 随公转移动的可见表面禁止使用 `WorldPosition`，须用局部 UV 或 `LocalPosition(Primitive)`（共享材质不改原件，在 `/Game/Orbital/` 建副本逐槽替换）。
-6. 其余 UE 5.9 API、Slate/UMG、随机流解耦、地图复制及资产脚本细则见[编码规范](Docs/Engineering/Coding_Guidelines.md)。
+6. **曲线粗野主义建筑强制管线（`GeometryScripting`）**：凡要求使用**曲线粗野主义**或新建粗野主义/《沙丘》风巨构建筑时，**必须**按 `GeometryScripting` 插件底座实施，禁止手写 `UProceduralMeshComponent` 顶点拼接：先查阅[曲线粗野主义](Docs/Design/Curvilinear_Brutalism.md)，继承 `AERMonumentActor`（`Environment/Architecture/`）并复用 `UERMonumentGeometryOps` / `UERMonumentBakeLibrary`，走「参数化可调瞬态 `UDynamicMesh` 预览 → 按 2–6 个逻辑子件（玻璃单独分件关闭 Nanite）一键烘焙 Nanite + Lumen MDF + HWRT + Chaos `UStaticMesh` 与可复用 Actor（含 `BP_<Prefix>`）→ 局部空间 Box UV 满足公转不滑动」流程。
+7. 其余 UE 5.9 API、Slate/UMG、随机流解耦、地图复制及资产脚本细则见[编码规范](Docs/Engineering/Coding_Guidelines.md)。
 
 ## 4. 按需查阅
 

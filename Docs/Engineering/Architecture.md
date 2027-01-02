@@ -77,7 +77,7 @@ flowchart TB
 | `Core/` | 最底层公共原语：`ERLog`、`ERDebug`、`ERAssetCatalog`、`ERCollisionChannels` |
 | `Audio/` | 程序化 DSP 音效底座（`ERProceduralAudioBase`）、`ERCombatAudio`（`USanctumAudioSubsystem`）与 `ERSacredMusicSubsystem` |
 | `Rendering/` | `PainterlyStyleSubsystem` |
-| `Environment/` | 动态气象与光影 `LegionWeather`、`ERLightFilaments`，以及跨关统一参数化/组合化 VFX 底座（`ERPrismVFX`、`ERVFXTypes`、`ERVFXLibrary`、`ERVFXSubsystem`） |
+| `Environment/` | 动态气象与光影 `LegionWeather`、`ERLightFilaments`，跨关统一参数化/组合化 VFX 底座（`ERPrismVFX`、`ERVFXTypes`、`ERVFXLibrary`、`ERVFXSubsystem`），以及基于 UE 5.9 `GeometryScripting` 的曲线粗野主义巨构建筑系统 `Architecture/`（`ERMonumentTypes`、`ERMonumentGeometryOps`、`ERMonumentBaker`、`AERMonumentActor`） |
 | `UI/` | `Common/`（含 `ERMuralPool`）、`Primitives/`、`Motion/`、`Visor/`（凹面面罩投影与高清抗锯齿绘制器）、`FrontEnd/`（`ERHallHUD`、`ERHallButton`） |
 | `Campaign/` | 跨关公共底座，按职责拆分为 6 个子目录：<br>• `Catalogs/`：`ERRelicCatalog`、`ERItemCatalog`、`ERWeaponCatalog`、`ERDialogueCatalog`<br>• `Combat/`：`ERCombatInterfaces`、`ERHealthComponent`、`ERCombatVFX`、`ERProjectile`、`ERProjectilePoolSubsystem`、`ERWeaponSubsystem`、`ERWeaponStation`<br>• `Host/`：`ERFirstPersonCharacter`、`ERLayerGameModeBase`、`ERLayerPlayerController`、`ERLayerHUD`、`ERLoadingScreen`、`ERModalInputSubsystem`<br>• `Progression/`：`ERRunSubsystem`、`ERSaveGame`、`ERInventorySubsystem`、`ERRewardSubsystem`、`ERRelicDrop`<br>• `World/`：`ERWorldRegistrySubsystem`、`ERInteractionSubsystem`、`ERItemPickup`、`ERNPCActor`、`ERDialogueSubsystem`<br>• `Tests/`：`ERSmokeDriverSubsystem`、`NPCDialogueSmoke` |
 | `Sanctum/` | 圣匣遭遇与共享圣殿内容，拆分为 5 个子目录：<br>• `Architecture/`：`SanctumPlan`、`SanctumBuilder`、`SanctumPaneling`、`SanctumRoomDecorators`、`SanctumRoomRegistry`、`SanctumRooms_Core`、`SanctumRooms_Extended`、`SanctumStageBuilder`、`SanctumStructure`<br>• `Combat/`：`SanctumCharacter`、`SanctumProjectileWeapon`、`SanctumRifle`、`SanctumEnemy`、`SanctumDroneExhaust` / `Flight` / `Weapons` / `Wreck`<br>• `Encounter/`：`SanctumCatalog`、`SanctumEncounter`<br>• `Mode/`：`SanctumGameMode`、`SanctumHUD`、`NatureGameMode`、`NatureHUD`<br>• `Tests/`：`CampaignSmoke`、`InventorySmoke`、`SanctumDroneSmoke`、`SanctumSmoke`、`WeaponSmoke` |
@@ -102,9 +102,13 @@ flowchart TB
 
 ## 主线扩展约定
 
-### 参数化建筑外立面
+### 参数化巨构建筑（Geometry Script + Nanite/Lumen/Chaos 一键烘焙）
 
-后续建筑遵循[曲线粗野主义](../Design/Curvilinear_Brutalism.md)。首个标准样本 [Oasis Hall](../../Source/EbbingRainbow/Orbital/Oasis/OrbitalOasisHall.cpp) 通过 `FOrbitalHallShape` 保存外形参数，`HallFacade::FShell` 在局部空间生成墙面、窗带与屋顶。外形变化只替换标有 `OasisHallShell` 的瞬态预览组件。编辑器与游戏共用几何，运行时依据同一组参数生成碰撞和植被净空。新建筑保留自己的功能边界与参数，不依赖 Hall 的门廊尺寸。
+所有新建曲线粗野主义建筑（教堂、圣所、观星站、机库、前哨与巨构遗迹）统一遵循[曲线粗野主义](../Design/Curvilinear_Brutalism.md)并继承 [`AERMonumentActor`](../../Source/EbbingRainbow/Environment/Architecture/ERMonumentActor.h)（`Environment/Architecture/`，基于 `GeometryScripting` 插件）：
+
+- **参数化生成源**：子类暴露精炼的外形 `UPROPERTY`，在 `BuildMonumentParts` 中通过 [`UERMonumentGeometryOps`](../../Source/EbbingRainbow/Environment/Architecture/ERMonumentGeometryOps.h) 执行变截面放样、实体加厚、布尔切缝、模板凹槽、棱边倒角与局部空间 Box UV / 锐边法线 / MikkT 切线收尾；编辑期以全瞬态 `UDynamicMeshComponent` 实时预览（不污染 `.umap`）。
+- **一键烘焙 StaticMesh 与可复用蓝图 Actor**：定版后经 [`UERMonumentBakeLibrary`](../../Source/EbbingRainbow/Environment/Architecture/ERMonumentBaker.h)（或 Details 面板按钮）按 2–6 个逻辑子部件烘焙为 `UStaticMesh`（开启 Nanite、Lumen `2.0x` MDF、HWRT 与 Chaos 碰撞；透明玻璃单独分件关闭 Nanite），支持原地更新与导出可复用 `BP_<AssetPrefix>` Actor。运行时 0 ms 建网开销，天然以 `Movable` 挂载于 `Lvl_Cosmos` 公转天体。
+- 历史样本 [Oasis Hall](../../Source/EbbingRainbow/Orbital/Oasis/OrbitalOasisHall.cpp) 与 [Caldera Chapel](../../Source/EbbingRainbow/Orbital/Caldera/OrbitalCalderaChapel.cpp) 保留旧 `UProceduralMeshComponent` 稳定运行；新建筑不再手写顶点 `Patch` 拼接。
 
 ### 圣殿规划与建筑
 

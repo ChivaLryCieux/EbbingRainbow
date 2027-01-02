@@ -44,3 +44,6 @@
 
 15. **关卡新增内容预览约束**  
     往关卡新增视觉或结构内容时，至少提供仅编辑器可见的瞬态预览组件（`RF_Transient | RF_DuplicateTransient | RF_TextExportTransient` 且 `bIsEditorOnly = true`），与运行时共用同一份几何数据与材质资产，确保编辑器视口预览与 PIE 一致且不弄脏 `.umap`；**只有用户明确要求做成 Actor 以便手动调整时**，才做成关卡中可摆放的持久化 Actor。
+
+16. **曲线粗野主义巨构建筑统一采用 Geometry Script 烘焙体系**  
+    新建曲线粗野主义巨构建筑统一继承 [`AERMonumentActor`](../../Source/EbbingRainbow/Environment/Architecture/ERMonumentActor.h)（`Environment/Architecture/`），使用 [`UERMonumentGeometryOps`](../../Source/EbbingRainbow/Environment/Architecture/ERMonumentGeometryOps.h) 进行参数化实体建模与局部 Box UV 收尾，编辑期以瞬态 `UDynamicMeshComponent` 调参预览，定版后通过 Details 面板或 [`UERMonumentBakeLibrary`](../../Source/EbbingRainbow/Environment/Architecture/ERMonumentBaker.h) 一键烘焙为带 Nanite + Lumen MDF + Chaos 碰撞的模块化 `UStaticMesh` 及可复用蓝图 Actor（透明玻璃件须单独拆分且关闭 Nanite；输出目录保持在 `/Game/Architecture` 或 `/Game/Orbital` 等 `DirectoriesToAlwaysCook` 路径内）。详情见[曲线粗野主义](../Design/Curvilinear_Brutalism.md)。

@@ -29,7 +29,7 @@ Docs/
 | 文档 | 范围 |
 | :--- | :--- |
 | [设定集](Design/World_Lore.md) | 核心主旨、母恒星「阑宿五（Languen V）」视觉物理基线与现行天体索引 |
-| [曲线粗野主义](Design/Curvilinear_Brutalism.md) | 全游戏建筑外立面规范、参数化设计与标准样本 Oasis Hall 调形验收 |
+| [曲线粗野主义](Design/Curvilinear_Brutalism.md) | 全游戏《沙丘》/《Blackshard》巨构美学总纲、Geometry Script 参数化生成与 Nanite/Lumen/Chaos 一键烘焙建筑体系（`AERMonumentActor`）及验收清单 |
 | [未来开发方向](Design/Future_Direction.md) | 参考《泰拉瑞亚》的随机化太空开放世界演进蓝图（模块化建造、永久成长、NPC、地表与 Skiff 太空 Boss） |
 
 ## 轨道关专题（`Orbital/`）
