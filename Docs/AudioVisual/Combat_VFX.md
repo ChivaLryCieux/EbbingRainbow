@@ -1,6 +1,6 @@
 # 战斗与环境特效
 
-本页记录**战斗反馈与局部环境特效的运行时接口、公转随动机制及烟测入口**。全工程核心 VFX 主名册（熔星焰核、鎏金涡痕、裂频银索 `NS_Zipline`、赤曜焰脉、永昼墨潮）、Prism 系统接入与全资产盘点/清理规划见 [VFX 特效图鉴与制作指南](VFX.md)。
+本页记录**战斗反馈与局部环境特效的运行时接口、公转随动机制及烟测入口**。全工程核心 VFX 主名册（体积熔焰球 `NS_Pyre`、流场折射涡柱 `NS_Aurum`、周期闪烁光束 `NS_Zipline`、对流恒星光球、漩涡云壳与分通道大气）、参数化组合架构与全资产盘点清理规划见 [VFX 特效图鉴与制作指南](VFX.md)。
 
 ## 试玩
 
@@ -35,7 +35,7 @@
 
 ### 滑索光束的 Niagara 接口
 
-滑索黑白故障光束已编入主名册第三项，完整算法、四处部署与调参见[裂频银索](VFX.md#裂频银索)与[滑索光束调参](../Orbital/Orbital_Runtime.md#滑索光束调参)。
+滑索黑白故障光束已编入主名册第三项并接入 `Lvl_Arena` 展厅，完整算法、四处轨道部署与调参见[周期闪烁光束（Glitch Flicker Beam）](VFX.md#周期闪烁光束)与[滑索光束调参](../Orbital/Orbital_Runtime.md#滑索光束调参)。
 
 [UOrbitalPillarLinks](../../Source/EbbingRainbow/Orbital/Structures/OrbitalPillarLinks.cpp) 在 C++ 中维护路径和动态挂点，整张网共用 `/Game/Orbital/VFX/NS_Zipline`（局部空间 CPU 发射器，首轮按数组长度生成精灵并按执行索引更新；编辑器瞬态预览与运行时共用）。
 

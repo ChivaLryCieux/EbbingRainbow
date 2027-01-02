@@ -10,7 +10,8 @@ class USceneComponent;
 UENUM(BlueprintType)
 enum class EERPrism : uint8
 {
-	Mirage, Pyre, Aureole, Helix, Lance, Cinders, Aurum
+	Mirage, Pyre, Aureole, Helix, Lance, Cinders, Aurum,
+	Petals, Distortion, Detonation, Plume
 };
 
 /** Parent-local centimetres. For a beam use (A+B)/2 and B-A. */

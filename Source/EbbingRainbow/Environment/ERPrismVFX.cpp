@@ -12,6 +12,7 @@ namespace
 	const FName PrismTag(TEXT("ERPrism"));
 	const FName CinderTag(TEXT("ERPrism.Cinders"));
 	const FName PyreTag(TEXT("ERPrism.Pyre"));
+	const FName VolumetricTag(TEXT("ERPrism.Volumetric"));
 	const FName PrismCenters(TEXT("User.Centers"));
 	const FName PrismAxes(TEXT("User.Axes"));
 }
@@ -37,6 +38,11 @@ UNiagaraComponent* UERPrismVFX::AttachPrism(USceneComponent* Parent, EERPrism Ef
 	FX->ComponentTags.Add(PrismTag);
 	if (Effect == EERPrism::Cinders) FX->ComponentTags.Add(CinderTag);
 	if (Effect == EERPrism::Pyre) FX->ComponentTags.Add(PyreTag);
+	if (Effect == EERPrism::Petals || Effect == EERPrism::Distortion
+		|| Effect == EERPrism::Detonation || Effect == EERPrism::Plume)
+	{
+		FX->ComponentTags.Add(VolumetricTag);
+	}
 	FX->SetAutoActivate(false);
 	FX->SetAutoDestroy(false);
 	FX->SetupAttachment(Parent);
@@ -75,6 +81,7 @@ bool UERPrismVFX::UpdatePrism(UNiagaraComponent* Batch, const TArray<FERPrismSpr
 	FBox Bounds(ForceInit);
 	const bool bCinders = Batch->ComponentHasTag(CinderTag);
 	const bool bPyre = Batch->ComponentHasTag(PyreTag);
+	const bool bVolumetric = Batch->ComponentHasTag(VolumetricTag);
 	const double Drift = bCinders ? 8.5 * WidthCm : 0.;
 	for (const FERPrismSprite& Sprite : Sprites)
 	{
@@ -82,9 +89,14 @@ bool UERPrismVFX::UpdatePrism(UNiagaraComponent* Batch, const TArray<FERPrismSpr
 		Centers.Add(Sprite.Center);
 		Axes.Add(Sprite.Axis);
 		// A camera-facing sprite may extend in any direction, including past its two endpoints.
-		// Pyre's square lens spans 2.3 widths. Include its corners and the longest jet.
-		const FVector Extent(bPyre ? 1.7 * WidthCm :
-			.5 * FMath::Sqrt(Sprite.Axis.SizeSquared() + FMath::Square(double(WidthCm))) + Drift);
+		// Pyre's square lens spans 2.3 widths; Distortion/Detonation/Plume/Petals span up to ~2.6 widths.
+		const double AxisLen = Sprite.Axis.Size();
+		const double HalfSpan = bPyre
+			? 1.7 * double(WidthCm)
+			: (bVolumetric
+				? FMath::Max(1.95 * double(WidthCm), 0.65 * AxisLen + double(WidthCm))
+				: 0.5 * FMath::Sqrt(AxisLen * AxisLen + FMath::Square(double(WidthCm))) + Drift);
+		const FVector Extent(HalfSpan);
 		Bounds += Sprite.Center - Extent;
 		Bounds += Sprite.Center + Extent;
 	}

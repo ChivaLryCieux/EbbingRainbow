@@ -64,7 +64,7 @@ Docs/
 | 文档 | 范围 |
 | :--- | :--- |
 | [凹面面罩式 HUD 与彩虹干涉](AudioVisual/Visor_HUD.md) | C² 凹面投影、雷达正透视、帧合批抗锯齿与 2× 曲面文字、薄膜彩虹干涉与高清 HUD 工作流 |
-| [VFX 特效图鉴与制作指南](AudioVisual/VFX.md) | 熔星焰核、鎏金涡痕、裂频银索（Zipline）、赤曜焰脉与永昼墨潮主名册，Prism 接入、天体调参与全工程 VFX 资产盘点清理规划 |
+| [VFX 特效图鉴与制作指南](AudioVisual/VFX.md) | 5 大核心主名册（体积熔焰球、流场折射涡柱、周期闪烁光束、对流恒星光球、漩涡云壳）、`UERVFXLibrary`/`UERVFXSubsystem` 参数化组件化 VFX 架构（8 原子 × 色板 × 9 几何构造 × 配方/爆发）、6 展位 Arena 展厅与全工程资产盘点 |
 | [战斗与环境特效](AudioVisual/Combat_VFX.md) | Niagara 枪口与命中火花、公转随动、滑索接口速查、圣匣流光、Oasis 浮尘、日珥、无人机排烟/飞船擦地火花与离屏渲染测试 |
 | [程序化 DSP 音效底座](AudioVisual/Audio_ProceduralSFX.md) | 零采样实时 DSP 引擎（RBJ 滤波/软饱和/混凝土混响）、6 类武器声学映射与 MetaSounds 混合演进方案 |
 | [程序化神性配乐与主题曲](AudioVisual/Audio_SacredMusic.md) | 主题曲《第五轨道的回信》、D Dorian 10 条圣殿配乐层、情景混音与重渲染命令 |

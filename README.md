@@ -21,7 +21,7 @@ powershell -ExecutionPolicy Bypass -File Scripts/Common/setup_machine.ps1 -Apply
 | **`Lvl_Cosmos`**（核心关卡） | 无缝公转星系主舞台：从 Oasis 大厅出发，驾驶 Skiff 探索各轨道天体并直入第五轨道圣匣。按 `B` 开 50 格背包、`K` 召回并归位飞船、`Esc` 打开暂停与非 Shipping 无敌/无限体力调试开关。 | 直接 Play |
 | `Lvl_Sanctum`（场景测试） | 独立运行与轨道圣匣共用 `ASanctumEncounter` 的随机圣殿箱庭，相同 `SanctumSeed` 结果一致（如 `?SanctumSeed=10` 体验 11 室新房型）。 | `& ./Scripts/Sanctum/play_sanctum.ps1 -Seed 1` |
 | `Lvl_Woodland`（场景测试） | 单独测试林地场景，不属于核心关卡流程。 | 直接 Play |
-| `Lvl_Arena`（战斗试验场） | 独立测试武器库、可重复召唤无人机与原创 Boss「女王」，详见[Arena 与女王 Boss](Docs/Systems/Arena_Boss.md)。 | 直接 Play |
+| `Lvl_Arena`（战斗试验场） | 独立测试武器库、可重复召唤无人机、原创 Boss「女王」，以及出生点后墙 6 展位统一 VFX 展厅，详见[Arena 与女王 Boss](Docs/Systems/Arena_Boss.md)与[VFX 特效图鉴](Docs/AudioVisual/VFX.md#arena-预览)。 | 直接 Play |
 
 ## 核心星系与视听亮点
 
@@ -37,7 +37,8 @@ powershell -ExecutionPolicy Bypass -File Scripts/Common/setup_machine.ps1 -Apply
 | 5 | **圣匣（Reliquary）** | 边长 800m 玄武岩分形立方体、外壁 24 柱 / 46 边跨面滑索，无缝入港挑战 7/9/11 室随机箱庭 · [圣匣机制](Docs/Orbital/Orbital_Runtime.md#第五轨道的圣匣) |
 
 - **建筑与空间美学**：外立面统一遵循[曲线粗野主义](Docs/Design/Curvilinear_Brutalism.md)，圣匣室内遵循严格封闭边界与分形粗野主义细节（[圣殿空间设计](Docs/Sanctum/Temple_Interior.md)）。
-- **武器、道具与特效**：规划参考《遗迹2》的星系原创枪械与参数化管线（[星系武器开发指南](Docs/Systems/Weapon_Pipeline.md)），配套 50 格背包与拾取物体系（[道具目录](Docs/Systems/Item_Catalog.md)），以及支持公转随动的 Niagara 战斗/环境特效（[战斗与环境特效](Docs/AudioVisual/Combat_VFX.md)）。
+- **武器与道具**：规划参考《遗迹2》的星系原创枪械与参数化管线（[星系武器开发指南](Docs/Systems/Weapon_Pipeline.md)），配套 50 格背包与拾取物体系（[道具目录](Docs/Systems/Item_Catalog.md)）。
+- **参数化组件化 VFX 体系**：基于 **「8 原子内核 × 语义色板 × 9 类几何构造器 × 多层配方与爆发周期」** 四维正交架构，在 `Environment/` 提供统一入口 [`UERVFXLibrary`](Source/EbbingRainbow/Environment/ERVFXLibrary.h) 与零空载爆发调度子系统 [`UERVFXSubsystem`](Source/EbbingRainbow/Environment/ERVFXSubsystem.h)（`UERVFXRecipe` 资产化配置）；通过组合复用体积熔焰球、流场折射涡柱、周期闪烁光束（支持零 MID 按实例染色）等原子模块覆盖场景、敌人与武器特效，并在 `Lvl_Arena` 展厅集中验收（[VFX 特效图鉴与制作指南](Docs/AudioVisual/VFX.md#统一参数化--组合化-vfx-架构已实装)），配套支持公转惯性随动的 Niagara 战斗与环境管线（[战斗与环境特效](Docs/AudioVisual/Combat_VFX.md)）。
 - **原创视听与面罩 HUD**：主题曲[《第五轨道的回信》](Art/Audio/FifthOrbit/README.md)与圣匣 10 轨 D Dorian 配乐均为零采样原创 DSP 合成（[神性配乐系统](Docs/AudioVisual/Audio_SacredMusic.md)），实时战斗/轨道音效由程序化 DSP 底座驱动并规划向 MetaSounds 演进（[音效底座](Docs/AudioVisual/Audio_ProceduralSFX.md)）；实时 HUD 坚持“图形优先、零长句播报”，采用 C² 凹面面罩投影与薄膜彩虹干涉（[凹面面罩式 HUD](Docs/AudioVisual/Visor_HUD.md)）。
 
 ## 工程结构速览
@@ -50,7 +51,7 @@ powershell -ExecutionPolicy Bypass -File Scripts/Common/setup_machine.ps1 -Apply
 | `Sanctum/` | 圣匣遭遇与共享圣殿：`ASanctumEncounter`、楼层规划与箱庭建筑生成、步枪与无人机、藏品及测试关 Mode/HUD |
 | `Orbital/` | 核心太空关 `Lvl_Cosmos`：零依赖公转+重力底座 `Framework/`、6DOF 角色与 Skiff、各天体与 Oasis 生态流送、圣匣外壳/滑索与面罩 HUD |
 | `Arena/` | 独立试验场 `Lvl_Arena`、蛛形机械 Boss「女王」`AQueenBoss` 与池化特效子系统 |
-| `Core/` `Audio/` `Rendering/` `Environment/` `UI/` | 底层日志与资产目录、程序化 DSP 音效与神性配乐、厚涂后处理、动态气象/光丝、帧合批面罩绘制器与公共 UI |
+| `Core/` `Audio/` `Rendering/` `Environment/` `UI/` | 底层日志与资产目录、程序化 DSP 音效与神性配乐、厚涂后处理、动态气象/光丝与统一参数化组件化 VFX 底座（`ERVFX*` / `ERPrismVFX`）、帧合批面罩绘制器与公共 UI |
 
 ## 文档导航
 

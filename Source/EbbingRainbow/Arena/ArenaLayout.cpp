@@ -1,50 +1,101 @@
 #include "Arena/ArenaLayout.h"
 #include "Components/PointLightComponent.h"
 #include "Engine/World.h"
-#include "Environment/ERPrismVFX.h"
+#include "Environment/ERVFXLibrary.h"
 #include "NiagaraComponent.h"
 
 namespace ArenaLayout
 {
 	static FVector GalleryCenter(int32 Slot)
 	{
-		return FVector(-3530., (2 - Slot) * 420., 158.);
+		switch (Slot)
+		{
+		case 6: return FVector(-3530.,  3.5 * 420., 158.); // Petals
+		case 7: return FVector(-3530.,  4.5 * 420., 158.); // Distortion
+		case 8: return FVector(-3530., -3.5 * 420., 158.); // Detonation
+		case 9: return FVector(-3530., -4.5 * 420., 158.); // Plume
+		default:
+			return FVector(-3530., (2.5 - Slot) * 420., 158.);
+		}
 	}
 
 	void BuildPrismGallery(USceneComponent* Parent, TArray<TObjectPtr<UActorComponent>>& Components)
 	{
-		auto Display = [&](EERPrism Effect, float Width, const TArray<FERPrismSprite>& Sprites)
+		auto Display = [&](EERVFXPrimitive Primitive, const TArray<FERPrismSprite>& Sprites,
+			const FERVFXParams& Params, FName ExtraTag = NAME_None)
 		{
-			if (auto* FX = UERPrismVFX::AttachPrism(Parent, Effect, Sprites, Width))
+			FERVFXParams P = Params;
+			P.CullDistance = 2600.f;
+			if (auto* FX = UERVFXLibrary::AttachPrimitive(Parent, Primitive, Sprites, P, ExtraTag))
 			{
-				FX->SetCullDistance(2600.f);
-#if WITH_EDITOR
-				// Give paused editor viewports a populated frame even without real-time ticking.
-				if (!Parent->GetWorld()->IsGameWorld()) FX->AdvanceSimulation(3, 1.f / 60.f);
-#endif
 				Components.Add(FX);
 			}
 		};
-		Display(EERPrism::Pyre, 212.f, {{GalleryCenter(0) + FVector(0,0,20)}});
-		Display(EERPrism::Aurum, 168.f, {{GalleryCenter(1), FVector(0,0,270)}});
-		Display(EERPrism::Aureole, 336.f, {{GalleryCenter(2), FVector(0,0,336)}});
-		Display(EERPrism::Helix, 260.f, {{GalleryCenter(3), FVector(0,0,260)}});
-		const FVector Tip = GalleryCenter(4) + FVector(0,-140,54);
-		Display(EERPrism::Lance, 82.f, {{GalleryCenter(4), FVector(0,-280,108)}});
+
+		auto WidthParams = [](float WidthCm)
+		{
+			FERVFXParams P;
+			P.WidthCm = WidthCm;
+			return P;
+		};
+
+		Display(EERVFXPrimitive::Pyre, UERVFXLibrary::MakePoint(GalleryCenter(0) + FVector(0,0,20), 144.f), WidthParams(212.f));
+		Display(EERVFXPrimitive::Aurum, UERVFXLibrary::MakePoint(GalleryCenter(1), 270.f), WidthParams(168.f));
+
+		// Slot 2: Glitch Flicker Beam (NS_Zipline) — two risers plus one overhead span built via unified polyline geometry.
+		{
+			const FVector ZC = GalleryCenter(2);
+			const TArray<FVector> FramePts = {
+				FVector(ZC.X, ZC.Y + 115., 22.),
+				FVector(ZC.X, ZC.Y + 115., 302.),
+				FVector(ZC.X, ZC.Y - 115., 254.),
+				FVector(ZC.X, ZC.Y - 115., 22.)
+			};
+			FERVFXParams ZipParams;
+			ZipParams.WidthCm = 144.f * 0.55f;
+			ZipParams.Palette = EERVFXPalette::Monochrome;
+			Display(EERVFXPrimitive::GlitchBeam, UERVFXLibrary::MakePolyline(FramePts, false),
+				ZipParams, TEXT("ERZiplineGallery"));
+		}
+
+		Display(EERVFXPrimitive::Aureole, UERVFXLibrary::MakePoint(GalleryCenter(3), 336.f), WidthParams(336.f));
+		Display(EERVFXPrimitive::Helix, UERVFXLibrary::MakePoint(GalleryCenter(4), 260.f), WidthParams(260.f));
+		const FVector Tip = GalleryCenter(5) + FVector(0,-140,54);
+		Display(EERVFXPrimitive::Lance, {{GalleryCenter(5), FVector(0,-280,108)}}, WidthParams(82.f));
 
 		// One burst for the whole row. Keep the varied lengths: they also seed the drift phase.
-		FRandomStream Stream(8346);
-		TArray<FERPrismSprite> Sparks;
-		for (int32 I = 0; I < 38; ++I)
+		TArray<FERPrismSprite> Sparks = UERVFXLibrary::MakeRadialBurst(GalleryCenter(3), 24, 24.f, 119.f, 6.f, 21.f, 8346);
+		Sparks.Append(UERVFXLibrary::MakeRadialBurst(Tip, 14, 24.f, 57.f, 6.f, 21.f, 8347));
+		Display(EERVFXPrimitive::Cinders, Sparks, WidthParams(7.f));
+
+		// Phase-1 wing booths (Slots 6..9): Petals, Distortion, Detonation, Plume.
 		{
-			const FVector Center = I < 24 ? GalleryCenter(2) : Tip;
-			const FVector Offset = Stream.VRand() * Stream.FRandRange(24.f, I < 24 ? 119.f : 57.f);
-			Sparks.Add({Center + Offset, Offset.GetSafeNormal() * Stream.FRandRange(6.f, 21.f)});
+			FERVFXParams PetalsP;
+			PetalsP.WidthCm = 190.f;
+			PetalsP.Palette = EERVFXPalette::SanctumGold;
+			PetalsP.Iridescence = 0.55f;
+			Display(EERVFXPrimitive::Petals, UERVFXLibrary::MakePoint(GalleryCenter(6), 250.f), PetalsP);
+
+			FERVFXParams DistP;
+			DistP.WidthCm = 176.f;
+			DistP.Palette = EERVFXPalette::EbbingPrism;
+			DistP.Polarity = -1.f;
+			Display(EERVFXPrimitive::Distortion, UERVFXLibrary::MakePoint(GalleryCenter(7), 176.f), DistP);
+
+			FERVFXParams DetP;
+			DetP.WidthCm = 210.f;
+			DetP.Palette = EERVFXPalette::VolcanicAmber;
+			Display(EERVFXPrimitive::Detonation, UERVFXLibrary::MakePoint(GalleryCenter(8) + FVector(0, 0, 12), 210.f), DetP);
+
+			FERVFXParams PlumeP;
+			PlumeP.WidthCm = 184.f;
+			PlumeP.Palette = EERVFXPalette::EbbingPrism;
+			PlumeP.Mode = 0.f;
+			Display(EERVFXPrimitive::Plume, UERVFXLibrary::MakePoint(GalleryCenter(9) - FVector(0, 0, 26), 256.f), PlumeP);
 		}
-		Display(EERPrism::Cinders, 7.f, Sparks);
 
 		// Local spill only in the gallery. A beam volley in gameplay never spawns lights.
-		for (const int32 Slot : {0, 4})
+		for (const int32 Slot : {0, 5, 8})
 		{
 			auto* Light = NewObject<UPointLightComponent>(Parent->GetOwner(), NAME_None,
 				RF_Transient | RF_DuplicateTransient | RF_TextExportTransient);
@@ -54,9 +105,11 @@ namespace ArenaLayout
 #endif
 			Light->SetMobility(EComponentMobility::Movable);
 			Light->SetupAttachment(Parent);
-			Light->SetRelativeLocation(Slot == 0 ? GalleryCenter(0) - FVector(0,0,22) : Tip);
+			Light->SetRelativeLocation(Slot == 0 ? GalleryCenter(0) - FVector(0,0,22)
+				: (Slot == 8 ? GalleryCenter(8) - FVector(0,0,16) : Tip));
 			Light->SetCastShadows(false);
-			Light->SetLightColor(Slot == 0 ? FLinearColor(1,.052f,.15f) : FLinearColor(.39f,.07f,1));
+			Light->SetLightColor(Slot == 0 ? FLinearColor(1,.052f,.15f)
+				: (Slot == 8 ? FLinearColor(1.f, .38f, .08f) : FLinearColor(.39f,.07f,1)));
 			Light->SetAttenuationRadius(305.f);
 			Light->SetIntensity(3200.f);
 			Light->RegisterComponent();
@@ -204,13 +257,13 @@ namespace ArenaLayout
 		Add("FloorWarm", FVector(-2350.f, 1150.f, 0.70f), FVector(460.f, 460.f, 1.4f), false, EShape::Cylinder);
 		Add("BrassDim", FVector(-2350.f, 1150.f, 0.35f), FVector(492.f, 492.f, 0.7f), false, EShape::Cylinder);
 
-		// Recessed backplates and fine vertical inlays give the refraction a readable background.
-		for (int32 I = 0; I < 5; ++I)
+		// Recessed backplates and fine vertical inlays give the refraction, smoke and blackout cuts a readable background.
+		for (int32 I = 0; I < 10; ++I)
 		{
 			const FVector C = GalleryCenter(I);
-			if (I == 0)
+			if (I == 0 || I == 8)
 			{
-				// A fluted arc makes the displaced background visible even at oblique angles.
+				// A fluted arc makes the displaced background and detonation flashes readable at oblique angles.
 				for (int32 J = -9; J <= 9; ++J)
 				{
 					const FRotator R(0, J * 6., 0);
@@ -227,9 +280,9 @@ namespace ArenaLayout
 				Add("PyreBasalt", C - FVector(0,0,143), FVector(168,168,2), false, EShape::Cylinder);
 				continue;
 			}
-			if (I == 1)
+			if (I == 1 || I == 7)
 			{
-				// The straight spindle behind the field gives the lens something to displace.
+				// High-contrast vertical flutes behind the refraction field and gravitational singularity lens.
 				for (int32 J = -11; J <= 11; ++J)
 				{
 					const FRotator R(0, J * 4.6, 0);
@@ -239,21 +292,44 @@ namespace ArenaLayout
 					Add("PyreBasalt", Face + R.RotateVector(FVector(12 + Step,0,0)),
 						FVector(7 + 2*Step,17,387), false, EShape::Cube, R);
 					if (J % 3 == 0 || FMath::Abs(J) == 1)
-						Add("BrassDim", Face + R.RotateVector(FVector(17 + 2*Step,0,0)),
-							FVector(2,.87,342 - 21*Step), false, EShape::Cube, R);
+						Add(I == 7 && J % 3 == 0 ? "TrimWhite" : "BrassDim",
+							Face + R.RotateVector(FVector(17 + 2*Step,0,0)),
+							FVector(2, I == 7 ? 1.4 : .87, 342 - 21*Step), false, EShape::Cube, R);
 				}
 				Add("PyreBasalt", C - FVector(0,0,152), FVector(258,258,10), false, EShape::Cylinder);
 				Add("BrassDim", C - FVector(0,0,146), FVector(212,212,3), false, EShape::Cylinder);
 				Add("PyreBasalt", C - FVector(0,0,143), FVector(206,206,5), false, EShape::Cylinder);
-				Add("BrassDim", C + FVector(-29,0,0), FVector(2,2,286), false, EShape::Cylinder);
-				for (const double Sign : {-1.,1.})
+				if (I == 1)
 				{
-					Add("BrassDim", C + FVector(-29,0,Sign*140), FVector(10,10,9), false, EShape::Cylinder);
-					Add("CoverTrim", C + FVector(-29,0,Sign*146), FVector(9,9,9), false, EShape::Cube, FRotator(0,0,45));
+					Add("BrassDim", C + FVector(-29,0,0), FVector(2,2,286), false, EShape::Cylinder);
+					for (const double Sign : {-1.,1.})
+					{
+						Add("BrassDim", C + FVector(-29,0,Sign*140), FVector(10,10,9), false, EShape::Cylinder);
+						Add("CoverTrim", C + FVector(-29,0,Sign*146), FVector(9,9,9), false, EShape::Cube, FRotator(0,0,45));
+					}
 				}
 				continue;
 			}
-			Add("WallPanel", C + FVector(-203,0,16), FVector(24,378,346));
+			if (I == 2 || I == 9)
+			{
+				// Split dark/light backing lets both dark smoke/blackout cuts and bright silver-lining rims read clearly.
+				Add("PyreBasalt", C + FVector(-203,0,16), FVector(24,378,346));
+				Add("TrimWhite", C + FVector(-189,0,17), FVector(4, I == 9 ? 132 : 92, 292));
+				for (const double YOff : {-115., 115.})
+				{
+					Add("BrassDim", C + FVector(-189,YOff,17), FVector(5,4,296));
+					if (I == 2)
+					{
+						Add("PyreBasalt", FVector(C.X, C.Y + YOff, 11.), FVector(30,30,18), false, EShape::Cylinder);
+						Add("BrassDim", FVector(C.X, C.Y + YOff, 21.), FVector(20,20,4), false, EShape::Cylinder);
+					}
+				}
+				Add("PyreBasalt", C - FVector(0,0,154), FVector(272,272,6), false, EShape::Cylinder);
+				Add("BrassDim", C - FVector(0,0,150), FVector(252,252,3), false, EShape::Cylinder);
+				Add("CoverBase", C - FVector(0,0,147), FVector(240,240,4), false, EShape::Cylinder);
+				continue;
+			}
+			Add(I == 6 ? "PyreBasalt" : "WallPanel", C + FVector(-203,0,16), FVector(24,378,346));
 			for (int32 J = -5; J <= 5; ++J)
 			{
 				Add(J % 3 == 0 ? "TrimWhite" : "BrassDim", C + FVector(-189,30*J,17), FVector(5,3,286));

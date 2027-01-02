@@ -15,6 +15,8 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Environment/ERPrismVFX.h"
+#include "Environment/ERVFXLibrary.h"
+#include "Environment/ERVFXSubsystem.h"
 #include "NiagaraComponent.h"
 #include "NiagaraDataInterfaceArrayFunctionLibrary.h"
 #include "NiagaraDataSetAccessor.h"
@@ -54,11 +56,45 @@ namespace
 	{
 		TMap<FName, float> Widths = {
 			{TEXT("NS_Pyre"),212.f}, {TEXT("NS_Aurum"),168.f}, {TEXT("NS_Aureole"),336.f},
-			{TEXT("NS_Helix"),260.f}, {TEXT("NS_Lance"),82.f}, {TEXT("NS_Cinders"),7.f}
+			{TEXT("NS_Helix"),260.f}, {TEXT("NS_Lance"),82.f}, {TEXT("NS_Cinders"),7.f},
+			{TEXT("NS_Petals"),190.f}, {TEXT("NS_Distortion"),176.f},
+			{TEXT("NS_Detonation"),210.f}, {TEXT("NS_Plume"),184.f}
 		};
+		bool bZiplineFound = false;
 		TInlineComponentArray<UNiagaraComponent*> Systems(Chamber);
 		for (UNiagaraComponent* FX : Systems)
 		{
+			if (FX->ComponentHasTag(TEXT("ERZiplineGallery")))
+			{
+				if (bZiplineFound || !FX->GetAsset() || FX->GetAsset()->GetFName() != TEXT("NS_Zipline")
+					|| !FX->HasAllFlags(RF_Transient | RF_DuplicateTransient | RF_TextExportTransient)
+					|| FX->GetCollisionEnabled() != ECollisionEnabled::NoCollision) return false;
+				using FArrays = UNiagaraDataInterfaceArrayFunctionLibrary;
+				const auto Centers = FArrays::GetNiagaraArrayPosition(FX, TEXT("User.Centers"));
+				const auto Axes = FArrays::GetNiagaraArrayVector(FX, TEXT("User.Axes"));
+				if (Centers.Num() != 3 || Axes.Num() != 3) return false;
+				bZiplineFound = true;
+				if (!bRender || ProbeCount > 0) continue;
+				auto Controller = FX->GetSystemInstanceController();
+				if (!Controller || !Controller->IsValid()) return false;
+				Controller->WaitForConcurrentTickAndFinalize();
+				if (!Controller->IsValid()) return false;
+				const auto& Emitters = Controller->GetSystemInstance_Unsafe()->GetEmitters();
+				if (Emitters.Num() != 1 || !Emitters[0]->IsLocalSpace()
+					|| Emitters[0]->GetNumParticles() != 3 || Emitters[0]->GetTotalSpawnedParticles() != 3) return false;
+				const auto& Data = Emitters[0]->GetParticleData();
+				const auto Sizes = FNiagaraDataSetAccessor<FVector2f>::CreateReader(Data, TEXT("SpriteSize"));
+				const auto Positions = FNiagaraDataSetAccessor<FNiagaraPosition>::CreateReader(Data, TEXT("Position"));
+				if (!Sizes.IsValid() || !Positions.IsValid()) return false;
+				for (int32 I = 0; I < 3; ++I)
+				{
+					if (!FVector(Positions.Get(I)).Equals(Centers[I], .05)
+						|| Sizes.Get(I).X <= 0.f
+						|| !FMath::IsNearlyEqual(Sizes.Get(I).Y, float(Axes[I].Size()), .05f)) return false;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Arena] Zipline PASS segments=3"));
+				continue;
+			}
 			if (!FX->ComponentHasTag(TEXT("ERPrism"))) continue;
 			if (!FX->GetAsset() || !FX->HasAllFlags(RF_Transient | RF_DuplicateTransient | RF_TextExportTransient)
 				|| FX->GetCollisionEnabled() != ECollisionEnabled::NoCollision) return false;
@@ -70,7 +106,13 @@ namespace
 			const int32 Count = bProbe ? ProbeCount : (Name == TEXT("NS_Cinders") ? 38 : 1);
 			const bool bPyre = Name == TEXT("NS_Pyre");
 			const bool bAurum = Name == TEXT("NS_Aurum");
-			const int32 Particles = bPyre ? 512 : (bAurum ? 128 : Count);
+			const bool bPetals = Name == TEXT("NS_Petals");
+			const bool bDistortion = Name == TEXT("NS_Distortion");
+			const bool bDetonation = Name == TEXT("NS_Detonation");
+			const bool bPlume = Name == TEXT("NS_Plume");
+			const int32 Particles = bPyre ? 512
+				: ((bPetals || bDetonation) ? 256
+				: ((bAurum || bDistortion || bPlume) ? 128 : Count));
 			using FArrays = UNiagaraDataInterfaceArrayFunctionLibrary;
 			const auto Centers = FArrays::GetNiagaraArrayPosition(FX, TEXT("User.Centers"));
 			const auto Axes = FArrays::GetNiagaraArrayVector(FX, TEXT("User.Axes"));
@@ -155,6 +197,101 @@ namespace
 					|| Spread.GetSize().GetMin() < ExpectedWidth) return false;
 				continue;
 			}
+			if (bPetals)
+			{
+				const auto Tags = FNiagaraDataSetAccessor<int32>::CreateReader(Data, TEXT("VisibilityTag"));
+				if (!Tags.IsValid()) return false;
+				int32 Layers[2] = {};
+				FBox Spread(ForceInit);
+				for (int32 I = 0; I < Particles; ++I)
+				{
+					const int32 Tag = Tags.Get(I);
+					const FVector Offset = FVector(Positions.Get(I)) - Centers[0];
+					const FVector2f Size = Sizes.Get(I);
+					if (Tag < 0 || Tag > 1 || Offset.ContainsNaN() || Size.ContainsNaN() || Size.X <= 0 || Size.Y <= 0) return false;
+					++Layers[Tag];
+					Spread += Offset;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Arena] Petals PASS foils=%d motes=%d spread=%s"),
+					Layers[0], Layers[1], *Spread.GetSize().ToString());
+				if (Layers[0] != 192 || Layers[1] != 64 || Spread.GetSize().GetMin() < 60.) return false;
+				continue;
+			}
+			if (bDistortion)
+			{
+				const auto Tags = FNiagaraDataSetAccessor<int32>::CreateReader(Data, TEXT("VisibilityTag"));
+				if (!Tags.IsValid()) return false;
+				int32 Layers[3] = {};
+				FBox Spread(ForceInit);
+				for (int32 I = 0; I < Particles; ++I)
+				{
+					const int32 Tag = Tags.Get(I);
+					const FVector Offset = FVector(Positions.Get(I)) - Centers[0];
+					const FVector2f Size = Sizes.Get(I);
+					if (Tag < 0 || Tag > 2 || Offset.ContainsNaN() || Size.ContainsNaN() || Size.X <= 0 || Size.Y <= 0) return false;
+					++Layers[Tag];
+					if (Tag < 2)
+					{
+						if (!Offset.IsNearlyZero(.05)) return false;
+					}
+					else
+					{
+						Spread += Offset;
+					}
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Arena] Distortion PASS core=%d lens=%d slivers=%d spread=%s"),
+					Layers[0], Layers[1], Layers[2], *Spread.GetSize().ToString());
+				if (Layers[0] != 1 || Layers[1] != 1 || Layers[2] != 126 || Spread.GetSize().GetMin() < 50.) return false;
+				continue;
+			}
+			if (bDetonation)
+			{
+				const auto Tags = FNiagaraDataSetAccessor<int32>::CreateReader(Data, TEXT("VisibilityTag"));
+				if (!Tags.IsValid()) return false;
+				int32 Layers[4] = {};
+				FBox Spread(ForceInit);
+				for (int32 I = 0; I < Particles; ++I)
+				{
+					const int32 Tag = Tags.Get(I);
+					const FVector Offset = FVector(Positions.Get(I)) - Centers[0];
+					const FVector2f Size = Sizes.Get(I);
+					if (Tag < 0 || Tag > 3 || Offset.ContainsNaN() || Size.ContainsNaN() || Size.X <= 0 || Size.Y <= 0) return false;
+					++Layers[Tag];
+					if (Tag < 2)
+					{
+						if (!Offset.IsNearlyZero(.05)) return false;
+					}
+					else
+					{
+						Spread += Offset;
+					}
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Arena] Detonation PASS layers=%d/%d/%d/%d spread=%s"),
+					Layers[0], Layers[1], Layers[2], Layers[3], *Spread.GetSize().ToString());
+				if (Layers[0] != 1 || Layers[1] != 1 || Layers[2] != 30 || Layers[3] != 224
+					|| Spread.GetSize().GetMin() < 40.) return false;
+				continue;
+			}
+			if (bPlume)
+			{
+				const auto Tags = FNiagaraDataSetAccessor<int32>::CreateReader(Data, TEXT("VisibilityTag"));
+				if (!Tags.IsValid()) return false;
+				int32 Layers[2] = {};
+				FBox Spread(ForceInit);
+				for (int32 I = 0; I < Particles; ++I)
+				{
+					const int32 Tag = Tags.Get(I);
+					const FVector Offset = FVector(Positions.Get(I)) - Centers[0];
+					const FVector2f Size = Sizes.Get(I);
+					if (Tag < 0 || Tag > 1 || Offset.ContainsNaN() || Size.ContainsNaN() || Size.X <= 0 || Size.Y <= 0) return false;
+					++Layers[Tag];
+					Spread += Offset;
+				}
+				UE_LOG(LogERWFC, Log, TEXT("[Arena] Plume PASS smoke=%d ash=%d spread=%s"),
+					Layers[0], Layers[1], *Spread.GetSize().ToString());
+				if (Layers[0] != 96 || Layers[1] != 32 || Spread.GetSize().GetMin() < 40.) return false;
+				continue;
+			}
 			for (int32 I = 0; I < Count; ++I)
 			{
 				const FLinearColor ExpectedColor = bProbe ? FLinearColor(.5f,1.f,2.f) : FLinearColor::White;
@@ -165,7 +302,7 @@ namespace
 					|| !FMath::IsNearlyEqual(Colors.Get(I).B, ExpectedColor.B)) return false;
 			}
 		}
-		return Widths.IsEmpty();
+		return Widths.IsEmpty() && bZiplineFound;
 	}
 
 	UNiagaraComponent* FindGalleryLance(AArenaChamber* Chamber)
@@ -176,6 +313,130 @@ namespace
 			if (FX->GetAsset() && FX->GetAsset()->GetFName() == TEXT("NS_Lance")) return FX;
 		}
 		return nullptr;
+	}
+
+	bool CheckUnifiedVFXSystem(AArenaChamber* Chamber, bool bRender)
+	{
+		if (!Chamber || !Chamber->GetRootComponent()) return false;
+
+		// 1) Verify all geometry builders and deterministic burst generation.
+		const auto Pt = UERVFXLibrary::MakePoint(FVector(10, 20, 30), 120.f);
+		const auto Seg = UERVFXLibrary::MakeSegment(FVector::ZeroVector, FVector(0, 0, 200));
+		const auto PolyOpen = UERVFXLibrary::MakePolyline({{0,0,0}, {100,0,0}, {100,100,0}}, false);
+		const auto PolyClosed = UERVFXLibrary::MakePolyline({{0,0,0}, {100,0,0}, {100,100,0}}, true);
+		const auto Net = UERVFXLibrary::MakeNetwork({{0,0,0}, {100,0,0}, {0,100,0}}, {0, 1}, {1, 2});
+		const auto RingTan = UERVFXLibrary::MakeRing(FVector::ZeroVector, FVector::UpVector, 100.f, 12, true);
+		const auto RingAx = UERVFXLibrary::MakeRing(FVector::ZeroVector, FVector::UpVector, 100.f, 8, false, 90.f);
+		const auto Arc = UERVFXLibrary::MakeArc(FVector::ZeroVector, FVector::UpVector, FVector::ForwardVector, 120.f, -45.f, 45.f, 6, true);
+		const auto Cyl = UERVFXLibrary::MakeCylinderShell(FVector::ZeroVector, FVector::UpVector, 80.f, 180.f, 10);
+		const auto BurstA = UERVFXLibrary::MakeRadialBurst(FVector::ZeroVector, 16, 20.f, 100.f, 6.f, 18.f, 1337);
+		const auto BurstB = UERVFXLibrary::MakeRadialBurst(FVector::ZeroVector, 16, 20.f, 100.f, 6.f, 18.f, 1337);
+		const auto ConeA = UERVFXLibrary::MakeCone(FVector::ZeroVector, FVector::ForwardVector, 240.f, 25.f, 14, 16.f, 48.f, 2027);
+		const auto BoxA = UERVFXLibrary::MakeBoxVolume(FVector::ZeroVector, FVector(180, 120, 90), FVector::UpVector, 10, 24.f, 72.f, 2028);
+		const FERVFXPaletteColors PrismTriad = UERVFXLibrary::ResolvePaletteTriad(EERVFXPalette::EbbingPrism);
+		if (Pt.Num() != 1 || Seg.Num() != 1 || !FMath::IsNearlyEqual(Seg[0].Axis.Size(), 200.0, 0.01)
+			|| PolyOpen.Num() != 2 || PolyClosed.Num() != 3 || Net.Num() != 2
+			|| RingTan.Num() != 12 || RingAx.Num() != 8 || Arc.Num() != 6 || Cyl.Num() != 10
+			|| BurstA.Num() != 16 || BurstB.Num() != 16 || !BurstA[0].Center.Equals(BurstB[0].Center, 1e-4)
+			|| ConeA.Num() != 14 || BoxA.Num() != 10 || PrismTriad.Dark.A < 0.9f)
+		{
+			UE_LOG(LogERWFC, Warning, TEXT("[Arena] UnifiedVFX check 1 (shapes/triad) failed"));
+			return false;
+		}
+
+		// 2) Verify multi-layer recipe attach (Lance + tinted GlitchBeam + Cinders), update, and clean teardown.
+		const auto BeamRecipe = UERVFXLibrary::MakeBeamSweepRecipe(
+			FVector(-2500, 0, 120), FVector(-2200, 0, 120), EERVFXPalette::AlertCrimson, 64.f);
+		FERVFXHandle Handle = UERVFXLibrary::AttachLayers(Chamber->GetRootComponent(), BeamRecipe, TEXT("ERVFXSmokeProbe"));
+		if (Handle.Components.Num() != 3 || Handle.NumValidComponents() != 3
+			|| (bRender && Handle.NumActiveComponents() != 3))
+		{
+			UE_LOG(LogERWFC, Warning, TEXT("[Arena] UnifiedVFX check 2 (attach) num=%d valid=%d active=%d render=%d"),
+				Handle.Components.Num(), Handle.NumValidComponents(), Handle.NumActiveComponents(), bRender);
+			UERVFXLibrary::StopHandle(Handle, true);
+			return false;
+		}
+		FERVFXParams Updated;
+		Updated.WidthCm = 48.f;
+		Updated.Palette = EERVFXPalette::GlacierCyan;
+		Updated.Gain = 1.3f;
+		const bool bUpdated = UERVFXLibrary::UpdateHandleLayer(
+			Handle, 1, UERVFXLibrary::MakeSegment(FVector(-2500, 0, 120), FVector(-2150, 0, 160)), Updated);
+		UERVFXLibrary::StopHandle(Handle, true);
+		if (!bUpdated || Handle.IsValid())
+		{
+			UE_LOG(LogERWFC, Warning, TEXT("[Arena] UnifiedVFX check 2 (update/stop) updated=%d validAfter=%d"),
+				bUpdated, Handle.IsValid());
+			return false;
+		}
+
+		// 3) Verify timed one-shot burst lifecycle (delay, scale expansion, fade envelope, auto cleanup).
+		UERVFXSubsystem* Sub = UERVFXSubsystem::Get(Chamber);
+		if (!Sub)
+		{
+			UE_LOG(LogERWFC, Warning, TEXT("[Arena] UnifiedVFX check 3: missing UERVFXSubsystem"));
+			return false;
+		}
+		const auto ShockRecipe = UERVFXLibrary::MakeShockwaveBurstRecipe(
+			EERVFXPalette::VolcanicAmber, 80.f, 320.f, 0.12f);
+		if (!Sub->SpawnBurst(Chamber->GetRootComponent(), ShockRecipe, TEXT("ERVFXSmokeBurst"))
+			|| Sub->GetActiveBurstCount() != 1)
+		{
+			UE_LOG(LogERWFC, Warning, TEXT("[Arena] UnifiedVFX check 3 (spawn) active=%d"), Sub->GetActiveBurstCount());
+			return false;
+		}
+		Sub->Tick(0.06f);
+		if (Sub->GetActiveBurstCount() != 1)
+		{
+			UE_LOG(LogERWFC, Warning, TEXT("[Arena] UnifiedVFX check 3 (mid) active=%d"), Sub->GetActiveBurstCount());
+			return false;
+		}
+		Sub->Tick(0.10f);
+		if (Sub->GetActiveBurstCount() != 0)
+		{
+			UE_LOG(LogERWFC, Warning, TEXT("[Arena] UnifiedVFX check 3 (end) active=%d"), Sub->GetActiveBurstCount());
+			return false;
+		}
+
+		// 4) Verify Phase-1 Detonation burst with soft-stop tail linger + Singularity multi-layer attach.
+		const auto DetRecipe = UERVFXLibrary::MakeDetonationRecipe(EERVFXPalette::VolcanicAmber, 180.f, 0.40f);
+		if (!Sub->SpawnBurst(Chamber->GetRootComponent(), DetRecipe, TEXT("ERVFXSmokeDet"))
+			|| Sub->GetActiveBurstCount() != 1)
+		{
+			UE_LOG(LogERWFC, Warning, TEXT("[Arena] UnifiedVFX check 4 (det spawn) active=%d"), Sub->GetActiveBurstCount());
+			return false;
+		}
+		Sub->Tick(0.15f); // Mid-active: delayed Plume & Petals layers are spawned and running.
+		if (Sub->GetActiveBurstCount() != 1)
+		{
+			UE_LOG(LogERWFC, Warning, TEXT("[Arena] UnifiedVFX check 4 (det mid) active=%d"), Sub->GetActiveBurstCount());
+			return false;
+		}
+		Sub->Tick(0.30f); // Total 0.45s: active duration (0.40s) elapsed, soft tail layers keep burst alive.
+		if (Sub->GetActiveBurstCount() != 1)
+		{
+			UE_LOG(LogERWFC, Warning, TEXT("[Arena] UnifiedVFX check 4 (soft tail) active=%d"), Sub->GetActiveBurstCount());
+			return false;
+		}
+		Sub->Tick(0.40f); // Tail completes -> auto-cleaned.
+		if (Sub->GetActiveBurstCount() != 0)
+		{
+			UE_LOG(LogERWFC, Warning, TEXT("[Arena] UnifiedVFX check 4 (tail end) active=%d"), Sub->GetActiveBurstCount());
+			return false;
+		}
+
+		const auto SingRecipe = UERVFXLibrary::MakeSingularityRecipe(EERVFXPalette::EbbingPrism, 160.f);
+		FERVFXHandle SingHandle = UERVFXLibrary::AttachLayers(Chamber->GetRootComponent(), SingRecipe, TEXT("ERVFXSmokeSing"));
+		const bool bSingOk = SingHandle.Components.Num() == 3 && SingHandle.NumValidComponents() == 3;
+		UERVFXLibrary::StopHandle(SingHandle, true);
+		if (!bSingOk || SingHandle.IsValid())
+		{
+			UE_LOG(LogERWFC, Warning, TEXT("[Arena] UnifiedVFX check 4 (singularity) ok=%d validAfter=%d"), bSingOk, SingHandle.IsValid());
+			return false;
+		}
+
+		UE_LOG(LogERWFC, Log, TEXT("[Arena] UnifiedVFX PASS shapes=11 recipeLayers=3 softTail=1 burstAutoClean=1 rendered=%d"), bRender);
+		return true;
 	}
 }
 
@@ -377,7 +638,12 @@ void UArenaSmokeSubsystem::Tick(float DeltaTime)
 			Fail(TEXT("Prism gallery assets, buffers or particle attributes"));
 			return;
 		}
-		UE_LOG(LogERWFC, Log, TEXT("[Arena] Prism PASS systems=6 sources=43 sprites=681 rendered=%d"), bRender);
+		if (!CheckUnifiedVFXSystem(Chamber, bRender))
+		{
+			Fail(TEXT("Unified VFX shapes, multi-layer recipe or timed burst lifecycle"));
+			return;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Arena] Prism PASS systems=11 sources=50 sprites=1452 rendered=%d"), bRender);
 		UE_LOG(LogERWFC, Log, TEXT("[Arena] Smoke boot PASS chamberParts=%d components=%d envActors=%d queenParts=%d weapons=%d"),
 			BootChamberParts, Chamber->GetRuntimeComponentCount(), Chamber->GetEnvironmentActorCount(),
 			Queen->GetAssembledPartCount(), WeaponSub->GetUnlockedWeaponCount());
@@ -413,7 +679,7 @@ void UArenaSmokeSubsystem::Tick(float DeltaTime)
 			return;
 		}
 		Lance->SetRelativeLocation(FVector::ZeroVector);
-		UERPrismVFX::UpdatePrism(Lance, {{FVector(-3530,-840,158), FVector(0,-280,108)}}, 82.f);
+		UERPrismVFX::UpdatePrism(Lance, {{FVector(-3530,-1050,158), FVector(0,-280,108)}}, 82.f);
 		PC->SetControlRotation(FRotator::ZeroRotator);
 		UE_LOG(LogERWFC, Log, TEXT("[Arena] Prism volley PASS 1->12->12->1 at 80 km"));
 		Go(1, Now);

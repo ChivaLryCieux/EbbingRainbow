@@ -1,31 +1,46 @@
 # VFX 特效图鉴与制作指南
 
-本页是全工程 VFX 的**主名册与资产总表**。核心名册采用 **表现名 · 核心算法** 命名：讨论画面用中文短名，在 UE 内容浏览器里按资产名搜索。`NS_*` 是 Niagara 系统，`M_*` 是母材质，`MI_*` 是材质实例。Prism 运行时按 `EERPrism` 枚举名拼接系统路径。
+本页是全工程 VFX 的**主名册、参数化组合架构与资产总表**。核心名册采用 **中文功能名（English Name） · 核心算法** 命名，不走文学化命名：讨论画面与功能时用中英文标准名，在 UE 内容浏览器里按资产名搜索。`NS_*` 是 Niagara 系统，`M_*` 是母材质，`MI_*` 是材质实例。Prism 运行时按 `EERPrism` 枚举名拼接系统路径。
 
 ## 核心 VFX 名册
 
-| 序号 | 全名 | 主要资产 | 画面辨识点 | 适用场景 |
+| 序号 | 名称与核心算法 | 主要资产 | 画面辨识点 | 适用场景 |
 | --- | --- | --- | --- | --- |
-| 1 | [熔星焰核 · 体积射线步进与涡流折射](#熔星焰核) | `NS_Pyre` | 紫焰与琥珀色熔流翻卷，厚片喷流撕裂成碎滴，外圈推开背景 | 反应炉、敌人蓄力、大型弹体 |
-| 2 | [鎏金涡痕 · 流场折射与褶皱高光](#鎏金涡痕) | `NS_Aurum` | 透明空气沿轴扭结，金白亮纹在褶面上断续掠过，金屑绕轴上升 | 遗物、神性信标、门框与空间裂隙 |
-| 3 | [裂频银索 · 双振子撕裂与像素消光](#裂频银索) | `NS_Zipline`、`MI_Zipline` | 黑白颗粒、横向故障撕裂与断续黑缺交替爆发，远看收束成抗锯齿细线 | 轨道能量柱滑索网、空间站穿梭索、卫星充能束 |
-| 4 | [赤曜焰脉 · 三维 fBm 域扭曲与亮脉提取](#赤曜焰脉) | `MI_OrbitalSun`、`MI_OrbitalCorona` | 黑红斑块间浮现橙赤色脉网，日面边缘先暗后亮，外圈附视线垂距日冕 | 阑宿五光球层与外冕 |
-| 5 | [永昼墨潮 · 双重域扭曲与分通道消光](#永昼墨潮) | `MI_GlacierCloudShell`、`M_GlacierAtmosphere` | 青黑与琥珀墨纹绕风暴眼回旋，穿云后远景按 RGB 分通道沉入蓝雾 | 冰川星云壳与大气消光 |
+| 1 | [体积熔焰球（Volumetric Plasma Orb） · 体积射线步进与涡流折射](#体积熔焰球) | `NS_Pyre` | 紫焰与琥珀色熔流翻卷，厚片喷流撕裂成碎滴，外圈推开背景 | 反应炉、敌人蓄力、大型弹体与爆心 |
+| 2 | [流场折射涡柱（Flow Refraction Vortex） · 流场折射与褶皱高光](#流场折射涡柱) | `NS_Aurum` | 透明空气沿轴扭结，亮纹在褶面上断续掠过，微粒绕轴上升 | 遗物、信标、门框与空间裂隙 |
+| 3 | [周期闪烁光束（Glitch Flicker Beam） · 双振子撕裂与像素消光](#周期闪烁光束) | `NS_Zipline`、`MI_Zipline` | 黑白颗粒、横向故障撕裂与断续黑缺交替爆发，远看收束成抗锯齿细线 | 轨道滑索网、空间站穿梭索、卫星充能束、电网与激光外鞘 |
+| 4 | [片状飞舞能量（Fluttering Energy Foils） · 解析三维翻滚薄片与薄膜高光](#第一阶段新原语) | `NS_Petals` | 暗色吸光金箔/残片沿三维涡流翻飞，掠过光照角时迸发高 HDR 镜面与薄膜虹彩闪光 | 敌人消散、圣匣碎片、环境花瓣/金箔与爆炸残片 |
+| 5 | [引力奇点与空间裂隙（Spatial Rift & Gravity Lens） · 暗核视界与色散爱因斯坦折射](#第一阶段新原语) | `NS_Distortion` | 绝对暗核搭配 RGB 色散光子环、宽域引力透镜弯曲背景及吸积/撕裂光丝（支持 `Polarity` 吸入/炸开） | 空间裂隙、引力奇点、重击空间坍缩与传送场 |
+| 6 | [分层爆轰内核（Layered Volumetric Blast） · 反色打击帧与体积燃烟侵蚀](#第一阶段新原语) | `NS_Detonation` | 极短暗核反色闪爆与星芒 → 16 步体积火球冷却转炭黑浓烟侵蚀 → 30 股爆焰 → 224 枚重力弧破片 | 导弹/手雷爆炸、Boss 重击与高能弹体爆轰 |
+| 7 | [受光体积烟雾与尘环（Lit Volumetric Smoke & Dust） · 伪三维法线定向受光与噪声侵蚀](#第一阶段新原语) | `NS_Plume` | 带明暗体积感与逆光银边（Silver-Lining）的翻滚浓烟，支持 `Mode=0` 上升烟柱与 `Mode=1` 贴地气浪尘环 | 爆炸滞留烟、Boss 踩地尘环、受损排烟与环境雾团 |
+| 8 | [对流恒星光球（Convective Photosphere） · 三维 fBm 域扭曲与亮脉提取](#对流恒星光球) | `MI_OrbitalSun`、`MI_OrbitalCorona` | 黑红斑块间浮现橙赤色脉网，日面边缘先暗后亮，外圈附视线垂距日冕 | 阑宿五光球层与外冕 |
+| 9 | [漩涡云壳与分通道大气（Vortex Cloud Shell & Spectral Fog） · 双重域扭曲与分通道消光](#漩涡云壳与分通道大气) | `MI_GlacierCloudShell`、`M_GlacierAtmosphere` | 青黑与琥珀墨纹绕风暴眼回旋，穿云后远景按 RGB 分通道沉入蓝雾 | 冰川星云壳与大气消光 |
 
-- **体系划分**：1–2 号属 [Prism 通用 Niagara 族](#其他-prism-系统)（另有 5 套基础系统在 `Lvl_Arena` 陈列）；3 号为轨道局部数组光束母体（亦是 Prism 发射器克隆原型）；4–5 号属[天体与大气着色器](#天体材质)。
-- **文档分工**：本页负责**主名册、算法原理、资产总盘点与收口规范**；枪口/命中火花、公转惯性随动、`UERLightFilaments`（浮尘/日珥/圣匣流光）及离线战斗烟测细节见[战斗与环境特效](Combat_VFX.md)；全屏厚涂风格见[厚涂手绘风格](Painterly_Style.md)。
+- **体系划分**：1–2、4–7 号属 [Prism 通用 Niagara 族](#其他-prism-原子模块)（另有 5 套基础原子模块，共 12 套统一参数化原语）；3 号为轨道局部数组光束母体（亦是 Prism 发射器克隆原型）；8–9 号属[天体与大气着色器](#天体材质)。1–7 号与 Prism 基础模块均已在 `Lvl_Arena` 10 展位长廊统一陈列。
+- **文档分工**：本页负责**主名册、算法原理、参数化组合架构、资产盘点与收口规范**；枪口/命中火花、公转惯性随动、`UERLightFilaments`（浮尘/日珥/圣匣流光）及离线战斗烟测细节见[战斗与环境特效](Combat_VFX.md)；全屏厚涂风格见[厚涂手绘风格](Painterly_Style.md)。
 
 ## Arena 预览
 
-打开 `/Game/Battle/Maps/Lvl_Arena`，开启编辑器实时视口，或在 Play 后原地转身 180°，退到唤醒线前看全排。沿出生点后墙从左至右是熔星焰核、鎏金涡痕、金环、光丝、光束。金环和光束末端共用一批余烬。
+打开 `/Game/Battle/Maps/Lvl_Arena`，开启编辑器实时视口，或在 Play 后原地转身 180°，退到唤醒线前看全排。沿出生点后墙共 **10 个对称展位**（中心 `X = -3530 cm`，间距 `420 cm`，中央 6 位 + 两侧翼各 2 位）：
 
-[展位布局](../../Source/EbbingRainbow/Arena/ArenaLayout.cpp)负责背板、铜杆和无碰撞展台。火球与光束末端另有无阴影补光。单独挂接 Niagara 系统时不带这些陈列物。编辑器预览使用瞬态组件。
+1. **第 1 展位（`Y = +1050`）**：体积熔焰球（`NS_Pyre`）
+2. **第 2 展位（`Y = +630`）**：流场折射涡柱（`NS_Aurum`）
+3. **第 3 展位（`Y = +210`）**：周期闪烁光束（`NS_Zipline`，3 段门架，背板带明暗分区）
+4. **第 4 展位（`Y = -210`）**：径向蓄力环（`NS_Aureole`）
+5. **第 5 展位（`Y = -630`）**：双螺旋能量丝（`NS_Helix`）
+6. **第 6 展位（`Y = -1050`）**：轴向能量光束（`NS_Lance`）
+7. **左翼 7 号位（`Y = +1470`）**：片状飞舞能量（`NS_Petals`，`SanctumGold` + 薄膜虹彩）
+8. **左翼 8 号位（`Y = +1890`）**：引力奇点与空间裂隙（`NS_Distortion`，`EbbingPrism` 暗核 + `Polarity=-1`）
+9. **右翼 9 号位（`Y = -1470`）**：分层爆轰内核（`NS_Detonation`，`VolcanicAmber` 2.4 秒循环展演）
+10. **右翼 10 号位（`Y = -1890`）**：受光体积烟雾（`NS_Plume`，`EbbingPrism` 逆光明暗背板）
 
-在 `/Game/EbbingRainbow/VFX/Prism` 双击 `NS_*` 预览独立系统。要看清折射，先确认半透明扭曲已启用，选有直线或纹理的背景，从正面和斜侧面观察。临时将折射层的 `Refraction` 设为 0，观察背景恢复原状，再还原参数。这样能单独判断空气扭曲的贡献。
+第 4 与第 6 展位末端共用一批漂移余烬粒子（`NS_Cinders`）。[展位布局](../../Source/EbbingRainbow/Arena/ArenaLayout.cpp)负责背板、铜杆、锚点基座和无碰撞展台，第 1、第 6 与第 9 展位另有无阴影补光；单独挂接 Niagara 系统时不带这些陈列物。编辑器预览使用瞬态组件（不弄脏 `.umap`）。
 
-## 熔星焰核
+在 `/Game/EbbingRainbow/VFX/Prism` 或 `/Game/Orbital/VFX` 双击 `NS_*` 可预览独立系统。要看清折射，先确认半透明扭曲已启用，选有直线或纹理的背景，从正面和斜侧面观察。临时将折射层的 `Refraction` 设为 0，观察背景恢复原状，再还原参数，即可单独判断空气扭曲的贡献。
 
-**第一展位** · `NS_Pyre` · `EERPrism::Pyre` · 局部中心 `(-3530, 840, 178)` cm。`WidthCm = 212`，折射面宽约 488 cm。用宽度等比缩放，`Axis` 保留非零默认值。
+## 体积熔焰球
+
+**第 1 展位** · Volumetric Plasma Orb · `NS_Pyre` · `EERPrism::Pyre` · 局部中心 `(-3530, 1050, 178)` cm。`WidthCm = 212`，折射面宽约 488 cm。用宽度等比缩放，`Axis` 保留非零默认值。
 
 **体积射线步进（Volume Ray Marching）**。面向相机的精灵承载[火核着色器](../../Scripts/VFX/Pyre.hlsl)。着色器沿视线穿过球体的弦，从前向后累积发光并衰减透射率。前层浓密的火丝会遮住后层，疏松处能看到更深的冷焰。按屏幕投影尺寸从小到大采用 8、14、24 步采样。
 
@@ -44,9 +59,9 @@
 
 **调试顺序**。先用 `Melt` 调出轮廓翻卷和冷热层次，再用 `SheetWidth` 拉开喷流与细碎飞沫的粗细差。最后调 `MicroRipple`。如果波纹吞掉球壳亮边，略降 `Refraction`。近看应能分辨前后火丝，退远后仍能看清球体轮廓。多个大火球重叠时需关注体积采样和半透明覆盖成本，密集弹幕可选 `NS_Lance` 或 `NS_Cinders`。
 
-## 鎏金涡痕
+## 流场折射涡柱
 
-**第二展位** · `NS_Aurum` · `EERPrism::Aurum` · 局部中心 `(-3530, 420, 158)` cm。`WidthCm = 168` 控制横向范围，`Axis = (0, 0, 270)` 的方向和长度决定轴向及高度。沿轴俯视时精灵朝向容易失稳，主观察方向宜与轴线错开。
+**第 2 展位** · Flow Refraction Vortex · `NS_Aurum` · `EERPrism::Aurum` · 局部中心 `(-3530, 630, 158)` cm。`WidthCm = 168` 控制横向范围，`Axis = (0, 0, 270)` 的方向和长度决定轴向及高度。沿轴俯视时精灵朝向容易失稳，主观察方向宜与轴线错开。
 
 **流场折射与褶皱高光**。[主材质](../../Scripts/VFX/Aurum.hlsl)在一张沿轴对齐的精灵上实现以下过程。
 
@@ -66,9 +81,9 @@
 
 **调试顺序**。先降低 `Gilding`，用背板竖线检查中心扭结和上下收束，再用 `Wrinkles` 调细纹。逐步恢复 `Gilding`，直到亮纹贴着弯折处闪现，空隙里仍能看清铜杆。最后调金屑亮度，避免碎光盖过主涡。用于低调的环境标记时，可一并降低主体 `Radiance` 与 `Refraction`。
 
-## 裂频银索
+## 周期闪烁光束
 
-**名册第三** · `/Game/Orbital/VFX/NS_Zipline` · `MI_Zipline` → `M_Zipline`。整套局部空间数组发射器（`User.Centers` / `User.Axes` / `User.Style`）最初即为此效果设计，也是全部 Prism 系统的克隆母体。当前已在 `Lvl_Cosmos` 四处实装：
+**第 3 展位** · Glitch Flicker Beam · `/Game/Orbital/VFX/NS_Zipline` · `MI_Zipline` → `M_Zipline` · 展厅局部中心 `(-3530, 210, 158)` cm（展示 3 段门架：`280 cm` 与 `232 cm` 两根竖线 + `235 cm` 顶跨，`User.Style = (1, 1, 1, 0.55)`）。整套局部空间数组发射器（`User.Centers` / `User.Axes` / `User.Style`）最初即为此效果设计，也是全部 Prism 系统的克隆母体。当前除 `Lvl_Arena` 展厅外，已在 `Lvl_Cosmos` 四处实装：
 
 | 部署位置 | C++ 入口 | 线段规模与用途 |
 | --- | --- | --- |
@@ -88,28 +103,70 @@
 | 入口 | 参数 | 默认 / 范围 | 画面作用 |
 | --- | --- | --- | --- |
 | 细节面板 `ZiplineVisuals` → `User.Style` | `Jitter` / `Tempo` / `Brightness` / `Width` | 均默认 `1`（宽度 `0.35–1.8`） | 分别映射 RGBA：横向错位幅度、故障流速、整体发光亮度、线宽倍率（不影响搭乘判定） |
-| `MI_Zipline`（`Signal` 组） | `Grain` / `Tearing` / `Blackout` / `Surge` | 均默认 `1`（`Surge` 上限 `3`） | 细粒度颗粒对比、横向撕裂强度、黑色缺块比例、爆发尖峰亮度 |
+| `MI_Zipline`（`Signal` 组） | `Grain` / `Tearing` / `Blackout` / `Surge` / `Tint` | 标量默认 `1`，`Tint` 默认纯白 `(1,1,1)` | 细粒度颗粒对比、横向撕裂强度、黑色缺块比例、爆发尖峰亮度、全局默认色调 |
+| 统一接口按实例染色（CPD Slot 0） | `InstanceTint`（`FERVFXParams::Palette` / `CustomTint`） | 默认 `Alpha = 0`（沿用 `Tint`） | 通过 `SetCustomPrimitiveDataVector4(0, (R,G,B,1))` 单独染色，零 MID 分配且不影响轨道滑索黑白原色 |
 
 **重建与验证**。日常调色直接编辑 `MI_Zipline` 或关卡 `ZiplineVisuals`（详见[滑索光束调参](../Orbital/Orbital_Runtime.md#滑索光束调参)）；仅修改 HLSL 时在编辑器执行 `Scripts/Orbital/build_zipline_material.py`。全量构建后运行 `& ./Scripts/Orbital/orbital_smoke.ps1 -OasisGameplayTest -RenderVFX`，核对日志 `Zipline Niagara PASS`（校验 27 段存活数及端点还原误差）；圣匣与子午环站分别由 `-ReliquaryOnly` 与默认 `orbital_smoke.ps1` 校验。
 
-## 其他 Prism 系统
+## 第一阶段新原语
 
-| 系统 | 形态及用途 | 展示宽 × 高或长度（cm） |
-| --- | --- | --- |
-| `NS_Mirage` | 蓝白边缘和循环扩散的折射波，适合传送场和护盾 | 保留为独立资产 |
-| `NS_Aureole` | 金色弧光、放射纹和压力波，适合敌人蓄力 | 336 × 336 |
-| `NS_Helix` | 交织的玫紫光丝，适合拾取物和能量核 | 260 × 260 |
-| `NS_Lance` | 沿轴传输的紫色光束，适合串联两点或批量弹迹 | 82 × 300 |
-| `NS_Cinders` | 局部漂移的火星，适合火源、能量泄漏及命中余辉 | 7 × 6–21 |
+为提升至《遗迹2》/《33号远征队》级高反差实体与体积质感，第一阶段新增 4 套多层 Niagara 原语（统一接入零 MID CustomPrimitiveData 4 槽三段色板与 `User.Control` 动力学总线，位于 `/Game/EbbingRainbow/VFX/Prism/`）：
+
+| 资产 | 每源粒子与渲染分层 | 动力学参数（`FERVFXParams` / `User.Control`） | 源码与材质 |
+| --- | --- | --- | --- |
+| `NS_Petals` | 256 粒子 = 192 枚解析三维翻滚薄片（`AlphaComposite`）+ 64 枚闪烁微尘（`Additive`） | `Mode=0` 三维涡流飘舞 / `Mode=1` 爆散拖滞；`Polarity=-1` 向心卷入；`Iridescence` 调薄膜虹彩边 | [configure_phase1_vfx.py](../../Scripts/VFX/configure_phase1_vfx.py) · [Petals.hlsl](../../Scripts/VFX/Petals.hlsl) · [PetalsMote.hlsl](../../Scripts/VFX/PetalsMote.hlsl) |
+| `NS_Distortion` | 128 粒子 = 1 暗核色散视界 + 1 宽域爱因斯坦折射透镜（`RM_2D_OFFSET`）+ 126 枚速度拉伸光丝 | `Polarity=-1` 引力奇点吸入 / `Polarity=+1` 裂隙斥力炸开；`Progress 0..1` 驱动一次性开裂收束 | [DistortionCore.hlsl](../../Scripts/VFX/DistortionCore.hlsl) · [DistortionLens.hlsl](../../Scripts/VFX/DistortionLens.hlsl) · [DistortionSliver.hlsl](../../Scripts/VFX/DistortionSliver.hlsl) |
+| `NS_Detonation` | 256 粒子 = 1 反色打击帧闪爆 + 1 十六步体积火球转烟（复用 `T_PyreVolume`）+ 30 股爆焰 + 224 枚重力弧破片 | `Progress<0` 自动 2.4 秒循环展演；`Progress 0..1` 绑定爆发子系统单次引爆 | [DetonationFlash.hlsl](../../Scripts/VFX/DetonationFlash.hlsl) · [DetonationCore.hlsl](../../Scripts/VFX/DetonationCore.hlsl) · [DetonationJet.hlsl](../../Scripts/VFX/DetonationJet.hlsl) · [DetonationSpark.hlsl](../../Scripts/VFX/DetonationSpark.hlsl) |
+| `NS_Plume` | 128 粒子 = 96 团伪三维法线受光浓烟（`Translucent` + 28 cm 软深度淡出）+ 32 枚逆光余烬灰片 | `Mode=0` 沿 `Axis` 上升翻滚烟柱 / `Mode=1` 贴地扩张气浪尘环 | [PlumeSmoke.hlsl](../../Scripts/VFX/PlumeSmoke.hlsl) · [PlumeAsh.hlsl](../../Scripts/VFX/PlumeAsh.hlsl) |
+
+## 其他 Prism 原子模块
+
+| 资产 | 中文功能名（English Name） | 形态及用途 | Arena 展位与展示尺寸（cm） |
+| --- | --- | --- | --- |
+| `NS_Mirage` | 折射波场（Refraction Field） | 蓝白边缘和循环扩散的折射波，适合传送场、护盾与冲击波外圈 | 保留为独立资产 |
+| `NS_Aureole` | 径向蓄力环（Radial Charge Ring） | 放射弧光、径向纹与压力波，适合敌人蓄力、地面预警与阵法环 | 第 4 展位 · 336 × 336 |
+| `NS_Helix` | 双螺旋能量丝（Helical Energy Core） | 交织螺旋光丝，适合拾取物、能量核与充能导管 | 第 5 展位 · 260 × 260 |
+| `NS_Lance` | 轴向能量光束（Axial Energy Beam） | 沿轴高速传输的定向光束，适合串联两点、激光炮与批量弹迹 | 第 6 展位 · 82 × 300 |
+| `NS_Cinders` | 漂移余烬粒子（Drifting Embers） | 局部漂移的微粒/火星，适合火源、能量泄漏、蓄力吸聚及命中余辉 | 第 4 & 6 展位共用 · 7 × 6–21 |
 
 这些系统的同名 `MI_*` 用 `Hue` 和 `Hot` 控制外层及亮芯，`Radiance` 控制发光，`Rate` 控制流速，`Detail` 控制细节。
+
+## 统一参数化 + 组合化 VFX 架构（已实装）
+
+全工程通用 VFX 已抽象为位于 `Source/EbbingRainbow/Environment/` 的统一顶层接口（零跨模块依赖，所有关卡与蓝图可直接调用），按 **四维正交模型** 驱动：
+
+```text
+复合特效 = 原子内核（EERVFXPrimitive） × 配色方案（EERVFXPalette） × 几何形态（Shape Builder） × 多层配方与生命周期（FERVFXLayerSpec / UERVFXRecipe）
+```
+
+### 核心源码与抽象层次
+
+| 文件 | 职责 |
+| --- | --- |
+| [`ERVFXTypes.h`](../../Source/EbbingRainbow/Environment/ERVFXTypes.h) | 定义 `EERVFXPrimitive`（12 个原子：11 Prism + `GlitchBeam`）、`FERVFXPaletteColors`（三段语义色板：Core 亮芯 / Primary 主色 / Dark 暗部 + 薄膜虹彩权重）、`EERVFXPalette`（含标志性 `EbbingPrism`）、`FERVFXParams`（含 `Polarity` / `Mode` / `Progress` / `Iridescence` / `SeedOffset`）、`FERVFXShapeDesc`（含 `Cone` / `BoxVolume`）、`FERVFXLayerSpec`（含 `TailSeconds` / `bSoftDeactivate` 软停尾韵）与 `FERVFXHandle` |
+| [`ERVFXLibrary.h`](../../Source/EbbingRainbow/Environment/ERVFXLibrary.h) / [`.cpp`](../../Source/EbbingRainbow/Environment/ERVFXLibrary.cpp) | **统一入口、零 MID 四槽 CPD 总线与几何构造器**：<br>• 几何构造：`MakePoint`、`MakeSegment`、`MakePolyline`、`MakeNetwork`、`MakeRing`、`MakeArc`、`MakeCylinderShell`、`MakeRadialBurst`、`MakeCone`、`MakeBoxVolume`、`BuildShape`<br>• 零 MID 四槽 CPD 映射：`Slot 0 (0..3)` Primary + Override、`Slot 1 (4..7)` Core + Iridescence、`Slot 2 (8..11)` Dark + Polarity、`Slot 3 (12..15)` Progress/Gain/Mode/SeedOffset，并同步 `User.Control`<br>• 多层配方：`AttachLayers`、`AttachRecipe`、`UpdateHandleLayer`、`StopHandle`<br>• 内置配方工厂：`MakeBeaconRecipe`、`MakeChargeRingRecipe`、`MakeBeamSweepRecipe`、`MakeShockwaveBurstRecipe`、`MakeDetonationRecipe`、`MakeSingularityRecipe`、`MakeAmbientDriftRecipe` |
+| [`ERVFXSubsystem.h`](../../Source/EbbingRainbow/Environment/ERVFXSubsystem.h) / [`.cpp`](../../Source/EbbingRainbow/Environment/ERVFXSubsystem.cpp) | **一次性爆发调度子系统**（`UTickableWorldSubsystem`，零空载 Tick，上限 64 并发）：按每层的 `DelaySeconds`、`DurationSeconds`、`FadeInFraction` / `FadeOutFraction`、`EndScaleMultiplier` 与 `TailSeconds`/`bSoftDeactivate`（软停 `Deactivate()` + 尾韵平滑淡出）自动驱动 `Progress` 并在结束后销毁瞬态组件；挂接在目标参考系 `Parent` 下，天然随天体双精度公转 |
+
+### 跨领域组合范例（内置预设）
+
+| 内置配方 / 场景 | 领域 | 原子组合 × 几何形态 × 配色 |
+| --- | --- | --- |
+| `MakeBeaconRecipe`（遗物 / 信标 / 空间裂隙） | 场景 | `Aurum`（轴柱） + `Helix`（内核） + `Cinders`（慢漂点云），按 `Palette` 换色 |
+| `MakeChargeRingRecipe`（蓄力预警） | 敌人/Boss | `Aureole`（蓄力环） + `Cinders`（外圈微粒），支持常驻或定时淡出 |
+| `MakeBeamSweepRecipe`（扫射激光 / 重型光束） | 敌人/武器 | `Lance`（主光束） + `GlitchBeam`（CPD 染色故障外鞘） + 末端 `Cinders` |
+| `MakeShockwaveBurstRecipe`（一次性冲击波爆发） | 敌人/爆破 | `Mirage`（扩张折射波） + `Aureole`（扩张压力环） + 错峰 `Cinders`（自动回收） |
+| `MakeDetonationRecipe`（分层爆轰与软停余烟） | 武器/Boss | `Detonation`（打击帧+体积火球） + `Distortion`（色散冲击透镜） + `Plume`（贴地尘环 + 软停余烟） + `Petals`（爆散翻滚残片） |
+| `MakeSingularityRecipe`（引力奇点 / 空间裂隙） | 场景/敌人 | `Distortion`（`Polarity=-1` 暗核奇点） + `Petals`（向心卷入金箔/虹片） + `Plume`（暗色旋雾） |
+| `MakeAmbientDriftRecipe`（空间级漂浮氛围） | 环境 | `BoxVolume` 区域内 `Petals`（漂浮金箔/花瓣） + `Plume`（轻薄受光雾团） |
+
+> 注：底层 [`UERPrismVFX`](../../Source/EbbingRainbow/Environment/ERPrismVFX.h) 保持 100% 向后兼容；新代码与蓝图统一优先调用 `UERVFXLibrary` 与 `UERVFXSubsystem`。[`ArenaLayout.cpp`](../../Source/EbbingRainbow/Arena/ArenaLayout.cpp) 展厅已切换至 `UERVFXLibrary`。
 
 ## 蓝图和 C++ 接入
 
 Niagara 负责粒子的生成、局部运动和分层渲染，HLSL 材质负责流动、发光和折射。[C++ 蓝图函数库](../../Source/EbbingRainbow/Environment/ERPrismVFX.h)提供 `Attach Prism` 和 `Update Prism` 两个节点。建筑、敌人骨骼挂点或武器弹幕都可使用同一接口。
 
 1. **挂接**。给 `AttachPrism` 传入父场景组件、`EERPrism` 类型和非空的 `FERPrismSprite` 数组，保存返回的 Niagara 组件。每个源的 `Center` 和 `Axis` 使用父组件局部空间，单位为厘米。`Axis` 必须非零。普通精灵用轴长作为高度，余烬用不同轴长错开相位。光束连接 A、B 时，中心填 `(A+B)/2`，轴填 `B-A`。
-2. **调色与缩放**。每批共用正数 `WidthCm`、线性颜色 `Tint` 和亮度倍率 `Gain`，接口默认分别为 144、白色和 1。需要不同外观时可分批。修改 `MI_*` 会影响所有引用它的实例。熔星焰核和鎏金涡痕用 `Particles.DynamicMaterialParameter.x` 传入 `Emitter.Age`，材质 `Rate` 只调整材质动画，金屑公转等粒子运动由 Niagara 更新栈控制。
+2. **调色与缩放**。每批共用正数 `WidthCm`、线性颜色 `Tint` 和亮度倍率 `Gain`，接口默认分别为 144、白色和 1。需要不同外观时可分批。修改 `MI_*` 会影响所有引用它的实例。体积熔焰球（`NS_Pyre`）和流场折射涡柱（`NS_Aurum`）用 `Particles.DynamicMaterialParameter.x` 传入 `Emitter.Age`，材质 `Rate` 只调整材质动画，微粒公转等粒子运动由 Niagara 更新栈控制。
 3. **更新与回收**。父节点整体移动无需重传数据。相对位置改变时调用 `UpdatePrism`，源数不变且组件处于激活状态时复用现有粒子。数量变化时重新初始化，传空数组立即停止，传回非空数组可以恢复。组件随拥有者销毁。对象池回收时应停止或销毁组件。
 
 [运行时实现](../../Source/EbbingRainbow/Environment/ERPrismVFX.cpp)按索引配对 `User.Centers` 和 `User.Axes`，局部位置数组关闭 LWC 重定位。`User.Style.rgb = Tint.rgb × max(Gain, 0)`，Alpha 存宽度倍率，余烬基准 7 cm，其余 144 cm。共享流场 `T_ERFlow` 的 RG 存平铺速度，B 存扰动密度。材质使用局部 UV，远处减弱细节与折射，交界处按深度淡出。
@@ -129,7 +186,7 @@ $script = Join-Path $Proj 'Scripts/VFX/build_prism.py'
 & $EditorCmdExe $UProject -run=pythonscript "-script=$script" -unattended -AllowCommandletRendering -RenderOffscreen -nosound -nop4 -NoSourceControl
 ```
 
-### 重建熔星焰核
+### 重建体积熔焰球（`NS_Pyre`）
 
 在工程已打开且 SteerAgents 已连接时执行。[配置脚本](../../Scripts/VFX/configure_pyre.py)修改编辑器内存中的粒子栈，[材质脚本](../../Scripts/VFX/build_pyre.py)绑定四个渲染器并保存。只改 HLSL 时执行最后一行即可。已有体积图默认复用，重新烘焙后需给 `run_path` 增加 `init_globals={'REIMPORT': True}` 才会重新导入。
 
@@ -139,12 +196,22 @@ python Scripts/VFX/configure_pyre.py
 python -m steeragents exec-py --timeout 180 "import unreal as u, pathlib, runpy; runpy.run_path(str(pathlib.Path(u.Paths.project_dir()).resolve()/'Scripts/VFX/build_pyre.py'), run_name='__main__')"
 ```
 
-### 重建鎏金涡痕
+### 重建流场折射涡柱（`NS_Aurum`）
 
 首次创建时先执行下方命令生成 `NS_Aurum` 基础系统，再运行 `python Scripts/VFX/configure_aurum.py` 配置粒子栈，随后再次执行下方命令，由[材质脚本](../../Scripts/VFX/build_aurum.py)绑定两个渲染器并保存。只改 HLSL 时执行下方命令一次即可。
 
 ```powershell
 python -m steeragents exec-py --timeout 180 "import unreal as u, pathlib, runpy; runpy.run_path(str(pathlib.Path(u.Paths.project_dir()).resolve()/'Scripts/VFX/build_aurum.py'), run_name='__main__')"
+```
+
+### 重建第一阶段 4 套新原语（`NS_Petals` / `NS_Distortion` / `NS_Detonation` / `NS_Plume`）
+
+在编辑器已打开且 SteerAgents 已连接时执行（首次创建先跑带 `BOOTSTRAP=True` 的第一行；只改 HLSL 时只执行最后一行即可）：
+
+```powershell
+python -m steeragents exec-py --timeout 180 "import unreal as u, pathlib, runpy; runpy.run_path(str(pathlib.Path(u.Paths.project_dir()).resolve()/'Scripts/VFX/build_phase1_vfx.py'), init_globals={'BOOTSTRAP': True}, run_name='__main__')"
+python Scripts/VFX/configure_phase1_vfx.py
+python -m steeragents exec-py --timeout 180 "import unreal as u, pathlib, runpy; runpy.run_path(str(pathlib.Path(u.Paths.project_dir()).resolve()/'Scripts/VFX/build_phase1_vfx.py'), run_name='__main__')"
 ```
 
 ## Prism 验证
@@ -153,18 +220,18 @@ python -m steeragents exec-py --timeout 180 "import unreal as u, pathlib, runpy;
 
 | 工程根目录命令 | 日志与检查项 |
 | --- | --- |
-| `& ./Scripts/Arena/arena_smoke.ps1` | `Saved/Logs/ArenaSmoke.log` 中检查 `Prism PASS`、`Smoke PASS` |
-| `& ./Scripts/Arena/arena_smoke.ps1 -RenderVFX` | `Saved/Logs/ArenaSmokeRender.log` 中检查 `Pyre layers=1/1/60/450`、`Aurum PASS lens=1 dust=127`、`Prism PASS systems=6 sources=43 sprites=681 rendered=1`、`Prism volley PASS`、`Smoke PASS` |
+| `& ./Scripts/Arena/arena_smoke.ps1` | `Saved/Logs/ArenaSmoke.log` 中检查 `UnifiedVFX PASS shapes=11 ... softTail=1`、`Prism PASS systems=11 sources=50 sprites=1452`、`Smoke PASS` |
+| `& ./Scripts/Arena/arena_smoke.ps1 -RenderVFX` | `Saved/Logs/ArenaSmokeRender.log` 中检查 `Pyre layers=1/1/60/450`、`Aurum PASS lens=1 dust=127`、`Zipline PASS segments=3`、`Petals PASS foils=192 motes=64`、`Distortion PASS core=1 lens=1 slivers=126`、`Detonation PASS layers=1/1/30/224`、`Plume PASS smoke=96 ash=32`、`UnifiedVFX PASS shapes=11 recipeLayers=3 softTail=1 burstAutoClean=1 rendered=1`、`Prism PASS systems=11 sources=50 sprites=1452 rendered=1`、`Prism volley PASS`、`Smoke PASS` |
 
-七套系统中，`NS_Mirage` 只保留独立资产。展厅五个主展位加一批余烬，共六个系统。离屏测试覆盖分层、粒子位置、尺寸、空间分布及远原点弹幕更新。最终的折射细节、泛光、运动连续性和 GPU 帧耗需在实机上检查。
+十二套统一原语中，`NS_Mirage` 保留为独立资产；展厅十个主展位（含 `NS_Zipline` 三段门架及第一阶段 4 套侧翼新原语）加一批余烬，共十一个系统。离屏测试覆盖分层、粒子位置、尺寸、空间分布、软停爆发尾韵及远原点弹幕更新。最终的折射细节、泛光、运动连续性和 GPU 帧耗需在实机上检查。
 
 ## 天体材质
 
 两套效果使用 `/Game/Orbital/Materials` 下的 UE 材质，HLSL 源码嵌在各自的 Python 生成脚本中。下列数值为脚本默认值，查看关卡效果时以组件绑定的材质实例和运行时参数为准。
 
-### 赤曜焰脉
+### 对流恒星光球
 
-**阑宿五太阳表层** · `PhotosphereMesh` → `MI_OrbitalSun` → `M_OrbitalSun`。从轨道看，黑子压住大片暗红底色，橙赤亮脉沿颗粒边界连成网。接近日轮边缘时，表面逐渐变暗，最外缘留一线炽光。
+**阑宿五太阳表层** · Convective Photosphere · `PhotosphereMesh` → `MI_OrbitalSun` → `M_OrbitalSun`。从轨道看，黑子压住大片暗红底色，橙赤亮脉沿颗粒边界连成网。接近日轮边缘时，表面逐渐变暗，最外缘留一线炽光。
 
 **三维 fBm 域扭曲与亮脉提取**。[光球着色器](../../Scripts/Orbital/build_sun_visuals.py)的 `SUN_SHADER_CODE` 在不透明、无光照球面上直接生成纹理。
 
@@ -176,9 +243,9 @@ python -m steeragents exec-py --timeout 180 "import unreal as u, pathlib, runpy;
 
 **分层验收**。绕行观察球面是否连续，黑子内部应保留暗区，主脉与细裂纹应能分辨。轮廓外的光晕由 [`CoronaMesh`](../../Source/EbbingRainbow/Orbital/World/OrbitalSolarSystem.cpp) 上的 `MI_OrbitalCorona` 绘制，按视线到星心的垂距计算衰减。调外部耀斑用 `FlareScale`，独立拱形日珥见[天窗与日珥](Combat_VFX.md#天窗与日珥)。重跑 `build_sun_visuals.py` 会把脚本中的标量和颜色重新写入两个太阳材质实例，重建前应记录要保留的调色。
 
-### 永昼墨潮
+### 漩涡云壳与分通道大气
 
-**冰川星大气** · `Planet_Glacier`。从轨道看，青黑、深青、青绿、琥珀、乳白五色沿风暴眼卷成墨纹。穿过云壳后，抬头仍能看到暖色流纹，平视时远处建筑先褪去暖色，近处座舱保持清晰。
+**冰川星大气** · Vortex Cloud Shell & Spectral Fog · `Planet_Glacier`。从轨道看，青黑、深青、青绿、琥珀、乳白五色沿风暴眼卷成墨纹。穿过云壳后，抬头仍能看到暖色流纹，平视时远处建筑先褪去暖色，近处座舱保持清晰。
 
 | 视觉层 | 材质 | 核心算法与作用 |
 | --- | --- | --- |
@@ -270,4 +337,4 @@ python -m steeragents exec-py --timeout 180 "import unreal as u, pathlib, runpy;
    - `Environment/`：跨天体共享的环境特效材质与系统。
    - 天体/载具/武器强耦合的专有材质（如太阳、冰川大气、单枪专属弹迹、滑索现行 `/Game/Orbital/VFX/`）保持随模块就近存放，**但在本页总名册或盘点表登记**，不再放任新增「无主着色器」。
 2. **禁止继续扩展占位拼装**：新 Boss 技能、遗物信标、空间裂隙优先通过 `UERPrismVFX::AttachPrism` 接入已有的 7 套 Prism 系统或复用 `NS_Zipline`，不再新增 `BasicShape + M_OrbitalGlow/M_Voxel_Glow` 的临时特效。
-3. **文档真相源单一化**：新增完整 VFX 时按 **表现名 · 核心算法** 编入本页核心名册；修改/删除材质资产（如之前的 `M_GlacierCloudSea`）须同步更新本页与对应生成脚本。
+3. **文档真相源单一化**：新增完整 VFX 时按 **中文功能名（English Name） · 核心算法** 编入本页核心名册；修改/删除材质资产（如之前的 `M_GlacierCloudSea`）须同步更新本页与对应生成脚本。
