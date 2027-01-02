@@ -8,17 +8,18 @@
 ### 采用方案：确定性烘焙球面高度图 + Cube-Sphere 焊接碰撞体 + 双尺度三平面材质
 1. **无随机固定两颗星球（`Scripts/Orbital/bake_orbital_heights.py`）**：
    - 离线生成两份固定 `512 × 257` 16-bit 无符号小端序等距圆柱高度图：`Content/Orbital/Heights/glacier.u16`（冰川星）与 `caldera.u16`（赤砾星），零 RNG、与关卡种子解耦。
-   - **冰川星（Glacier）**：多倍频折叠岩层、阶梯断层（`terrace`）、主断裂冰峡谷、极地环盆，并在南北两极保留平坦的观测台着陆带。
+   - **冰川星（Glacier）**。原图保留折叠岩层、阶梯断层、冰峡谷与极地观测站。加载后由 `PrepareGlacierSite` 处理遗迹地基，`Offset` 在插值后调用 [SculptOffsetM](../../Source/EbbingRainbow/Orbital/Glacier/OrbitalGlacierOcean.cpp) 形成大陆架和海盆。沉城、两极与四个石碑岛周围平滑衔接原地貌。改海域时无需重烘高度图。
    - **赤砾星（Caldera）**：阶梯火山台地、12 座多层撞击陨石坑与中央隆起峰，并在 `-X` 观测台点与 `+Z` 极点保留平稳着陆区。
 2. **渲染与物理同源拓扑（`OrbitalTerrain.cpp` / `OrbitalTerrainMesh.h`）**：
    - 使用立方体投影球（Cube-Sphere）并在置换前通过整数键焊接 12 条棱与 8 个顶点，消除接缝与法线撕裂；按短对角线剖分破碎坡面。
    - `UOrbitalTerrainMesh::IdentifySurface` 基于顶点位置与三角索引计算 Blake3 哈希作为 `GetMeshId()`，确保每颗星球拥有独立的 Chaos 碰撞体缓存，避免跨星球复用错误半径。
    - `AOrbitalGravityZone::GetSurfaceRadiusAt` 直接采样同一份高度数据，保证高空重力衰减与真实地表高度严格一致。
+   - [冰川星海洋](Orbital_Planets.md#35-永昼之海--从冰林到废弃航母)复用岩体索引并将顶点投影到静水球面。查询地表半径仍返回岩体，水面起伏由 `OrbitalGlacierOcean::SampleHeightM` 给出。水面无碰撞，浮力与落水交互留给 B8。
 3. **随天体运动的地表材质**。两颗行星都从 `LocalPosition(Primitive)` 和局部顶点法线投影，在局部空间合成凹凸后转回世界空间参与光照。
    - **赤砾星外壳**。完整球壳和破碎后的最外层岩板共用 `/Game/Orbital/Materials/M_CalderaRegolith`。地貌图 `T_CalderaGeology`（4096 × 2048）全星只铺一遍。RG 记录向东、向北的法线偏移，B 控制暗红至浅橙的色阶，A 控制岩石裸露度。烘焙复用高度图的 12 处撞击位置，新增小坑和沙丘仅影响着色。球面横向循环、纵向钳制，用方向导数处理经线接缝。
    - **近景与断面**。砂砾与岩石各用一组三平面投影，尺度为 2.73 m 和 6.19 m，两组旋转错开并弯曲采样坐标。顶点色 R 表示相对高度，G 表示坡度或断面，B 只在井底和断层热缝发光。预览和运行时都由 `CreateRegolithMID` 设置 `MetresPerUnit`。在 [着色代码](../../Scripts/Orbital/caldera_regolith.hlsl) 中调颜色，材质参数 `SurfaceRelief` 和 `SandRipples` 分别控制凹凸和细沙纹强度。
    - **冰川星和赤砾星内层**。保留 `M_OrbitalStrata` 的 285 cm 和 1450 cm 双尺度投影。冰川星使用 `TEX_MWAM_Snow_col` / `TEX_MWAM_Snow_nrm` 与高光冰盆（粗糙度 0.18–0.52），陡坡切入 `T_Rock_2` 暗色基岩峭壁。赤砾星内层继续使用赭铜与靛蓝两套岩层参数。
-   - 轨道建筑独立使用 `M_OrbitalPrecast`、`M_OrbitalAshlar`、`M_OrbitalInlay` 和 `M_OrbitalGlow`。投影跟随整个 ISM 组件，避免单个立方体缩放拉伸模板缝。白石和黑石的选面法线也要转换到组件空间，否则自转会切换贴图轴。圣殿的棱镜和水波分支不用于轨道。第五轨道圣匣内部的共享构建器也切换到这组材质，并补上 `M_OrbitalTempleBark` / `M_OrbitalTempleSilver` / `M_OrbitalTemplePearl` / `M_OrbitalTempleOrbit` / `M_OrbitalTempleSpectrum` 与 `MI_OrbitalGroundCover` / `MI_OrbitalTreeLeaves` 的逐槽替换，避免公转时世界坐标采样造成纹理滑动。
+   - 轨道建筑独立使用 `M_OrbitalPrecast`、`M_OrbitalAshlar`、`M_OrbitalInlay` 和 `M_OrbitalGlow`。投影跟随整个 ISM 组件，避免单个立方体缩放拉伸模板缝。白石和黑石的选面法线也要转换到组件空间，否则自转会切换贴图轴。圣殿的棱镜和水波分支不用于轨道。第五轨道圣匣内部的共享构建器也切换到这组材质，并补上 `M_OrbitalTempleBark` / `M_OrbitalTempleOrbit` / `M_OrbitalTempleSpectrum` 与 `MI_OrbitalGroundCover` / `MI_OrbitalTreeLeaves` 的逐槽替换，避免公转时世界坐标采样造成纹理滑动。
 
 ---
 

@@ -15,7 +15,7 @@ class UStaticMeshComponent;
 /**
  * Glacier atmosphere controller:
  * owns the bounded spherical-shell fog post-process, distant storm-eye cloud shell,
- * rising/falling tidal cloud sea, ice-crystal airflow streamers, and high-tide storm arcs.
+ * tidal fog density, ice-crystal airflow streamers, and high-tide storm arcs.
  */
 UCLASS()
 class EBBINGRAINBOW_API AOrbitalGlacierAtmosphere : public AActor
@@ -27,6 +27,7 @@ public:
 
 	void Configure(float InSurfaceRadiusCm, float InGroundRadiusCm, float InOuterRadiusCm);
 	void BindDustRing(UPrimitiveComponent* Ring, const FVector& SunLocation);
+	void BindOcean(UPrimitiveComponent* Surface) { Ocean = Surface; }
 	void Update(double SimTimeSeconds, const FVector& SunWorldLocation, const FVector& ViewerWorldLocation);
 
 	OrbitalGlacierSite::FGlacierAtmosphereSample SampleAtWorld(const FVector& WorldPoint, double SimTimeSeconds) const;
@@ -37,7 +38,10 @@ public:
 	static void UpdateMist(UMaterialInstanceDynamic& Mist, const FTransform& Planet, const FVector& SunLocation,
 		double SurfaceCm, double GroundCm, double OuterCm, const OrbitalGlacierSite::FGlacierTideState& Tide);
 
-	float GetCurrentCloudSeaRadiusCm() const { return CurrentCloudSeaRadiusCm; }
+	double GetTideRadiusCm() const
+	{
+		return GroundRadiusCm + LastTide.TideHeightM * SurfaceRadiusCm / OrbitalGlacierSite::ReferenceRadius;
+	}
 	double GetCloudShellRadiusCm() const
 	{
 		return OrbitalGlacierSite::ShellRadiusCm(SurfaceRadiusCm, LastTide);
@@ -49,12 +53,11 @@ public:
 
 private:
 	TWeakObjectPtr<UPrimitiveComponent> DustRing;
-	float SurfaceRadiusCm = 22275.f;
-	float GroundRadiusCm = 22275.f;
-	float OuterRadiusCm = 43200.f;
-	float CurrentCloudSeaRadiusCm = 24275.f;
+	TWeakObjectPtr<UPrimitiveComponent> Ocean;
+	float SurfaceRadiusCm = float(OrbitalGlacierSite::ReferenceRadius * 100.);
+	float GroundRadiusCm = SurfaceRadiusCm;
+	float OuterRadiusCm = float(OrbitalGlacierSite::OuterRadiusM * 100.);
 	double LastCloudShellScale = -1.0;
-	float LastCloudSeaScale = -1.f;
 	OrbitalGlacierSite::FGlacierTideState LastTide;
 
 	UPROPERTY(VisibleAnywhere, Category = "Glacier")
@@ -68,15 +71,6 @@ private:
 
 	UPROPERTY(Transient, DuplicateTransient)
 	TObjectPtr<UStaticMeshComponent> CloudShellMesh;
-
-	UPROPERTY(Transient, DuplicateTransient)
-	TObjectPtr<UMaterialInstanceDynamic> CloudShellMID;
-
-	UPROPERTY(Transient, DuplicateTransient)
-	TObjectPtr<UStaticMeshComponent> CloudSeaMesh;
-
-	UPROPERTY(Transient, DuplicateTransient)
-	TObjectPtr<UMaterialInstanceDynamic> CloudSeaMID;
 
 	UPROPERTY(Transient, DuplicateTransient)
 	TObjectPtr<USceneComponent> StreamerRoot;

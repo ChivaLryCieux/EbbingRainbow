@@ -28,8 +28,6 @@ namespace
 		if (Name == TEXT("M_TempleInlay")) return TEXT("/Game/Orbital/Materials/M_OrbitalInlay.M_OrbitalInlay");
 		if (Name == TEXT("M_Voxel_Glow")) return TEXT("/Game/Orbital/Materials/M_OrbitalGlow.M_OrbitalGlow");
 		if (Name == TEXT("M_TempleBark")) return TEXT("/Game/Orbital/Materials/M_OrbitalTempleBark.M_OrbitalTempleBark");
-		if (Name == TEXT("M_TempleSilver")) return TEXT("/Game/Orbital/Materials/M_OrbitalTempleSilver.M_OrbitalTempleSilver");
-		if (Name == TEXT("M_TemplePearl")) return TEXT("/Game/Orbital/Materials/M_OrbitalTemplePearl.M_OrbitalTemplePearl");
 		if (Name == TEXT("M_TempleOrbit")) return TEXT("/Game/Orbital/Materials/M_OrbitalTempleOrbit.M_OrbitalTempleOrbit");
 		if (Name == TEXT("M_TempleSpectrum")) return TEXT("/Game/Orbital/Materials/M_OrbitalTempleSpectrum.M_OrbitalTempleSpectrum");
 		if (Name == TEXT("MI_Ground_Cover")) return TEXT("/Game/Orbital/Foliage/MI_OrbitalGroundCover.MI_OrbitalGroundCover");
@@ -158,7 +156,7 @@ FSanctumBuilder::FSanctumBuilder(AActor* InOwner, TSubclassOf<UInstancedStaticMe
 		}
 	}
 
-	const TCHAR* Names[] = {TEXT("Oculus"), TEXT("Arcade"), TEXT("Belfry"), nullptr, TEXT("SilverTree"),
+	const TCHAR* Names[] = {TEXT("Oculus"), TEXT("Arcade"), TEXT("Belfry"), nullptr, nullptr,
 		TEXT("Vault"), TEXT("Lantern"), TEXT("Votive"), TEXT("Clepsydra")};
 	static_assert(UE_ARRAY_COUNT(Names) == Flowers - Oculus);
 	for (int32 I = 0; I < int32(UE_ARRAY_COUNT(Names)); ++I)
@@ -179,8 +177,9 @@ FSanctumBuilder::FSanctumBuilder(AActor* InOwner, TSubclassOf<UInstancedStaticMe
 
 	for (int32 I = 0; I < FirTreeCount; ++I)
 	{
+		const int32 Variant = 2 * I + 1;
 		FirMeshes[I] = LoadMesh(*FString::Printf(
-			TEXT("/Game/Foliage/Tree/SM_Fir_Tree_%02d.SM_Fir_Tree_%02d"), I + 1, I + 1));
+			TEXT("/Game/Foliage/Tree/SM_Fir_Tree_%02d.SM_Fir_Tree_%02d"), Variant, Variant));
 	}
 }
 
@@ -856,12 +855,12 @@ void FSanctumBuilder::Grove(double X, double Y, double Scale, FRandomStream& Rng
 		const double S = (Scale * 960.0) / AboveGroundH;
 		const FQuat Q(FVector::UpVector, FMath::DegreesToRadians(Yaw));
 		FirParts[Pick].Emplace(Basis * Q, World(FVector(X, Y, 58.0)), FVector(S));
+		Box(Collider, X, Y, 83 + 220 * Scale, 90 * Scale, 90 * Scale, 440 * Scale);
 	}
 	else
 	{
-		Part(Tree, {X, Y, 83}, FVector(Scale), Yaw);
+		UE_LOG(LogERWFC, Error, TEXT("[Sanctum] Missing all four garden fir meshes"));
 	}
-	Box(Collider, X, Y, 83 + 220 * Scale, 90 * Scale, 90 * Scale, 440 * Scale);
 	if (Mesh[Flowers])
 	{
 		const FBox Bounds = Mesh[Flowers]->GetBoundingBox();

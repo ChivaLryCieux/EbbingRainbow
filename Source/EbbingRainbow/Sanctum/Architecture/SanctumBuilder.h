@@ -15,7 +15,8 @@ namespace ER::Sanctum
 	{
 		Slab, Onyx, Stone, Collider, Guard, Paving, Ink, Porcelain, Metal, Lamp, Amber, Ice, Water,
 		StairCore, WallPanel, CeilingPanel,
-		Oculus, Arcade, Tower, Rib, Tree, Vault, Lantern, Votive, Clepsydra, Flowers,
+		// Keep existing finish IDs stable: they seed the panel detailing.
+		Oculus, Arcade, Tower, Rib, Vault = Rib + 2, Lantern, Votive, Clepsydra, Flowers,
 		Halo, Sun, Nucleus, Grip, Wire, Shoe, HelixL, HelixR, Spindle, TreadCap, Sector, SectorL, Tetra, Calyx, Count
 	};
 
@@ -105,7 +106,7 @@ namespace ER::Sanctum
 		TMap<UMaterialInterface*, TArray<FTransform>> PanelParts[int32(EPanelLayer::Count)];
 		UStaticMesh* Mesh[Count] = {};
 		UMaterialInterface* Mat[Count] = {};
-		static constexpr int32 FirTreeCount = 8;
+		static constexpr int32 FirTreeCount = 4;
 		UStaticMesh* FirMeshes[FirTreeCount] = {};
 		TArray<FTransform> FirParts[FirTreeCount];
 		TArray<FMonolithSpawn> MonolithSpawns;

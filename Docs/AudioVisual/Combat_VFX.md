@@ -1,6 +1,6 @@
 # 战斗与环境特效
 
-熔星焰核（`NS_Pyre`）、鎏金涡痕（`NS_Aurum`）及其他 Prism 系统的 Arena 陈列、调参、接入与重建见 [VFX 特效图鉴与制作指南](VFX.md)。
+本页记录**战斗反馈与局部环境特效的运行时接口、公转随动机制及烟测入口**。全工程核心 VFX 主名册（熔星焰核、鎏金涡痕、裂频银索 `NS_Zipline`、赤曜焰脉、永昼墨潮）、Prism 系统接入与全资产盘点/清理规划见 [VFX 特效图鉴与制作指南](VFX.md)。
 
 ## 试玩
 
@@ -28,27 +28,34 @@
 
 环境特效统一在局部空间绘制并随对应天体共转：
 - **Oasis 生态筒**：大厅天窗下浮尘与光柱；绿道 12 条竖线 + 15 条跨线组成的[激光滑索网](../Orbital/Orbital_Runtime.md#oasis-能量柱与激光滑索zipline)（瞄准按 `F` 搭乘）。
+- **Oasis 伴飞卫星**：双侧光伏翼 2 段 `NS_Zipline` 充能光束；舱内静态日光光柱复用 `M_ERFilament`，地面光斑复用 `M_SkiffContact`。
 - **第四轨道子午环站**：大小轮间 3 条对称径向 `NS_Zipline` 激光滑索（与三条桁架臂呈 `60°` 错开），按 `F` 往返穿梭。
 - **第五轨道圣匣**：外壁 24 根能量柱共用 `NS_Zipline` 组成 46 条滑索激光边（含 `+Z / +Y / -Z / -Y` 跨棱闭环）；室内金色流光与悬浮几何微粒环绕试炼核心，击碎后碎片在房内崩散。
 - **阑宿五**：恒星边缘 11 组错峰拱起/回落的弧形日珥细丝。
 
 ### 滑索光束的 Niagara 接口
 
-在 `Lvl_Cosmos` 从绿道地面沿柱顶仰望，再飞到光束侧面。近看应能分辨黑白颗粒、横向错位和断续亮块，各段以不同节奏进入平静与爆发。远看应收成细线。抖动不改变搭乘路径，也不参与碰撞、伤害或 Boss 激光预警。调整外观见[滑索光束调参](../Orbital/Orbital_Runtime.md#滑索光束调参)。
+滑索黑白故障光束已编入主名册第三项，完整算法、四处部署与调参见[裂频银索](VFX.md#裂频银索)与[滑索光束调参](../Orbital/Orbital_Runtime.md#滑索光束调参)。
 
-[UOrbitalPillarLinks](../../Source/EbbingRainbow/Orbital/Structures/OrbitalPillarLinks.cpp) 在 C++ 中维护路径和动态挂点。整张网共用一个 `/Game/Orbital/VFX/NS_Zipline`，局部空间 CPU 发射器在首轮按中心点数量生成精灵，随后按执行索引更新。编辑器瞬态预览与运行时共用这套资产。
+[UOrbitalPillarLinks](../../Source/EbbingRainbow/Orbital/Structures/OrbitalPillarLinks.cpp) 在 C++ 中维护路径和动态挂点，整张网共用 `/Game/Orbital/VFX/NS_Zipline`（局部空间 CPU 发射器，首轮按数组长度生成精灵并按执行索引更新；编辑器瞬态预览与运行时共用）。
 
 | Niagara 输入 | 数据约定 |
 | --- | --- |
-| `User.Centers` | 局部中心点数组，单位为厘米。前 15 项是跨线，后 12 项是随柱顶运动的竖线。 |
-| `User.Axes` | 与中心点同序的完整向量 `B - A`。保留长度，供 Niagara 计算 `SpriteSize.Y`。精灵渲染器在对齐时归一化方向。 |
-| `User.Style` | 由 `ZiplineVisuals` 写入。RGBA 依次传递抖动强度、变化速度、发光亮度和宽度倍率。 |
+| `User.Centers` | 局部中心点数组，单位为厘米（如 Oasis 前 15 项为跨线、后 12 项为随柱顶运动的竖线）。 |
+| `User.Axes` | 与中心点同序的完整向量 `B - A`，保留长度供 Niagara 计算 `SpriteSize.Y`，渲染器对齐时归一化。 |
+| `User.Style` | 由 `ZiplineVisuals` 写入，RGBA 依次传递抖动强度、变化速度、发光亮度和宽度倍率。 |
 
-`M_Zipline` 的自定义 HLSL 用局部 UV 和光束长度计算噪声，随像素覆盖范围增大逐步减少细节。日常调节直接编辑 `MI_Zipline`。只有重建母材质时才运行 [build_zipline_material.py](../../Scripts/Orbital/build_zipline_material.py)，脚本会重新创建母材质节点。
+日常外观调节直接编辑 `MI_Zipline`（`Signal` 组）或关卡实例的 `ZiplineVisuals`；重建母材质见 [build_zipline_material.py](../../Scripts/Orbital/build_zipline_material.py)。
 
 ### 天窗与日珥
 
 [UERLightFilaments](../../Source/EbbingRainbow/Environment/ERLightFilaments.cpp) 在单个局部空间网格中合批晶体和带渐变的光带，使用独立表现随机流。光束以大厅天窗的七个采样点为起点，模拟可见的散射光柱，不计算体积雾或实时遮挡。日珥由十一组错峰的拱形细丝组成。常驻效果以 30 Hz 更新，运行时不可见会跳过网格更新。预览与运行时共用 `M_ERFilament`，重建入口为 [build_vfx_material.py](../../Scripts/Orbital/build_vfx_material.py)。
+
+### 无人机排烟与飞船擦地火花（CPU 合批）
+
+除上述 Niagara 与 `UERLightFilaments` 外，当前还有两套基于 `UProceduralMeshComponent` 的局部/世界空间 CPU 粒子合批：
+- **无人机受损排烟与火星**：[USanctumDroneExhaust](../../Source/EbbingRainbow/Sanctum/Combat/SanctumDroneExhaust.cpp)（每机 48 槽）配 `/Game/Sanctum/Art/M_DroneExhaust`（3 层 fBm 烟羽与冷却余烬自定义 HLSL，重建脚本 [build_drone_exhaust.py](../../Scripts/Sanctum/build_drone_exhaust.py)）。
+- **单人飞船擦地火花与扬尘**：[UOrbitalSkiffTrail](../../Source/EbbingRainbow/Orbital/Player/OrbitalSkiffTrail.cpp)（128 槽，在接触天体参考系内模拟）配 `/Game/Orbital/Skiff/M_SkiffContact`（随 [import_skiff.py](../../Scripts/Orbital/import_skiff.py) 生成）。两者后续规划见 [VFX 资产盘点](VFX.md#全工程-vfx-资产盘点与整编规划)。
 
 ## 验证与维护
 

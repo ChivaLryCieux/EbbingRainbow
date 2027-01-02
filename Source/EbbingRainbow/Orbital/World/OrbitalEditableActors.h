@@ -77,6 +77,8 @@ class EBBINGRAINBOW_API AOrbitalPlanetActor : public AActor
 public:
 	AOrbitalPlanetActor();
 
+	virtual void PostLoad() override;
+
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 
@@ -120,16 +122,16 @@ public:
 	void ApplyCalderaPalette(UMaterialInstanceDynamic* Surface) const;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (ClampMin = "300.0"))
-	float SurfaceRadius = 4950.f;
+	float SurfaceRadius = 9900.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (ClampMin = "600.0"))
-	float GravityOuterRadius = 9600.f;
+	float GravityOuterRadius = 18000.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (ClampMin = "0.0"))
 	float Relief = 552.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (ClampMin = "16", ClampMax = "128"))
-	int32 MeshSteps = 96;
+	int32 MeshSteps = 128;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (ClampMin = "0.1"))
 	float GravityScale = 1.15f;
@@ -144,12 +146,12 @@ public:
 	bool bHasDustRing = true;
 
 	/** 从星心到冰环内缘的设计半径，随行星整体缩放。 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (DisplayName = "星环内半径", Units = "m", EditCondition = "bHasDustRing && bIceWorld", EditConditionHides, ClampMin = "315", UIMax = "1200"))
-	float GlacierRingInnerRadius = 400.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (DisplayName = "星环内半径", Units = "m", EditCondition = "bHasDustRing && bIceWorld", EditConditionHides, ClampMin = "702.25", UIMax = "1800"))
+	float GlacierRingInnerRadius = 900.f;
 
 	/** 从星心到冰环外缘的设计半径，随行星整体缩放。环宽至少 10 米。 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (DisplayName = "星环外半径", Units = "m", EditCondition = "bHasDustRing && bIceWorld", EditConditionHides, ClampMin = "325", UIMax = "1600"))
-	float GlacierRingOuterRadius = 760.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (DisplayName = "星环外半径", Units = "m", EditCondition = "bHasDustRing && bIceWorld", EditConditionHides, ClampMin = "712.25", UIMax = "3000"))
+	float GlacierRingOuterRadius = 1800.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Orbital|Planet", meta = (EditCondition = "bHasDustRing && !bIceWorld", EditConditionHides, ClampMin = "0.1"))
 	float DustRingScale = 1.10f;

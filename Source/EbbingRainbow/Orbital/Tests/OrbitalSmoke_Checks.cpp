@@ -38,6 +38,7 @@
 #include "Orbital/World/OrbitalEditableActors.h"
 #include "Orbital/Glacier/OrbitalGlacierAtmosphere.h"
 #include "Orbital/Glacier/OrbitalGlacierSite.h"
+#include "Orbital/Glacier/OrbitalGlacierOcean.h"
 #include "Misc/CommandLine.h"
 #include "Orbital/Mode/OrbitalGameMode.h"
 #include "Orbital/Framework/OrbitalGravitySubsystem.h"
@@ -287,7 +288,7 @@ namespace ER::OrbitalSmoke
 		// function). Any of them left on the reliquary would slide during orbit.
 		static const TSet<FName> WorldProjected = {
 			TEXT("M_TemplePrecast"), TEXT("M_SanctumAshlar"), TEXT("M_TempleInlay"), TEXT("M_Voxel_Glow"),
-			TEXT("M_TempleBark"), TEXT("M_TempleSilver"), TEXT("M_TemplePearl"),
+			TEXT("M_TempleBark"),
 			TEXT("M_TempleOrbit"), TEXT("M_TempleSpectrum"),
 			TEXT("M_Foliage"), TEXT("MTL_MWAM_CoverFoliage_MASTER")
 		};
@@ -1409,6 +1410,77 @@ namespace ER::OrbitalSmoke
 		return false;
 	}
 
+	static bool CheckGlacierOcean(const FOrbitalBodyRuntime& Body, double Unit)
+	{
+		using namespace OrbitalGlacierOcean;
+		TInlineComponentArray<UProceduralMeshComponent*> Meshes(Body.Pivot.Get());
+		UProceduralMeshComponent* Ocean = nullptr;
+		for (auto* Mesh : Meshes)
+		{
+			if (!Mesh->ComponentHasTag(TEXT("GlacierOcean"))) continue;
+			if (Ocean) return false;
+			Ocean = Mesh;
+		}
+		if (!Ocean || Ocean->IsCollisionEnabled() || !Ocean->HasAnyFlags(RF_Transient)
+			|| !Ocean->GetMaterial(0) || Ocean->GetMaterial(0)->GetFName() != TEXT("M_GlacierOcean")) return false;
+		auto* Terrain = Cast<UOrbitalTerrainMesh>(Ocean->GetAttachParent());
+		const auto* Bed = Terrain ? Terrain->GetProcMeshSection(0) : nullptr;
+		const auto* Sea = Ocean->GetProcMeshSection(0);
+		if (!Sea || !Bed || Sea->bEnableCollision || Sea->ProcIndexBuffer != Bed->ProcIndexBuffer
+			|| Sea->ProcVertexBuffer.Num() != Bed->ProcVertexBuffer.Num()) return false;
+		const auto& Data = Ocean->GetCustomPrimitiveData().Data;
+		if (Data.Num() < 31 || FMath::Abs(Data[20] - Unit) > .01) return false;
+		double Deepest = 0., Area = 0., Wet = 0.;
+		const auto& V = Sea->ProcVertexBuffer;
+		for (int32 I = 0; I < V.Num(); ++I)
+		{
+			const double Depth = SeaRadiusM - Bed->ProcVertexBuffer[I].Position.Size() / Unit;
+			if (!V[I].Position.Equals(V[I].Normal * (Unit * SeaRadiusM), .01)
+				|| !V[I].Normal.IsNormalized() || FMath::Abs(V[I].UV0.X - Depth) > .001) return false;
+			Deepest = FMath::Max(Deepest, Depth);
+		}
+		// Weight triangles by water-sphere area, independent of cube-face distortion and seabed slope.
+		const auto& IDs = Sea->ProcIndexBuffer;
+		for (int32 I = 0; I < IDs.Num(); I += 3)
+		{
+			const auto& A = V[IDs[I]];
+			const auto& B = V[IDs[I+1]];
+			const auto& C = V[IDs[I+2]];
+			const double Weight = ((B.Position - A.Position) ^ (C.Position - A.Position)).Size();
+			Area += Weight;
+			if (A.UV0.X + B.UV0.X + C.UV0.X > 0.) Wet += Weight;
+		}
+		auto DepthAt = [&](const FVector& Dir) { return SeaRadiusM - Body.PrimaryZone->GetSurfaceRadiusAt(Dir) / Unit; };
+		const double Cover = Wet / FMath::Max(1., Area);
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Glacier bathymetry (coverage=%.2f%% max=%.1fm basin=%.1fm city=%.1fm above water)"),
+			100. * Cover, Deepest, DepthAt(Basin), -DepthAt(OrbitalGlacierSite::SiteNormal));
+		if (Cover < .65 || Cover > .72 || Deepest < 60. || Deepest > 120. || DepthAt(Basin) < 60.
+			|| DepthAt(OrbitalGlacierSite::SiteNormal) > -8. || DepthAt(FVector::UpVector) >= 0.
+			|| DepthAt(-FVector::UpVector) >= 0.) return false;
+		for (const FVector& Dir : Monoliths) if (DepthAt(Dir) >= 0.) return false;
+		double Min = 0., Max = 0., CalmMin = 0., CalmMax = 0.;
+		for (int32 I = 0; I <= 720; ++I)
+		{
+			const double T = I * .25;
+			const double Storm = OrbitalGlacierSite::EvaluateTide(T).StormAlpha;
+			const double H = SampleHeightM(Basin, DepthAt(Basin), T, Storm);
+			if (!FMath::IsFinite(H) || FMath::Abs(H) >= 25. || SampleHeightM(Basin, 0., T, Storm) != 0.
+				|| FMath::Abs(SampleHeightM(Basin, 10., T, Storm)) > 4.1
+				|| FMath::Abs(SampleHeightM(-Basin, 80., T, Storm)) > 7.) return false;
+			if (T < 60.)
+			{
+				CalmMin = FMath::Min(CalmMin, H);
+				CalmMax = FMath::Max(CalmMax, H);
+			}
+			Min = FMath::Min(Min, H);
+			Max = FMath::Max(Max, H);
+		}
+		if (Max - Min < 30. || CalmMax - CalmMin < 2. || CalmMax - CalmMin > 6.) return false;
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Glacier ocean PASS (vertices=%d, calm=%.2fm, basin range=%.2f..%.2fm)"),
+			V.Num(), CalmMax - CalmMin, Min, Max);
+		return true;
+	}
+
 	bool CheckGlacierSite(UWorld* World, const FOrbitalBodyRuntime& Body, const AOrbitalGlacierAtmosphere* Atmo)
 	{
 		using namespace OrbitalGlacierSite;
@@ -1431,8 +1503,65 @@ namespace ER::OrbitalSmoke
 
 		// Check all eight corners, including off-axis trim and the full vertical travel of the crystals.
 		const double Unit = SurfaceR / ReferenceRadius;
+		if (!CheckGlacierOcean(Body, Unit))
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Glacier ocean validation failed"));
+			return false;
+		}
+		double Tallest = 0.;
 		double MaxRadius = 0.;
 		int32 Parts = 0;
+		int32 GroveBatches = 0, Trees = 0, Giants = 0, Understory = 0;
+		TSet<FName> Variants;
+		auto CheckBounds = [&](const FBox& Box, const FTransform& Part, bool bCrystal)
+		{
+			for (int32 J = 0; J < 8; ++J)
+			{
+				const FVector P = Part.TransformPosition({J & 1 ? Box.Max.X : Box.Min.X,
+					J & 2 ? Box.Max.Y : Box.Min.Y, J & 4 ? Box.Max.Z : Box.Min.Z});
+				// The streamer root only rotates about the radial axis, so its yaw cannot affect distance.
+				const FVector Radius = bCrystal ? P + FVector(0., 0., GroundR + (StreamerRiseM + StreamerBobM) * Unit)
+					: P - Body.Pivot->GetActorLocation();
+				MaxRadius = FMath::Max(MaxRadius, Radius.Size());
+			}
+			++Parts;
+		};
+		TInlineComponentArray<UInstancedSkinnedMeshComponent*> Crowns(Body.Pivot.Get());
+		for (const auto* Batch : Crowns)
+		{
+			if (!Batch->ComponentHasTag(TEXT("GlacierGrove"))) continue;
+			const auto* Mesh = Batch->GetSkinnedAsset();
+			if (!Mesh || !Mesh->GetPathName().StartsWith(TEXT("/Game/Megaplant_Library/Tree_")) ||
+				Batch->IsCollisionEnabled() || !Batch->HasAnyFlags(RF_Transient) || !Batch->GetInstanceCount() ||
+				Batch->GetNumMaterials() < 2 || Batch->CanEverAffectNavigation() || Batch->bVisibleInRayTracing) return false;
+			Variants.Add(Mesh->GetFName());
+			for (int32 Slot = 0; Slot < Batch->GetNumMaterials(); ++Slot)
+			{
+				auto* Mat = Cast<UMaterialInstanceDynamic>(Batch->GetMaterial(Slot));
+				if (!Mat || Mat->GetMaterial()->GetFName() != TEXT("MA_OrbitalMegaTrees")) return false;
+				if (Slot == 1)
+				{
+					const FLinearColor Tint = Mat->K2_GetVectorParameterValue(TEXT("BaseColor Tint"));
+					if (Tint.B <= Tint.G || Tint.G <= Tint.R) return false;
+				}
+			}
+			const FBox Box = Mesh->GetBounds().GetBox();
+			for (int32 I = 0; I < Batch->GetInstanceCount(); ++I)
+			{
+				FTransform Part;
+				if (!Batch->GetInstanceTransform(Batch->GetInstanceId(I), Part, true) || Part.ContainsNaN()) return false;
+				const FVector Root = Site.InverseTransformPosition(Part.GetLocation());
+				if (Root.Size() < 105. && Part.GetScale3D().Z * Box.Max.Z > 50. * Unit)
+				{
+					++Giants;
+					Tallest = FMath::Max(Tallest, Part.GetScale3D().Z * Box.Max.Z / Unit);
+				}
+				if (FVector::Distance(Part.GetLocation(), Body.Pivot->GetActorLocation()) < OrbitalGlacierOcean::SeaRadiusM * Unit) return false;
+				if (Root.X < -20. && Root.X > -95. && FMath::Abs(Root.Y) < 15. && Root.Z > -45.) return false;
+				CheckBounds(Box, Part, false);
+				++Trees;
+			}
+		}
 		TInlineComponentArray<UInstancedStaticMeshComponent*> Batches(Body.Pivot.Get());
 		Batches.Append(TInlineComponentArray<UInstancedStaticMeshComponent*>(Atmo));
 		for (const auto* Batch : Batches)
@@ -1441,20 +1570,23 @@ namespace ER::OrbitalSmoke
 			if (!bCrystal && Batch->GetFName() != TEXT("GlacierStormArcs") && !Batch->ComponentHasTag(TEXT("GlacierSite"))) continue;
 			if (!Batch->GetStaticMesh()) return false;
 			const FBox Box = Batch->GetStaticMesh()->GetBoundingBox();
+			const bool bGrove = Batch->ComponentHasTag(TEXT("GlacierGrove"));
+			if (bGrove)
+			{
+				++GroveBatches;
+				if (Batch->IsCollisionEnabled() || !Batch->HasAnyFlags(RF_Transient) || Batch->GetInstanceCount() == 0) return false;
+				for (int32 Slot = 0; Slot < Batch->GetNumMaterials(); ++Slot)
+				{
+					const auto* Mat = Batch->GetMaterial(Slot);
+					if (!Mat || !Mat->GetMaterial()->GetName().StartsWith(TEXT("M_Glacier"))) return false;
+				}
+				Understory += Batch->GetInstanceCount();
+			}
 			for (int32 I = 0; I < Batch->GetInstanceCount(); ++I)
 			{
 				FTransform Part;
 				if (!Batch->GetInstanceTransform(I, Part, !bCrystal)) return false;
-				for (int32 J = 0; J < 8; ++J)
-				{
-					const FVector P = Part.TransformPosition({J & 1 ? Box.Max.X : Box.Min.X,
-						J & 2 ? Box.Max.Y : Box.Min.Y, J & 4 ? Box.Max.Z : Box.Min.Z});
-					// The streamer root only rotates about the radial axis, so its yaw cannot affect distance.
-					const FVector Radius = bCrystal ? P + FVector(0., 0., GroundR + (StreamerRiseM + StreamerBobM) * Unit)
-						: P - Body.Pivot->GetActorLocation();
-					MaxRadius = FMath::Max(MaxRadius, Radius.Size());
-				}
-				++Parts;
+				CheckBounds(Box, Part, bCrystal);
 			}
 		}
 		const double Clearance = LowShellRadiusM - MaxRadius / Unit;
@@ -1464,6 +1596,14 @@ namespace ER::OrbitalSmoke
 			return false;
 		}
 		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Glacier shell PASS (parts=%d, low tide margin=%.2fm)"), Parts, Clearance);
+		if (GroveBatches != 3 || Variants.Num() < 7 || Giants < 3 || Understory < 100 || Tallest < 120.)
+		{
+			UE_LOG(LogERWFC, Error, TEXT("[Orbital] Glacier grove incomplete (batches=%d, giants=%d, understory=%d)"),
+				GroveBatches, Giants, Understory);
+			return false;
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Glacier grove PASS (trees=%d, Megaplant variants=%d, city giants=%d, understory=%d, tallest=%.1fm)"),
+			Trees, Variants.Num(), Giants, Understory, Tallest);
 
 		// Tide periodicity, C1 boundaries, height ordering, and airflow signs.
 		const auto T0 = EvaluateTide(0.0);
@@ -1534,6 +1674,27 @@ namespace ER::OrbitalSmoke
 				return false;
 			}
 		}
+
+		// Check the terrain under both foundations, including the uphill edges and ruin portal.
+		auto* Terrain = Body.Pivot->FindComponentByClass<UOrbitalTerrainMesh>();
+		if (!Terrain) return false;
+		for (const FVector& Deck : {LeewardPad, IceRuin})
+		{
+			const double Half = Deck == IceRuin ? 8. : 10.;
+			for (double X : {-Half, 0., Half})
+			for (double Y : {-Half, 0., Half})
+			{
+				const FVector W = Site.TransformPosition(Deck + FVector(X, Y, 0.));
+				const FVector Up = Site.GetUnitAxis(EAxis::Z);
+				FHitResult Hit;
+				if (Terrain->LineTraceComponent(Hit, W + Up * 1500., W - Up * 30., FCollisionQueryParams::DefaultQueryParam))
+				{
+					UE_LOG(LogERWFC, Error, TEXT("[Orbital] Glacier terrain intrudes on deck %s at %.1f %.1f"), *Deck.ToString(), X, Y);
+					return false;
+				}
+			}
+		}
+		UE_LOG(LogERWFC, Log, TEXT("[Orbital] Glacier foundation clearance PASS (18 terrain traces)"));
 
 		// Check Glacier retreat stair samples.
 		const TArray<FVector> Stair = RetreatStairPath();

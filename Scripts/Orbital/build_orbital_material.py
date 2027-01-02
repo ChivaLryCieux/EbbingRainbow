@@ -22,8 +22,6 @@ sources = {
     'Inlay': '/Game/WFC/Temple/M_TempleInlay',
     'Glow': '/Game/Voxel/Materials/M_Voxel_Glow',
     'TempleBark': '/Game/WFC/Temple/M_TempleBark',
-    'TempleSilver': '/Game/WFC/Temple/M_TempleSilver',
-    'TemplePearl': '/Game/WFC/Temple/M_TemplePearl',
     'TempleOrbit': '/Game/WFC/Temple/M_TempleOrbit',
     'TempleSpectrum': '/Game/WFC/Temple/M_TempleSpectrum',
     'Strata': None,  # The existing material is exclusive to both orbital planets.
@@ -110,7 +108,7 @@ def verify(mat, kind):
     if kind == 'Glow':
         assert any(pos in inputs(mat, n).values() for n in nodes)
         return
-    if kind in ('TempleSilver', 'TemplePearl', 'TempleSpectrum'):
+    if kind == 'TempleSpectrum':
         effect = mel.get_material_property_input_node(mat, mp.MP_EMISSIVE_COLOR)
         assert effect and inputs(mat, effect).get('P') == pos, kind
         return

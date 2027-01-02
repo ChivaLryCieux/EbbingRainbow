@@ -38,7 +38,7 @@ Docs/
 | :--- | :--- |
 | [轨道运行与内容接入](Orbital/Orbital_Runtime.md) | 双精度公转与参考系、持久化光照、月蚀教堂、Oasis 大厅/滑索/卫星、子午环站、第五轨道圣匣与局部流送 |
 | [轨道重构与美术方案](Orbital/Orbital_Redesign.md) | 球面高度图、任意法向建筑、Oasis 四层生态管线、局部风场与重建验证命令 |
-| [赤砾星与冰川星开发方案](Orbital/Orbital_Planets.md) | 赤砾星破碎地壳/星核/地层错位、冰川星穿云/大气潮汐/沉城/双面星环与四项未实装奇观构想 |
+| [赤砾星与冰川星开发方案](Orbital/Orbital_Planets.md) | 赤砾星破碎地壳、星核与地层错位，冰川星穿云、沉城、双面星环与[冰林、球形海洋和航母解谜计划](Orbital/Orbital_Planets.md#35-永昼之海--从冰林到废弃航母) |
 | [Oasis 支线提案 · 归航林](Orbital/Oasis_Gameplay.md) | 筒内、外壁与伴飞卫星的解谜、战斗、收集与栽培构想（尚未实装） |
 
 ## 圣匣与箱庭（`Sanctum/`）
@@ -64,8 +64,8 @@ Docs/
 | 文档 | 范围 |
 | :--- | :--- |
 | [凹面面罩式 HUD 与彩虹干涉](AudioVisual/Visor_HUD.md) | C² 凹面投影、雷达正透视、帧合批抗锯齿与 2× 曲面文字、薄膜彩虹干涉与高清 HUD 工作流 |
-| [VFX 特效图鉴与制作指南](AudioVisual/VFX.md) | 熔星焰核、鎏金涡痕、赤曜焰脉与永昼墨潮的表现与算法，Prism 接入、太阳表层与冰川星大气调参、预览与验证 |
-| [战斗与环境特效](AudioVisual/Combat_VFX.md) | Niagara 枪口与命中火花、公转随动、滑索光束接口、圣匣流光、Oasis 浮尘、日珥与离屏渲染测试 |
+| [VFX 特效图鉴与制作指南](AudioVisual/VFX.md) | 熔星焰核、鎏金涡痕、裂频银索（Zipline）、赤曜焰脉与永昼墨潮主名册，Prism 接入、天体调参与全工程 VFX 资产盘点清理规划 |
+| [战斗与环境特效](AudioVisual/Combat_VFX.md) | Niagara 枪口与命中火花、公转随动、滑索接口速查、圣匣流光、Oasis 浮尘、日珥、无人机排烟/飞船擦地火花与离屏渲染测试 |
 | [程序化 DSP 音效底座](AudioVisual/Audio_ProceduralSFX.md) | 零采样实时 DSP 引擎（RBJ 滤波/软饱和/混凝土混响）、6 类武器声学映射与 MetaSounds 混合演进方案 |
 | [程序化神性配乐与主题曲](AudioVisual/Audio_SacredMusic.md) | 主题曲《第五轨道的回信》、D Dorian 10 条圣殿配乐层、情景混音与重渲染命令 |
 | [Painterly 厚涂手绘风格](AudioVisual/Painterly_Style.md) | 屏幕空间厚涂后处理、参数表、材质生成与量化验证 |

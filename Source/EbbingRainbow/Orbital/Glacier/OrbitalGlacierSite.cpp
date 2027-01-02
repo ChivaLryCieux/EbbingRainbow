@@ -1,7 +1,11 @@
 #include "Orbital/Glacier/OrbitalGlacierSite.h"
+#include "Orbital/Glacier/OrbitalGlacierOcean.h"
 #include "Orbital/Framework/OrbitalLocalISM.h"
+#include "Orbital/World/OrbitalTerrainMesh.h"
 #include "Core/ERLog.h"
+#include "Components/InstancedSkinnedMeshComponent.h"
 #include "Engine/CollisionProfile.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
@@ -29,6 +33,163 @@ namespace
 			const FBox Bounds = Mesh->GetBoundingBox();
 			const FVector Scale = Size / Bounds.GetSize();
 			Parts.Emplace(Rotation, Centre - Rotation.RotateVector(Bounds.GetCenter() * Scale), Scale);
+		}
+
+		// Foliage meshes have a root pivot, often well off the centre of the crown.
+		void Plant(FVector Root, FVector Up, double Yaw, double Height)
+		{
+			if (!Mesh) return;
+			const double Scale = Height / Mesh->GetBoundingBox().Max.Z;
+			const FQuat Q = FQuat::FindBetweenNormals(FVector::UpVector, Up) * FQuat(FVector::UpVector, Yaw);
+			Parts.Emplace(Q, Root - Up * (Height * .016), FVector(Scale));
+		}
+	};
+
+	struct FTreeBatch
+	{
+		USkeletalMesh* Mesh;
+		TArray<FTransform> Parts;
+		FLinearColor LeafTint;
+
+		FTreeBatch(const TCHAR* Species, const TCHAR* Variant, FLinearColor Tint) : LeafTint(Tint)
+		{
+			const FString Path = FString::Printf(TEXT("/Game/Megaplant_Library/Tree_%s/Tree_%s_01/Tree_%s_01_%s.Tree_%s_01_%s"),
+				Species, Species, Species, Variant, Species, Variant);
+			Mesh = LoadObject<USkeletalMesh>(nullptr, *Path);
+			if (!Mesh) UE_LOG(LogERWFC, Error, TEXT("[Orbital] Missing Glacier Megaplant %s"), *Path);
+		}
+
+		void Plant(FVector Root, FVector Radial, double Yaw, double Height, double Spread)
+		{
+			if (!Mesh) return;
+			const FBox Box = Mesh->GetBounds().GetBox();
+			if (Box.Max.Z <= 0.) return;
+			// Account for asymmetric branching and the broad, low cherry crowns at ebb.
+			const FVector Extent = Box.Min.GetAbs().ComponentMax(Box.Max.GetAbs());
+			const double Reach = Extent.Size2D() * Spread * Height / Box.Max.Z;
+			const double Top = FMath::Sqrt(FMath::Max(0., FMath::Square(LowShellRadiusM - 6.) - FMath::Square(Reach)));
+			Height = FMath::Min(Height, Top - Radial.Size());
+			if (Height <= 3.) return;
+			const FVector Up = Radial.GetSafeNormal();
+			const FQuat Q = FQuat::FindBetweenNormals(FVector::UpVector, Up) * FQuat(FVector::UpVector, Yaw);
+			Parts.Emplace(Q, Root - Up * (Height * .016), FVector(Spread, Spread, 1.) * (Height / Box.Max.Z));
+		}
+	};
+
+	struct FGrove
+	{
+		// The same Nanite trees as Oasis. Reserve broad cherries for the lower storey.
+		FTreeBatch Trees[7] = {
+			{TEXT("Black_Alder"), TEXT("A"), {.060f, .39f, .93f}},
+			{TEXT("Black_Alder"), TEXT("C"), {.046f, .33f, .82f}},
+			{TEXT("Black_Alder"), TEXT("D"), {.075f, .43f, .97f}},
+			{TEXT("Ginkgo"), TEXT("A"), {.066f, .49f, .95f}},
+			{TEXT("Ginkgo"), TEXT("B"), {.090f, .53f, .92f}},
+			{TEXT("Yoshino_Cherry"), TEXT("A"), {.12f, .58f, .94f}},
+			{TEXT("Yoshino_Cherry"), TEXT("B"), {.08f, .47f, .86f}}
+		};
+		FBatch Shrubs{TEXT("/Game/Fishermans_Cabin/Meshes/Foliage/Bush/SM_Bush_06.SM_Bush_06")};
+		FBatch Grass{TEXT("/Game/Fishermans_Cabin/Meshes/Foliage/Grass/SM_Grass_03.SM_Grass_03")};
+		FBatch Flowers{TEXT("/Game/Fishermans_Cabin/Meshes/Foliage/Flower/SM_Flower_01.SM_Flower_01")};
+
+		void Populate(const FProcMeshSection& Ground, const FTransform& Site)
+		{
+			// Site metres. Frame the colonnades, the foot of the grand stair and the
+			// ruin portal. Keep the -X approach and the channel between the towers open.
+			struct FAnchor { double X, Y, Height, YawDegrees; };
+			const FAnchor Anchors[] = {
+				{-35., 34., 71., -42.}, {-8., 42., 39., -90.}, {34., 44., 92., -126.},
+				{58., 36., 41., 160.}, {76., 9., 138., 176.}, {-56., -36., 54., 25.},
+				{-24., -52., 36., 68.}, {-4., -43., 60., 43.}, {43., -62., 49., 140.},
+				{71., -46., 86., 152.}, {-13., 27., 18., 70.}, {39., 21., 23., 105.},
+				{4., -30., 16., -25.}, {44., -35., 20., 54.}, {-43., 18., 24., 12.}
+			};
+			bool Planted[UE_ARRAY_COUNT(Anchors)] = {};
+			const FVector Centre = Site.InverseTransformPosition(FVector::ZeroVector);
+			FRandomStream Canopy(0xB10E59), Understory(0x1CE59);
+			FRandomStream Species(0xA1DE59);
+			auto Tree = [&](FVector Root, double Height, double Yaw)
+			{
+				const int32 Pick = Height > 50. ? Species.RandRange(0, 2) :
+					Height > 25. ? Species.RandRange(0, 4) : Species.RandRange(3, 6);
+				const double Spread = Canopy.FRandRange(.90f, 1.12f);
+				if ((Root - Centre).Size() < OrbitalGlacierOcean::SeaRadiusM + 2.) return;
+				const double Width = Height > 80. ? .69 : (Pick >= 5 ? .76 : 1.);
+				Trees[Pick].Plant(Root, Root - Centre, Yaw, Height, Spread * Width);
+			};
+			const auto& Indices = Ground.ProcIndexBuffer;
+			auto Point = [&](int32 I) { return Site.InverseTransformPosition(Ground.ProcVertexBuffer[Indices[I]].Position); };
+			for (int32 I = 0; I < Indices.Num(); I += 3)
+			{
+				const FVector A = Point(I), B = Point(I + 1), C = Point(I + 2);
+				const FVector Mid = (A + B + C) / 3.;
+				const FVector Up = (Mid - Centre).GetSafeNormal();
+				const FVector Cross = (C - A) ^ (B - A);
+				const FVector Normal = Cross.GetSafeNormal();
+				const bool bCity = Mid.SizeSquared() < FMath::Square(105.);
+				if (bCity && Normal.Z > .1)
+				{
+					// Project onto the actual triangles, including in the collision-free editor preview.
+					for (int32 J = 0; J < int32(UE_ARRAY_COUNT(Anchors)); ++J)
+					{
+						const FAnchor& T = Anchors[J];
+						if (Planted[J]) continue;
+						const FVector D = FVector(T.X, T.Y, 0.) - A;
+						const double U = ((C - A) ^ D).Z / Cross.Z;
+						const double V = (D ^ (B - A)).Z / Cross.Z;
+						if (U < 0. || V < 0. || U + V > 1.) continue;
+						Tree(A + U * (B - A) + V * (C - A), T.Height, FMath::DegreesToRadians(T.YawDegrees));
+						Planted[J] = true;
+					}
+				}
+				if ((Normal | Up) < .74) continue;
+				if (FMath::Max3((A - Centre).Size(), (B - Centre).Size(), (C - Centre).Size())
+					<= OrbitalGlacierOcean::SeaRadiusM + .8) continue;
+				// The plains quadrupled in area. Keep the city dense and spread distant stands over the larger globe.
+				const double Noise = FMath::PerlinNoise3D((Mid - Centre) * .035);
+				const double Patch = FMath::SmoothStep(bCity ? -.22 : .28, bCity ? .25 : .55, Noise);
+				if (Patch <= 0.) continue;
+				const double Area = .5 * Cross.Size();
+				auto Sample = [&](FRandomStream& Stream)
+				{
+					const double U = FMath::Sqrt(double(Stream.FRand()));
+					return FMath::Lerp(A, FMath::Lerp(B, C, double(Stream.FRand())), U);
+				};
+				if (!bCity && Canopy.FRand() < Area * Patch * .0025)
+				{
+					const FVector Root = Sample(Canopy);
+					const double Height = Canopy.FRandRange(12.f, 48.f);
+					Tree(Root, Height, Canopy.FRand() * UE_TWO_PI);
+				}
+				const double GrassBand = FMath::SmoothStep(-.32f, .46f, FMath::PerlinNoise3D(Mid * .12));
+				const int32 Count = FMath::FloorToInt(Area * Patch * (bCity ? 1.24 : .10) + Understory.FRand());
+				for (int32 K = 0; K < Count; ++K)
+				{
+					const FVector Root = Sample(Understory);
+					if ((Root - Centre).Size() < OrbitalGlacierOcean::SeaRadiusM + .8) continue;
+					const double Yaw = Understory.FRand() * UE_TWO_PI;
+					const float Choice = Understory.FRand();
+					if (Choice < .075f)
+					{
+						// No tall shrubs through the stairs, decks or landing surfaces.
+						if (FMath::Abs(Root.X) < 42. && FMath::Abs(Root.Y) < 30. && Root.Z > -20.) continue;
+						Shrubs.Plant(Root, Up, Yaw, Understory.FRandRange(1.2f, 4.6f));
+					}
+					else if (Choice < .135f) Flowers.Plant(Root, Normal, Yaw, Understory.FRandRange(.3f, .62f));
+					else Grass.Plant(Root, Normal, Yaw, Understory.FRandRange(.29f, .52f) + .26 * GrassBand);
+				}
+			}
+
+			// Narrow drifts on the exposed plaza lips make the blue understory visible from the stairs.
+			for (double Y : {10., 29.5, -24.})
+			for (int32 I = 0; I < 34; ++I)
+			{
+				const double X = (Y < 0. ? 23. : 20.) + Understory.FRandRange(0.f, 7.f);
+				const FVector P(X, Y + Understory.FRandRange(-.48f, .48f), CityPlaza.Z);
+				FBatch& Batch = (I % 6 == 0) ? Flowers : Grass;
+				const double Height = Understory.FRandRange(.21f, .42f);
+				Batch.Plant(P, FVector::UpVector, Understory.FRand() * UE_TWO_PI, Height);
+			}
 		}
 	};
 }
@@ -171,7 +332,7 @@ TArray<FVector> RetreatStairPath()
 	};
 }
 
-void Build(USceneComponent& Parent, float SurfaceRadiusCm, float GroundRadiusCm, float OuterRadiusCm, bool bPreview)
+void Build(USceneComponent& Parent, float SurfaceRadiusCm, float GroundRadiusCm, UOrbitalTerrainMesh& Terrain, bool bPreview)
 {
 	AActor* Owner = Parent.GetOwner();
 	if (!Owner) return;
@@ -179,24 +340,37 @@ void Build(USceneComponent& Parent, float SurfaceRadiusCm, float GroundRadiusCm,
 	const FTransform Site = Frame(GroundRadiusCm, SurfaceRadiusCm);
 	const EObjectFlags Flags = bPreview ? (RF_Transient | RF_DuplicateTransient | RF_TextExportTransient) : RF_Transient;
 
-	auto Install = [&](FBatch& Batch, UMaterialInterface* Material, bool bBlocks)
+	auto Prepare = [&](UPrimitiveComponent* Component, bool bBlocks)
+	{
+#if WITH_EDITORONLY_DATA
+		Component->bIsEditorOnly = bPreview;
+#endif
+		Component->ComponentTags.Add(TEXT("GlacierSite"));
+		Component->SetMobility(EComponentMobility::Movable);
+		Component->SetupAttachment(&Parent);
+		Component->SetCanEverAffectNavigation(false);
+		Component->SetGenerateOverlapEvents(false);
+		Component->SetCollisionProfileName(bBlocks && !bPreview ? UCollisionProfile::BlockAll_ProfileName : UCollisionProfile::NoCollision_ProfileName);
+		Component->SetAffectDistanceFieldLighting(false);
+		Component->SetVisibleInRayTracing(false);
+		Component->SetCastShadow(bBlocks);
+	};
+	const double Unit = SurfaceRadiusCm * Parent.GetComponentScale().X / ReferenceRadius;
+	auto Install = [&](FBatch& Batch, TConstArrayView<UMaterialInterface*> Materials, bool bBlocks, int32 CullM = 0)
 	{
 		if (!Batch.Mesh || Batch.Parts.IsEmpty()) return;
 		auto* ISM = NewObject<UOrbitalLocalISM>(Owner, NAME_None, Flags);
-#if WITH_EDITORONLY_DATA
-		ISM->bIsEditorOnly = bPreview;
-#endif
-		ISM->ComponentTags.Add(TEXT("GlacierSite"));
-		ISM->SetMobility(EComponentMobility::Movable);
-		ISM->SetupAttachment(&Parent);
+		Prepare(ISM, bBlocks);
 		ISM->SetStaticMesh(Batch.Mesh);
-		if (Material) ISM->SetMaterial(0, Material);
-		ISM->SetCanEverAffectNavigation(false);
-		ISM->SetGenerateOverlapEvents(false);
-		ISM->SetCollisionProfileName(bBlocks && !bPreview ? UCollisionProfile::BlockAll_ProfileName : UCollisionProfile::NoCollision_ProfileName);
-		ISM->SetAffectDistanceFieldLighting(false);
-		ISM->SetVisibleInRayTracing(false);
-		ISM->SetCastShadow(bBlocks);
+		for (int32 I = 0; I < Materials.Num(); ++I)
+		{
+			if (Materials[I]) ISM->SetMaterial(I, Materials[I]);
+		}
+		if (CullM)
+		{
+			ISM->ComponentTags.Add(TEXT("GlacierGrove"));
+			ISM->SetCullDistances(0, FMath::RoundToInt(CullM * Unit));
+		}
 		for (FTransform& Part : Batch.Parts) Part = Part * Site;
 		ISM->AddInstances(Batch.Parts, false, false, false);
 		ISM->RegisterComponent();
@@ -340,8 +514,8 @@ void Build(USceneComponent& Parent, float SurfaceRadiusCm, float GroundRadiusCm,
 	Pale.Add({18., -23., 20.9}, {22., 3.2, 1.4});
 	Beacon.Add({18., 25.3, 19.6}, {20., .16, .22});
 	Beacon.Add({18., -21.3, 19.6}, {20., .16, .22});
-	// Grand Stair descending from south city block (18, -24, 6) to ice plain (18, -36, 0).
-	Ramp({18., -24., 6.}, {18., -36., 0.}, 6.4);
+	// Descend from the south block directly through the ruin's north portal.
+	Ramp({IceRuin.X, -25., CityPlaza.Z}, IceRuin + FVector(0., 8., 0.), 5.6);
 	// Decorative ice pillars around the sunken city perimeter.
 	IceTall.Add({-16., 24., 12.}, {10., 9., 38.}, FRotator(6., 22., -4.).Quaternion());
 	IceTall.Add({56., 24., 14.}, {11., 10., 42.}, FRotator(-5., -18., 7.).Quaternion());
@@ -392,12 +566,78 @@ void Build(USceneComponent& Parent, float SurfaceRadiusCm, float GroundRadiusCm,
 	Beacon.Add(IceRuin + FVector(0., 0., 3.8), {1.6, 1.6, 3.6});
 	Beacon.Add(IceRuin + FVector(0., 7.8, 8.9), {6.4, .16, .22});
 
-	Install(Dark, Obsidian, true);
-	Install(Pale, FrostStone, true);
-	Install(Trim, TrimMat, false);
-	Install(Beacon, CyanGlow, false);
-	Install(IceTall, IceRockMat, false);
-	Install(IceWide, IceRockMat, false);
-	Install(IceSlab, IceRockMat, false);
+	Install(Dark, {Obsidian}, true);
+	Install(Pale, {FrostStone}, true);
+	Install(Trim, {TrimMat}, false);
+	Install(Beacon, {CyanGlow}, false);
+	Install(IceTall, {IceRockMat}, false);
+	Install(IceWide, {IceRockMat}, false);
+	Install(IceSlab, {IceRockMat}, false);
+
+	if (const auto* Ground = Terrain.GetProcMeshSection(0))
+	{
+		FGrove Grove;
+		Grove.Populate(*Ground, Site);
+		auto Pigment = [&](const TCHAR* Path, FLinearColor Tint, float Fill)
+		{
+			auto* Mat = Finish(Path);
+			if (Mat)
+			{
+				Mat->SetVectorParameterValue(TEXT("Tint"), Tint);
+				Mat->SetScalarParameterValue(TEXT("Fill"), Fill);
+			}
+			return Mat;
+		};
+		for (FTreeBatch& Batch : Grove.Trees)
+		{
+			if (!Batch.Mesh || Batch.Parts.IsEmpty()) continue;
+			auto* Trees = NewObject<UInstancedSkinnedMeshComponent>(Owner, NAME_None, Flags);
+			Prepare(Trees, false);
+			Trees->ComponentTags.Add(TEXT("GlacierGrove"));
+			Trees->SetSkinnedAssetAndUpdate(Batch.Mesh);
+			Trees->SetComponentTickEnabled(false);
+			Trees->SetCastShadow(true);
+			Trees->SetCullDistances(0, FMath::RoundToInt(205. * Unit));
+			Trees->SetEvaluateWorldPositionOffset(true);
+			Trees->SetWorldPositionOffsetDisableDistance(FMath::RoundToInt(30. * Unit));
+			// Keep the species' own normal maps, leaf masks and local wind. Never edit Oasis MIs.
+			for (int32 Slot = 0; Slot < Trees->GetNumMaterials(); ++Slot)
+			{
+				const auto* Source = Trees->GetMaterial(Slot);
+				if (!Source) continue;
+				const FString Name = Source->GetName().Replace(TEXT("MI_"), TEXT("MI_Orbital_"));
+				const FString Path = FString::Printf(TEXT("/Game/Orbital/Foliage/Megaplant/%s.%s"), *Name, *Name);
+				if (auto* Mat = Finish(*Path))
+				{
+					const bool bLeaves = Name.Contains(TEXT("Foliage"));
+					const FLinearColor Tint = bLeaves ? Batch.LeafTint : FLinearColor(.16f, .28f, .37f);
+					Mat->SetVectorParameterValue(TEXT("BaseColor Tint"), Tint);
+					if (bLeaves)
+					{
+						Mat->SetVectorParameterValue(TEXT("BaseColor Tint Leaves"), Tint);
+						Mat->SetVectorParameterValue(TEXT("BaseColor Noise Tint"), Tint);
+						Mat->SetVectorParameterValue(TEXT("Translucency Tint"), Tint);
+						Mat->SetVectorParameterValue(TEXT("Translucency Tint Leaves"), Tint);
+						Mat->SetVectorParameterValue(TEXT("Season Color 1"), Tint);
+						Mat->SetVectorParameterValue(TEXT("Season Color 2"), FLinearColor(.16f, .63f, 1.f));
+					}
+					Trees->SetMaterial(Slot, Mat);
+				}
+			}
+			for (FTransform& Part : Batch.Parts) Part = Part * Site;
+			TArray<int32> Poses;
+			Poses.SetNumZeroed(Batch.Parts.Num());
+			Trees->AddInstances(Batch.Parts, Poses, false, false);
+			Trees->RegisterComponent();
+		}
+		const TCHAR* Meadow = TEXT("/Game/Orbital/Materials/M_GlacierMeadow.M_GlacierMeadow");
+		auto* Bark = Pigment(TEXT("/Game/Orbital/Materials/M_GlacierTwigs.M_GlacierTwigs"), {.021f, .089f, .13f}, .32f);
+		auto* Bush = Pigment(TEXT("/Game/Orbital/Materials/M_GlacierShrub.M_GlacierShrub"), {.015f, .24f, .46f}, .49f);
+		auto* Blade = Pigment(Meadow, {.012f, .39f, .74f}, .65f);
+		auto* Bloom = Pigment(Meadow, {.54f, .90f, 1.f}, 1.48f);
+		Install(Grove.Shrubs, {Bush, Bark}, false, 115);
+		Install(Grove.Grass, {Blade}, false, 68);
+		Install(Grove.Flowers, {Bloom}, false, 60);
+	}
 }
 }

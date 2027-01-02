@@ -48,5 +48,5 @@
 | 轨道运行、Oasis 与双星方案 | [轨道运行架构](Docs/Orbital/Orbital_Runtime.md) · [轨道重构方案](Docs/Orbital/Orbital_Redesign.md) · [双星开发方案](Docs/Orbital/Orbital_Planets.md) |
 | 圣匣空间、房型与数据表 | [圣殿空间设计](Docs/Sanctum/Temple_Interior.md) · [圣殿数据总表](Docs/Sanctum/Sanctum_Catalog.md) |
 | 武器管线、道具与 Boss 试验场 | [武器开发指南](Docs/Systems/Weapon_Pipeline.md) · [道具目录](Docs/Systems/Item_Catalog.md) · [Arena 与女王 Boss](Docs/Systems/Arena_Boss.md) |
-| 视听、VFX 与面罩 HUD | [凹面面罩 HUD](Docs/AudioVisual/Visor_HUD.md) · [战斗与环境特效](Docs/AudioVisual/Combat_VFX.md) · [音效底座](Docs/AudioVisual/Audio_ProceduralSFX.md) · [神性配乐](Docs/AudioVisual/Audio_SacredMusic.md) |
+| 视听、VFX 与面罩 HUD | [凹面面罩 HUD](Docs/AudioVisual/Visor_HUD.md) · [VFX 特效图鉴](Docs/AudioVisual/VFX.md) · [战斗与环境特效](Docs/AudioVisual/Combat_VFX.md) · [音效底座](Docs/AudioVisual/Audio_ProceduralSFX.md) · [神性配乐](Docs/AudioVisual/Audio_SacredMusic.md) |
 | 查全部现行文档 | [文档中心](Docs/README.md) |

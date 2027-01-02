@@ -3,24 +3,26 @@
 #include "CoreMinimal.h"
 
 class USceneComponent;
+class UOrbitalTerrainMesh;
 
 namespace OrbitalGlacierSite
 {
-	inline constexpr double ReferenceRadius = 222.75;
+	inline constexpr double ReferenceRadius = 445.5;
+	inline constexpr double OuterRadiusM = 810.0;
 	inline const FVector SiteNormal = FVector(0.42, -0.58, 0.70).GetSafeNormal();
 	inline constexpr double TidePeriodSeconds = 180.0;
 	inline constexpr double LowTideHeightM = 10.0;
 	inline constexpr double HighTideHeightM = 60.0;
-	// The opaque limb encloses the whole site even at ebb. Only the inner sea sweeps the decks.
-	inline constexpr double LowShellRadiusM = 300.0;
-	inline constexpr double HighShellRadiusM = 305.0;
+	// Cloud top and the local 10-60 m fog tide are independent. All distances are in design metres.
+	inline constexpr double LowShellRadiusM = ReferenceRadius + 231.75;
+	inline constexpr double HighShellRadiusM = ReferenceRadius + 246.75;
 	inline constexpr double CloudPreviewRadiusM = LowShellRadiusM;
 	inline constexpr double StreamerRiseM = 16.0;
 	inline constexpr double StreamerBobM = 1.5;
 	inline constexpr float MinRingInnerM = float(HighShellRadiusM) + 10.f;
 	inline constexpr float MinRingWidthM = 10.f;
-	inline constexpr double HighCloudBottomM = 315.0; // radial from planet center
-	inline constexpr double HighCloudTopM = 368.0;    // radial from planet center
+	inline constexpr double HighCloudBottomM = 707.25; // radial from planet center
+	inline constexpr double HighCloudTopM = 760.25;    // radial from planet center
 
 	// Site-frame anchors (metres; origin sits on local terrain surface, +Z points radially outward).
 	inline const FVector CloudPad(-38., 0., 66.);
@@ -77,5 +79,5 @@ namespace OrbitalGlacierSite
 	// Retreat stair waypoints on MainTower (site metres, from Z=6 up to CloudPad).
 	TArray<FVector> RetreatStairPath();
 
-	void Build(USceneComponent& Parent, float SurfaceRadiusCm, float GroundRadiusCm, float OuterRadiusCm, bool bPreview);
+	void Build(USceneComponent& Parent, float SurfaceRadiusCm, float GroundRadiusCm, UOrbitalTerrainMesh& Terrain, bool bPreview);
 }

@@ -6,6 +6,7 @@
 #include "Orbital/Glacier/OrbitalDustRing.h"
 #include "Orbital/Glacier/OrbitalGlacierAtmosphere.h"
 #include "Orbital/Glacier/OrbitalGlacierSite.h"
+#include "Orbital/Glacier/OrbitalGlacierOcean.h"
 #include "Orbital/Framework/OrbitalGravityZone.h"
 #include "Orbital/Oasis/OrbitalHabitat.h"
 #include "Orbital/Oasis/OrbitalOasisHall.h"
@@ -402,10 +403,10 @@ void FOrbitalBuilder::BuildOrbit3Glacier(int32 Seed)
 	}
 
 	FOrbitalKeplerOrbit Orbit = MakeDefaultOrbit3Glacier();
-	float Radius = 22275.f;
-	float OuterRadius = 43200.f;
+	float Radius = float(OrbitalGlacierSite::ReferenceRadius * 100.);
+	float OuterRadius = float(OrbitalGlacierSite::OuterRadiusM * 100.);
 	float Relief = 2484.f;
-	int32 Steps = 96;
+	int32 Steps = 128;
 	float GravityScale = 1.15f;
 	int32 Priority = 3;
 	FString Label = TEXT("冰川星");
@@ -457,6 +458,7 @@ void FOrbitalBuilder::BuildOrbit3Glacier(int32 Seed)
 	Field->ConfigureSphereZone(Radius, OuterRadius, GravityScale, Priority, Label, Accent);
 	TSharedRef<FOrbitalTerrain> GlacierTerrain = MakeShared<FOrbitalTerrain>();
 	GlacierTerrain->Load(*HeightFile, Relief);
+	GlacierTerrain->PrepareGlacierSite(Radius);
 	Field->SetSurfaceOffsetProvider(
 		[GlacierTerrain](const FVector& Unit) { return GlacierTerrain->Offset(Unit); },
 		GlacierTerrain->HasRift());
@@ -477,7 +479,8 @@ void FOrbitalBuilder::BuildOrbit3Glacier(int32 Seed)
 	Mesh->RegisterComponent();
 
 	const float GlacierGroundRadius = Field->GetSurfaceRadiusAt(OrbitalGlacierSite::SiteNormal);
-	OrbitalGlacierSite::Build(*Pivot->GetRootComponent(), Radius, GlacierGroundRadius, OuterRadius, false);
+	OrbitalGlacierSite::Build(*Pivot->GetRootComponent(), Radius, GlacierGroundRadius, *Mesh, false);
+	auto* Ocean = OrbitalGlacierOcean::Build(*Mesh, Radius, false);
 	if (UWorld* World = Stage.GetWorld())
 	{
 		FActorSpawnParameters AtmoParams;
@@ -486,6 +489,7 @@ void FOrbitalBuilder::BuildOrbit3Glacier(int32 Seed)
 		{
 			Atmo->AttachToActor(Pivot, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 			Atmo->Configure(Radius, GlacierGroundRadius, OuterRadius);
+			Atmo->BindOcean(Ocean);
 			Atmo->Update(0.0, Stage.GetSunLocation(), FVector::ZeroVector);
 			Stage.GlacierAtmosphere = Atmo;
 		}
@@ -510,18 +514,13 @@ void FOrbitalBuilder::BuildOrbit3Glacier(int32 Seed)
 		Observatory(Cyan, FRandomStream((Seed ^ 0x7100) + I * 37), true);
 	}
 
-	const FVector MonolithDirs[] = {
-		FVector(0.62, 0.56, 0.55).GetSafeNormal(),
-		FVector(-0.58, 0.64, -0.50).GetSafeNormal(),
-		FVector(0.55, -0.68, -0.49).GetSafeNormal(),
-		FVector(-0.52, -0.55, 0.65).GetSafeNormal()
-	};
+	const auto& MonolithDirs = OrbitalGlacierOcean::Monoliths;
 	for (int32 M = 0; M < int32(UE_ARRAY_COUNT(MonolithDirs)); ++M)
 	{
 		PlanetMonolith(*Field, MonolithDirs[M], Cyan, FRandomStream((Seed ^ 0x7300) + M * 53));
 	}
 
-	Frame = FTransform(FRotator(0.f, 32.f, 22.f), FVector(Radius + 24000.f, 8000.f, 11000.f));
+	Frame = FTransform(FRotator(0.f, 32.f, 22.f), FVector(OuterRadius + 3000.f, 8000.f, 11000.f));
 	Satellite(FRandomStream(Seed ^ 0x5333), false, 2);
 
 	FlushBody(Pivot);

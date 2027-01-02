@@ -7,11 +7,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Common"))
 from _project_paths import PROJECT_ROOT
 
 folder = '/Game/WFC/Temple/'
-assert (PROJECT_ROOT/'Content/WFC/Temple/SM_TempleSilverTree.uasset').exists()
-tree = u.load_asset(folder+'SM_TempleSilverTree')
-assert tree and len(tree.get_editor_property('static_materials')) == 3
-assert {tree.get_material(i).get_name() for i in range(3)} == {
-    'M_TempleBark', 'M_TempleSilver', 'M_TemplePearl'}
+for variant in ('01', '03', '05', '07'):
+    fir = u.load_asset('/Game/Foliage/Tree/SM_Fir_Tree_' + variant)
+    assert fir and fir.get_bounding_box().max.z > 100, variant
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _temple_bounds import ORDERS, check_order
 for variant in ('Vault','Wing','Lattice',*ORDERS):
@@ -28,7 +26,7 @@ for variant in ('Vault','Wing','Lattice',*ORDERS):
     assert abs(bounds.max.y-200)<1 and abs(bounds.min.y+200)<1
     assert abs(bounds.max.z)<1 and -420 < bounds.min.z < -240
     u.log(f'[Temple] {variant} bindings and bounds verified')
-for name in ('Bark','Silver','Pearl','Orbit','Spectrum','Precast','Inlay'):
+for name in ('Bark','Orbit','Spectrum','Precast','Inlay'):
     mat = u.load_asset(folder+'M_Temple'+name)
     assert mat and mat.get_editor_property('used_with_instanced_static_meshes')
     errors = u.MaterialEditingLibrary.recompile_material(mat)

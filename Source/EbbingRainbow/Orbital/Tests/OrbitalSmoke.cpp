@@ -2218,7 +2218,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		return;
 	}
 
-	// Dedicated Glacier B1-B3 flight entry, aerodynamic drag, tide cycle, parking stability & recall test.
+	// Glacier flight entry, drag, fog and ocean clocks, parking stability & recall.
 	if (FParse::Param(FCommandLine::Get(), TEXT("GlacierTest")))
 	{
 		using namespace OrbitalGlacierSite;
@@ -2235,16 +2235,51 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 		const FTransform Site = Frame(GroundR, SurfaceR) * Glacier->CurrTransform;
 		static float EntrySpeed = 0.f;
 		static FVector ParkedRelPos = FVector::ZeroVector;
-		static float LowSeaR = 0.f, HighSeaR = 0.f;
+		static double LowTideR = 0., HighTideR = 0.;
 		auto CheckInteriorMist = [&]()
 		{
-			const auto* Volume = Atmo->FindComponentByClass<UPostProcessComponent>();
+			TInlineComponentArray<UStaticMeshComponent*> Components(Atmo);
+			int32 ShellCount = 0;
+			for (const auto* Mesh : Components)
+			{
+				if (Mesh->GetStaticMesh() && Mesh->GetStaticMesh()->GetFName() == TEXT("Sphere")) ++ShellCount;
+			}
+			if (ShellCount != 1)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Glacier expected one cloud shell, found %d"), ShellCount);
+				return false;
+			}
+			auto* Volume = Atmo->FindComponentByClass<UPostProcessComponent>();
 			if (!Volume || Volume->bUnbound || !Volume->bEnabled || Volume->Settings.WeightedBlendables.Array.Num() != 1) return false;
+			float InsideDistance = -1.f, OutsideDistance = -1.f;
+			const bool bInside = Volume->EncompassesPoint(Site.TransformPosition(CityPlaza), 0.f, &InsideDistance);
+			const bool bOutside = Volume->EncompassesPoint(Site.TransformPosition(FVector(0., 0., 1800.)), 0.f, &OutsideDistance);
+			if (!bInside || bOutside || InsideDistance > Volume->BlendRadius || OutsideDistance <= Volume->BlendRadius)
+			{
+				UE_LOG(LogERWFC, Error, TEXT("[Orbital] Glacier mist missing at plaza or leaking into space (inside=%g outside=%g)"),
+					InsideDistance, OutsideDistance);
+				return false;
+			}
 			auto* Fog = Cast<UMaterialInstanceDynamic>(Volume->Settings.WeightedBlendables.Array[0].Object);
 			if (!Fog || FMath::Abs(Fog->K2_GetScalarParameterValue(TEXT("ShellRadiusM")) * 100. - Atmo->GetCloudShellRadiusCm()) > .1
-				|| FMath::Abs(Fog->K2_GetVectorParameterValue(TEXT("Radii")).G * 100. - Atmo->GetCurrentCloudSeaRadiusCm()) > .1) return false;
-			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Glacier interior mist PASS (shell=%.2fm, sea=%.2fm)"),
-				Atmo->GetCloudShellRadiusCm() * .01, Atmo->GetCurrentCloudSeaRadiusCm() * .01);
+				|| FMath::Abs(Fog->K2_GetVectorParameterValue(TEXT("Radii")).G * 100. - Atmo->GetTideRadiusCm()) > .1) return false;
+			const auto Tide = Atmo->GetLastTide();
+			const auto Motion = Fog->K2_GetVectorParameterValue(TEXT("MistMotion"));
+			if (FMath::Abs(Motion.R - UE_TWO_PI * Tide.CycleTime / TidePeriodSeconds) > .001 || Motion.B <= 0.) return false;
+			bool bWaveClock = false;
+			TInlineComponentArray<UProceduralMeshComponent*> Meshes(Glacier->Pivot.Get());
+			for (const auto* Part : Meshes)
+			{
+				if (!Part->ComponentHasTag(TEXT("GlacierOcean"))) continue;
+				const auto& Data = Part->GetCustomPrimitiveData().Data;
+				if (Data.Num() < 31) return false;
+				const bool bPeak = Tide.Phase == 2;
+				bWaveClock = bPeak ? Data[30] > 17.9f && FMath::Abs(Data[28]) < .1f : Data[30] == 0.f;
+				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Glacier ocean clock t=%.2fs packet amplitude=%.2fm"), Tide.CycleTime, Data[30]);
+			}
+			if (!bWaveClock) return false;
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Glacier interior mist PASS (single shell=%.2fm, fog tide=%.2fm)"),
+				Atmo->GetCloudShellRadiusCm() * .01, Atmo->GetTideRadiusCm() * .01);
 			return true;
 		};
 		auto CheckRingEclipse = [&]()
@@ -2276,13 +2311,22 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 
 		if (SmokePhase == 0)
 		{
+			StageActor->SetSmokeSolarSimTime(20.0); // Low tide
+			const double GapM = (Atmo->GetCloudShellRadiusCm() - SurfaceR) * .01;
+			if (FMath::Abs(SurfaceR * .01 - ReferenceRadius) > .01 || FMath::Abs(GapM - 231.75) > .01
+				|| FMath::Abs(Glacier->PrimaryZone->GetOuterRadius() * .01 - OuterRadiusM) > .01)
+			{
+				Fail(TEXT("Glacier radius, low-tide clearance or entry radius mismatch"));
+				return;
+			}
+			UE_LOG(LogERWFC, Log, TEXT("[Orbital] Glacier scale PASS (rock=%.2fm, low gap=%.2fm, entry=%.2fm)"),
+				SurfaceR * .01, GapM, Glacier->PrimaryZone->GetOuterRadius() * .01);
 			if (!CheckGlacierSite(World, *Glacier, Atmo)) { Fail(TEXT("Glacier site geometry")); return; }
 			// Board Skiff directly for flight corridor test.
 			Ship->SetRepaired(true);
 			Hero->SetActorLocation(Ship->GetActorLocation() + FVector(0, 0, 50), false, nullptr, ETeleportType::TeleportPhysics);
 			if (!Hero->TogglePilot(*Ship)) { Fail(TEXT("Could not board Skiff for GlacierTest")); return; }
-			StageActor->SetSmokeSolarSimTime(20.0); // Low tide
-			LowSeaR = Atmo->GetCurrentCloudSeaRadiusCm();
+			LowTideR = Atmo->GetTideRadiusCm();
 			if (!CheckRingEclipse()) { Fail(TEXT("Glacier ring low tide eclipse")); return; }
 			const FVector Start = Glacier->CurrTransform.TransformPosition(SiteNormal * (Glacier->PrimaryZone->GetOuterRadius() + 5800.f));
 			const FVector Inward = -Glacier->CurrTransform.TransformVectorNoScale(SiteNormal);
@@ -2303,7 +2347,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				Fail(FString::Printf(TEXT("Glacier entry velocity spike: %.1f > %.1f"), Move->Velocity.Size(), EntrySpeed));
 				return;
 			}
-			if (DistCm < 35000.f || SmokePhaseTime > 2.2f)
+			if (DistCm < Glacier->PrimaryZone->GetOuterRadius() - 8200.f || SmokePhaseTime > 2.2f)
 			{
 				if (!CheckInteriorMist()) { Fail(TEXT("Glacier low tide mist")); return; }
 				const float SpeedNow = Move->Velocity.Size();
@@ -2341,12 +2385,12 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 				if (!Hero->TogglePilot(*Ship)) { Fail(TEXT("Could not exit Skiff on CloudPad")); return; }
 				ParkedRelPos = Glacier->CurrTransform.InverseTransformPosition(Ship->GetActorLocation());
 				StageActor->SetSmokeSolarSimTime(115.0); // Peak high tide storm
-				HighSeaR = Atmo->GetCurrentCloudSeaRadiusCm();
+				HighTideR = Atmo->GetTideRadiusCm();
 				if (!CheckInteriorMist()) { Fail(TEXT("Glacier high tide mist")); return; }
 				if (!CheckRingEclipse()) { Fail(TEXT("Glacier ring high tide eclipse")); return; }
-				if (HighSeaR <= LowSeaR + 3000.f)
+				if (HighTideR <= LowTideR + 3000.f)
 				{
-					Fail(FString::Printf(TEXT("Glacier cloud sea did not rise: low=%.0f high=%.0f"), LowSeaR, HighSeaR));
+					Fail(FString::Printf(TEXT("Glacier fog tide did not rise: low=%.0f high=%.0f"), LowTideR, HighTideR));
 					return;
 				}
 				SmokePhase = 3;
@@ -2375,7 +2419,7 @@ void UERSmokeDriverSubsystem::TickOrbitalSmoke(float DeltaSeconds)
 					return;
 				}
 				UE_LOG(LogERWFC, Log, TEXT("[Orbital] Glacier tide & parked stability PASS (low=%.0fm high=%.0fm)"),
-					LowSeaR * 0.01f, HighSeaR * 0.01f);
+					LowTideR * 0.01f, HighTideR * 0.01f);
 				SmokePhase = 5;
 				SmokePhaseTime = 0.f;
 			}

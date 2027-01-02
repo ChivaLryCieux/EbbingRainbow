@@ -1,4 +1,4 @@
-"""Compile the silver foliage and the black suspended masonry, import the Blender tree."""
+"""Compile graphite, suspended masonry and the temple concrete."""
 import stat
 import sys
 from pathlib import Path
@@ -20,14 +20,14 @@ def writable(name):
         path.chmod(path.stat().st_mode | stat.S_IWRITE)
 
 
-def surface(name, color, movement, glow, leaves=False):
+def surface(name, color, movement, glow):
     writable(name)
     path = folder + '/' + name
     mat = u.load_asset(path) if lib.does_asset_exist(path) else tools.create_asset(
         name, folder, u.Material, u.MaterialFactoryNew())
     mel.delete_all_material_expressions(mat)
     mat.set_editor_property("used_with_instanced_static_meshes", True)
-    mat.set_editor_property("two_sided", leaves)
+    mat.set_editor_property("two_sided", False)
 
     def make(cls, x, y, **properties):
         obj = mel.create_material_expression(mat, cls, x, y)
@@ -36,7 +36,7 @@ def surface(name, color, movement, glow, leaves=False):
         return obj
 
     base = make(u.MaterialExpressionConstant3Vector,-400,-220,constant=u.LinearColor(*color,1))
-    rough = make(u.MaterialExpressionConstant,-390,-35,r=.53 if leaves else .78)
+    rough = make(u.MaterialExpressionConstant,-390,-35,r=.78)
     assert mel.connect_material_property(base,'',mp.MP_BASE_COLOR)
     assert mel.connect_material_property(rough,'',mp.MP_ROUGHNESS)
     pos = make(u.MaterialExpressionWorldPosition,-1150,200)
@@ -69,54 +69,9 @@ return float3(0.,0.,sin(phase)) * """ + str(movement) + ';',mp.MP_WORLD_POSITION
     return mat
 
 
-def import_tree():
-    name = 'SM_TempleSilverTree'
-    writable(name)
-    surfaces = {'Bark': surface('M_TempleBark',(.025,.022,.023),0,0),
-                'Silver': surface('M_TempleSilver',(.74,.754,.77),0,.14,True),
-                'Pearl': surface('M_TemplePearl',(.38,.39,.41),0,.59,True)}
-    surface('M_TempleOrbit',(.018,.019,.024),52.,0)
-    surface('M_TempleSpectrum',(.18,.18,.18),0,2.3)
-    task = u.AssetImportTask()
-    task.filename = str(PROJECT_ROOT/'Saved/Temple'/ (name+'.fbx'))
-    assert Path(task.filename).is_file()
-    task.destination_path = folder
-    task.destination_name = name
-    task.automated = True
-    task.replace_existing = task.replace_existing_settings = True
-    task.save = False
-    ui = u.FbxImportUI()
-    ui.automated_import_should_detect_type = False
-    ui.mesh_type_to_import = u.FBXImportType.FBXIT_STATIC_MESH
-    ui.import_mesh = True
-    ui.import_as_skeletal = ui.import_materials = ui.import_textures = False
-    data = ui.static_mesh_import_data
-    data.combine_meshes = True
-    data.auto_generate_collision = False
-    data.generate_lightmap_u_vs = False
-    data.normal_import_method = u.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS_AND_TANGENTS
-    data.convert_scene = data.convert_scene_unit = True
-    task.options = ui
-    tools.import_asset_tasks([task])
-    mesh, = [m for m in task.get_objects() if isinstance(m,u.StaticMesh)]
-    slots = [str(s.get_editor_property('material_slot_name')) for s in mesh.get_editor_property('static_materials')]
-    assert set(slots) == set(surfaces), slots
-    for i, key in enumerate(slots):
-        mesh.set_material(i, surfaces[key])
-    bounds = mesh.get_bounding_box()
-    assert 690 < bounds.max.z - bounds.min.z < 745, bounds
-    assert lib.save_loaded_asset(mesh,only_if_is_dirty=False)
-    u.log(f'[Temple] {mesh.get_name()} {bounds} {slots}')
-
-
-world = u.get_editor_subsystem(u.UnrealEditorSubsystem).get_editor_world()
-key = 'Interchange.FeatureFlags.Import.FBX'
-previous = u.SystemLibrary.get_console_variable_bool_value(key)
-u.SystemLibrary.execute_console_command(world,key+' 0')
-try:
-    import_tree()
-finally:
-    u.SystemLibrary.execute_console_command(world,key+' '+str(int(previous)))
+surface('M_TempleBark',(.025,.022,.023),0,0)
+surface('M_TempleOrbit',(.018,.019,.024),52.,0)
+surface('M_TempleSpectrum',(.18,.18,.18),0,2.3)
 # Rebuild the receiving concrete surface as part of this pass.
 import runpy
 runpy.run_path(str(PROJECT_ROOT/'Scripts/WFC/build_temple_surface.py'))

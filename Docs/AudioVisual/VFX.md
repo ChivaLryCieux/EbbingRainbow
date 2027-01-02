@@ -1,15 +1,19 @@
 # VFX 特效图鉴与制作指南
 
-特效全名采用 **表现名 · 核心算法**。讨论画面时用中文短名，在 UE 内容浏览器里按表中的资产名搜索。`NS_*` 是 Niagara 系统，`M_*` 是材质，`MI_*` 是材质实例。Prism 运行时按 `EERPrism` 枚举名拼接系统路径。
+本页是全工程 VFX 的**主名册与资产总表**。核心名册采用 **表现名 · 核心算法** 命名：讨论画面用中文短名，在 UE 内容浏览器里按资产名搜索。`NS_*` 是 Niagara 系统，`M_*` 是母材质，`MI_*` 是材质实例。Prism 运行时按 `EERPrism` 枚举名拼接系统路径。
 
-| 全名 | 主要资产 | 画面辨识点 | 适用场景 |
-| --- | --- | --- | --- |
-| [熔星焰核 · 体积射线步进与涡流折射](#熔星焰核) | `NS_Pyre` | 紫焰与琥珀色熔流翻卷，厚片喷流撕裂成碎滴，外圈推开背景 | 反应炉、敌人蓄力、大型弹体 |
-| [鎏金涡痕 · 流场折射与褶皱高光](#鎏金涡痕) | `NS_Aurum` | 透明空气沿轴扭结，金白亮纹在褶面上断续掠过，金屑绕轴上升 | 遗物、神性信标、门框与空间裂隙 |
-| [赤曜焰脉 · 三维 fBm 域扭曲与亮脉提取](#赤曜焰脉) | `MI_OrbitalSun` | 黑红斑块间浮现橙赤色脉网，日面边缘先暗后亮 | 阑宿五光球层 |
-| [永昼墨潮 · 双重域扭曲与分通道消光](#永昼墨潮) | `MI_GlacierCloudShell`、`M_GlacierAtmosphere` | 青黑与琥珀墨纹绕风暴眼回旋，穿云后远景沉入蓝雾 | 冰川星大气与潮汐云海 |
+## 核心 VFX 名册
 
-[Arena](#arena-预览) 展示可挂接的 Prism 系统。[天体材质](#天体材质)在 `Lvl_Cosmos` 中观察。枪口、命中、公转随动、圣匣流光、滑索、浮尘与日珥见[战斗与环境特效](Combat_VFX.md)。
+| 序号 | 全名 | 主要资产 | 画面辨识点 | 适用场景 |
+| --- | --- | --- | --- | --- |
+| 1 | [熔星焰核 · 体积射线步进与涡流折射](#熔星焰核) | `NS_Pyre` | 紫焰与琥珀色熔流翻卷，厚片喷流撕裂成碎滴，外圈推开背景 | 反应炉、敌人蓄力、大型弹体 |
+| 2 | [鎏金涡痕 · 流场折射与褶皱高光](#鎏金涡痕) | `NS_Aurum` | 透明空气沿轴扭结，金白亮纹在褶面上断续掠过，金屑绕轴上升 | 遗物、神性信标、门框与空间裂隙 |
+| 3 | [裂频银索 · 双振子撕裂与像素消光](#裂频银索) | `NS_Zipline`、`MI_Zipline` | 黑白颗粒、横向故障撕裂与断续黑缺交替爆发，远看收束成抗锯齿细线 | 轨道能量柱滑索网、空间站穿梭索、卫星充能束 |
+| 4 | [赤曜焰脉 · 三维 fBm 域扭曲与亮脉提取](#赤曜焰脉) | `MI_OrbitalSun`、`MI_OrbitalCorona` | 黑红斑块间浮现橙赤色脉网，日面边缘先暗后亮，外圈附视线垂距日冕 | 阑宿五光球层与外冕 |
+| 5 | [永昼墨潮 · 双重域扭曲与分通道消光](#永昼墨潮) | `MI_GlacierCloudShell`、`M_GlacierAtmosphere` | 青黑与琥珀墨纹绕风暴眼回旋，穿云后远景按 RGB 分通道沉入蓝雾 | 冰川星云壳与大气消光 |
+
+- **体系划分**：1–2 号属 [Prism 通用 Niagara 族](#其他-prism-系统)（另有 5 套基础系统在 `Lvl_Arena` 陈列）；3 号为轨道局部数组光束母体（亦是 Prism 发射器克隆原型）；4–5 号属[天体与大气着色器](#天体材质)。
+- **文档分工**：本页负责**主名册、算法原理、资产总盘点与收口规范**；枪口/命中火花、公转惯性随动、`UERLightFilaments`（浮尘/日珥/圣匣流光）及离线战斗烟测细节见[战斗与环境特效](Combat_VFX.md)；全屏厚涂风格见[厚涂手绘风格](Painterly_Style.md)。
 
 ## Arena 预览
 
@@ -61,6 +65,32 @@
 | `MI_AurumDust` | `Radiance = 3.7` | 单独调金屑亮度 |
 
 **调试顺序**。先降低 `Gilding`，用背板竖线检查中心扭结和上下收束，再用 `Wrinkles` 调细纹。逐步恢复 `Gilding`，直到亮纹贴着弯折处闪现，空隙里仍能看清铜杆。最后调金屑亮度，避免碎光盖过主涡。用于低调的环境标记时，可一并降低主体 `Radiance` 与 `Refraction`。
+
+## 裂频银索
+
+**名册第三** · `/Game/Orbital/VFX/NS_Zipline` · `MI_Zipline` → `M_Zipline`。整套局部空间数组发射器（`User.Centers` / `User.Axes` / `User.Style`）最初即为此效果设计，也是全部 Prism 系统的克隆母体。当前已在 `Lvl_Cosmos` 四处实装：
+
+| 部署位置 | C++ 入口 | 线段规模与用途 |
+| --- | --- | --- |
+| Oasis 生态筒 | [`UOrbitalPillarLinks::CreateForHabitat`](../../Source/EbbingRainbow/Orbital/Structures/OrbitalPillarLinks.cpp) | 12 条动态柱顶竖线 + 15 条跨绿道 MST/闭合三角滑索（共 27 段） |
+| 第四轨道子午环站 | [`UOrbitalPillarLinks::CreateForMeridian`](../../Source/EbbingRainbow/Orbital/Structures/OrbitalPillarLinks.cpp) | 大小轮间 3 条对称径向穿梭滑索（与桁架臂错开 60°） |
+| 第五轨道圣匣 | [`UOrbitalPillarLinks::CreateForReliquary`](../../Source/EbbingRainbow/Orbital/Structures/OrbitalPillarLinks.cpp) | 24 柱竖线 + 18 面内边 + 4 跨棱闭环边（共 46 段） |
+| Oasis 伴飞卫星 | [`OrbitalSatellite.cpp`](../../Source/EbbingRainbow/Orbital/Structures/OrbitalSatellite.cpp) | 双侧光伏翼充能束（2 段，固定 `Style=(0.45, 1.25, 1.15, 0.48)`） |
+
+**双振子撕裂与像素消光**。[母材质生成脚本](../../Scripts/Orbital/build_zipline_material.py) 在面向相机的沿轴精灵（基准宽 144 cm、长度由 `User.Axes` 模长写入 `SpriteSize.Y`）上执行自定义 HLSL：
+
+1. **异频节奏调制**：以 `Seed * 37.3` 错开各段相位，积分两组不同步正弦振子（`1.91t` 与 `3.73t`）并叠加行波，形成单调推进、波峰加速的节拍 `beat`；两端 `0.85 m` 内由 `lockEnds` 锁定不撕裂，保证端点稳贴能量柱。
+2. **量化横向撕裂与多轨回声**：按 14 Hz 离散节拍采样行/块/切片三层哈希噪声，在 `Tearing` 与 `Style.r` 驱动下横向错位主光带，并叠加细导轨 `rail` 与高爆发时的偏移回声 `echo`。
+3. **黑白分离消光与像素 LOD**：在发光通道独立乘以 `1 - cut` 保留亮背景上的黑色缺块（`Blackout`），同时由 `fwidth` 估算像素覆盖尺度 `px`——近看分辨黑白颗粒（`Grain`）与爆发亮块（`Surge`），远看在 `detail → 0` 时平滑退化为带宽补偿的抗锯齿细线，避免远距闪烁。
+
+**接口与调参**。编辑器瞬态预览与运行时共用资产；双击 `NS_Zipline` 可独立预览三段样例。关卡实例参数（`FOrbitalZiplineVisuals`）与材质实例参数分级控制：
+
+| 入口 | 参数 | 默认 / 范围 | 画面作用 |
+| --- | --- | --- | --- |
+| 细节面板 `ZiplineVisuals` → `User.Style` | `Jitter` / `Tempo` / `Brightness` / `Width` | 均默认 `1`（宽度 `0.35–1.8`） | 分别映射 RGBA：横向错位幅度、故障流速、整体发光亮度、线宽倍率（不影响搭乘判定） |
+| `MI_Zipline`（`Signal` 组） | `Grain` / `Tearing` / `Blackout` / `Surge` | 均默认 `1`（`Surge` 上限 `3`） | 细粒度颗粒对比、横向撕裂强度、黑色缺块比例、爆发尖峰亮度 |
+
+**重建与验证**。日常调色直接编辑 `MI_Zipline` 或关卡 `ZiplineVisuals`（详见[滑索光束调参](../Orbital/Orbital_Runtime.md#滑索光束调参)）；仅修改 HLSL 时在编辑器执行 `Scripts/Orbital/build_zipline_material.py`。全量构建后运行 `& ./Scripts/Orbital/orbital_smoke.ps1 -OasisGameplayTest -RenderVFX`，核对日志 `Zipline Niagara PASS`（校验 27 段存活数及端点还原误差）；圣匣与子午环站分别由 `-ReliquaryOnly` 与默认 `orbital_smoke.ps1` 校验。
 
 ## 其他 Prism 系统
 
@@ -153,8 +183,9 @@ python -m steeragents exec-py --timeout 180 "import unreal as u, pathlib, runpy;
 | 视觉层 | 材质 | 核心算法与作用 |
 | --- | --- | --- |
 | 外层墨纹 | `MI_GlacierCloudShell` → `M_GlacierCloudShell` | 双面不透明球壳。围绕风暴眼差速旋转，双重域扭曲生成墨纹，有限差分模拟浮雕 |
-| 潮汐云海 | `M_GlacierCloudSea` | 半透明内球面。经纬波纹与视角控制明暗和透明度，低潮时减薄沉城上方云层 |
-| 壳内蓝雾 | `M_GlacierAtmosphere` | 后处理按视线穿过各层的长度估算光学厚度，分别衰减红、绿、蓝三个通道 |
+| 壳内蓝雾 | `M_GlacierAtmosphere` | 有界后处理按视线穿过同心球壳的弦长估算光学厚度，分别衰减红、绿、蓝三通道（含高低云与潮位调制） |
+
+> 注：早期文档中的独立半透明内层 `M_GlacierCloudSea` 资产已移除，云雾与潮位透射已合并进 `M_GlacierAtmosphere` 后处理与 `M_GlacierOcean` 球形水体。冰川星外围另配有双面星环 `M_GlacierRing`（见下方全盘点表）以及暂用 `M_OrbitalGlow` 拼装的冰晶流带 `IceStreamers` 与雷暴电弧 `StormArcs`。
 
 **双重域扭曲**。[云壳着色器](../../Scripts/Orbital/build_glacier_materials.py)从 `LocalPosition(Primitive)` 取得球面方向，绕进场轴旋转并施加随纬度变化的剪切。经线处混合跨缝副本，极区切换到另一轴向的投影，避免墨纹在两极挤成尖点。每次 fBm 叠加五个倍频层。第一组噪声偏移第二组的采样坐标，第二组再扭曲最终色场。对相邻两点做差分得到起伏明暗，远处细节小于像素时淡出浮雕。
 
@@ -171,3 +202,72 @@ python -m steeragents exec-py --timeout 180 "import unreal as u, pathlib, runpy;
 | `EmissiveScale = 1.6`、`LimbGlow = 0`、`EyeGlow = 0` | 分别控制整体亮度、青蓝临边和风暴眼白环 |
 
 **穿云验收**。按[冰川星试玩路线](../Orbital/Orbital_Planets.md)从风暴眼接近。当前规格下，大气外半径为 432 m，可见云壳半径随潮汐在 300–305 m 间变化。穿壳前最后 5 m 应平滑过渡到蓝雾。入壳后回望，检查内外墨纹是否衔接，再平视检查近处座舱与远处沉城的层次。[运行时大气组件](../../Source/EbbingRainbow/Orbital/Glacier/OrbitalGlacierAtmosphere.cpp)负责同步模拟时间、风暴强度、潮位和各层半径。
+
+---
+
+## 全工程 VFX 资产盘点与整编规划
+
+为解决早期各模块各自实现导致的目录分散、技术栈割裂与占位特效残留，下表对全工程现存非名册 VFX 资产按体系归档，并给出清理与收口方向。
+
+### 1. 已体系化但未入主名册的战斗特效（Combat 体系）
+
+位于 `/Game/EbbingRainbow/VFX/Combat/`，由 [`UERCombatVFX`](../../Source/EbbingRainbow/Campaign/Combat/ERCombatVFX.cpp) 统一池化并支持公转惯性随动，已有检查脚本 `Scripts/Weapons/check_niagara.ps1` 与离屏烟测（细节见[战斗与环境特效](Combat_VFX.md)）：
+
+- `NS_WeaponFire`（枪口闪光）、`NS_MuzzleEjecta`（枪口烟火与惯性喷出物）、`NS_ImactSparksCharacter`（命中火花 + `MF_MotionStretch` 拖尾，含 Lyra 派生的 7 个 `NE_*` 发射器与 4 个 `NM_*` 模块）。
+
+### 2. 散落的细碎与非体系化 VFX 盘点
+
+#### A. 手写 `UProceduralMeshComponent` CPU 粒子 / 光带（未统一走 Niagara）
+
+| 效果 | 资产路径 | C++ 入口 / 重建脚本 | 现状与收口建议 |
+| --- | --- | --- | --- |
+| 天窗光柱浮尘、太阳日珥、圣匣试炼流光与碎裂 | `/Game/EbbingRainbow/VFX/Environment/M_ERFilament` | [`UERLightFilaments`](../../Source/EbbingRainbow/Environment/ERLightFilaments.cpp) · [`build_vfx_material.py`](../../Scripts/Orbital/build_vfx_material.py)；[`OrbitalSatellite.cpp`](../../Source/EbbingRainbow/Orbital/Structures/OrbitalSatellite.cpp) 另复用做 `SatelliteRays` | 一套 CPU 顶点色合批网格身兼 4 类风格差异很大的效果。日珥与天窗光柱可暂留，圣匣核心流光/击碎可逐步改用 Prism（`NS_Aurum` / `NS_Helix` / `NS_Cinders`） |
+| 无人机受损冒烟与火星 | `/Game/Sanctum/Art/M_DroneExhaust` | [`USanctumDroneExhaust`](../../Source/EbbingRainbow/Sanctum/Combat/SanctumDroneExhaust.cpp) · [`build_drone_exhaust.py`](../../Scripts/Sanctum/build_drone_exhaust.py) | 每架受损无人机每帧 CPU 重建 48 槽公告板 + 自定义 3 层 fBm HLSL。表现完整，但目录散在 `Sanctum/Art`，长期可并入 Combat/Niagara 或集中归档 |
+| 单人飞船擦地火花与扬尘 | `/Game/Orbital/Skiff/M_SkiffContact` | [`UOrbitalSkiffTrail`](../../Source/EbbingRainbow/Orbital/Player/OrbitalSkiffTrail.cpp) · [`import_skiff.py`](../../Scripts/Orbital/import_skiff.py)；[`OrbitalSatellite.cpp`](../../Source/EbbingRainbow/Orbital/Structures/OrbitalSatellite.cpp) 复用做地面光斑 | CPU 每帧重建 128 槽顶点缓冲。与 `M_DroneExhaust` 同构，建议后续统一为轻量 Niagara 接触粒子，避免 `M_SkiffContact` 跨用途复用 |
+
+#### B. 独立定制 HLSL 武器 / 敌弹 / 环境光学着色器（分散在各业务目录）
+
+| 类别 | 材质资产 | 入口与脚本 | 表现说明 |
+| --- | --- | --- | --- |
+| 武器弹丸 | `/Game/Weapons/Generated/Fifth_Vesper/M_VesperWave` | [`ERProjectile.cpp`](../../Source/EbbingRainbow/Campaign/Combat/ERProjectile.cpp) · [`build_vesper_wave.py`](../../Scripts/Weapons/build_vesper_wave.py) | 「夕祷」紫色新月光刃与尾迹波纹（双面加色自定义 HLSL） |
+| 武器枪身 | `/Game/Weapons/Generated/ReliquaryMaterials/M_GnomonFlow` | [`import_weapons.py`](../../Scripts/Weapons/import_weapons.py) | 圣匣武器枪身离子脉冲流光（LocalPosition 无缝跨件） |
+| 敌方弹丸 | `/Game/Sanctum/Art/M_DronePulse` | [`SanctumDroneWeapons.cpp`](../../Source/EbbingRainbow/Sanctum/Combat/SanctumDroneWeapons.cpp)、[`ERProjectile.cpp`](../../Source/EbbingRainbow/Campaign/Combat/ERProjectile.cpp) · [`build_drone_pulse.py`](../../Scripts/Sanctum/build_drone_pulse.py) | 白芯黑边电磁脉冲球（视向轮廓 + 动态电丝 HLSL） |
+| 圣殿穹顶 | `/Game/Sanctum/Art/M_SanctumCorona` | [`SanctumBuilder.cpp`](../../Source/EbbingRainbow/Sanctum/Architecture/SanctumBuilder.cpp) · [`build_sanctum_art.py`](../../Scripts/Sanctum/build_sanctum_art.py) | 圣殿天窗日轮光环与旋转子午刻度盘 |
+| 生态筒大气/采光 | `/Game/Orbital/Oasis/M_OasisAerialPerspective`、`M_OasisSunWindows` | [`OrbitalOasisAtmosphere.cpp`](../../Source/EbbingRainbow/Orbital/Oasis/OrbitalOasisAtmosphere.cpp)、[`OrbitalSolarLightingSubsystem.cpp`](../../Source/EbbingRainbow/Orbital/World/OrbitalSolarLightingSubsystem.cpp) · [`build_oasis_atmosphere.py`](../../Scripts/Orbital/build_oasis_atmosphere.py)、[`build_oasis_lighting.py`](../../Scripts/Orbital/build_oasis_lighting.py) | 生态筒有界林间空气透视后处理；筒壁窗格互补日光 LightFunction |
+| 冰川星环与海洋 | `/Game/Orbital/Materials/M_GlacierRing`、`M_GlacierOcean` | [`OrbitalSkyBuilder.cpp`](../../Source/EbbingRainbow/Orbital/World/OrbitalSkyBuilder.cpp)、[`OrbitalGlacierOcean.cpp`](../../Source/EbbingRainbow/Orbital/Glacier/OrbitalGlacierOcean.cpp) · [`build_glacier_ring.py`](../../Scripts/Orbital/build_glacier_ring.py)、[`build_glacier_ocean.py`](../../Scripts/Orbital/build_glacier_ocean.py) | 带行星本影的冰川双面碎晶星环（`T_GlacierFacets` / `T_GlacierFilaments`）；SingleLayerWater 球面波列水体 |
+| 深空与兜底 | `/Game/Orbital/Materials/M_OrbitalSkybox`、`M_OrbitalAtmosphere` | [`OrbitalEditableActors.cpp`](../../Source/EbbingRainbow/Orbital/World/OrbitalEditableActors.cpp)、[`OrbitalSolarSystem.cpp`](../../Source/EbbingRainbow/Orbital/World/OrbitalSolarSystem.cpp) | 深空程序化星穹；`M_OrbitalAtmosphere` 仅作 `M_OrbitalCorona` 缺失时兜底 |
+| 风格化后处理 | `/Game/Style/Painterly/M_PP_Painterly`（+3 `MI_*`） | `PainterlyStyleSubsystem` · [`Painterly_Style.md`](Painterly_Style.md) | 屏幕空间厚涂油画后处理（`DefaultGame.ini` 中 `MaterialPath=` 当前默认留空关闭） |
+
+#### C. 基础几何体 + 简单发光 / 加色材质拼装的占位表现（最优先升级区）
+
+| 场景 | 当前拼装方式 | 涉及代码与材质 | 升级方向（复用 Prism / Combat） |
+| --- | --- | --- | --- |
+| Arena 女王 Boss | 预警圈 `AArenaMarkerRing`、冲击波 `AArenaShockRing`、双圆柱体激光 `LaserCore/GlowMesh`、无尾焰导弹 `AArenaMissile` | [`ArenaEffects.cpp`](../../Source/EbbingRainbow/Arena/ArenaEffects.cpp)、[`QueenBoss.cpp`](../../Source/EbbingRainbow/Arena/QueenBoss.cpp) + `/Game/Arena/Materials/M_Arena_Additive` | 蓄力/冲击改接 `NS_Aureole` + `NS_Cinders`，激光改接 `NS_Lance`，导弹爆炸/重击接 `NS_Pyre` |
+| 冰川星风暴与冰晶流 | 36 个 `Cube` ISM 模拟飘浮冰晶 `IceStreamers`、6 条倾斜 `Cube` ISM 闪动模拟雷暴电弧 `StormArcs` | [`OrbitalGlacierAtmosphere.cpp`](../../Source/EbbingRainbow/Orbital/Glacier/OrbitalGlacierAtmosphere.cpp) + `M_OrbitalGlow` | 电弧改接 `NS_Zipline` 或 `NS_Lance` 变体，冰晶流改接轻量局部 Niagara 精灵 |
+| 赤砾星地层扬尘与教堂光晕 | `Cube` ISM 贴 `M_OrbitalGlow` 做地层接缝扬尘 `DustBatch`；教堂祭坛光晕、裂隙/地壳发光块 | [`OrbitalCalderaShifter.cpp`](../../Source/EbbingRainbow/Orbital/Caldera/OrbitalCalderaShifter.cpp)、[`OrbitalCalderaChapel.cpp`](../../Source/EbbingRainbow/Orbital/Caldera/OrbitalCalderaChapel.cpp)、[`OrbitalCalderaRift.cpp`](../../Source/EbbingRainbow/Orbital/Caldera/OrbitalCalderaRift.cpp) | 教堂信标/裂隙优先接入 `NS_Aurum` / `NS_Mirage`，接缝扬尘改接软烟雾粒子 |
+| 单人飞船推进尾焰 | 4 个随油门拉伸的静态网格圆锥 | [`OrbitalSkiff.cpp`](../../Source/EbbingRainbow/Orbital/Player/OrbitalSkiff.cpp) + `/Game/Orbital/Skiff/M_SkiffWake`（`MI_SkiffBeacon`） | 可保留克制半透明圆锥基体，叠加短程离子流或局部微粒 |
+| 通用弹丸、震荡弹、拾取物、蜘蛛 Boss 核心 | 多处混用 `M_Voxel_Glow` 与 `M_OrbitalGlow` 贴基础球/柱/立方体 | [`ERProjectile.cpp`](../../Source/EbbingRainbow/Campaign/Combat/ERProjectile.cpp)、[`ERItemPickup.cpp`](../../Source/EbbingRainbow/Campaign/World/ERItemPickup.cpp)、[`ERRelicDrop.cpp`](../../Source/EbbingRainbow/Campaign/Progression/ERRelicDrop.cpp)、[`ERWeaponStation.cpp`](../../Source/EbbingRainbow/Campaign/Combat/ERWeaponStation.cpp)、[`OrbitalSeismicBomb.cpp`](../../Source/EbbingRainbow/Orbital/Player/OrbitalSeismicBomb.cpp)、[`OrbitalSpiderBoss.cpp`](../../Source/EbbingRainbow/Orbital/Combat/OrbitalSpiderBoss.cpp) | 先统一收口双份万能发光材质（淘汰 `M_Voxel_Glow` 冗余），遗物/拾取核接 `NS_Helix` / `NS_Aurum`，Boss 核接 `NS_Pyre` |
+
+### 3. 孤儿 / 已废弃 VFX 资产待清理清单
+
+以下资产经全工程源码、脚本与配置核对，主线运行与烟测均**零引用**；带「打包中」标记的位于 `Config/DefaultGame.ini` 的 `DirectoriesToAlwaysCook` 目录下，确认无人工关卡引用后应在 UE 编辑器内删除（避免在文件系统直接删 `.uasset` 留下 Redirector 问题）：
+
+| 资产 / 脚本 | 状态 | 是否在 `DirectoriesToAlwaysCook` | 备注 |
+| --- | --- | --- | --- |
+| `/Game/EbbingRainbow/VFX/Prism/NS_Expedition_WarpImpact` | 未接入孤儿资产 | **是**（`/Game/EbbingRainbow/VFX`） | 混在 Prism 目录内，不在 `EERPrism` 枚举、Arena 展厅或任何脚本中 |
+| `/Game/Orbital/Materials/M_OrbitalPillarLinks` + `Scripts/Orbital/build_pillar_links.py` | 已被取代 | **是**（`/Game/Orbital`） | 旧版程序化网格连线材质，已被 `NS_Zipline` + `M_Zipline` 完全替换 |
+| `/Game/VFX/Legion/M_Legion_Bolt`、`/Game/VFX/Particle_Beam/`（`BP_Particle_Beam`、`NS_Particle_Beam`） | 历史原型残留 | 否 | 仅见于归档文档 `Docs/Deprecated/Design_LegionVFXUpgrade.md`，但占用了顶层 `/Game/VFX/` 极易误导 |
+| `/Game/Run/Materials/M_Route_{Glow,Halo,Nebula,Rainbow,Rays}` | 历史原型残留 | 否 | 仅见于归档文档 `Docs/Deprecated/Deprecated_WFC_Roguelike_Tactics.md` |
+| `/Game/LevelPrototyping/Interactable/JumpPad/Assets/NS_JumpPad` | UE 模板残留 | 否 | 模板跳板特效，主线未用 |
+| `/Game/Variant_Shooter/Blueprints/Pickups/Projectiles/Materials/M_Explosion` | UE 模板残留 | **是**（`/Game/Variant_Shooter`） | 模板旧爆炸材质，主线未用 |
+| `/Game/CT_Components/`（Lyra 原始包） | 仅首次派生源 | 否 | `Combat` 资产已独立派生完成，日常运行与打包不依赖 |
+
+### 4. 目录与演进收敛约定
+
+1. **新通用 Niagara / HLSL 特效统一落位** `/Game/EbbingRainbow/VFX/`：
+   - `Prism/`：可复用的程序化局部数组特效（均经 `UERPrismVFX` 接入，且在 `Lvl_Arena` 留展位验收）；
+   - `Combat/`：枪口、命中、弹体受击等战斗反馈（经 `UERCombatVFX` 池化管理）；
+   - `Environment/`：跨天体共享的环境特效材质与系统。
+   - 天体/载具/武器强耦合的专有材质（如太阳、冰川大气、单枪专属弹迹、滑索现行 `/Game/Orbital/VFX/`）保持随模块就近存放，**但在本页总名册或盘点表登记**，不再放任新增「无主着色器」。
+2. **禁止继续扩展占位拼装**：新 Boss 技能、遗物信标、空间裂隙优先通过 `UERPrismVFX::AttachPrism` 接入已有的 7 套 Prism 系统或复用 `NS_Zipline`，不再新增 `BasicShape + M_OrbitalGlow/M_Voxel_Glow` 的临时特效。
+3. **文档真相源单一化**：新增完整 VFX 时按 **表现名 · 核心算法** 编入本页核心名册；修改/删除材质资产（如之前的 `M_GlacierCloudSea`）须同步更新本页与对应生成脚本。

@@ -3,6 +3,7 @@
 #include "Orbital/Caldera/OrbitalCalderaRift.h"
 #include "Orbital/Glacier/OrbitalGlacierAtmosphere.h"
 #include "Orbital/Glacier/OrbitalGlacierSite.h"
+#include "Orbital/Glacier/OrbitalGlacierOcean.h"
 #include "Orbital/World/OrbitalSceneBuilder.h"
 #include "Orbital/World/OrbitalTerrain.h"
 #include "Orbital/World/OrbitalTerrainMesh.h"
@@ -169,6 +170,27 @@ AOrbitalPlanetActor::AOrbitalPlanetActor()
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 }
 
+void AOrbitalPlanetActor::PostLoad()
+{
+	Super::PostLoad();
+	// Older maps can serialize only part of the original preset (e.g. an 800 m outer ring).
+	// Match that preset as a whole so hand-authored planets retain their dimensions.
+	if (!bIceWorld || IsTemplate()) return;
+	const auto* Defaults = GetDefault<AOrbitalPlanetActor>();
+	if ((SurfaceRadius == 4950.f || SurfaceRadius == Defaults->SurfaceRadius)
+		&& (GravityOuterRadius == 9600.f || GravityOuterRadius == Defaults->GravityOuterRadius)
+		&& (GlacierRingInnerRadius == 400.f || GlacierRingInnerRadius == Defaults->GlacierRingInnerRadius)
+		&& (GlacierRingOuterRadius == 760.f || GlacierRingOuterRadius == 800.f
+			|| GlacierRingOuterRadius == Defaults->GlacierRingOuterRadius))
+	{
+		SurfaceRadius = Defaults->SurfaceRadius;
+		GravityOuterRadius = Defaults->GravityOuterRadius;
+		GlacierRingInnerRadius = Defaults->GlacierRingInnerRadius;
+		GlacierRingOuterRadius = Defaults->GlacierRingOuterRadius;
+		if (MeshSteps == 96) MeshSteps = Defaults->MeshSteps;
+	}
+}
+
 float AOrbitalPlanetActor::GetUniformScale() const
 {
 	return ComputeUniformActorScale(this);
@@ -332,6 +354,7 @@ void AOrbitalPlanetActor::OnConstruction(const FTransform& Transform)
 
 		FOrbitalTerrain Terrain;
 		Terrain.Load(*HeightFile, Relief, bIceWorld ? 0.f : SurfaceRadius);
+		if (bIceWorld) Terrain.PrepareGlacierSite(SurfaceRadius);
 		Terrain.Build(*PreviewTerrain, SurfaceRadius, Steps, bIceWorld, /*bCreateCollision=*/false);
 		PreviewTerrain->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
@@ -360,14 +383,16 @@ void AOrbitalPlanetActor::OnConstruction(const FTransform& Transform)
 		else
 		{
 			const float GroundRadius = SurfaceRadius + Terrain.Offset(OrbitalGlacierSite::SiteNormal);
-			OrbitalGlacierSite::Build(*PreviewTerrain, SurfaceRadius, GroundRadius, GravityOuterRadius, true);
+			OrbitalGlacierSite::Build(*PreviewTerrain, SurfaceRadius, GroundRadius, *PreviewTerrain, true);
+			OrbitalGlacierOcean::Build(*PreviewTerrain, SurfaceRadius, true);
 			auto* Bounds = NewObject<UBoxComponent>(this, NAME_None, PreviewFlags);
 #if WITH_EDITORONLY_DATA
 			Bounds->bIsEditorOnly = true;
 #endif
 			Bounds->SetupAttachment(RootComponent);
 			Bounds->InitBoxExtent(FVector(GravityOuterRadius));
-			Bounds->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Bounds->SetCollisionResponseToAllChannels(ECR_Ignore);
+			Bounds->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 			Bounds->SetGenerateOverlapEvents(false);
 			Bounds->SetCanEverAffectNavigation(false);
 			Bounds->SetVisibility(false);

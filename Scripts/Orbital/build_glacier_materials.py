@@ -1,4 +1,4 @@
-"""Idempotent UE 5.9 Python script to author Glacier atmosphere, cloud shell, and cloud sea materials."""
+"""Idempotent UE 5.9 Python script to author Glacier atmosphere, cloud shell, and grove materials."""
 from pathlib import Path
 import stat
 import sys
@@ -120,36 +120,6 @@ float eyeDot = dot(highMidDir, normalize(SiteAxis));
 float highEyeMask = lerp(0.32, 1.0, 1.0 - smoothstep(0.84, 0.96, eyeDot));
 float highAlpha = 0.78 * (1.0 - exp(-highLen * 0.018 * highEyeMask));
 
-// Tidal main cloud sea
-float dSea = b * b - (cEye - seaR * seaR);
-float seaCapInR = max(surfR, seaR - 26.0);
-float dSeaIn = b * b - (cEye - seaCapInR * seaCapInR);
-float seaLen = 0.0;
-float seaCapLen = 0.0;
-float seaMidT = 0.5 * (tMin + tMax);
-if (dSea > 0.0)
-{
-    float s = sqrt(dSea);
-    float a0 = clamp(-b - s, tMin, tMax);
-    float a1 = clamp(-b + s, tMin, tMax);
-    seaLen = max(0.0, a1 - a0);
-    seaMidT = 0.5 * (a0 + a1);
-}
-if (dSeaIn > 0.0)
-{
-    float s = sqrt(dSeaIn);
-    float a0 = clamp(-b - s, tMin, tMax);
-    float a1 = clamp(-b + s, tMin, tMax);
-    seaCapLen = max(0.0, a1 - a0);
-}
-float seaShellLen = max(0.0, seaLen - seaCapLen);
-float3 seaMidDir = normalize(eye + dir * seaMidT);
-float seaEyeDot = dot(seaMidDir, normalize(SiteAxis));
-float tideFrac = saturate((seaR - (surfR + 20.0)) / 48.0);
-float cityClearMask = lerp(lerp(1.0, 0.14, smoothstep(0.94, 0.975, seaEyeDot)), 1.0, smoothstep(0.18, 0.65, tideFrac));
-float seaEff = (seaLen + seaCapLen * 0.75 + seaShellLen * 1.1) * 0.55 * cityClearMask;
-float seaAlpha = 0.96 * (1.0 - exp(-seaEff * 0.055));
-
 // The opaque back face supplies the ceiling. Scatter along the view ray up to
 // the first visible surface, never through nearby weapons or the cockpit.
 float submersion = 1.0 - smoothstep(ShellRadiusM, ShellRadiusM + 5.0, eyeLen);
@@ -158,20 +128,64 @@ if (submersion > 0.0)
 {
     float travel = min(sceneDist - tMin, 350.0);
     float3 up = eye / max(eyeLen, 0.01);
-    float overhead = smoothstep(-0.3, 1.0, dot(dir, up));
+    float elevation = dot(dir, up);
+    float overhead = smoothstep(-0.12, 0.92, elevation);
     float depth = saturate((ShellRadiusM - eyeLen) / max(1.0, ShellRadiusM - surfR));
-    float sheen = pow(saturate(dot(dir, SunDir)), 5.0) * (1.0 - 0.65 * stormA);
-    float light = (0.20 + 0.62 * overhead + 0.18 * sheen) * (1.0 - 0.42 * depth);
-    float3 scatter = lerp(AbyssBlue, SurfaceBlue, light);
+    float sheen = pow(saturate(dot(dir, SunDir)), 6.0);
+    float farVeil = smoothstep(6.0, 85.0, travel);
+    float light = 0.10 + 0.45 * smoothstep(-0.65, 0.32, elevation) + 0.45 * overhead;
+    float3 scatter = lerp(AbyssBlue, SurfaceBlue, light * (0.42 + 0.58 * farVeil));
+    float3 skylight = float3(0.73, 0.95, 1.0);
+    scatter = lerp(scatter, skylight, farVeil * (0.50 * overhead + 0.20 * sheen));
+    scatter *= 1.0 - 0.17 * stormA;
 
-    // Warm wavelengths disappear first. A clear low-tide city still has a blue distance veil.
-    float opticalDepth = travel * (0.023 + 0.007 * stormA) + seaEff * 0.029;
-    // Keep the shell's original amber and teal on both faces. Only fade out the
-    // mist within the clear gap above the tallest structures, allowing for sphere facets.
+    // Sample a soft altitude gradient rather than intersecting a hard tidal surface.
+    // Limit the integral to the foreground, where the tide can still affect visibility.
+    float path = min(travel, 120.0);
+    float4 t = tMin + path * float4(0.125, 0.375, 0.625, 0.875);
+    float4 sampleRadius = sqrt(max(0.0, cEye + t * (2.0 * b + t)));
+    float4 altitude = sampleRadius - seaR;
+    float4 density = 1.0 - smoothstep(-16.0, 16.0, altitude);
+    float tideFrac = saturate((seaR - surfR - 10.0) / 50.0);
+    float eyeMask = smoothstep(0.94, 0.975, dot(up, normalize(SiteAxis)));
+    float shelter = 1.0 - 0.86 * eyeMask * (1.0 - smoothstep(0.0, 0.75, tideFrac));
+    // Advect broad low strands across the same four samples. Both axes rotate with
+    // Glacier. Integral multiples of the weather phase meet at the 180 s wrap.
+    float3 across = normalize(cross(SiteAxis, GroveAxis));
+    float4 u = (dot(eye, GroveAxis) + t * dot(dir, GroveAxis)) * MistMotion.y;
+    float4 v = (dot(eye, across) + t * dot(dir, across)) * MistMotion.y;
+    float4 bands = sin(u * 0.104 + v * 0.05 - MistMotion.x * 2.0)
+                 * sin(v * 0.143 - u * 0.035 + MistMotion.x);
+    float4 drifts = smoothstep(-0.55, 0.85, bands);
+    float4 low = 1.0 - smoothstep(4.0, 40.0, altitude * MistMotion.y);
+    float4 local = low * drifts;
+    float veil = dot(local, float4(0.25, 0.25, 0.25, 0.25));
+    float fogPath = path * (dot(density, float4(0.25, 0.25, 0.25, 0.25)) * shelter
+                   + MistMotion.z * veil * (0.35 + 0.65 * shelter));
+    scatter = lerp(scatter, float3(0.20, 0.65, 0.78), 0.38 * veil * farVeil);
+
+    // Clear first-person space, dark foreground, then a denser veil between the crowns.
+    // Desaturate transmitted reds without turning dark silhouettes rusty against the cyan.
+    float opticalDepth = travel * (0.017 + 0.009 * depth + 0.008 * farVeil + 0.006 * stormA)
+                       + fogPath * 0.025;
+    // Keep the forest dense. Outside the headland, open a longer line of sight
+    // over low water so the next swell can be read before it reaches the Skiff.
+    float4 lowAir = 1.0 - smoothstep(7., 45., (sampleRadius - surfR) * MistMotion.y);
+    float marine = (1.0 - eyeMask) * dot(lowAir, float4(.25, .25, .25, .25));
+    opticalDepth *= lerp(1.0, 0.21 + 0.07 * stormA, marine);
+    float transmission = exp(-opticalDepth);
+    float3 filtered = Scene.rgb * exp(-opticalDepth * float3(1.45, 0.20, 0.0));
+    submerged = lerp(scatter, filtered, transmission);
+
+    // Only the empty clearance above the crowns can hit this band. Remap the existing
+    // moving ink to backlit ice on the inside, preserving its swirls and orbital palette.
     float hitRadius = length(p);
-    opticalDepth *= 1.0 - smoothstep(0.985, 0.992, hitRadius / ShellRadiusM);
-    float3 transmission = exp(-opticalDepth * float3(1.85, 1.12, 0.92));
-    submerged = lerp(scatter, Scene.rgb, transmission);
+    float ceiling = smoothstep(0.987, 0.994, hitRadius / ShellRadiusM);
+    float ink = saturate(dot(Scene.rgb, float3(0.30, 0.58, 0.12)));
+    float3 ice = lerp(float3(0.045, 0.48, 0.64), skylight, smoothstep(0.015, 0.62, ink));
+    float3 roof = lerp(scatter, ice, 0.30 + 0.46 * overhead);
+    roof += float3(0.11, 0.09, 0.055) * (overhead + sheen) * (1.0 - stormA * 0.6);
+    submerged = lerp(submerged, roof, ceiling * smoothstep(0.0, 9.0, travel));
     // Cover near-plane clipping at the crossing and any sky pixels without geometry depth.
     if (hitRadius > ShellRadiusM + 0.5) submerged = scatter;
     if (submersion >= 1.0) return submerged;
@@ -191,8 +205,6 @@ float3 col = Scene.rgb;
 col = lerp(col, hazeCol, saturate(atmoAlpha));
 float3 highCol = lerp(FogColor, float3(0.82, 0.94, 1.0), 0.35 + 0.25 * forwardScatter);
 col = lerp(col, highCol, saturate(highAlpha * outerFade));
-float3 seaCol = lerp(DeepColor * 1.15, FogColor * 1.08, lerp(0.45, 0.85, saturate(seaCapLen / 20.0 + 0.25)));
-col = lerp(col, seaCol, saturate(seaAlpha * outerFade));
 return lerp(col, submerged, submersion);
 """
 
@@ -392,43 +404,6 @@ return col * EmissiveScale;
 """
 
 
-CLOUD_SEA_COLOR_CODE = r"""
-float3 u = normalize(LocalPos);
-float3 axis = normalize(SiteAxisLocal);
-float3 ref = abs(axis.z) < 0.9 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0);
-float3 t1 = normalize(cross(ref, axis));
-float3 t2 = cross(axis, t1);
-float lat = dot(u, axis);
-float lon = atan2(dot(u, t2), dot(u, t1));
-
-float swirl = lon * 4.0 + SimTime * 0.09 + sin(lat * 22.0) * 1.8;
-float wave = 0.5 + 0.5 * sin(swirl + cos(lat * 37.0 - SimTime * 0.14) * 1.2);
-float ndv = abs(dot(normalize(NWS), normalize(VWS)));
-float rim = pow(saturate(1.0 - ndv), 2.0);
-float term = lerp(0.45, 1.10, saturate(dot(normalize(NWS), normalize(SunDirWS)) * 0.5 + 0.5));
-float3 deepTint = CloudColor * float3(0.48, 0.72, 0.84);
-float3 col = lerp(deepTint, CloudColor * 1.18, saturate(0.55 * wave + 0.45 * rim));
-return col * term;
-"""
-
-
-CLOUD_SEA_OPACITY_CODE = r"""
-float3 u = normalize(LocalPos);
-float3 axis = normalize(SiteAxisLocal);
-float lat = dot(u, axis);
-// Keep the city plaza clearer at low tide while high tide thickly blankets everything
-float cityHole = lerp(1.0 - smoothstep(0.935, 0.985, lat), 1.0, saturate(TideAlpha * 1.6));
-float3 ref = abs(axis.z) < 0.9 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0);
-float3 t1 = normalize(cross(ref, axis));
-float3 t2 = cross(axis, t1);
-float lon = atan2(dot(u, t2), dot(u, t1));
-float wave = 0.5 + 0.5 * sin(lon * 5.0 + SimTime * 0.11 + lat * 28.0);
-float ndv = abs(dot(normalize(NWS), normalize(VWS)));
-float rim = pow(saturate(1.0 - ndv), 1.8);
-return saturate((0.46 + 0.28 * wave + 0.22 * rim) * cityHole * OpacityScale);
-"""
-
-
 def build_atmosphere_material():
     name = "M_GlacierAtmosphere"
     mat = load_or_create_material(name)
@@ -447,12 +422,14 @@ def build_atmosphere_material():
         "Centre": ue.LinearColor(0.0, 0.0, 0.0, 1.0),
         "SiteAxis": ue.LinearColor(0.42, -0.58, 0.70, 1.0),
         "SunDir": ue.LinearColor(0.0, 0.0, 1.0, 1.0),
-        "Radii": ue.LinearColor(222.75, 232.75, 432.0, 1.0),
-        "FogParams": ue.LinearColor(315.0, 368.0, 0.1, 1.0),
+        "Radii": ue.LinearColor(445.5, 455.5, 810.0, 1.0),
+        "FogParams": ue.LinearColor(707.25, 760.25, 0.1, 1.0),
         "FogColor": ue.LinearColor(0.68, 0.85, 0.94, 1.0),
         "DeepColor": ue.LinearColor(0.07, 0.20, 0.34, 1.0),
-        "AbyssBlue": ue.LinearColor(0.008, 0.045, 0.125, 1.0),
-        "SurfaceBlue": ue.LinearColor(0.075, 0.42, 0.64, 1.0),
+        "AbyssBlue": ue.LinearColor(0.003, 0.060, 0.117, 1.0),
+        "SurfaceBlue": ue.LinearColor(0.20, 0.69, 0.84, 1.0),
+        "GroveAxis": ue.LinearColor(1, 0, 0, 1),
+        "MistMotion": ue.LinearColor(0, 1, 1, 1),
     }
     for i, (key, default_val) in enumerate(vec_defaults.items()):
         p = mel.create_material_expression(mat, ue.MaterialExpressionVectorParameter, -960, -80 + i * 180)
@@ -460,14 +437,61 @@ def build_atmosphere_material():
         p.set_editor_property("default_value", default_val)
         sources[key] = p
 
-    shell = mel.create_material_expression(mat, ue.MaterialExpressionScalarParameter, -960, 1560)
+    shell = mel.create_material_expression(mat, ue.MaterialExpressionScalarParameter, -960, 1920)
     shell.set_editor_property("parameter_name", "ShellRadiusM")
-    shell.set_editor_property("default_value", 300.0)
+    shell.set_editor_property("default_value", 677.25)
     sources["ShellRadiusM"] = shell
     fog = make_custom(mat, ATMO_CODE, list(sources.keys()), ue.CustomMaterialOutputType.CMOT_FLOAT3, -380, 0)
     for key, expr in sources.items():
         assert mel.connect_material_expressions(expr, "", fog, key), f"connect {key}"
     assert mel.connect_material_property(fog, "", mp.MP_EMISSIVE_COLOR)
+    save_material(mat, name)
+
+
+def build_grove_material(name, atlas, masked=True):
+    """Ground cover and shrub stems keep their original texture UVs."""
+    mat = load_or_create_material(name)
+    mat.set_editor_property("shading_model", ue.MaterialShadingModel.MSM_DEFAULT_LIT)
+    mat.set_editor_property("two_sided", True)
+    # Persist all permutations required by the Nanite foliage meshes before cooking.
+    for usage in ("used_with_instanced_static_meshes", "used_with_nanite", "used_with_voxels"):
+        mat.set_editor_property(usage, True)
+        assert mat.get_editor_property(usage), (name, usage)
+    mat.set_editor_property("blend_mode", ue.BlendMode.BLEND_MASKED if masked else ue.BlendMode.BLEND_OPAQUE)
+
+    def parameter(kind, key, value, y):
+        expr = mel.create_material_expression(mat, kind, -960, y)
+        expr.set_editor_property("parameter_name", key)
+        expr.set_editor_property("default_value", value)
+        return expr
+
+    sources = {
+        "Tint": parameter(ue.MaterialExpressionVectorParameter, "Tint", ue.LinearColor(.02, .22, .40, 1), -750),
+        "NormalWS": mel.create_material_expression(mat, ue.MaterialExpressionPixelNormalWS, -960, -540),
+        "ViewWS": mel.create_material_expression(mat, ue.MaterialExpressionCameraVectorWS, -960, -400),
+    }
+    sample = mel.create_material_expression(mat, ue.MaterialExpressionTextureSample, -960, 0)
+    texture = ue.load_asset("/Game/Fishermans_Cabin/Textures/" + atlas)
+    assert texture, atlas
+    sample.set_editor_property("texture", texture)
+    if masked:
+        assert mel.connect_material_property(sample, "A", mp.MP_OPACITY_MASK)
+    sources["Albedo"] = sample
+    code = """
+float value = 0.24 + 1.55 * sqrt(saturate(dot(Albedo.rgb, float3(0.30,0.60,0.10))));
+float rim = 1.0 - saturate(abs(dot(NormalWS, ViewWS)));
+return Tint.rgb * value * (0.72 + float3(0.7, 1.5, 1.25) * rim * rim * rim);
+"""
+    pigment = make_custom(mat, code, list(sources), ue.CustomMaterialOutputType.CMOT_FLOAT3, -480, -300)
+    for key, node in sources.items():
+        assert mel.connect_material_expressions(node, "", pigment, key), key
+    assert mel.connect_material_property(pigment, "", mp.MP_BASE_COLOR)
+    # A soft blue fill keeps the canopy legible in the solid shell's shadow.
+    fill = parameter(ue.MaterialExpressionScalarParameter, "Fill", .42, 380)
+    glow = mel.create_material_expression(mat, ue.MaterialExpressionMultiply, -260, 120)
+    assert mel.connect_material_expressions(pigment, "", glow, "A")
+    assert mel.connect_material_expressions(fill, "", glow, "B")
+    assert mel.connect_material_property(glow, "", mp.MP_EMISSIVE_COLOR)
     save_material(mat, name)
 
 
@@ -553,65 +577,19 @@ def build_cloud_shell_instance():
     ue.log(f"[Glacier] PASS saved material instance {mi_pkg}")
 
 
-def build_cloud_sea_material():
-    name = "M_GlacierCloudSea"
-    mat = load_or_create_material(name)
-    mat.set_editor_property("shading_model", ue.MaterialShadingModel.MSM_UNLIT)
-    mat.set_editor_property("blend_mode", ue.BlendMode.BLEND_TRANSLUCENT)
-    mat.set_editor_property("two_sided", True)
-
-    local_pos = mel.create_material_expression(mat, ue.MaterialExpressionLocalPosition, -960, -480)
-    local_pos.set_editor_property("local_origin", ue.LocalPositionOrigin.PRIMITIVE)
-    local_pos.set_editor_property("included_offsets", ue.PositionIncludedOffsets.EXCLUDE_OFFSETS)
-
-    sources = {
-        "LocalPos": local_pos,
-        "NWS": mel.create_material_expression(mat, ue.MaterialExpressionPixelNormalWS, -960, -320),
-        "VWS": mel.create_material_expression(mat, ue.MaterialExpressionCameraVectorWS, -960, -200),
-    }
-    vecs = {
-        "SiteAxisLocal": ue.LinearColor(0.42, -0.58, 0.70, 1.0),
-        "SunDirWS": ue.LinearColor(0.0, 0.0, 1.0, 1.0),
-        "CloudColor": ue.LinearColor(0.76, 0.89, 0.96, 1.0),
-    }
-    for i, (key, default_val) in enumerate(vecs.items()):
-        p = mel.create_material_expression(mat, ue.MaterialExpressionVectorParameter, -960, -60 + i * 170)
-        p.set_editor_property("parameter_name", key)
-        p.set_editor_property("default_value", default_val)
-        sources[key] = p
-
-    scalars = {
-        "SimTime": 0.0,
-        "TideAlpha": 0.0,
-        "OpacityScale": 0.78,
-    }
-    for i, (key, default_val) in enumerate(scalars.items()):
-        p = mel.create_material_expression(mat, ue.MaterialExpressionScalarParameter, -960, 500 + i * 110)
-        p.set_editor_property("parameter_name", key)
-        p.set_editor_property("default_value", default_val)
-        sources[key] = p
-
-    col_inputs = ["LocalPos", "NWS", "VWS", "SiteAxisLocal", "SunDirWS", "CloudColor", "SimTime"]
-    op_inputs = ["LocalPos", "NWS", "VWS", "SiteAxisLocal", "SimTime", "TideAlpha", "OpacityScale"]
-
-    col_node = make_custom(mat, CLOUD_SEA_COLOR_CODE, col_inputs, ue.CustomMaterialOutputType.CMOT_FLOAT3, -360, -140)
-    op_node = make_custom(mat, CLOUD_SEA_OPACITY_CODE, op_inputs, ue.CustomMaterialOutputType.CMOT_FLOAT1, -360, 220)
-    for k in col_inputs:
-        assert mel.connect_material_expressions(sources[k], "", col_node, k), f"sea col {k}"
-    for k in op_inputs:
-        assert mel.connect_material_expressions(sources[k], "", op_node, k), f"sea op {k}"
-
-    assert mel.connect_material_property(col_node, "", mp.MP_EMISSIVE_COLOR)
-    assert mel.connect_material_property(op_node, "", mp.MP_OPACITY)
-    save_material(mat, name)
-
-
 if __name__ == "__main__":
-    shell_only = "GlacierShellOnly" in ue.SystemLibrary.get_command_line()
+    flags = ue.SystemLibrary.get_command_line()
+    shell_only = "GlacierShellOnly" in flags
+    interior_only = "GlacierInteriorOnly" in flags
+    mist_only = "GlacierMistOnly" in flags
+    assert sum((shell_only, interior_only, mist_only)) <= 1
     if not shell_only:
         build_atmosphere_material()
-    build_cloud_shell_material()
-    build_cloud_shell_instance()
-    if not shell_only:
-        build_cloud_sea_material()
+    if not (shell_only or mist_only):
+        build_grove_material("M_GlacierTwigs", "Foliage/T_Bark_DO", masked=False)
+        build_grove_material("M_GlacierShrub", "Foliage/T_Bush_DO")
+        build_grove_material("M_GlacierMeadow", "Tiling_Textures/Foliage_Atlas/T_Foliage_Atlas_DO")
+    if not (interior_only or mist_only):
+        build_cloud_shell_material()
+        build_cloud_shell_instance()
     ue.log("[Glacier] PASS requested materials built and saved.")

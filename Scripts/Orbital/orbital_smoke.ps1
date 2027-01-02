@@ -127,6 +127,8 @@ if ($CalderaWalk) {
 }
 if ($GlacierTest) {
     if ($p.ExitCode -ne 0 -or !($lines -match '\[Orbital\] Glacier flight & tide PASS') -or
+        !($lines -match '\[Orbital\] Glacier ocean PASS') -or
+        !($lines -match '\[Orbital\] Glacier grove PASS') -or
         !($lines -match '\[Orbital\] Glacier ring PASS') -or
         !($lines -match '\[Orbital\] Glacier ring walk PASS side=1 ') -or
         !($lines -match '\[Orbital\] Glacier ring walk PASS side=-1 ') -or

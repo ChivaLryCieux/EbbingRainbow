@@ -191,7 +191,7 @@ $Pillars = Join-Path $Proj 'Scripts/Orbital/place_oasis_pillars.py'
 
 [`ASanctumEncounter`](../../Source/EbbingRainbow/Sanctum/Encounter/SanctumEncounter.cpp) 承载圣匣与 `Lvl_Sanctum` 场景测试关卡共用的钥匙、浮印、共鸣环、印记、门锁、塔楼藏品、银树、房间守卫，以及浮印和悬浮巨石/卫星体等全部房间视觉构件。圣匣把分段构建得到的巨石记录收拢后交给同一个 `ASanctumEncounter` 生成，因此两个入口不各自维护一份陈设清单。圣匣的实例挂在公转根下，以降临室为原点。步行越过泊位内门后，交互、地图、血条和奖励池切换到圣殿。太空无人机仍由轨道 GameMode 管理，生命与藏品构筑共享，圣匣内的压力、击杀和局部胜利单独计算。终试炼完成后目前没有额外事件，也不会触发关卡跳转；两条入口都保持场景可活动。
 
-圣匣外壳、泊位以及内部陈设都随公转根平移。`FSanctumBuilder` 在轨道模式下逐槽换用 `/Game/Orbital/Materials/M_Orbital*` 和 `/Game/Orbital/Foliage/MI_Orbital*` 的局部投影副本，覆盖 `M_TemplePrecast`、`M_TempleInlay`、`M_TempleBark`、`M_TempleSilver`、`M_TemplePearl`、`M_TempleOrbit`、`M_TempleSpectrum`、`M_SanctumAshlar`、`M_Voxel_Glow` 以及原版植被风场；`ASanctumEncounter` 的门、核心、钥匙、藏品和悬浮巨石也使用同一套轨道材质。`Lvl_Sanctum` 场景测试关卡仍保留原材质。否则约 42 m/s 的公转会令世界坐标投射纹理逐帧滑动。新增共享圣殿或植被材质若含 `WorldPosition`，需在 [`build_orbital_material.py`](../../Scripts/Orbital/build_orbital_material.py) 增加局部化副本并接入替换表；轨道烟测会检查圣匣根节点下不再出现这些原始材质。
+圣匣外壳、泊位以及内部陈设都随公转根平移。`FSanctumBuilder` 在轨道模式下逐槽换用 `/Game/Orbital/Materials/M_Orbital*` 和 `/Game/Orbital/Foliage/MI_Orbital*` 的局部投影副本，覆盖 `M_TemplePrecast`、`M_TempleInlay`、`M_TempleBark`、`M_TempleOrbit`、`M_TempleSpectrum`、`M_SanctumAshlar`、`M_Voxel_Glow` 以及原版植被风场；`ASanctumEncounter` 的门、核心、钥匙、藏品和悬浮巨石也使用同一套轨道材质。`Lvl_Sanctum` 场景测试关卡仍保留原材质。否则约 42 m/s 的公转会令世界坐标投射纹理逐帧滑动。新增共享圣殿或植被材质若含 `WorldPosition`，需在 [`build_orbital_material.py`](../../Scripts/Orbital/build_orbital_material.py) 增加局部化副本并接入替换表；轨道烟测会检查圣匣根节点下不再出现这些原始材质。
 
 距立方体中心 2.5 km 内开始逐帧创建，每帧一个房间，最后一帧建连接走廊。内门在全层就绪后开放。泊位和走廊保持可通行，房间碰撞以各自中心为原点，在局部各轴距离都小于等于 96 m 时启用，任一轴超过 115 m 时释放。守卫在 74 m 内首次生成或唤醒，超过 90 m 时停止模拟。离开 3.1 km 后关门，每帧回收一段建筑。保留本局布局与遭遇状态，折返可继续。可在 Insights 中查看 `Orbital_StreamReliquary`。单帧构建时间仍取决于房型和首次资产加载，需在渲染环境测量。
 
